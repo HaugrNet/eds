@@ -1,0 +1,691 @@
+# EDS design: features
+
+Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
+
+This document describes the features layer of the stone (what a room or chamber can
+hold besides files: chat, calendar, location, plans, calls), the presence and signalling
+the stone offers for them, and the conventions the clients follow for the content. The
+stone's part is complete here: a team with this file, `E2E.md`, `PLAN.md` and
+`SECURITY.md` can rebuild it. Rune's and Tolk's parts are in `RUNE.md` and `TOLK.md`
+("Features", "Presence and calls"). Code comments cite this file as `FEATURES.md`. It
+builds on `E2E.md` (rooms and chambers) and, like it, crosses the stone and both clients.
+
+## The idea
+
+EDS holds what a group needs to exchange things safely. A **feature** is something a
+room or chamber can have beside its files, and can be switched on and off. The features
+built on the layer are the chat, a calendar, a location feature, plans and calls; each
+keeps what it stores in a folder of its own in the Circle (`.chat`, `.calendar`,
+`.location`, `.plans`, `.calls`). The view of the stones for those who run them is not a
+feature; it belongs to a stone, not to a room (`STATUS.md`).
+
+- **A feature is a declaration, not code in the stone.** The stone knows a fixed set of
+  rules; a declaration names a feature, its kinds of entries and picks rules from that
+  set. A new feature is a matter of the clients: the stone does not change for it.
+- **The stone handles entries, never their content.** It stores an entry, notes who wrote
+  it and when, enforces the declaration's rules and tells the others who joined the
+  Circle. What an entry means is known to the clients only, in a room and in a chamber
+  alike. In a chamber the clients encrypt the content (`E2E.md`).
+- **The set of rules has to be right the first time**, as a change of the backend after
+  go-live needs a migration; the clients change on their own.
+
+Words: a **feature** (German "Funktion"; "tool" and "plugin" are not used); an **entry** is
+one thing a feature stores; a **kind** is a sort of entry within a feature, with rules of
+its own; a **signal** is a short message passed on to others and not stored. These three
+are words of the design and the API, not of Rune's texts. A **room** is a Circle without
+E2E, a **chamber** one with it (`E2E.md`); the stone does not know the difference.
+
+Non-goals: code loaded into the stone; files as a feature (they stay the base of every
+room and chamber and cannot be switched off); features across rooms or stones; a phone
+app (the location feature is of limited use without one); moving chat history from EDS 1
+(2.0 has no upgrade in place).
+
+## Backend: what the stone offers
+
+### Declarations
+
+A declaration is a JSON object, at most 16384 characters (`Constants.MAX_DECLARATION_LENGTH`),
+parsed by `FeatureDeclaration` (eds-core, `features`). Unknown fields are refused, so a
+mistyped rule is never silently no rule.
+
+```json
+{ "feature": "calendar", "version": 1, "signals": 2000,
+  "kinds": { "event": { "add": "WRITE", "change": ["author", "administrators"],
+    "remove": ["author", "administrators"], "close": [], "keep": "all",
+    "about": null, "size": 32768 } } }
+```
+
+| Field | Rule |
+|---|---|
+| `feature` | the name: a lower case letter, then lower case letters, digits or hyphens, at most 32 characters (`MAX_FEATURE_NAME_LENGTH`); the folder in a Circle is a dot and the name |
+| `version` | a whole number from 1, for the clients |
+| `signals` | optional (null or absent: the feature has no signals); the least milliseconds between two signals of one connection for the feature and Circle, 0 to 3,600,000; 0 means no least time |
+| `kinds` | an object of 1 to 32 kinds, named like a feature |
+| kind `add` | the trust level needed to add: `READ`, `WRITE` or `ADMIN` (a level includes the stronger ones) |
+| kind `change`, `remove`, `close` | who may change, remove, close an entry (and open it again): a list of any of `author`, `adders` (everyone who may add the kind), `administrators` (`ADMIN` in the Circle); empty or absent: nobody |
+| kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1) |
+| kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
+| kind `leave` | optional; only `remove` is known (R5-FEAT-4): when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the next rotation of the Circle Secret (see "An author who has left"); absent: the entries stay. Refused for a kind which another kind is `about` (nothing of another Member goes with a departure) |
+| kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
+
+- **A stored declaration which the rules now refuse** (an `age` beyond ten years, a cycle of `about`, a
+  chain of 17 kinds or more) is parsed again on every use of its feature, so a signal, a listing
+  of entries and every add, change, remove and close answers VERIFICATION_WARNING (406) until the Stone
+  Administrator replaces it with a valid declaration.
+- **Any of** is a combination: "its author and Administrators" is one rule.
+- **The author** may change, remove or close its entry only while it may still add
+  entries of the kind: a Member whom an Administrator gave a lower trust level (READ where
+  the kind needs WRITE) writes nothing more, through its own entries either, as for its
+  files. Checked as the change is made, under the lock of the Circle, with the trust level
+  as it is then. The author is recognised by the owner tag (see "Entries").
+- **An author who has left** (R5-FEAT-4, decided 2026-12-05): an entry whose author is no longer a Trustee of
+  the Circle (removed from it, or the account deleted) may be **removed** by an Administrator of the Circle, whatever
+  the rule of its kind names, as nobody else could and the entry (a position, a message) would stay for good. Only
+  the removal, and only for an author whom no Trustee's owner tag matches (the current or the retiring secret, read
+  under the lock of the Circle); a kind which nobody may remove stays so, a closed entry is opened first, and an
+  author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
+  the entries back to them (the tag is derived from the Member's id).
+  **What goes by itself** (R5-FEAT-4, decided 2026-12-07): a kind which declares `leave: remove` (the shipped `position`
+  and `track`) loses the entries of a Member who is no longer a Trustee in **the next rotation of the Circle Secret**,
+  which every way of leaving sets due (the Member leaves, an Administrator removes them, the Stone Administrator deletes
+  or the account is invalidated). It is the step `RotationManager.removeLeft`, the first step of the job (a sweep which has not gone through is repeated in the next round), in
+  batches of 100 under a short lock of the Circle, with the Trustees read anew for each batch. It selects by the
+  feature and kind of each Circle feature (a second feature with a kind of the same name and no `leave` is not touched),
+  also in a read-only or switched-off feature, and decides on the **opened** author: an author which opens with neither
+  secret (a damaged row, counted as a failed row) is never taken for one who left. A step which fails is tried again
+  in the next round, and while it has not gone through the rotation does not end, so its next due date is not set
+  (the Circle is tried again in an hour, as for an object which failed its check); the sockets are told one
+  `FEATURE` event per feature. Until a Trustee's request starts the job (seconds in a room in use, up to an hour while the
+  rotation is held back, and nobody sees a room nobody reads) the leaver's position still shows, and an Administrator may
+  remove it by hand as above. Where the rule is **not** declared (the messages, reactions and receipts of the chat) the
+  entries of a Member who left stay, and an Administrator removes what they choose (a message is removable by
+  Administrators, a reaction goes with its message). A Member who is re-added before the step ran keeps their entries; after it
+  the position and the tracks are gone and the messages come back.
+  The shipped files (location and chat, version 2) name `administrators` in `remove` of `position`, `track` and `message`
+  (R5-FEAT-4): an Administrator removes the position, the track and the message of another Member, in a chamber too (the
+  stone knows the kind and the author seal, never the content). **Moderation leaves no log**: the others see only
+  that the message is removed. Both rules together: while a comment about the post is closed, nobody can remove the post, the Administrator for
+  a departed author too, until that comment is opened, and only its author or the roles its kind's `close` rule names
+  can open it (the shipped kinds name the author). If that author has left too, the post stays. That is accepted for
+  2.0 (it takes a closed comment of an author who left, under a post of one who left), and not solved by the
+  Administrator opening an entry, which would give them the right to open what its author closed.
+- **A closed entry** cannot be changed or removed, nothing new can be about it, and what
+  is about it cannot be changed or removed either (the stone follows the chain of `about`
+  up to 16 levels). That it is closed is noted by the stone, like author and time.
+  **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
+  while anything about it, as deep as the removal goes, is closed** (R6-FEAT-3, decided 2026-12-05), so a closed entry
+  does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
+  about the post (the removal then walks the same tree), under the lock of the Circle: a post with thousands of
+  comments is thousands of queries, which the 16 levels and the size of a Circle's entries bound, and is accepted. The removal of a feature from a Circle, and
+  what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
+  entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
+  its parent back until the kind is declared again.
+- **The Stone Administrator** adds, replaces and removes declarations (`PUT` and `DELETE
+  /features/{feature}`) and so decides what the stone offers. The stone ships none: the
+  clients bring their declarations (Rune owns them, `eds-quarkus/src/main/webui/src/features/declarations/*.json`,
+  Tolk keeps copies) and the Stone Administrator installs them. A replaced declaration counts
+  for what is written afterwards and for how stored entries are pruned; it is parsed anew on
+  each use. One that a Circle has, switched on or off, cannot be removed. A stone keeps the
+  declaration it was given: an older stone with an older calendar answers a kind it does
+  not know with "declares no kind" (see "Calendar").
+  **A replaced declaration which drops a kind** strands the entries of that kind, in every
+  Circle which has the feature, as the declaration is the stone's and not the Circle's: they
+  can be read, listed and counted, but neither changed, removed nor pruned (the stone answers
+  "declares no kind"), and they count against the storage ceiling (`eds.data.max.total.size`).
+  Nobody can remove only them by their own kind, but they go with a parent which is still declared: removing
+  an entry removes the entries about it, whatever their kind (no kind is looked up), so the author or a Member who
+  may remove the parent takes the stranded children with it. Putting the kind back in the declaration revives them, as the
+  declaration is parsed anew on each use (a kind with `keep: count` prunes at the next add, and
+  a kind with `keep: age` at the next add or at a listing which finds an entry past its age, what its rule no longer
+  keeps, all at once, in the one request). The Administrator of a Circle who
+  removes the feature from the Circle deletes all its entries, the stranded ones too, in one request.
+  The removal of a feature takes the same number of statements whatever its entries (25 on H2 for 300 and for
+  3,000 entries; before, 27,028 for 3,000). A prune takes statements which grow with the entries in steps of 500
+  (85 for 2,901 entries on H2; before, 31,942), as it works in groups of 500 entries. In both the content rows
+  are locked first, then the rows of the Data Objects, then the stored bytes of the Circle are taken down by the sum
+  of the parts (once, after the last group), then the rows are deleted: the order of the locks of PLAN.md. The
+  request still has the time of one transaction (60 s): what it can remove in it is not measured on PostgreSQL yet.
+  A prune of more entries than one transaction can remove is refused as busy (503) and nothing is removed: every add
+  and every listing which would prune then answers busy again, until an Administrator removes the feature (which loads
+  no entries, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
+  the request ends.
+- **An Administrator of a Circle** switches an offered feature in that Circle to `ON`,
+  `READONLY` or `OFF`. Switching on for the first time creates the folder (a name that is
+  taken in the root, ignoring case, refuses: "The Circle has something named '.x' already,
+  which the feature would need as its folder."). `OFF` keeps the entries and hides them:
+  nothing is read, written or announced. `READONLY` is an archive: everything can be read,
+  nothing written. Removing a feature from a Circle (`DELETE`) removes its entries and its
+  folder; that is a separate request from switching off.
+- **Everyone** (any Trustee) reads the features the stone offers and the features of a
+  Circle of theirs with their state, so a client knows what to show.
+- Rows are sealed under the MasterKey: `eds_features` (id, name, version, declaration) and
+  `eds_circle_features` (id, Circle, feature, state, folder); see `SECURITY.md`.
+
+### Entries
+
+- **An entry is a Data Object** of the type `entry` (`media type application/octet-stream`)
+  in the feature's folder, so storage, the Circle Secret encryption of the content, the
+  storage ceiling, sanity check and rotation of the Circle Secret are what they are for
+  files. Its content is written whole, at most the kind's `size` (and so at most
+  `eds.data.max.inline.size`); larger things are files, which an entry names. The content
+  is Base64 in the API; the stone never looks into it.
+- **Tables** (`eds-schema.sql`): `eds_features` (name unique, version, declaration);
+  `eds_circle_features` (circle, feature, `state` `ON`/`READONLY`/`OFF`, `folder_id`
+  unique with a cascading foreign key to the folder, `next_position` from 1; unique per
+  Circle and feature); `eds_entries` (`metadata_id` unique, `circle_feature_id`, `kind`,
+  `position`, `about_id`, `owner_tag`, `author`, `closed`, `changed`; unique `(circle_feature_id,
+  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, as deep as a declaration lets a chain go; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
+  data type row `('entry', 'Entry of a Feature')` is in the schema.
+- **What the stone notes** is the kind, the position, the entry it is about, whether it is
+  closed, the time of the last change (null if never) and the author. The author and the
+  owner tag are kept so that a copy of the database does not name who wrote an entry; the
+  owner tag is the same for all entries of one Member in a Circle, so a copy does group
+  entries by author:
+  - the **author** is the Member's ID sealed (AES-GCM) with an HKDF subkey of the Circle
+    Secret with the label `eds/entry/author|<circleId>|<feature>|<entryId>`, which is also the
+    associated data, so it opens for that entry only (`EntrySeals`);
+  - the **owner tag** is a keyed value of the Circle Secret (the HKDF subkey for
+    `eds/entry/owner|<circleId>|<memberId>`, Base64), by which a Member's own entries are
+    found (the author rules, `keep: member`);
+  - both are sealed anew entry by entry when the Circle Secret is rotated (`PLAN.md`,
+    Crypto C6), so while a rotation runs either secret opens them;
+  - the row as a whole is sealed under the MasterKey (`row_mac`, `SECURITY.md`), which stops
+    a Member who can write the database from giving an entry an author. An author that does
+    not open is shown as none and counted as a failed row seal.
+- **Position**: counted per feature and Circle from 1 under the lock of the Circle. An
+  entry which replaces its Member's old one (`member`, `member-about`) keeps its ID, takes a
+  new position and is announced as changed.
+- **Names**: an entry may be given a name (1 to 75 characters, the stone's name rule,
+  `SECURITY.md`, "Names, invitations and Circle Administrators"), unique in the feature and Circle ignoring case; without one the
+  stone makes a unique one. Names starting with the same text can be listed together
+  (a calendar's month, for one). The name is visible to the stone.
+- **Listing** is in pages of 1 to 200 entries (50 by default), newest position first unless
+  `oldestFirst`; filtered by kind, by the entry they are about, by name prefix, by positions
+  `after` and `before`; the content can be left out. **Counting** gives the number of
+  entries of a kind after a position, which is how a client finds what is unread.
+- **Keeping**: `age` and `count` are applied when an entry of the kind is added, and `age`
+  also when the feature is listed and an entry is past its age (not by a timer; until then an old
+  entry stays in the database, as ciphertext). A listing, a count and the read of one entry never
+  show an entry past its age, in any state of the feature: for `READONLY` and `OFF` it is hidden and
+  not deleted (a `READONLY` feature, which showed such entries before, hides them now), until the
+  feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
+  no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
+  it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
+  still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
+  each announced as removed. `member` and `member-about` replace the Member's old entry.
+- **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
+  hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,
+  change, move, copy or remove them, nor create anything in or move anything into the
+  feature's folder; all writing goes through the feature so its rules hold. While a feature
+  is `OFF` they cannot read them either. The data requests refuse every name which starts with a dot
+  (`VERIFICATION_WARNING`; the name as it is stored, so spaces in front do not hide it), so a name of a user
+  can never be the folder name of a feature, whatever features the stone offers later; the rule is not for entry
+  names, which live in the feature's folder. A Data Object of the type `entry`
+  cannot be created by the data requests.
+- **The storage ceiling** counts entries like any content (`PLAN.md`, Streaming).
+- **Locks**: every write locks the Circle row (`lockCircle`) before it reads the entries or
+  takes the next position; the Circle Secret is unwrapped before the lock so other writers do
+  not wait for it, and the Trustee row, the trust level and the feature state are checked
+  again under the lock. Two requests cannot both create a folder or both take a position.
+
+### Rules in the checks, and the answers
+
+| Case | Answer |
+|---|---|
+| no Session, or the Session is not valid | `AUTHENTICATION_WARNING` (401) |
+| feature unknown to the stone; not switched on (or `OFF`) in the Circle; no such entry in it | `IDENTIFICATION_WARNING` (404), "The feature 'x' isn't switched on in the Circle." |
+| a write while `READONLY` | `ILLEGAL_ACTION` (405), "The feature 'x' is read-only in the Circle." |
+| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'." |
+| the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
+| the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
+| not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
+| content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
+| a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
+| removing a feature which Circles have | `ILLEGAL_ACTION` (405) |
+| a change of entries over a connection's budget on the socket | `SERVICE_BUSY` (503) |
+
+Return codes are the classification (400 warnings, 500 errors) plus the number of
+`ReturnCode`; the REST layer answers with the matching HTTP status.
+
+### The API
+
+Resource API only (no POST twins), the Session in `Authorization: Bearer <token>`; the
+contract and its texts are the OpenAPI documentation (tag "Features").
+
+| Operation | Endpoint | Who |
+|---|---|---|
+| list the features of the stone | `GET /features` | every Member |
+| add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's | Stone Administrator |
+| remove one | `DELETE /features/{feature}` | Stone Administrator |
+| list the features of a Circle | `GET /circles/{circleId}/features` | every Trustee |
+| switch | `PUT /circles/{circleId}/features/{feature}`, body `{ "state": "ON" \| "READONLY" \| "OFF" }` | Circle Administrator |
+| remove from the Circle, with its entries | `DELETE /circles/{circleId}/features/{feature}` | Circle Administrator |
+| list entries | `GET .../{feature}/entries?kind&about&name&after&before&oldestFirst&limit&content` | every Trustee, feature not `OFF` |
+| add | `POST .../{feature}/entries`, body `{ kind, about?, name?, content }` | by the kind's `add` |
+| count | `GET .../{feature}/count?kind&after` | every Trustee |
+| read | `GET .../{feature}/entries/{entryId}` | every Trustee |
+| change | `PUT .../{feature}/entries/{entryId}`, body `{ name?, content? }` (null keeps) | by the kind's `change` |
+| remove | `DELETE .../{feature}/entries/{entryId}` | by the kind's `remove` |
+| close or open | `PUT .../{feature}/entries/{entryId}/closed`, body `{ "closed": true \| false }` | by the kind's `close` |
+
+An entry in the answer is: `entryId` (its Data Object ID, so the content download also reads
+it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `memberId` and
+`accountName` of the author (null if the account is gone), `added`, `changed`, `closed`,
+`content`.
+
+### The socket
+
+`/api/v1/socket` (`SocketEndpoint`, `SocketHub`, `SocketCodec`), beside the REST API, not
+below its path. Frames are JSON text frames, the schemas `SocketFrame` and `SocketFrameType`
+of the contract; a frame has at most 256 KiB, and a message sent as several frames at most
+256 Ki characters in all (an entry too large for a frame is written with the resource API). A client puts its own `ref` on a request and gets it back on the answer.
+The hub knows nothing of what a feature is for: every request is authenticated and checked by
+`FeatureBean`/`FeatureManager` as a request of the resource API, and what happened is passed
+on after the transaction committed.
+
+| From a client | Answer |
+|---|---|
+| `AUTH` with the Session token (Base64, standard or URL-safe); must be the first frame | `READY` with `memberId`, `accountName` |
+| `JOIN` a Circle (needs READ there); `unseen: true` joins without being shown | `JOINED` with `features` (with state) and `present` |
+| `LEAVE` | `LEFT` |
+| `ADD`, `CHANGE`, `REMOVE`, `CLOSE`, `GET` (a joined Circle, a feature, `kind`, `entryId`, `about`, `name`, `content`, `closed`) | `DONE` with the entries and the message |
+| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES` |
+| `COUNT` (`kind`, `after`) | `COUNTED` |
+| `SIGNAL` (`signal`, optionally `to`) | none |
+
+Failures are answered with `ERROR` (`returnCode`, `returnMessage`, the request's `ref`); an
+`AUTHENTICATION_WARNING` closes the connection. A Circle must be joined before its features
+are used ("Join the Circle first.", 405); a frame type that only the stone sends is refused.
+
+Announcements to the connections that joined the Circle, also to the one that asked (it gets
+its answer as well and tells the two apart by the entry): `ADDED`, `CHANGED` (also for a
+close, an opening and a replaced entry) and `REMOVED` with the entry (feature, kind, ID,
+author, times; content for add and change when its Base64 is at most 16384 characters, never
+for a removed entry), `FEATURE` (a feature switched or removed, no entry), `FILES` (the files
+of the Circle changed, with the `dataId`), `PRESENT` and `ABSENT`, `SIGNAL`, and `ROTATING`
+and `ROTATED` (the Circle Secret is being rotated or is done, `PLAN.md`, Crypto C6). They are
+fired by the bean when the transaction succeeds, so they are the same for a change through
+the socket and through the resource API, and a request that fails tells nothing.
+
+**Limits and ends of access** (reasons and details in `SECURITY.md`, "The socket before and
+after AUTH"):
+
+| Limit | Value |
+|---|---|
+| connections waiting for AUTH, all and per source | 256 and 8; one more of a source is closed at once (1013), a source with fewer takes the place of the oldest of the source with most (`PreAuthSlots`) |
+| time to the first frame, which must be a valid AUTH | 5 seconds |
+| characters of one message, in one frame or in several, before AUTH and after | 64 Ki and 256 Ki; over it the connection is closed with 1009 "Message too big" |
+| characters waiting to be handled, before AUTH and after | 64 KiB and 4 MiB |
+| characters and frames waiting to be sent | 32 MiB and 4096 frames |
+| a connection over a limit | closed with 1013 "Too much is waiting" |
+| budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
+| budget for changes of entries after AUTH | 100 at once, 20 a second back; over it `SERVICE_BUSY` |
+| signal | up to 32768 characters (`MAX_SIGNAL_LENGTH`) |
+| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database), 1009 for a message over its limit (Rune reconnects) |
+
+- **Access ends promptly.** A committed change of Members, Circles, Trustees or the MasterKey
+  (`AccessChange`) raises an access version (of everyone, of a Circle, or of one Member, kept
+  with the connection) at once, on the request's thread; a connection checked against an older
+  version is checked again before anything of the Circle is sent to it, and what it is told
+  meanwhile waits behind the check, in order. A Circle that can no longer be read is left with
+  `LEFT` (return code 403, "The access to the Circle has ended."); an ended Session or a failed
+  authentication closes the connection. The timer closes expired Sessions every minute.
+- **Several stones on one database**: announcements, signals, presence and access changes are
+  passed to the other stones over the channel of `PLAN.md`, "Several stones on one database",
+  which tell their connections; a stone that was cut off from the channel, or sees a hole in the numbers
+  of a sender, closes its connections with 1013 ("The stone lost contact with the other stones, try
+  again") so the clients read again.
+
+### Presence, and signals to one Member
+
+For the online light and for calls; general like the rest: the stone tells who is there and
+passes on what it is given, and knows nothing of a call. Nothing of it is stored.
+
+- **Present** in a Circle is a Member with at least one connection which joined it and is
+  shown. `JOINED` lists the IDs of the Members present, in order; the others who joined are
+  told with `PRESENT` (Circle, Member, account name) when a Member's first shown connection
+  comes and `ABSENT` when the last one goes: by leaving, closing, a connection lost, a Session
+  that ended, too much waiting, or access taken away. Coming and going are told under one lock,
+  so the list a connection gets on joining and what follows are in order. Joining again decides
+  anew whether the connection is shown.
+- **Only those who joined a Circle learn who is present in it**, and joining needs READ there, so
+  presence is seen by people who share a room and nobody gets a list of who is on the stone.
+- **A connection may join without being shown** (`unseen`). It still learns who is present. This is
+  for a person who does not want to be seen, and for a script.
+- **A signal may name one Member** (`to`, an ID). It is passed on to the connections of that
+  Member which joined the Circle and to nobody else; the sender may name themselves, to reach
+  their other devices (the sending connection itself does not get it). Whether the Member is
+  shown as present does not matter. A signal carries `memberId` and `accountName` of the sender
+  and `to`.
+- A signal is allowed for every Trustee, in a feature that is `ON` and declares signals; one that
+  comes sooner than the feature's interval after the connection's last for that feature and
+  Circle, or over the budget, is dropped silently (the interval is not used up by a dropped one).
+
+### Why the backend needs no later change
+
+| Later wish | Needs from the stone |
+|---|---|
+| A new feature | a declaration |
+| A new kind of entry, or other rules | a replaced declaration |
+| Polls, pinned messages, threads in the chat | nothing, or a new kind |
+| Entries in a chamber | nothing: content is the clients' |
+| A phone app that reports positions | nothing |
+| Who is online, shown in another way | nothing: presence is told per Circle |
+| Calls with more people, screen sharing, another way to set a call up | nothing: signals carry whatever the clients agree on, also to one Member |
+| A relay for calls, per room or per stone | nothing: an entry, or the clients' own settings |
+
+What would need a change is a rule that is not in the rules table. The set was checked
+against the four features and two more that are not built (a list of tasks, a notice
+board); it grew by combined permissions, closing an entry and listing by the entry something
+is about, and by `leave` (R5-FEAT-4: the entries of a
+Member who left go with them, which no rule of the set could say). A stone from before it
+refuses a declaration with `leave` (406, "unknown field"), so the stones of a database are all
+upgraded before a Stone Administrator offers the new files (`RUNNING.md`). What the fixed set cannot say is the clients' to check: that only a Member named in
+an entry may add something about it (the receiver confirming a payment), and entries which
+only some of a Circle may read. Everyone in a Circle reads all its entries.
+
+### Tests
+
+`FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, listing, states,
+data requests, what the database shows, events), `EntrySealsTest`, `FeatureFolderTest`,
+`CalendarRulesTest` and `FeatureConventionsTest` (the shipped declarations, run against
+Rune's files; skipped without Rune's sources) in eds-core; `LeaverEntriesTest` (what goes when a Member
+leaves, by the four ways of leaving, the step apart, its retries) and, beside the requests on a database
+which commits, `AbstractFeatureRaceTest` (H2 `FeatureRaceH2Test`, PostgreSQL `FeatureRacePostgresTest` in `-Pit`); `SocketHubTest`, `SocketHubPeersTest`,
+`SocketCodecTest`, `PreAuthSlotsTest`, `SocketEndpointTest` in `eds-core/.../socket`;
+`EdsSocketTest` (real WebSockets in the running stone) in eds-quarkus; FitNesse `EDS.API`,
+section "Features". The completeness test of the OpenAPI contract covers every operation.
+
+## The shipped features
+
+The declarations are files of the clients (see above); this is what they say. The forms of
+the entries are conventions of Rune, as in `E2E.md`: Rune owns the files and tests them against
+shared examples. Tolk uses no entry; it keeps only copies of the declarations.
+
+| Feature | Kind | Add | Change | Remove | Close | Keep | About | Size |
+|---|---|---|---|---|---|---|---|---|
+| chat (signals 2000 ms), version 2 | message | WRITE | author | author, administrators | | all | | 70000 |
+| | reaction | WRITE | author | author | | member-about | message | 1024 |
+| | receipt | READ | author | | | member | | 1024 |
+| calendar | event | WRITE | author, administrators | author, administrators | | all | | 32768 |
+| | activity | ADMIN | administrators | administrators | | all | | 32768 |
+| location (signals 1000 ms), version 2 | position | READ | author | author, administrators; `leave: remove` | | member | | 1024 |
+| | track | READ | | author, administrators; `leave: remove` | | age:86400 | | 1024 |
+| plans | plan | WRITE | adders | author | author, administrators | all | | 16384 |
+| | item | WRITE | adders | adders | | all | plan | 4096 |
+| | expense | WRITE | author | author | | all | plan | 8192 |
+| | payment | WRITE | author | author | | all | plan | 2048 |
+| | confirmation | WRITE | | author | | member-about | payment | 512 |
+| calls (signals 0) | relay | ADMIN | administrators | administrators | | count:1 | | 4096 |
+
+### Chat
+
+- A message holds text, the message it replies to and a shared file; reading a shared file needs
+  access to it anyway, so the stone does not check that it is of the same Circle.
+- A Member's reactions to a message are one entry (`member-about`), so the six reactions are
+  one value. A receipt holds the positions up to which the client received and the Member read;
+  unread is the count of messages after it. Signals: `typing`, at most once in 2 s.
+- The author deletes a message, and so does an Administrator of the room (R5-FEAT-4; a message of a
+  Member who left stays until one does, and an Administrator's removal leaves no log); a reaction goes with
+  its message.
+- The chat's own sockets and operations of EDS 1 are not in the stone.
+
+### Calendar
+
+- **Two kinds**: the Administrators of a room (the parents of a family) control the activities of
+  others. An `event` is about oneself: anyone who may write adds it, and only its author and the
+  Administrators change or remove it. An `activity` is for other people and for the group (visits,
+  outings, sports, parties): only Administrators add, change and remove it. Everyone in the room
+  reads both. Author is the rule for change and remove, and the Administrators may always.
+- **The limit, accepted**: whom an entry is for is inside the encrypted content, which the stone
+  never reads. The stone enforces by kind, and the client chooses the kind from the For field. A
+  modified client could label an event about someone else as a plain `event`; that still shows
+  its author and Administrators can remove it. The protection is the kind rule, the author rule
+  and the Administrators' control, not secrecy of the target (`FINDINGS.md`, AUTHZ4-2).
+- **An older stone keeps its declaration** until its Stone Administrator replaces it. One that
+  still offers the earlier calendar (one kind, `event`, changed and removed by anyone who may
+  write) answers an `activity` with "declares no kind 'activity'" (406), and the client says
+  plainly that the room's calendar does not allow events for others yet.
+- One entry per event, named by its month (`YYYY-MM/<id>`), so a client fetches the months it
+  shows by name prefix; repeating events are named `repeat/<id>` and always fetched. The names
+  are the same for both kinds, so a month is read with two requests, one for each kind.
+- The form of an event follows iCalendar (`.ics` in and out). Two people changing the same
+  event: the later change wins, and the earlier author's client is told as for every change.
+  Single events and events repeating daily, weekly, monthly or yearly; the time zone is kept
+  with the event; no invitations. Reminders are the client's.
+- Lines in the VEVENT that the clients write (other calendar programs ignore unknown `X-` lines,
+  and a client keeps the lines it does not know):
+  - `X-EDS-FOR:<memberId>[,<memberId>…]`: whom an event concerns (the IDs the stone gives,
+    escaped as iCalendar escapes text). Without it, or empty, nobody in particular. An ID of a
+    member who left stays.
+  - `X-EDS-DAY:off`: a whole-day event that is a day off of the room (a school holiday); its days
+    are days off for everybody, and its title is the day's name. For whole-day events only.
+  - An event with a date only is a whole-day event (`DTSTART;VALUE=DATE`); with a time it is
+    `DTSTART` with `TZID` or in UTC.
+  - `X-EDS-TYPE:<id>`: one of `birthday`, `anniversary`, `school`, `work`, `travel`, `visit`,
+    `appointment`, `party`, `sport`, `call`, `christmas`, `easter`, `newyear`, `eid`, `diwali`,
+    `hanukkah`, `other`; in any case on reading, written in lower case; an unknown id is kept and
+    shows no picture. A call (`X-EDS-CALL`) without a type may be drawn as a call.
+  - `X-EDS-YEAR:<yyyy>`: four digits, not before 1900, not in the future when entered; the year of
+    birth of a birthday or the year an anniversary began; for those two types only. The event
+    stays a plain yearly all-day event (`RRULE:FREQ=YEARLY`). The number of an occurrence in year
+    Y is Y minus the year.
+  - `X-EDS-CALL:audio|video`: the event is a call set for a time.
+- The views (days, month, list), holidays and the week rule are the clients' (`RUNE.md`).
+
+### Location
+
+- Each Member decides on each device whether it reports and whether only the latest position
+  (`position`, `keep: member`) or a track (`track`, kept 24 hours). Only the author writes; nobody
+  reports for someone else. The author and an Administrator of the room remove a position or a
+  track, and both go by themselves when their author leaves the room (`leave: remove`, see "An
+  author who has left"). Rune's remove button on another person's pin takes the position and the
+  loaded points of the track when they are few (up to 5, each is a counted write); a longer track
+  ages out within a day. A position that is not to be kept at all is sent as a signal.
+- In a room the stone can read positions while it handles them; clients recommend a chamber when
+  the feature is switched on and say why. In a chamber the signal of a position is sealed with the
+  room key too (see "The passing position, version 1"). Without a phone app a position comes from a browser
+  while Rune is open.
+
+### Plans
+
+- A plan is a trip or an event with a name, dates and a place; everything else is about one of
+  them and goes with it. An item is something to do, book or bring, and who takes it. An expense
+  says who paid, how much, in which currency and among whom it is shared; its author corrects or
+  removes it. A payment says that one person gave another money to settle; the receiver confirms
+  it. A plan that is settled is closed and its records stay. Someone without an account is a name
+  in the entries.
+- **Who owes whom** is worked out by the clients, never by the stone (in a chamber it cannot read
+  an amount). An amount is a decimal text with at most two decimals, counted in hundredths. Of an
+  expense each of the split bears `amount × share ÷ sum of the shares`, rounded down; the hundredths
+  rounding leaves go, one each, to the first of the split. The one who paid is owed the amount. A
+  payment moves its amount from the one who paid it to the one who got it; it counts when entered,
+  and the confirmation of the receiver is shown beside it. Currencies are kept apart. To settle a
+  currency the one who owes most pays the one who is owed most, as much as the smaller of the two,
+  until nothing is left; of equals the first by the person's text. The independent implementation
+  is `eds-quarkus/src/main/webui/vectors/plans-v1.py`, its examples
+  `src/features/plans-examples.json`.
+- A share of an expense is greater than nothing and at most 1,000,000: Rune shows an expense with
+  another share as damaged. Rune's form check follows `src/features/share-examples.json`.
+- A confirmation counts if its author is the `to` of the payment and it was added after the payment
+  was last changed; the stone notes both times.
+
+### Calls
+
+One kind, `relay` (the STUN and TURN servers of the room, only the newest kept), and signals with
+no least time between two, because setting a call up sends a burst of small signals. See
+"Presence and calls".
+
+## The forms of the entries
+
+The content of an entry is a JSON object in UTF-8 with `"v":1`; readers pass over fields they
+do not know. In a chamber it is encrypted as content of `E2E.md` with the context
+`<feature>|<kind>`. A person is `m:<memberId>`, or `g:<name>` for a guest without an account.
+Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
+
+| Feature, kind | Content | Name of the entry |
+|---|---|---|
+| chat, message | `{"v":1,"text":…,"reply":entryId?,"file":dataId?}` | the stone's |
+| chat, reaction | `{"v":1,"reactions":[…]}`: all reactions of the Member to the message; the six of Rune | the stone's |
+| chat, receipt | `{"v":1,"received":position,"read":position}` | the stone's |
+| calendar, event and activity | `{"v":1,"ics":"BEGIN:VEVENT…END:VEVENT"}`; `event` when it is for the author only, `activity` for others or nobody | `YYYY-MM/<id>` by the month it starts in; `repeat/<id>` for a repeating one |
+| location, position and track | `{"v":1,"lat":…,"lon":…,"acc":metres?,"at":time,"note":…?}` | the stone's |
+| plans, plan | `{"v":1,"title":…,"from":day?,"to":day?,"place":…?,"currency":"EUR","people":[person…]}` | the stone's |
+| plans, item | `{"v":1,"text":…,"who":person?,"done":bool}` | the stone's |
+| plans, expense | `{"v":1,"text":…,"amount":"12.50","currency":"EUR","paidBy":person,"split":[{"who":person,"share":1}…],"at":day?}` | the stone's |
+| plans, payment | `{"v":1,"from":person,"to":person,"amount":"10.00","currency":"EUR","at":day?}` | the stone's |
+| plans, confirmation | `{"v":1}`, by the receiver of the payment | the stone's |
+| calls, relay | `{"v":1,"servers":[{"urls":["turn:host:3478"],"username":…?,"credential":…?}…]}`: the STUN and TURN servers of the room, as WebRTC takes them | the stone's |
+
+Signals: the chat sends `typing`, which is plain in a chamber too (it holds no data of a person);
+location sends a position as its JSON, for one which is not to be kept; calls send the messages of
+"Presence and calls". The last two are sealed with the room key in a chamber.
+
+## Presence and calls
+
+A light beside a person who is online; voice and video calls in a room and between two people; and
+calls set for a time, of which people are told. The stone's part is "Presence, and signals to one
+Member" above; everything here is the clients' convention.
+
+### What is decided
+
+- **EDS is no replacement for other systems.** A call has at most **four** people. The devices
+  connect to each other, everyone to everyone, which carries about that many with video; more
+  would need a media server, which is not planned.
+- **The browser makes the call** (WebRTC, no library). Sound and picture go from device to device,
+  encrypted between them (DTLS-SRTP), never through the stone. The stone passes on the setup, as
+  signals of the feature `calls`.
+- **A call needs the feature `calls` in a room.** A room call is the room's. A direct call is set
+  up in a room the two share: the first with `calls` in which the other is present, a chamber before
+  a room. Its signals name the other Member, so nobody else in that room learns of the call. Two
+  people who share no room cannot call each other.
+- **Only someone who is online can be rung.** Nothing is pushed to a closed app. A direct call rings
+  for 45 seconds.
+- **Who is shown as online** is each person's choice, on by default, kept with their settings
+  (`present`); the light is beside a person wherever Rune lists people, for those one shares a room
+  with. Online means Rune is open and connected.
+- **A call set for a time is an event of the room's calendar**, marked `X-EDS-CALL`. It needs the
+  calendar in the room and nothing new from the stone. Everyone whose Rune is open is told ten
+  minutes before and when it starts, with a button to join.
+- **No relay is built in.** Without one a call connects where the devices reach each other directly.
+  Otherwise an administrator of the room names a STUN or TURN server, kept as the entry `relay` of
+  the room, in a chamber unreadable for the stone. Rune names no public server by itself, as that
+  would tell a third party who calls. `RUNNING.md` says how to run one (coturn).
+- **Tolk makes no calls** and shows no one as online: it does not use the features of a room
+  and does not connect to the socket.
+
+### What protects a call
+
+- The media is encrypted between the devices, always. The stone never has it; a relay passes on what
+  it cannot read.
+- The setup holds the fingerprints of the keys the devices use. In a **chamber** it is encrypted with
+  the room key (`E2E.md`, content, context `calls|signal`): the stone can neither read nor change it,
+  so the call is end-to-end between members of the chamber. In a **room** the stone passes the setup
+  on readable, and one which turns against its users could put itself between the callers: the same
+  trust as for the room's other content.
+- The stone learns who calls whom, when, and for how long the setup lasts; with a room's readable
+  setup also the network addresses of the devices. The devices learn each other's addresses in any
+  case. Rune says so before the first call.
+
+### The messages of a call, version 1
+
+A signal of the feature `calls` is the Base64 of a JSON object in UTF-8, in a chamber encrypted as
+content with the context `calls|signal`. Readers pass over fields and types they do not know.
+`{"v":1,"t":type,"call":id,"peer":id,…}`: `call` is `room` for the room call (a room has one at a
+time) or a UUID for a direct call; `peer` is a UUID a device makes for itself when it enters a call,
+as a Member may have several devices.
+
+| Type | From | To | Holds | Means |
+|---|---|---|---|---|
+| `ring` | who starts | the room, or the Member called | `media`: `audio` or `video` | a room call began, or a direct call is asked for |
+| `join` | a device entering | the room, or the other Member | `media` | it is in the call now |
+| `here` | every device in the call | the Member who joined | `target`: the peer who joined, `media` | it is in the call too |
+| `full` | a device in the call | the Member who joined | `target` | the call has four already |
+| `offer`, `answer` | a device | the Member of the other | `target`, `sdp` | the session description of WebRTC |
+| `ice` | a device | the Member of the other | `target`, `candidate` | a candidate of ICE |
+| `state` | a device in the call | the room, or the other Member | `mic`, `camera`: true or false | what it sends now, told when it meets a device and when its person switches one |
+| `leave` | a device leaving | the room, or the other Member | | it left the call; a direct call ends |
+| `decline` | the Member called | the caller | | a direct call is not taken |
+| `taken` | the device which took a direct call | its own Member | | the other devices stop ringing |
+| `probe` | a device which joined the room on the socket | the room | | is a room call going on? |
+| `ongoing` | every device in the room call | the Member who asked | `media`, `peers`: how many | yes |
+
+- **Who offers**: of two devices in a call, the one whose `peer` is the smaller text sends the
+  `offer`. Each learns of the other by `join` or `here`.
+- **Entering**: a device sends `join` and is in the call. The devices in it answer with `here`, or
+  one with `full` when they are four; then it leaves again.
+- **A room call** exists while a device is in it. The first to enter sends `ring` after its `join`,
+  so the others are told once. Who comes later asks with `probe`. A device whose Member is no longer
+  present in the room (the stone tells) is taken to have left.
+- **A direct call**: `ring` to the Member, who answers on one device with `join` (and `taken` to
+  their others) or `decline`; without either the caller gives up after 45 seconds and sends `leave`.
+- **Media**: every connection is set up for voice and video both ways; a device which sends no
+  picture sends none until its person switches the camera on, without a new setup. `media` says what
+  the person asked for at the start, `state` what a device sends from then on.
+- A call set for a time has no message of its own: who joins it enters the call of the room.
+- Sizes: a signal has up to 32768 characters, which a session description with video stays far below.
+
+### The passing position, version 1
+
+A signal of the feature `location` is a position which is passed on to who is there and not kept:
+the JSON of an entry of kind `position` (`{"v":1,"lat":…,"lon":…,"acc":…?,"at":…,"note":…?}`). In
+a **room** it is sent as that JSON, byte for byte, so every client and script reads it. In a
+**chamber** it is the Base64 (standard, with padding) of that JSON as content sealed with the room
+key, with the context `location|passing|<member>`, where `<member>` is the ID of the sending
+Member, which the stone also puts into the frame it passes on. A reader of a chamber uses only a
+signal which opens under the key, the Circle and the context of the sender named in the frame: a
+plain one, a damaged one, one of another context or of another sender is dropped. A reader of a
+room which gets Base64 finds no JSON and drops it. The context has no version of its own: a later
+form gets a new context name. `vectors.json` (`passing`) holds one position sealed with fixed salt
+and nonce prefix; Rune reproduces it.
+
+- **Still visible** to the stone in a chamber: that a Member reports, when (one signal every 5
+  seconds), to which room, and the length of the sealed text (which grows with `acc` and `note`).
+  The chat's `typing` signal stays plain.
+- **Not detected**: a Member who seals under another's ID is dropped, as the stone stamps the sender
+  from the session and the reader compares it with the context. A stone which lies about the stamp can
+  relabel a sealed position (the room key is shared by the room), and can pass on an old sealed signal
+  again. A reader shows a position only if it is newer than the one it has of that Member, and for
+  five minutes.
+- **A room turned into a chamber** by another administrator stays a room in a device's memory until
+  it forgets the room, so until then the device sends the plain JSON: the same as for entries and calls.
+- A device which is in a chamber without a usable key passes nothing on and says why.
+
+## What the stone guarantees to the clients
+
+- Entries, signals and presence are passed on only to connections that joined the Circle and still
+  have access; nothing of a Circle is sent before access is checked again after a change.
+- Author, time and the rules of the declaration are the stone's, not the client's (in a chamber the
+  stone still notes author and time itself; `E2E.md`, "What the stone still sees").
+- The stone never reads or checks the content of an entry, nor the amounts of plans or whom an event
+  is for; clients validate the shapes they read (a damaged entry shows as damaged, it does not break
+  the others).
+
+## Rune
+
+In `RUNE.md`, "Features" and "Presence and calls".
+
+## Tolk
+
+Tolk does not use features; it only offers them to a stone and withdraws them
+(`tolk stone features`, in `TOLK.md`).
+
+## What goes from the stone
+
+The chat of EDS 1 (its `ChatManager`, its own socket `/api/v1/chat`, the Data Types `chat` and
+`chat-receipt`, the messages as a part of the stone) is not in 2.0. The chat is a feature on the
+general parts, with the declaration above, and the folder `.chat` is the feature's like any other.
+
+## Open decisions
+
+- **Rate limits for the resource API** and per Member: the socket has budgets (above), the resource
+  API has none (`SECURITY.md`).
+- **Pre-AUTH slots held by many sources** keep real users out of the live channel (`FINDINGS.md`,
+  AVAIL-3 and R2-HTTP-6).
+- **A phone app**, which the location feature needs to be of real use, and a map.
+- **Files as a feature**, later.
+- **A relay for a whole stone.** Today an administrator names the servers per room. A stone-wide
+  default would be a setting everyone may read, or a credential the stone hands out for a short time;
+  neither is built.
+- **Ringing someone whose app is closed** needs Web Push through the browser makers' services, which
+  Rune does not use.

@@ -231,9 +231,6 @@ public enum ReturnCode {
     //     the resource from their indices.[41] Most use cases do not require
     //     clients and search engines to purge the resource, and a "404 Not
     //     Found" may be used instead.
-    // 411 Length Required
-    //     The request did not specify the length of its content, which is
-    //     required by the requested resource.
     // 412 Precondition Failed (RFC 7232)
     //     The server does not meet one of the preconditions that the requester
     //     put on the request.
@@ -361,31 +358,31 @@ public enum ReturnCode {
      * <b>HTTP Status Code 400 - Bad Request</b>.<br>
      * <i>The server cannot or will not process the request due to an apparent
      * client error (e.g., malformed request syntax, size too large, invalid
-     * request message framing, or deceptive request routing).</i>
+     * request message framing, or deceptive request routing).</i> The code is
+     * part of the contract but is never raised: every problem has a more
+     * specific code.
      */
     WARNING(Classification.CLASS_WARNING, 0, "General Warning occurred while handling the request."),
 
     /**
      * <b>HTTP Status Code 401 - Unauthorized (RFC 7235)</b>.<br>
-     * <i>Similar to 403 Forbidden, but specifically for use when authentication
-     * is required and has failed or has not yet been provided. The response
-     * must include a WWW-Authenticate header field containing a challenge
-     * applicable to the requested resource. See Basic access authentication and
-     * Digest access authentication. 401 semantically means "unauthenticated".
-     * I.e., the user does not have the necessary credentials.<br>
-     * Note: Some sites issue HTTP 401 when an IP address is banned from the
-     * website (usually the website domain), and that specific address is refused
-     * permission to access a website.</i>
+     * <i>Authentication is required and has failed or has not yet been
+     * provided. 401 semantically means "unauthenticated", i.e., the server
+     * does not know who is asking.</i> Here: the Account could not be
+     * authenticated, because of a wrong passphrase, a missing or expired
+     * Session, or an invalid invitation. Authenticating again may help.
      */
-    AUTHORIZATION_WARNING(Classification.CLASS_WARNING, 1, "The Account is not permitted to perform requested Action."),
+    AUTHENTICATION_WARNING(Classification.CLASS_WARNING, 1, "Authentication of the Account failed."),
 
     /**
      * <b>HTTP Status Code 403 - Forbidden</b>.<br>
      * <i>The request was valid, but the server is refusing action. The user
-     * might not have the necessary permissions for a resource or may need an
-     * account of some sort.</i>
+     * might not have the necessary permissions for a resource.</i> Here: the
+     * Account is known, but is not permitted to perform the requested Action,
+     * for example a Member with the trust level READ who tries to write.
+     * Authenticating again does not help.
      */
-    AUTHENTICATION_WARNING(Classification.CLASS_WARNING, 3, "Authentication of the Account failed."),
+    AUTHORIZATION_WARNING(Classification.CLASS_WARNING, 3, "The Account is not permitted to perform requested Action."),
 
     /**
      * <b>HTTP Status Code 404 - Not Found</b>.<br>
@@ -418,16 +415,38 @@ public enum ReturnCode {
     INTEGRITY_WARNING(Classification.CLASS_WARNING, 9, "Not possible to perform the given action, as it will lead to data integrity problems."),
 
     /**
-     * <b>Custom Warning 491 - Cryptographic Signature Problem</b>.<br>
-     * <i>The Signature is not usable, as it has expired.</i>
+     * <b>HTTP Status Code 412 - Precondition Failed</b>.<br>
+     * <i>A condition of the request, such as If-Match, isn't met.</i>
      */
-    SIGNATURE_WARNING(Classification.CLASS_WARNING, 91, "There Signature is not usable."),
+    PRECONDITION_FAILED(Classification.CLASS_WARNING, 12, "A precondition of the request is not met."),
+
+    /**
+     * <b>HTTP Status Code 413 - Content Too Large</b>.<br>
+     * <i>The content is larger than the configured maximum.</i>
+     */
+    CONTENT_TOO_LARGE(Classification.CLASS_WARNING, 13, "The content is larger than allowed."),
+
+    /**
+     * <b>HTTP Status Code 416 - Range Not Satisfiable</b>.<br>
+     * <i>The requested byte range is outside the content.</i>
+     */
+    RANGE_NOT_SATISFIABLE(Classification.CLASS_WARNING, 16, "The requested range is outside the content."),
 
     /**
      * <b>Custom Warning 492 - Setting Warning</b>.<br>
      * <i>It is not permitted to add, alter, or delete the given setting.</i>
      */
     SETTING_WARNING(Classification.CLASS_WARNING, 92, "Not permitted to add, alter or delete the given Setting."),
+
+    /**
+     * <b>HTTP Status Code 428 - Precondition Required (RFC 6585)</b>.<br>
+     * <i>The origin server requires the request to be conditional.</i> Here: the
+     * account was made by an administrator, who knows its passphrase, and
+     * the Member must choose their own before anything else is allowed. Only a
+     * login, the change of the passphrase, reading the own account and a logout
+     * are.
+     */
+    PASSPHRASE_CHANGE_REQUIRED(Classification.CLASS_WARNING, 28, "The Member must choose a new passphrase first."),
 
     /**
      * <b>HTTP Status Code 500 - Internal Server Error</b>.<br>
@@ -441,6 +460,29 @@ public enum ReturnCode {
      * <i>It was not possible to communicate with the requested URL.</i>
      */
     NETWORK_ERROR(Classification.CLASS_ERROR, 2, "Unable to communicate with the requested network service."),
+
+    /**
+     * <b>HTTP Status Code 503 - Service Unavailable</b>.<br>
+     * <i>The stone is too busy to check a passphrase now: as many are checked
+     * at once as it allows ({@code eds.auth.concurrent.passphrases}), and no
+     * place came free in time; or a content download would exceed the
+     * downloads at once of the Member or the stone
+     * ({@code eds.stream.max.downloads.per.member},
+     * {@code eds.stream.max.downloads}); or the request changed the same
+     * data as another request at the same moment and was refused by the
+     * database, which changed nothing; or the pool of the database had no
+     * free connection for the request within its acquisition time of 5
+     * seconds ({@code eds.db.pool.size}). The request may be sent again
+     * shortly.</i>
+     */
+    SERVICE_BUSY(Classification.CLASS_ERROR, 3, "The stone is busy, try again shortly."),
+
+    /**
+     * <b>HTTP Status Code 507 - Insufficient Storage</b>.<br>
+     * <i>Storing the content would exceed the configured ceiling for all
+     * stored content ({@code eds.data.max.total.size}).</i>
+     */
+    INSUFFICIENT_STORAGE(Classification.CLASS_ERROR, 7, "The storage limit for content is reached."),
 
     /**
      * <b>Custom Warning 591 - General Cryptographic Error</b>.<br>
@@ -474,7 +516,10 @@ public enum ReturnCode {
 
     /**
      * <b>Custom Warning 596 - Illegal Service</b>.<br>
-     * <i>A not existing service was attempted to be invoked.</i>
+     * <i>A not existing service was attempted to be invoked.</i> The code is
+     * part of the contract but is never raised in practice: only the
+     * {@code perform} methods of the Managers which are not used for a request
+     * throw it, and these are never reached.
      */
     ILLEGAL_SERVICE(Classification.CLASS_ERROR, 96, "The requested service does not exist.");
 

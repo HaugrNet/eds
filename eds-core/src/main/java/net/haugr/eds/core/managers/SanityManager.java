@@ -16,17 +16,19 @@
  */
 package net.haugr.eds.core.managers;
 
-import jakarta.persistence.LockModeType;
 import jakarta.persistence.Query;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.Sanity;
 import net.haugr.eds.api.requests.SanityRequest;
 import net.haugr.eds.api.responses.SanityResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
-import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.SanityDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -51,7 +53,7 @@ import org.slf4j.LoggerFactory;
 public final class SanityManager extends AbstractManager<SanityDao, SanityResponse, SanityRequest> {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanityManager.class);
-    private static final int BLOCK = 100;
+    private static final String STATUS = "status";
 
     public SanityManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new SanityDao(entityManager));
@@ -74,26 +76,44 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         return response;
     }
 
-    public void sanitize() {
-        final Crypto crypto = new Crypto(settings);
+    /**
+     * The check is switched off with an interval of 0 days.
+     *
+     * @return True if the Data Objects are checked
+     */
+    public boolean isEnabled() {
+        return settings.getSanityInterval() > 0;
+    }
+
+    /**
+     * Whether a run has checked as many Data Objects as allowed
+     * ({@code eds.sanity.check.max.objects}, 0 for no limit).
+     *
+     * @param checked Checked so far
+     * @return True if the run must stop
+     */
+    public boolean reachedLimit(final long checked) {
+        final int max = settings.getSanityMaxObjects();
+        return (max > 0) && (checked >= max);
+    }
+
+    /**
+     * Removes expired Sessions and Invitations.
+     */
+    public void clearExpired() {
         clearExpireSessions();
-        List<Long> ids = findNextBatch(BLOCK);
-        long count = 0;
-        long flawed = 0;
+        clearExpiredInvitations();
+    }
 
-        while (!ids.isEmpty()) {
-            for (final Long id : ids) {
-                final SanityStatus status = processEntity(crypto, id);
-                if (status == SanityStatus.FAILED) {
-                    flawed++;
-                }
-                count++;
-            }
-
-            ids = findNextBatch(BLOCK);
-        }
-
-        LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects.", flawed, count);
+    /**
+     * Counts the Data Objects marked as failed.
+     *
+     * @return Number of failed Data Objects
+     */
+    public long countFailed() {
+        return (Long) dao.createNamedQuery("data.countWithStatus")
+                .setParameter(STATUS, SanityStatus.FAILED)
+                .getSingleResult();
     }
 
     public List<Long> findNextBatch(final int maxResults) {
@@ -101,59 +121,105 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         final LocalDateTime date = Utilities.newDate().minusDays(days);
 
         final Query query = dao.createNamedQuery("data.findIdsForSanityCheck")
-                .setParameter("status", SanityStatus.OK)
+                .setParameter(STATUS, SanityStatus.OK)
                 .setParameter("date", date)
                 .setMaxResults(maxResults);
 
         return CommonDao.findList(query);
     }
 
-    public SanityStatus processEntity(final Crypto crypto, final Long id) {
+    /**
+     * <p>Checks one Data Object: the digest over the stored ciphertext is
+     * computed while reading it in batches (never the whole value), and
+     * compared with the stored checksum. No key is needed. Not a security
+     * control, the GCM tags are (PLAN.md, Crypto §4); it finds silent corruption.</p>
+     *
+     * <p>The digest is made with the algorithm the checksum was stored with
+     * (the tag in front of it), so changing the hash algorithm setting
+     * doesn't fail the content stored before the change. A stored value which
+     * is not a checksum of this stone, such as one without a tag or with an
+     * unknown one, fails the content, and is never checked with the current
+     * algorithm. It is logged by the id only, never the stored text.</p>
+     *
+     * @param id Internal Id of the content
+     * @return The new Sanity status
+     */
+    public SanityStatus processEntity(final Long id) {
         SanityStatus status;
 
         try {
-            // When updating, it would be preferable to use Pessimistic
-            // locking to prevent that other processes accidentally update
-            // also. Pessimistic locking is made at the DB level, whereas
-            // Optimistic locking is handled by the ORM Vendor.
-            //   Even if two different EDS instances perform the same update on
-            // an Object, it should not have any other consequences than wasted
-            // CPU and DB updates.
-            final DataEntity entity = dao.find(DataEntity.class, id, LockModeType.NONE);
-            final String checksum = crypto.generateChecksum(entity.getData());
-
-            if (!Objects.equals(checksum, entity.getChecksum())) {
-                // Let's update the DB with the information that the data is
-                //  invalid and return the error.
-                entity.setSanityStatus(SanityStatus.FAILED);
-                entity.setAltered(Utilities.newDate());
+            final String stored = (String) dao.createNamedQuery("data.findChecksum").setParameter("id", id).getSingleResult();
+            status = verdict(id, stored);
+            // The check date is set, so the record is not checked again for a
+            // while. A result for content which changed meanwhile is not
+            // stored, and a result of OK is not stored over a mark of FAILED
+            // which came meanwhile: only the content which was read first is
+            // judged, and a mark is taken back by a replacement or a fetch only.
+            final int updated = dao.createNamedQuery("data.updateSanityStatusIfChecksum")
+                    .setParameter("id", id)
+                    .setParameter(STATUS, status)
+                    .setParameter("checked", Utilities.newDate())
+                    .setParameter("checksum", stored)
+                    .setParameter("failed", SanityStatus.FAILED)
+                    .executeUpdate();
+            if (updated == 0) {
+                // Nothing is stored and the check date is not set: changed content is checked again later, and a row
+                // which was marked FAILED meanwhile keeps its mark (only OK rows are picked).
+                LOGGER.info("The Data Object with the internal Id {} was changed or marked FAILED while it was checked; its status is left as it is.", id);
+                status = SanityStatus.BLOCKED;
             }
-
-            // Regardless, we will always set the check date, so this
-            // record will not be attempted again for a while.
-            entity.setSanityChecked(Utilities.newDate());
-            dao.save(entity);
-            status = entity.getSanityStatus();
         } catch (RuntimeException e) {
-            // There are 2 (3) potential problems that may be caught here:
-            //   1. A different process (EDS instance) may be processing the
-            //      record, hence it is perfectly legitimate, and we can
-            //      actually ignore the error. However, it is still being
-            //      logged.
-            //   2. The underlying database does not support locking, so it is
-            //      not possible to continue. If this is the case, it should be
-            //      reported to the EDS developers.
-            //   3. Unlikely - NPE caused by a missing EntityManager instance
-            LOGGER.error(e.getMessage(), e);
+            // Another EDS instance may be processing the record, or the
+            // database failed; the record is checked again later.
+            LOGGER.error("The sanity check of the Data Object with the internal Id {} failed.", id, e);
             status = SanityStatus.BLOCKED;
         }
 
         return status;
     }
 
+    private SanityStatus verdict(final Long id, final String stored) {
+        final HashAlgorithm algorithm = Checksum.isWellFormed(stored) ? Checksum.algorithmOf(stored) : null;
+        if (algorithm == null) {
+            LOGGER.error("The Data Object with the internal Id {} failed the sanity check; unknown hash algorithm or malformed checksum.", id);
+            return SanityStatus.FAILED;
+        }
+        final int batchSize = settings.getStreamReadBatchSize();
+        final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, algorithm, batchSize));
+        if (Objects.equals(checksum, stored)) {
+            return SanityStatus.OK;
+        }
+        LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data is damaged.", id);
+        return SanityStatus.FAILED;
+    }
+
+    private static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
+        try {
+            final java.security.MessageDigest digest = java.security.MessageDigest.getInstance(algorithm.getAlgorithm());
+            final long length = EncryptedDataStore.length(connection, id);
+            try (java.io.InputStream stream = EncryptedDataStore.open(connection, id, 0, Math.max(0, length), batchSize)) {
+                final byte[] buffer = new byte[64 * 1024];
+                int read = stream.read(buffer);
+                while (read != -1) {
+                    digest.update(buffer, 0, read);
+                    read = stream.read(buffer);
+                }
+            }
+            return Checksum.format(algorithm, digest.digest());
+        } catch (java.security.NoSuchAlgorithmException | java.io.IOException e) {
+            throw new net.haugr.eds.core.exceptions.EDSException(net.haugr.eds.api.common.ReturnCode.INTEGRITY_ERROR, e.getMessage(), e);
+        }
+    }
+
     private void clearExpireSessions() {
-        final Query query = dao.createNamedQuery("member.removeExpiredSessions");
+        // The time of the stone (UTC), as the rows are written with, not the clock of the database session.
+        final Query query = dao.createNamedQuery("session.removeExpired").setParameter("now", Utilities.newDate());
         LOGGER.debug("expired {} sessions.", query.executeUpdate());
+    }
+
+    private void clearExpiredInvitations() {
+        final Query query = dao.createNamedQuery("member.removeExpiredInvitations").setParameter("now", Utilities.newDate());
+        LOGGER.debug("removed {} expired invitations.", query.executeUpdate());
     }
 
     private List<DataEntity> findRecords(final SanityRequest request) {
@@ -164,7 +230,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
             // Find for specific Circle
             found = dao.findFailedRecords(request.getCircleId(), since);
         } else if (member.getMemberRole() == MemberRole.ADMIN) {
-            // The System Administrator is allowed to retrieve all records for
+            // An administrator is allowed to retrieve all records for
             // all Circles.
             found = dao.findFailedRecords(since);
         } else {

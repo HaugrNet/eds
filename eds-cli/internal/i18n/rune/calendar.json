@@ -1,0 +1,8 @@
+{
+  "feature": "calendar",
+  "version": 1,
+  "kinds": {
+    "event": {"add": "WRITE", "change": ["author", "administrators"], "remove": ["author", "administrators"], "keep": "all", "size": 32768},
+    "activity": {"add": "ADMIN", "change": ["administrators"], "remove": ["administrators"], "keep": "all", "size": 32768}
+  }
+}

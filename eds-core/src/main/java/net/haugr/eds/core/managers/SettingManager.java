@@ -16,26 +16,37 @@
  */
 package net.haugr.eds.core.managers;
 
-import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.Origins;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.SettingEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>The Setting Service allows for checking and updating existing Settings
@@ -44,24 +55,41 @@ import net.haugr.eds.core.model.entities.SettingEntity;
  * be updated, but if the Flag is present, it is for a good reason - as it
  * prevents a change that can affect the system.</p>
  *
- * <p>Version 1.0 of EDS is only having one entry which may not be altered, the
- * System Salt. The reason is that if this is being changed, it will prevent anyone
- * from accessing the system, as the Member Keys cannot be unlocked.</p>
+ * <p>The only entry which may not be altered here is whether EDS is ready,
+ * which EDS sets itself. The name of the setting in which an older stone kept
+ * the source of the MasterKey is reserved: the database keeps no source of it.
+ * The PBE iterations count for new passphrases; each account keeps those of
+ * its own.</p>
  *
- * <p>For the same reason, the request can <b>only</b> be invoked by the System
- * Administrator. Since changing things must be strictly limited.</p>
+ * <p>For the same reason, a request which <b>changes</b> settings can only be
+ * made by the Stone Administrator. Since changing things must be strictly
+ * limited. Reading them is open to every administrator.</p>
  *
  * <p>The Setting service is trying to be as error-tolerant as possible, meaning
  * that null Keys and null Values will be converted into empty Strings. If an
  * attempt at making updates to a Key, which is not permitted to be updated, an
  * error will occur.</p>
  *
+ * <p>The settings in the memory of the stone are not changed by
+ * {@link #perform}: it only notes what it wrote, as the transaction may not
+ * commit. The caller sets them with {@link #applyChanges()} once it has.</p>
+ *
  * @author Kim Jensen
  * @since EDS 1.0
  */
 public final class SettingManager extends AbstractManager<CommonDao, SettingResponse, SettingRequest> {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(SettingManager.class);
     private static final Pattern PATTERN_NUMBER = Pattern.compile("\\d+");
+    /** The length of a setting key and of its value: the columns of the table. */
+    private static final int MAX_SETTING_LENGTH = 256;
+    private static final int MAX_DIGITS_OF_LONG = 18;
+    private static final String THE_VALUE_FOR = "The value for '";
+
+    /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
+    private final Map<String, String> toSet = new HashMap<>();
+    /** What the request deleted, to be removed from the memory of the stone when its transaction commits. */
+    private final Set<String> toRemove = new HashSet<>();
 
     public SettingManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -75,8 +103,24 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // Pre-checks, postponing destruction of credentials
         verifyRequest(request, Permission.SETTING);
 
+        // Every administrator reads the settings, only the Stone Administrator changes them: a request which
+        // carries settings is a change, also when the values equal the stored ones. Refused before anything
+        // is looked at, so the answer tells an administrator nothing about the values. A change needs the passphrase
+        // too, not a Session (AUTH-4), after that.
+        if (!request.getSettings().isEmpty()) {
+            Arrays.fill(request.getCredential(), (byte) 0);
+            requireStoneAdministrator();
+            requirePassphrase(request, "change the settings");
+        }
+
+        // What is stored must be what the stone sealed, before anything is written on top of it: a change
+        // would seal the rows of somebody else's change.
+        if (!SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"))) {
+            throw new RecordIntegrityException();
+        }
+
         // Updating the Settings should be all or nothing. If only partially
-        // updated, it may be impossible for the System Administrator to know if
+        // updated, it may be impossible for the Stone Administrator to know if
         // the system behaves as expected. This means that the pre-checks must
         // cover all problems, so the actual update will not result in any other
         // issues.
@@ -86,16 +130,77 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         final Map<String, String> changedEntries = findChangedEntries(request);
 
         // All issues should've been covered, meaning that we can now safely
-        // update the settings in the DB & the Settings Object.
-        processCheckedSettings(request, changedEntries);
+        // update the settings in the DB & the Settings Object. The Stone
+        // Administrator allowed it: its own row is held, and read anew first.
+        if (!changedEntries.isEmpty()) {
+            confirmAdministratorRole();
+        }
+        processCheckedSettings(changedEntries);
+        if (!changedEntries.isEmpty()) {
+            // A row added or taken away changes the names which are sealed.
+            SettingsSeal.renew(dao);
+        }
 
         // All corrections have been made, now we can destroy the credentials
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final SettingResponse response = new SettingResponse();
-        response.setSettings(convert(settings));
+        response.setSettings(shown());
+        response.setAllowedValues(allowedValues());
 
         return response;
+    }
+
+    /**
+     * Sets in the memory of the stone what the request wrote, and removes what it deleted. To be called when the
+     * transaction of the request has committed; it must not throw there.
+     */
+    public void applyChanges() {
+        toRemove.forEach(settings::remove);
+        toSet.forEach(settings::set);
+        toRemove.clear();
+        toSet.clear();
+    }
+
+    /** The settings as they are once the request has committed: the answer shows what the client asked for. */
+    private Map<String, String> shown() {
+        final Map<String, String> map = convert(settings);
+        toRemove.forEach(map::remove);
+        map.putAll(toSet);
+
+        return map;
+    }
+
+    /**
+     * Reads the settings from the database again, as another stone of the
+     * database changed them (PLAN.md, Several stones on one database): what is
+     * stored is set, a standard setting which is no longer stored goes back to
+     * its default, and one which isn't standard goes. Whether EDS is ready is
+     * the stone's own, and stays.
+     */
+    public void reload() {
+        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
+        if (!SettingsSeal.holds(rows)) {
+            // A running stone is never made weaker by what somebody wrote to the database: it keeps what it has.
+            LOGGER.error("The settings in the database failed their seal, the stone keeps the settings it has.");
+            return;
+        }
+        final Map<String, SettingEntity> stored = convertSettings(rows);
+        for (final StandardSetting setting : StandardSetting.values()) {
+            if ((setting != StandardSetting.IS_READY) && !stored.containsKey(setting.getKey())) {
+                settings.set(setting, setting.getValue());
+            }
+        }
+        for (final String key : settings.keys()) {
+            if (!stored.containsKey(key) && (StandardSetting.find(key) == null)) {
+                settings.remove(key);
+            }
+        }
+        for (final SettingEntity entity : stored.values()) {
+            if (!StandardSetting.IS_READY.getKey().equals(entity.getName())) {
+                settings.set(entity.getName(), entity.getSetting());
+            }
+        }
     }
 
     private Map<String, String> findChangedEntries(final SettingRequest request) {
@@ -106,10 +211,19 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             if (isEmpty(key)) {
                 throw new EDSException(ReturnCode.SETTING_WARNING, "Setting Keys may neither be null nor empty.");
             }
+            if (SettingsSeal.isManifest(key) || MasterKeyManager.STORED_SOURCE.equals(key)) {
+                throw new EDSException(ReturnCode.SETTING_WARNING, "The key '" + key + "' is reserved.");
+            }
 
             final String value = trim(entry.getValue());
+            if ((key.length() > MAX_SETTING_LENGTH) || ((value != null) && (value.length() > MAX_SETTING_LENGTH))) {
+                // The columns hold 256 characters; more would only fail in the database, with its message.
+                throw new EDSException(ReturnCode.SETTING_WARNING, "A Setting Key and its value have at most " + MAX_SETTING_LENGTH + " characters.");
+            }
             if (!Objects.equals(settings.get(key), value)) {
-                checkStandardSetting(entry);
+                // The key and value as they are stored; before, a blank around
+                // the key passed every check of a standard setting.
+                checkStandardSetting(key, value);
                 map.put(key, value);
             }
         }
@@ -117,14 +231,14 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return map;
     }
 
-    private void processCheckedSettings(final SettingRequest request, final Map<String, String> changedEntries) {
+    private void processCheckedSettings(final Map<String, String> changedEntries) {
         final Map<String, SettingEntity> existing = convertSettings(dao.findAllAscending(SettingEntity.class, "id"));
         for (final Map.Entry<String, String> entry : changedEntries.entrySet()) {
-            processSettingRecord(request, existing, entry);
+            processSettingRecord(existing, entry);
         }
     }
 
-    private void processSettingRecord(final SettingRequest request, final Map<String, SettingEntity> existing, final Map.Entry<String, String> entry) {
+    private void processSettingRecord(final Map<String, SettingEntity> existing, final Map.Entry<String, String> entry) {
         final String key = trim(entry.getKey());
         final SettingEntity existingSetting = existing.get(key);
         final String value = trim(entry.getValue());
@@ -133,26 +247,30 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             if (isEmpty(value)) {
                 deleteSetting(existingSetting);
             } else {
-                persistAndUpdateSetting(request, existingSetting, key, value);
+                persistAndUpdateSetting(existingSetting, key, value);
             }
         } else {
             final SettingEntity entity = new SettingEntity();
-            persistAndUpdateSetting(request, entity, key, value);
+            persistAndUpdateSetting(entity, key, value);
         }
     }
 
-    private void checkStandardSetting(final Map.Entry<String, String> entry) {
-        final StandardSetting standardSetting = StandardSetting.find(entry.getKey());
+    private static void checkStandardSetting(final String key, final String value) {
+        final StandardSetting standardSetting = StandardSetting.find(key);
         if (standardSetting != null) {
-            if (isEmpty(entry.getValue())) {
-                throw new EDSException(ReturnCode.SETTING_WARNING, "The value for the key '" + entry.getKey() + "' is undefined.");
+            if (isEmpty(value)) {
+                // A stone needn't have a name, and needn't allow any origin.
+                if ((standardSetting == StandardSetting.STONE_NAME) || (standardSetting == StandardSetting.CORS)) {
+                    return;
+                }
+                throw new EDSException(ReturnCode.SETTING_WARNING, "The value for the key '" + key + "' is undefined.");
             } else {
-                checkAllowedValues(standardSetting, entry.getValue());
+                checkAllowedValues(standardSetting, value);
             }
         }
     }
 
-    private void checkAllowedValues(final StandardSetting setting, final String value) {
+    private static void checkAllowedValues(final StandardSetting setting, final String value) {
         switch (setting) {
             case SYMMETRIC_ALGORITHM:
                 checkAlgorithm(KeyAlgorithm.Type.SYMMETRIC, setting, value);
@@ -160,30 +278,165 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case ASYMMETRIC_ALGORITHM:
                 checkAlgorithm(KeyAlgorithm.Type.ASYMMETRIC, setting, value);
                 break;
-            case SIGNATURE_ALGORITHM, HASH_ALGORITHM:
-                checkAlgorithm(KeyAlgorithm.Type.SIGNATURE, setting, value);
+            case HASH_ALGORITHM:
+                checkHashAlgorithm(setting, value);
                 break;
             case PBE_ALGORITHM:
                 checkAlgorithm(KeyAlgorithm.Type.PASSWORD, setting, value);
                 break;
             case PBE_ITERATIONS:
-                // Changing the Iterations may only be done if no other accounts
-                // exist, as it will render all accounts useless otherwise
-                checkIfMembersExist(setting);
-                checkNumber(setting, value);
+                // Each account keeps the iterations of its passphrase, so
+                // the setting only counts for new passphrases.
+                checkIterations(setting, value);
                 break;
-            case EDS_CHARSET:
-                checkCharset(setting, value);
+            case SESSION_TIMEOUT:
+                // At least a few minutes, or a Session ends before it is used; at most
+                // a week, or it is as good as endless.
+                checkRange(setting, value, 5, Settings.MAX_SESSION_TIMEOUT_MINUTES);
+                break;
+            case SESSION_MAX_PER_MEMBER:
+                checkRange(setting, value, 1, 1000);
+                break;
+            case INVITATION_TIMEOUT:
+                checkRange(setting, value, 1, Settings.MAX_INVITATION_TIMEOUT_HOURS);
+                break;
+            case INVITATION_MAX_PENDING, INVITATION_MAX_PER_HOUR:
+                checkRange(setting, value, 0, 10_000);
+                break;
+            case DOWNLOAD_TOKEN_LIFETIME:
+                checkRange(setting, value, 1, 1440);
                 break;
             case SANITY_INTERVAL:
-                checkNumber(setting, value);
+                checkRange(setting, value, 0, 3650);
                 break;
-            case EDS_SALT:
-                checkIfMembersExist(setting);
+            case SANITY_MAX_OBJECTS:
+                checkRange(setting, value, 0, 10_000_000);
+                break;
+            case STREAM_TRANSACTION_TIMEOUT:
+                checkRange(setting, value, 1, 86_400);
+                break;
+            case STREAM_READ_BATCH_SIZE:
+                checkRange(setting, value, 1, 16_777_216);
+                break;
+            case STREAM_MAX_OBJECT_SIZE:
+                checkLongRange(setting, value, 1, Settings.MAX_OBJECT_SIZE);
+                break;
+            case DATA_MAX_INLINE_SIZE:
+                checkLongRange(setting, value, 1, Settings.MAX_INLINE_SIZE);
+                break;
+            case DATA_MAX_TOTAL_SIZE:
+                checkLongRange(setting, value, 0, Settings.MAX_TOTAL_SIZE);
+                break;
+            case RECOVERY_ENABLED:
+                if (!"true".equals(value) && !"false".equals(value)) {
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
+                }
+                break;
+            case PASSPHRASE_MIN_LENGTH:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH);
+                break;
+            case PASSPHRASE_MIN_ENTROPY_BITS:
+                checkRange(setting, value, Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS);
+                break;
+            case CORS:
+                checkOrigins(setting, value);
+                break;
+            case STONE_NAME:
+                if (value.trim().length() > Constants.MAX_STONE_NAME_LENGTH) {
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' has at most " + Constants.MAX_STONE_NAME_LENGTH + " characters.");
+                }
+                checkStoneName(setting, value);
+                break;
+            case STATUS_LOAD_INTERVAL:
+                checkRange(setting, value, 0, 3600);
+                break;
+            case STATUS_INVENTORY_INTERVAL:
+                checkRange(setting, value, 1, 10080);
+                break;
+            case CIRCLE_SECRET_ROTATION_DAYS:
+                checkRange(setting, value, 0, 36500);
+                break;
+            case CIRCLE_SECRET_ROTATION_THREADS:
+                checkRange(setting, value, 1, 64);
+                break;
+            case AUTH_MAX_FAILED_ATTEMPTS:
+                checkRange(setting, value, 0, Settings.MAX_AUTH_FAILED_ATTEMPTS);
+                break;
+            case AUTH_FAILED_WINDOW_MINUTES, AUTH_LOCKOUT_MINUTES:
+                checkRange(setting, value, 1, Settings.MAX_AUTH_MINUTES);
+                break;
+            case AUTH_CONCURRENT_PASSPHRASES:
+                checkRange(setting, value, 0, Settings.MAX_CONCURRENT_PASSPHRASES);
+                break;
+            case STREAM_MAX_DOWNLOADS, STREAM_MAX_DOWNLOADS_PER_MEMBER:
+                checkRange(setting, value, 0, Settings.MAX_STREAMS);
+                break;
+            case STREAM_WRITE_TIMEOUT:
+                checkRange(setting, value, 1, Settings.MAX_STREAM_WRITE_TIMEOUT_SECONDS);
+                break;
+            case STREAM_MIN_RATE:
+                checkRange(setting, value, 0, Settings.MAX_STREAM_MIN_RATE);
+                break;
+            case AUTH_DELAY_FREE_ATTEMPTS:
+                checkRange(setting, value, 0, Settings.MAX_AUTH_DELAY_FREE_ATTEMPTS);
+                break;
+            case AUTH_DELAY_BASE_MILLIS:
+                checkRange(setting, value, 0, Settings.MAX_AUTH_DELAY_MILLIS);
+                break;
+            case AUTH_DELAY_MAX_MILLIS:
+                checkRange(setting, value, 1, Settings.MAX_AUTH_DELAY_MILLIS);
+                break;
+            case AUTH_DELAY_MAX_WAITING:
+                checkRange(setting, value, 1, Settings.MAX_AUTH_DELAY_WAITING);
+                break;
+            case AUTH_SOURCE_SHARE_PERCENT:
+                checkRange(setting, value, 1, Settings.MAX_SOURCE_SHARE_PERCENT);
+                break;
+            case AUTH_PASSPHRASE_WAIT_MILLIS:
+                checkRange(setting, value, 0, Settings.MAX_PASSPHRASE_WAIT_MILLIS);
                 break;
             default:
                 checkOtherSettings(setting);
                 break;
+        }
+    }
+
+    /** The name of the stone is shown as any name, so it follows their rule. */
+    private static void checkStoneName(final StandardSetting setting, final String value) {
+        final String flaw = NameRule.flaw(value.trim(), NameRule.Kind.LABEL);
+        if (flaw != null) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' " + flaw + '.');
+        }
+    }
+
+    private static void checkOrigins(final StandardSetting setting, final String value) {
+        // The entry isn't told back, as it may hold anything.
+        if (Origins.notAnOrigin(value) != null) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' holds an entry which is no origin: "
+                    + "each must be https://host or https://host:port, or http:// on localhost, 127.0.0.1 or [::1], without a path; neither * nor null.");
+        }
+    }
+
+    private static void checkRange(final StandardSetting setting, final String value, final int min, final int max) {
+        checkNumber(setting, value);
+        if ((value.length() > 9) || (Integer.parseInt(value) < min) || (Integer.parseInt(value) > max)) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + min + " to " + max + '.');
+        }
+    }
+
+    private static void checkLongRange(final StandardSetting setting, final String value, final long min, final long max) {
+        checkNumber(setting, value);
+        if ((value.length() > MAX_DIGITS_OF_LONG) || (Long.parseLong(value) < min) || (Long.parseLong(value) > max)) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + min + " to " + max + '.');
+        }
+    }
+
+    private static void checkHashAlgorithm(final StandardSetting setting, final String value) {
+        final boolean match = Arrays.stream(HashAlgorithm.values())
+                .anyMatch(algorithm -> Objects.equals(algorithm.name(), value));
+
+        if (!match) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, "Unsupported Crypto Algorithm for '" + setting.getKey() + "'.");
         }
     }
 
@@ -215,80 +468,91 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return set;
     }
 
-    private static void checkCharset(final StandardSetting setting, final String value) {
-        try {
-            Charset.forName(value);
-        } catch (IllegalArgumentException e) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, "Invalid Character set value for '" + setting.getKey() + "'.", e);
-        }
-    }
-
     private static void checkNumber(final StandardSetting setting, final String value) {
         if (!PATTERN_NUMBER.matcher(value).matches()) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, "Invalid Integer value for '" + setting + "'.");
+            throw new EDSException(ReturnCode.SETTING_WARNING, "Invalid Integer value for '" + setting.getKey() + "'.");
         }
     }
 
-    private void checkIfMembersExist(final StandardSetting setting) {
-        // If there is no change between the existing Salt and the one from the
-        // request, then we will simply ignore it.
-        if (dao.countMembers() > 1) {
-            // It is only allowed to update the System Salt provided that no
-            // other account exists than the System Administrator. If that is
-            // the case, then an exception is thrown.
-            throw new EDSException(ReturnCode.SETTING_WARNING, "The setting " + setting.getKey() + " may not be overwritten.");
+    private static void checkIterations(final StandardSetting setting, final String value) {
+        checkNumber(setting, value);
+        // Fewer make the passphrases easy to guess; more than the ceiling take seconds of CPU for each login and each unknown name.
+        if ((value.length() > 9) || (Integer.parseInt(value) < Settings.MIN_PBE_ITERATIONS) || (Integer.parseInt(value) > Settings.MAX_PBE_ITERATIONS)) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be from " + Settings.MIN_PBE_ITERATIONS + " to " + Settings.MAX_PBE_ITERATIONS + '.');
         }
     }
 
     private static void checkOtherSettings(final StandardSetting setting) {
-        // Currently, the only setting that has not been checked otherwise,
-        // and which is not allowed to be updated - is the MasterKey URL, since
-        // doing so may have harmful consequences. The setting may only be
-        // updated by the MasterKey request.
-        if (setting == StandardSetting.MASTERKEY_URL) {
-            throw new EDSException(ReturnCode.SETTING_WARNING, "The setting " + StandardSetting.MASTERKEY_URL.getKey() + " may not be changed with this request.");
+        // Whether EDS is ready may not be changed with this request: EDS sets
+        // it itself; set to false, every request was refused until a restart.
+        if (setting == StandardSetting.IS_READY) {
+            throw new EDSException(ReturnCode.SETTING_WARNING, "The setting " + setting.getKey() + " may not be changed with this request.");
         }
     }
 
     private void deleteSetting(final SettingEntity entity) {
-        settings.remove(entity.getName());
+        toRemove.add(entity.getName());
         dao.delete(entity);
     }
 
-    private void persistAndUpdateSetting(final SettingRequest request, final SettingEntity entity, final String key, final String value) {
+    private void persistAndUpdateSetting(final SettingEntity entity, final String key, final String value) {
         // First, just update the setting.
         entity.setName(key);
         entity.setSetting(value);
         dao.save(entity);
-        settings.set(key, value);
-
-        // Now the tricky part - if we have a critical setting (Salt or PBE
-        // Iterations), which can only be updated when no members exist, we
-        // also have to update the System Administrator account. Otherwise,
-        // the new change will not work correctly.
-        if (Objects.equals(key, StandardSetting.EDS_SALT.getKey()) ||
-                Objects.equals(key, StandardSetting.PBE_ITERATIONS.getKey())) {
-            // As the System Administrator is not having any Circles, the
-            // newly generated Asymmetric Key for the updated account can be
-            // ignored.
-            updateMemberPassword(member, request.getCredential());
-        }
+        toSet.put(key, value);
     }
 
     private static Map<String, SettingEntity> convertSettings(final Collection<SettingEntity> list) {
         final Map<String, SettingEntity> map = new ConcurrentHashMap<>(16);
 
         for (final SettingEntity setting : list) {
-            map.put(setting.getName(), setting);
+            if (!SettingsSeal.isManifest(setting.getName())) {
+                map.put(setting.getName(), setting);
+            }
         }
 
         return map;
     }
 
+    /**
+     * The values EDS accepts for the settings with a fixed choice: the
+     * algorithms it supports.
+     *
+     * @return Setting keys with their allowed values
+     */
+    public static Map<String, List<String>> allowedValues() {
+        final Map<String, List<String>> map = new HashMap<>();
+        map.put(StandardSetting.SYMMETRIC_ALGORITHM.getKey(), names(findEntriesForType(KeyAlgorithm.Type.SYMMETRIC)));
+        map.put(StandardSetting.ASYMMETRIC_ALGORITHM.getKey(), names(findEntriesForType(KeyAlgorithm.Type.ASYMMETRIC)));
+        map.put(StandardSetting.PBE_ALGORITHM.getKey(), names(findEntriesForType(KeyAlgorithm.Type.PASSWORD)));
+        map.put(StandardSetting.HASH_ALGORITHM.getKey(), names(EnumSet.allOf(HashAlgorithm.class)));
+
+        return map;
+    }
+
+    private static List<String> names(final Collection<? extends Enum<?>> values) {
+        final List<String> names = new ArrayList<>(values.size());
+        for (final Enum<?> value : values) {
+            names.add(value.name());
+        }
+
+        return names;
+    }
+
+    /**
+     * The settings as the answer shows them; a source of the MasterKey which an older stone kept in the settings is
+     * never shown, until the stone has removed it.
+     *
+     * @param settings The settings
+     * @return Their keys and values
+     */
     public static Map<String, String> convert(final Settings settings) {
         final Map<String, String> map = new ConcurrentHashMap<>(16);
         for (final String key : settings.keys()) {
-            map.put(key, settings.get(key));
+            if (!MasterKeyManager.STORED_SOURCE.equals(key)) {
+                map.put(key, settings.get(key));
+            }
         }
 
         return map;

@@ -22,7 +22,6 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
-import net.haugr.eds.api.requests.InventoryRequest;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -33,7 +32,6 @@ import net.haugr.eds.api.responses.AuthenticateResponse;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.FetchMemberResponse;
 import net.haugr.eds.api.responses.FetchTrusteeResponse;
-import net.haugr.eds.api.responses.InventoryResponse;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -60,7 +58,7 @@ public interface Management {
     VersionResponse version();
 
     /**
-     * <p>This request allows the System Administrator to read and alter the
+     * <p>This request allows the Stone Administrator to read and alter the
      * Settings of this EDS system. Please be aware that some fields cannot
      * be altered once the system is started, as it may have fatal consequences
      * for running the system.</p>
@@ -72,9 +70,8 @@ public interface Management {
      *
      * <ul>
      *   <li>
-     *     <b>eds.crypto.symmetric.algorithm</b> - default value: 'AES_GCM_128'<br>
-     *     Allowed Values: 'AES_CBC_128', 'AES_CBC_192', 'AES_CBC_256',
-     *     'AES_GCM_128', 'AES_GCM_192' or 'AES_GCM_256'<br>
+     *     <b>eds.crypto.symmetric.algorithm</b> - default value: 'AES_GCM_256'<br>
+     *     Allowed Values: 'AES_GCM_256'<br>
      *     <i>The Algorithm used for the Symmetric Keys in EDS. All data is
      *     stored using this Algorithm. Although it can be changed, please test
      *     the EDS carefully before doing so. And please be aware that the
@@ -82,22 +79,14 @@ public interface Management {
      *     things will not affect existing records.</i>
      *   </li>
      *   <li>
-     *     <b>eds.crypto.asymmetric.algorithm</b> - default value: 'RSA_2048'<br>
-     *     Allowed Values: 'RSA_2048', 'RSA_4096', or 'RSA_8192'<br>
+     *     <b>eds.crypto.asymmetric.algorithm</b> - default value: 'MLKEM1024_P384'<br>
+     *     Allowed Values: 'MLKEM1024_P384' (hybrid ML-KEM-1024 + ECDH P-384)<br>
      *     <i> Asymmetric Encryption (Public &amp; Private Key) is used for
      *     sharing the Symmetric Keys, not for encrypting any data.</i>
      *   </li>
      *   <li>
-     *     <b>eds.crypto.signature.algorithm</b> - default value: 'SHA_512'<br>
-     *     Allowed Values: 'SHA_256' or 'SHA_512'<br>
-     *     <i>When new Members are added, the System Administrator can issue a
-     *     signature, which can be used by the Member when creating their new
-     *     Account. The signature is made with this Algorithm.</i>
-     *   </li>
-     *   <li>
-     *     <b>eds.crypto.pbe.algorithm</b> - default value: 'PBE_GCM_128'<br>
-     *     Allowed Values: 'PBE_128', 'PBE_192', 'PBE_256', 'PBE_GCM_128',
-     *     'PBE_GCM_192' or 'PBE_GCM_256'<br>
+     *     <b>eds.crypto.pbe.algorithm</b> - default value: 'PBE_GCM_256'<br>
+     *     Allowed Values: 'PBE_GCM_256'<br>
      *     <i>If a Member is using something else than a Key to unlock their
      *     Account, the EDS will use the following Password Based Encryption,
      *     PBE, algorithm to do the trick. The provided information is extended
@@ -106,10 +95,13 @@ public interface Management {
      *     to unlock the Private Key for the Account.</i>
      *   </li>
      *   <li>
-     *     <b>eds.crypto.pbe.iterations</b> - default value: '600000'<br>
-     *     Allowed Values: Any positive number<br>
-     *     <i>The PBE algorithm (PBKDF2 with HMAC-SHA256) is extending the Member
-     *     credentials with the Salt over a number of iterations. The higher the
+     *     <b>eds.crypto.pbe.iterations</b> - default value: '210000'<br>
+     *     Allowed Values: A number, from 100000 to 5000000<br>
+     *     <i>The PBE algorithm (PBKDF2 with HMAC-SHA512) is extending the Member
+     *     credentials with the Salt over a number of iterations. The setting
+     *     is used when a passphrase is set, and kept with the account, which
+     *     uses its own number at each login; so it can be changed at any
+     *     time, and counts from the next change of a passphrase. The higher the
      *     number, the more costly it is to guess the credentials, if the
      *     database is stolen - but it is also more costly for each request
      *     made with credentials. The default follows the recommendation from
@@ -119,30 +111,12 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.crypto.hash.algorithm</b> - default value: 'SHA_512'<br>
-     *     Allowed Values: 'SHA_256' or 'SHA_512'<br>
-     *     <i>For the CheckSums or Fingerprints we're generating - we just need
-     *     a way to ensure that the value is both identifiable. For Signatures,
-     *     it is used as part of the lookup to find a Signature in the Database,
-     *     and for stored Data Objects, it is a simple mechanism to ensure the
-     *     integrity of the stored data.</i>
-     *   </li>
-     *   <li>
-     *     <b>eds.system.salt</b> - default value: -<br>
-     *     Allowed Values: Anything, but it should be hard to guess.<br>
-     *     <i>This is the System-specific Salt, which will be applied whenever
-     *     PBE is used to unlock the Private Key of a Member Account. This Salt
-     *     can only be altered as long as no account exists other than the System
-     *     Administrator account - this safety precaution has been added to
-     *     prevent that it is accidentally altered later. If so desired, an
-     *     Administrator with access to the DB can change it later - however,
-     *     this will render *all* accounts useless.</i><br>
-     *     Please note that updating the salt must be done before applying a
-     *     Master Key, as generating the Master Key will have to be re-initiated
-     *     after this has been done and will be done on the default Master Key.
-     *     However, as the default Master Key is built around known information
-     *     in the EDS, and a custom is built around a provided, non-persisted
-     *     secret. It will render the system useless if the System Salt is set
-     *     after the Master Key has been provided.
+     *     Allowed Values: 'SHA_384' or 'SHA_512'<br>
+     *     <i>For the checksums of the content of stored Data Objects, a simple
+     *     mechanism to ensure the integrity of the stored data. The algorithm
+     *     is stored with each checksum, so a change applies to the content
+     *     written from then on, and stored content keeps the algorithm it was
+     *     written with.</i>
      *   </li>
      *   <li>
      *     <b>eds.system.locale</b> - default value: 'EN'<br>
@@ -154,20 +128,10 @@ public interface Management {
      *     allowed values.</i>
      *   </li>
      *   <li>
-     *     <b>eds.system.charset</b> - default value: 'UTF-8'<br>
-     *     Allowed Values: Any Character Set supported by Java<br>
-     *     <i>When applying armoring to the raw keys, it means using a Base64
-     *     encoding and decoding. However, they have to be saved using a
-     *     character set. Any character set can be used, but if keys have been
-     *     stored using one, changing it will cause problems as they may not be
-     *     read out safely again. So, please only change this if you are really
-     *     sure.</i>
-     *   </li>
-     *   <li>
-     *     <b>eds.show.all.circles</b> - default value: 'true'<br>
+     *     <b>eds.show.all.circles</b> - default value: 'false'<br>
      *     Allowed Values: Boolean - 'true' or 'false'<br>
      *     <i>Exposing all Circles means that it is possible for a member,
-     *     other than the System Administrator, to be able to view Circles who
+     *     who is no administrator, to be able to view Circles who
      *     they are not having a Trustee relationship with - If the value is set
      *     to true.<br>
      *       If the value is set to false, then it is only possible to extract a
@@ -175,15 +139,15 @@ public interface Management {
      *     with.</i>
      *   </li>
      *   <li>
-     *     <b>eds.show.trustees</b> - default value: true<br>
+     *     <b>eds.show.trustees</b> - default value: false<br>
      *     Allowed Values: Boolean - 'true' or 'false'<br>
-     *     <i>Privacy is important, however - there may be reasons to reduce the
-     *     privacy level and allow that a Member can view information about
-     *     other Members even if there is no direct relation between the two. If
-     *     two members share a Circle, then they will automatically be able to
-     *     view each other, but if not, then this setting applies. By default, it
-     *     is set to True - as EDS should be used by organizations or companies
-     *     where all members already share information.</i>
+     *     <i>Which Circles of another Member a Member sees. With false, only
+     *     the Circles both share. With true, every Circle of every Member: as
+     *     any Member can list all Members, every account can then see every
+     *     Circle of the stone, with its name and the Members in it, though not
+     *     its data. That suits a small group where everybody knows everybody,
+     *     a family, a shop or an organization, and is a choice to make on
+     *     purpose.</i>
      *   </li>
      *   <li>
      *     <b>eds.sanity.check.startup</b> - default value: 'true'<br>
@@ -214,21 +178,23 @@ public interface Management {
      *   </li>
      *   <li>
      *     <b>eds.session.timeout.minutes</b> - default value: '480'<br>
-     *     Allowed Values: Any integer<br>
+     *     Allowed Values: An integer from 5 to 10080 (a week)<br>
      *     <i>The maximum amount of time a Session may be used.</i>
      *   </li>
      *   <li>
-     *     <b>eds.masterkey.url</b> - default value: ''<br>
-     *     Allowed Values: Any valid URL<br>
-     *     <i>Reference to a series of bytes, which will be used as the secret
-     *     when generating the MasterKey. It must be reachable for the EDS
-     *     instance(s) at startup.</i>
+     *     <b>eds.session.max.per.member</b> - default value: '10'<br>
+     *     Allowed Values: Any integer from 1<br>
+     *     <i>The Sessions a Member may have at a time, one per login. A
+     *     further login ends the Session which expires first.</i>
      *   </li>
      *   <li>
-     *     <b>eds.cors.value</b> - default value: '*'<br>
-     *     Allowed Values: See <a href="https://enable-cors.org/">enable-cors</a><br>
-     *     <i>The Cross Origin Resource Sharing value, which determines who may
-     *     invoke the EDS. It is required for most JavaScript-based Clients.</i>
+     *     <b>eds.cors.value</b> - default value: '' (no other origin)<br>
+     *     Allowed Values: The origins, separated by commas or blanks, or *
+     *     for all; see <a href="https://enable-cors.org/">enable-cors</a><br>
+     *     <i>The Cross Origin Resource Sharing value, which determines which
+     *     pages of other origins may invoke the EDS. Empty, none may. It is
+     *     required for JavaScript-based Clients served from elsewhere than the
+     *     stone itself.</i>
      *   </li>
      * </ul>
      *
@@ -244,16 +210,9 @@ public interface Management {
      * the EDS instance is started - otherwise, the entire system is rendered
      * useless.</p>
      *
-     * <p>There is a default Master Key, which is based on known values in the
-     * system. So, even if this key is not set by an Administrator, it is still
-     * used throughout the system. However, as the default key is based on known
-     * values, it cannot be used to enhance security. To achieve this, it
-     * must be set by the System Administrator.</p>
-     *
-     * <p>Note that it is very important that the MasterKey is set <b>after</b>
-     * the system Salt has been updated. As the system Salt is required by the
-     * Master Key, it and can only be updated by this request, it will make the
-     * system completely unusable.</p>
+     * <p>There is no default Master Key: it is set by the Stone Administrator
+     * when the stone is first set up, and is never changed. Without it, the
+     * stone is locked, and nothing stored can be read.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message
@@ -276,7 +235,7 @@ public interface Management {
      * these from backups, but it requires that it is known when the failure
      * occurred - which this request can help with finding out.</p>
      *
-     * <p>The request can be invoked by the System Administrator, which can then
+     * <p>The request can be invoked by an administrator, which can then
      * return a complete list of all failures, or it can be invoked by a
      * Circle Administrator and result in a list of Objects failing. It is also
      * possible to provide a timestamp to only get failures reported since
@@ -289,17 +248,6 @@ public interface Management {
      * @return Response Object with ReturnCode and Message
      */
     SanityResponse sanitized(SanityRequest request);
-
-    /**
-     * <p>This allows for Administrators to receive a complete listing of all
-     * saved records in EDS. The information retrieved is the metadata, which
-     * can then be used to synchronize a different storage system if they
-     * somehow get out of sync.</p>
-     *
-     * @param request Paginated Request Object for the Inventory Report
-     * @return Response Object with Inventory report and Return values
-     */
-    InventoryResponse inventory(InventoryRequest request);
 
     /**
      * <p>Simple check to see if a Member is authenticated to work with this
@@ -324,10 +272,10 @@ public interface Management {
 
     /**
      * <p>When a fresh installation is made, the Database contains one account,
-     * which is the System Administrator (admin). This account does not contain
+     * which is the Stone Administrator (admin). This account does not contain
      * any pre-defined security settings, i.e., no Asymmetric Key. Rather, the
      * first invocation will set the Key on the account, based on the security
-     * credentials provided. This is done to avoid that the System Administrator
+     * credentials provided. This is done to avoid that the Stone Administrator
      * account remains unchanged, i.e., that the default information is still
      * present.</p>
      *
@@ -343,29 +291,33 @@ public interface Management {
      *   <li>Remove Member</li>
      * </ul>
      *
-     * <p><b>Add new Member:</b> <i>Adding a new Member can be done by either
-     * the System Administrator or a Circle Administrator, in preparation to
-     * adding the Member to one or more Circles being administrated by the
-     * Circle Administrator.</i></p>
+     * <p><b>Add new Member:</b> <i>Creating a new Account can be done by an
+     * administrator, and an invitation also by a Circle Administrator, in
+     * preparation to adding the Member to one or more Circles being
+     * administrated by the Circle Administrator.</i></p>
      *
-     * <p><b>Alter Member:</b> <i>It is possible for a System Administrator to
+     * <p><b>Alter Member:</b> <i>It is possible for a Stone Administrator to
      * alter Accounts and change the Role - which may allow someone else to
-     * become System Administrator, or simply revoke the role.</i></p>
+     * become Stone Administrator, or simply revoke the role.</i></p>
      *
      * <p>A special variant for creating new Accounts is via Invitations, where
-     * the System Administrator can issue a signed invitation to a potential
-     * Member. If this is made, then the armoredKey will contain a Signature,
-     * rather than a Private Key in the Response.</p>
+     * an administrator can issue an invitation to a potential Member.
+     * The Response then contains a one-time invitation token, which the
+     * Member uses to set their own credentials.</p>
      *
      * <p><b>Login / Logout</b> <i>Linking and unlinking a Session with an
      * Account. This is to help websites to use EDS without needing to store
-     * the Account credentials unsafely.</i></p>
+     * the Account credentials unsafely. A login needs the PassPhrase: a
+     * Session cannot make another Session.</i></p>
      *
      * <p><b>Update existing Member</b> <i>This action will only affect a
      * member's own Account. Whereby it is allowed to change the Account Name,
      * provided the name has not been taken. It is also possible to update the
      * credentials (PassPhrase) and to change the Public Key belonging to an
-     * account and which others may see.</i></p>
+     * account and which others may see. With a Session, the Account Name and
+     * the PassPhrase can't be changed, and the Public Key and the vault only
+     * be set while the account has no vault; the rest needs the
+     * PassPhrase.</i></p>
      *
      * <p><b>Update Credential</b> <i>It is possible for an active member to
      * update the credentials used for authentication, but it is not possible
@@ -375,15 +327,16 @@ public interface Management {
      * by anyone else than the current owner of an account.</i></p>
      *
      * <p><b>Remove Member</b> <i>Removing a Member from the system can be done
-     * either by the Member (to remove themselves) or by the System
-     * Administrator. A Circle Administrator cannot remove a Member from the
+     * either by the Member (to remove themselves, with the PassPhrase, not a
+     * Session) or by the Stone Administrator. A Circle Administrator cannot remove a Member from the
      * system. Removal of a Member will automatically remove all Data belonging
      * to the Member, i.e., the Circle relations and the Member details.</i></p>
      *
      * <p>It is also possible, via this request, to invalidate the account,
      * meaning that the account will appear correct, but it is not possible to
      * either read or write data in any Circles. The Account can be later
-     * corrected by replacing all existing Trustee records.</p>
+     * corrected by replacing all existing Trustee records. Invalidating needs
+     * the PassPhrase, not a Session.</p>
      *
      * @param request Request Object with details for the Processing
      * @return Response Object with the result of the Processing
@@ -404,17 +357,15 @@ public interface Management {
      * of connections needed to sharing of data.</p>
      *
      * <p>If a member makes a request to create a new Circle, then the
-     * initial Circle Administrator will automatically be set to the Member. If
-     * the request is made by the System administrator, then a Member Id is
-     * required, as it is not allowed for the System Administrator to be part of
-     * any Circles.</p>
+     * initial Circle Administrator will automatically be set to the Member. The
+     * Stone Administrator may name another Member, by the Member Id, to be the
+     * initial Circle Administrator.</p>
      *
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#CREATE}</b> a new
-     *   Circle. This can only be performed by the System Administrator. It
-     *   allows the creation of a new Circle with a default new Circle
-     *   Administrator, which cannot be the System Administrator.</li>
+     *   Circle. Any Member may do it. The Member who does becomes the Circle
+     *   Administrator, unless the Stone Administrator names another Member.</li>
      *   <li><b>{@link Action#UPDATE}</b> an existing
      *   Circle, i.e., rename it.</li>
      *   <li><b>{@link Action#DELETE}</b> an existing
@@ -439,7 +390,7 @@ public interface Management {
      * returned.</p>
      *
      * <p>It should be noted that the request is limited in what it returns,
-     * so unless the requesting user is System Administrator, only Trustee
+     * so unless the requesting user is an administrator, only Trustee
      * information from Circles of Trust, of which the user belongs too, is
      * returned. If no information can be found, an error is returned.</p>
      *
@@ -456,7 +407,7 @@ public interface Management {
      * <p>The Request supports the following Actions:</p>
      * <ul>
      *   <li><b>{@link Action#ADD}</b> a new Trustee
-     *   to the Circle, i.e., an Account other than the System Administrator with
+     *   to the Circle, i.e., an Account other than the Stone Administrator with
      *   a specific Trust level.</li>
      *   <li><b>{@link Action#ALTER}</b> the level of
      *   trust for a given Trustee towards the Circle.</li>
@@ -465,7 +416,7 @@ public interface Management {
      *   access any data belonging to the Circle.</li>
      * </ul>
      *
-     * <p>The System Administrator is not allowed to be a Trustee of a Circle,
+     * <p>The Stone Administrator is not allowed to be a Trustee of a Circle,
      * as this may pose as a conflict of interest or potentially as a Security
      * issue.</p>
      *

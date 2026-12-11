@@ -1,0 +1,385 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.stream;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.source.RequestSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * <p>How many downloads and uploads are streamed at once. A download holds a
+ * thread and, as its snapshot of the content needs a transaction for as long
+ * as it is written, a connection of the database; an upload holds both while
+ * its body arrives. A client which doesn't read, or sends slowly, holds both,
+ * so a Member who opens enough of them would leave nothing for the logins and
+ * requests of everybody else. The stone allows only so many of them at once,
+ * together, and a Member only some of them
+ * ({@code eds.stream.max.downloads} and {@code eds.stream.max.downloads.per.member}),
+ * both kept below the pool of connections, and answers the next as busy
+ * ({@link ReturnCode#SERVICE_BUSY}, 503) before it starts: the rest of the
+ * pool is for the requests which aren't downloads.</p>
+ *
+ * <p><b>Fair shares.</b> The places of the stone are shared out by source
+ * (the address a request comes from, {@link RequestSource}), and within a
+ * source by Member. When every place is taken, a request whose source holds
+ * two or more fewer than the source which holds most takes a place of that
+ * source: of its Member who holds most there, the place which moved the
+ * fewest bytes a second so far. If no other source holds so many more, the
+ * same holds between the Members of the request's own source. The place
+ * taken is revoked ({@link Place#revoked()}): the download or upload which
+ * holds it fails at its next write or read, or at once if it waits in one.
+ * So a few accounts which keep every place with downloads they never read,
+ * renewed whenever one ends, can't keep anybody else out: whoever asks gets
+ * places until the shares are even. A request is answered busy only when its
+ * own Member holds its {@code eds.stream.max.downloads.per.member}, or when
+ * the shares are even already.</p>
+ *
+ * <p>A place is taken as the download is prepared and given back when it
+ * ends, however it ends. A place which wasn't given back, because the response
+ * was never written, ends by itself after the longest time a download can take
+ * (its transaction timeout), so a lost place can't stay.</p>
+ *
+ * <p>The busy answers and the places which went to another request aren't
+ * logged one by one, as the senders decide how many there are: the first is
+ * logged as WARN, and then at most one WARN a minute, with how many there
+ * were since the one before.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+public final class StreamLimit {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(StreamLimit.class);
+    static final String STONE_BUSY = "The stone is streaming as many downloads and uploads as it allows, try again shortly.";
+    static final String MEMBER_BUSY = "You have as many downloads and uploads as are allowed at once, try again shortly.";
+    public static final String REVOKED = "The stream was ended: the stone streamed all it allows, and its place went to somebody who held fewer.";
+    static final long SUMMARY_MILLIS = 60_000;
+    // The source of a request which has none (the stone's own work, the tests).
+    private static final String NO_SOURCE = "";
+    // A request takes a place of another only if that one holds this many more.
+    private static final int UNEVEN = 2;
+
+    /** The limit of the stone, which every download takes a place of. */
+    public static final StreamLimit SHARED = new StreamLimit();
+
+    /**
+     * <p>A place of a download or an upload; releasing it gives it back, once.
+     * It is not a resource to close where it is taken: the download which
+     * holds it releases it when it ends, in another place of the code.</p>
+     *
+     * <p>A place which went to another request is revoked. The stream which
+     * holds it brackets every write to the client, or read of the body, with
+     * {@link #enter()} and {@link #leave()}, so a revocation interrupts it
+     * while it waits in one, and only then.</p>
+     */
+    public final class Place {
+
+        private final long memberId;
+        private final String source;
+        private final long started;
+        private final long expires;
+        private final AtomicLong moved = new AtomicLong();
+        private final Object guard = new Object();
+        private Thread inside = null;
+        private boolean interrupted = false;
+        private boolean revoked = false;
+
+        private Place(final long memberId, final String source, final long started, final long expires) {
+            this.memberId = memberId;
+            this.source = source;
+            this.started = started;
+            this.expires = expires;
+        }
+
+        /**
+         * Gives the place back; a place which is already given back, or has expired, stays so.
+         */
+        public void release() {
+            synchronized (lock) {
+                places.remove(this);
+            }
+        }
+
+        /**
+         * Counts the bytes the stream moved, which tells which place moves
+         * least, when one must go to another request.
+         *
+         * @param bytes Bytes written to the client, or read of the body
+         */
+        public void moved(final long bytes) {
+            moved.addAndGet(bytes);
+        }
+
+        /**
+         * Whether the place went to another request: its stream must end.
+         *
+         * @return True if revoked
+         */
+        public boolean revoked() {
+            synchronized (guard) {
+                return revoked;
+            }
+        }
+
+        /**
+         * Before a write to the client or a read of the body, which may wait:
+         * a revocation interrupts it until {@link #leave()}.
+         *
+         * @throws IOException if the place is revoked already
+         */
+        public void enter() throws IOException {
+            synchronized (guard) {
+                if (revoked) {
+                    throw new Revoked();
+                }
+                inside = Thread.currentThread();
+            }
+        }
+
+        /**
+         * After the write or read, however it ended. An interrupt of a
+         * revocation is cleared, so it doesn't reach what follows.
+         *
+         * @return Whether the place was revoked meanwhile
+         */
+        public boolean leave() {
+            synchronized (guard) {
+                inside = null;
+                if (interrupted) {
+                    interrupted = false;
+                    // Ours, and not for the database which follows.
+                    Thread.interrupted();
+                }
+                return revoked;
+            }
+        }
+
+        private void revoke() {
+            synchronized (guard) {
+                revoked = true;
+                if (inside != null) {
+                    interrupted = true;
+                    inside.interrupt();
+                }
+            }
+        }
+
+        // The bytes moved for each second of the place, to compare.
+        private long pace(final long now) {
+            return (moved.get() * 1000) / Math.max(1, TimeUnit.NANOSECONDS.toMillis(now - started));
+        }
+    }
+
+    private final Object lock = new Object();
+    private final List<Place> places = new ArrayList<>();
+    private long refused = 0;
+    private long given = 0;
+    private long lastSummary = 0;
+
+    StreamLimit() {
+        // The stone has one (SHARED); the tests make their own.
+    }
+
+    /**
+     * Takes a place for a download or an upload of the request at hand, of
+     * its source ({@link RequestSource#current()}).
+     *
+     * @param memberId         The Member who downloads
+     * @param perStone         Downloads at once in the stone, 0 for any number
+     * @param perMember        Downloads at once of one Member, 0 for any number
+     * @param lifetimeSeconds  The longest time a download can take, after which a place which is still taken is given back
+     * @return The place, to release when the download ends
+     * @throws EDSException with SERVICE_BUSY, if the Member has as many as allowed, or the stone has and the shares are even
+     */
+    public Place take(final long memberId, final int perStone, final int perMember, final long lifetimeSeconds) {
+        return take(memberId, RequestSource.current(), perStone, perMember, lifetimeSeconds);
+    }
+
+    /**
+     * Takes a place for a download or an upload.
+     *
+     * @param memberId         The Member who downloads
+     * @param source           The source of the request, null for none
+     * @param perStone         Downloads at once in the stone, 0 for any number
+     * @param perMember        Downloads at once of one Member, 0 for any number
+     * @param lifetimeSeconds  The longest time a download can take, after which a place which is still taken is given back
+     * @return The place, to release when the download ends
+     * @throws EDSException with SERVICE_BUSY, if the Member has as many as allowed, or the stone has and the shares are even
+     */
+    public Place take(final long memberId, final String source, final int perStone, final int perMember, final long lifetimeSeconds) {
+        final String from = (source != null) ? source : NO_SOURCE;
+        synchronized (lock) {
+            final long now = System.nanoTime();
+            places.removeIf(place -> (now - place.expires) >= 0);
+
+            if ((perMember > 0) && reached(memberId, perMember)) {
+                throw busy(MEMBER_BUSY, perStone, perMember);
+            }
+            if ((perStone > 0) && (places.size() >= perStone)) {
+                final Place other = fairShare(memberId, from, now);
+                if (other == null) {
+                    throw busy(STONE_BUSY, perStone, perMember);
+                }
+                places.remove(other);
+                other.revoke();
+                given++;
+                summary(perStone, perMember);
+            }
+
+            final Place place = new Place(memberId, from, now, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
+            places.add(place);
+            return place;
+        }
+    }
+
+    /**
+     * How many downloads hold a place now; the places which have expired are
+     * given back first.
+     *
+     * @return Places taken
+     */
+    public int running() {
+        synchronized (lock) {
+            // A place which expired is not running: a leaked one must not go on costing a write its slot.
+            final long now = System.nanoTime();
+            places.removeIf(place -> (now - place.expires) >= 0);
+            return places.size();
+        }
+    }
+
+    // Whether the Member holds as many places as allowed.
+    private boolean reached(final long memberId, final int perMember) {
+        int held = 0;
+        for (final Place place : places) {
+            if ((place.memberId == memberId) && (++held >= perMember)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The place which goes to a request of the Member from the source, when
+     * all are taken: of the source which holds most, if that is two or more
+     * than the request's source holds; else of the Member who holds most of
+     * the request's source, if that is two or more than the requester holds
+     * there. Null if the shares are even.
+     */
+    private Place fairShare(final long memberId, final String source, final long now) {
+        final Map<String, Integer> bySource = count(_ -> true, place -> place.source);
+        final String most = most(bySource);
+        if ((most != null) && !most.equals(source) && (bySource.get(most) >= (bySource.getOrDefault(source, 0) + UNEVEN))) {
+            final Long top = most(count(place -> place.source.equals(most), place -> place.memberId));
+            return (top != null) ? slowest(most, top, now) : null;
+        }
+
+        final Map<Long, Integer> byMember = count(place -> place.source.equals(source), place -> place.memberId);
+        final Long member = most(byMember);
+        if ((member != null) && (member != memberId) && (byMember.get(member) >= (byMember.getOrDefault(memberId, 0) + UNEVEN))) {
+            return slowest(source, member, now);
+        }
+        return null;
+    }
+
+    private <K> Map<K, Integer> count(final Predicate<Place> which, final Function<Place, K> by) {
+        final Map<K, Integer> counts = new HashMap<>();
+        for (final Place place : places) {
+            if (which.test(place)) {
+                counts.merge(by.apply(place), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    // The key with the highest count, null for none.
+    private static <K> K most(final Map<K, Integer> counts) {
+        K most = null;
+        int highest = 0;
+        for (final Map.Entry<K, Integer> entry : counts.entrySet()) {
+            if (entry.getValue() > highest) {
+                most = entry.getKey();
+                highest = entry.getValue();
+            }
+        }
+        return most;
+    }
+
+    // Of the Member's places of the source, the one which moved the fewest bytes a second.
+    private Place slowest(final String source, final long memberId, final long now) {
+        Place slowest = null;
+        for (final Place place : places) {
+            if (place.source.equals(source) && (place.memberId == memberId) && ((slowest == null) || (place.pace(now) < slowest.pace(now)))) {
+                slowest = place;
+            }
+        }
+        return slowest;
+    }
+
+    // Called with the lock held.
+    private EDSException busy(final String message, final int perStone, final int perMember) {
+        refused++;
+        summary(perStone, perMember);
+        return new EDSException(ReturnCode.SERVICE_BUSY, message);
+    }
+
+    // Called with the lock held.
+    private void summary(final int perStone, final int perMember) {
+        final long now = System.currentTimeMillis();
+        if ((now - lastSummary) >= SUMMARY_MILLIS) {
+            LOGGER.warn("{} download(s) were answered as busy, and {} place(s) went to somebody who held fewer, since the last such message; "
+                    + "the stone streams {} at once and a Member {} (eds.stream.max.downloads, eds.stream.max.downloads.per.member).",
+                    refused, given, perStone, perMember);
+            refused = 0;
+            given = 0;
+            lastSummary = now;
+        }
+    }
+
+    /**
+     * A body or a write which ended because its place went to another
+     * request; an upload tells it from a failure of the client.
+     */
+    public static final class Revoked extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** A place which was revoked before the read or write began. */
+        public Revoked() {
+            super(REVOKED);
+        }
+
+        /**
+         * A place which was revoked while the read or write waited.
+         *
+         * @param cause The interruption of the revocation
+         */
+        public Revoked(final IOException cause) {
+            super(REVOKED, cause);
+        }
+    }
+}

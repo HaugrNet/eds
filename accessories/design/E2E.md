@@ -1,0 +1,412 @@
+# EDS design: end-to-end encryption
+
+Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
+
+This document describes what the stone offers for end-to-end encryption (E2E) and the
+convention Rune follows on top of it. The stone's part is complete here and needs
+no further change; the clients' part is written down so that other clients (OpenSSL
+scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`. Tolk does not work
+with chambers (`TOLK.md`, "End-to-end"); what it does there is to refuse. Code comments cite this file as `E2E.md`.
+`FEATURES.md` builds on it (entries of features in a chamber); `SECURITY.md` has the
+attackers and what a chamber protects against.
+
+## The idea
+
+EDS encrypts on the stone: a client sends content through TLS, and the stone encrypts it with
+keys that come from the Member's passphrase. The stone sees the content while it handles it.
+That is the default, as a shop built on EDS cannot ask its customers for keys.
+
+E2E adds a layer in the clients below the one of the stone: the client encrypts, the stone
+encrypts what it gets as it always did, and never sees the content. It is optional per Circle.
+
+- **EDS does not take part in it.** The stone offers a few places to store values it cannot
+  read, and rules for who writes and reads them. Algorithms, key formats and the exchange of
+  keys are the clients' business.
+- **The login is not touched.** The passphrase over TLS authenticates the Member and opens the
+  stone's layer. E2E has keys of its own.
+- **The backend's part is final.** A change of the backend after go-live needs a migration; the
+  clients are released on their own. So the aim is a backend that needs no further change for
+  E2E, not perfect clients from the start.
+
+Words (in Rune; Tolk does not work with chambers): a **room** is a Circle without E2E, the stone is trusted (the default);
+a **chamber** (German "Kammer") is a Circle with E2E. The variant is chosen when the Circle is
+created and stays: converting would mean encrypting everything again from a client. The clients
+warn at creation that everyone in a chamber needs a client that supports chambers. In the backend
+there are no such words: the stone does not know the difference.
+
+Goals: a Circle whose content the stone cannot read, without people knowing what a key is; no
+moment where two people must be online together (inviting, joining, adding a device and removing
+a Member all work with one client at a time); the clients follow one written convention with
+test vectors; Circles without E2E work as always.
+
+Non-goals: changing the login, the sessions or the stone's key hierarchy (`PLAN.md`, Crypto);
+hiding sizes, times, who talks to whom and the names of rooms from the stone; the exchange between
+people who meet (QR code, NFC), which belongs to the apps; a phone app.
+
+## What the stone stores
+
+| Value | API field | Stored in | Written by | Read by | Ends with |
+|---|---|---|---|---|---|
+| Public key of a Member | `Member.publicKey` | `eds_members.external_key` (TEXT, as given) | the Member | Members who share a Circle with them | the account |
+| Vault of a Member | `Member.vault` | `eds_members.external_vault` (TEXT, as given) | the Member | the Member only | the account |
+| Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed) | a Circle Administrator | every Trustee | the Circle |
+| Secret of a Member in a Circle | `Trustee.secret` | `eds_trustees.external_key` (BYTEA, sealed) | the Member themselves, or a Circle Administrator | the Member themselves and the Circle's Administrators | the membership |
+| The same secret while the invitation is pending | `secret` of `inviteMember` | `eds_invitations.external_key` (BYTEA, sealed) | the inviter | nobody; carried over to the Trustee on acceptance | the invitation |
+
+On names: in `eds_members` the column `external_key` holds the API's `publicKey`, while `public_key`
+and `private_key` are the stone's own keys of the Member. All five values are optional text and EDS
+never looks inside.
+
+- **At rest:** the vault and the public key are stored as given, like the settings. The Circle's
+  shared value is sealed (AES-GCM) with an HKDF subkey of the Circle Secret (salt `eds/circle`, label
+  `eds/circle/external-key|<circleId>`, also the associated data). A Trustee's secret is sealed the
+  same way with the label `eds/trustee/external-key|<circleId>|<memberId>`, so a client that stores a
+  plain key there is still protected in the database. A change of passphrase leaves it alone; a
+  rotation of the Circle Secret (`PLAN.md`, Crypto C6) seals it anew and the client reads the same
+  text. The pending secret uses the same label (the invited account exists from the invitation on),
+  so acceptance copies it.
+- **Sizes** (characters): `secret` and `vault` 65536 each (`MAX_SECRET_LENGTH`, `MAX_VAULT_LENGTH`;
+  room for a hybrid post-quantum key and its wrap, and several device keys in one field);
+  `publicKey` and `circleKey` 32768 each (`MAX_PUBLIC_KEY_LENGTH`, `MAX_CIRCLE_KEY_LENGTH`; they come
+  with every list of Members and Circles). A longer value is refused with `VERIFICATION_WARNING`.
+- **Why Administrators read every secret of their Circle:** they may write them anyway, and a client
+  can only repair a missing or outdated secret if it sees which ones are. A careful client stores a
+  secret wrapped for its Member, so reading it gives an Administrator nothing.
+
+### The rules
+
+- A Member sets their own secret in a Circle whatever their trust level, READ included.
+- A Circle Administrator sets the secret of any Trustee of that Circle. The Stone Administrator
+  neither reads nor sets secrets without being a Trustee of the Circle: sealing takes the Circle
+  Secret.
+- A secret goes with its Trustee; a pending one with its invitation (expiry, use, deletion of the
+  Circle).
+- One request sets the shared value of a Circle and the secrets of several Trustees, all or nothing,
+  so a change of key cannot end half done: everything is checked before anything is changed and the
+  Circle is locked meanwhile. At most 500 secrets (`MAX_SECRETS_PER_REQUEST`), a `memberId` that is
+  not a Trustee fails the whole request.
+- **Compare-and-set of the key version.** A `setSecrets` request may say the version of the chamber's
+  key it stands on (`keyVersion`, 0 if there is none yet). The stone reads the version from the
+  stored shared value (the JSON field `version` where `e2e` is 1; a value that is not that has version
+  0) under the lock and refuses with `PRECONDITION_FAILED` (412) if the Circle is at another one
+  ("The key of the Circle is of version n, not m: it was changed meanwhile. Read it again; no secret
+  was set."). A new shared value must carry the stored version or the next, never lower, and the
+  same version must be the same value. Two Administrators who act on one version cannot both win.
+- Replacing or removing the public key or the vault of an account that has a vault needs the
+  passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
+  vault may come with a Session: Rune makes them after a login, when the account has no vault.
+- EDS does not check that a Circle with secrets is used sensibly. A copy between Circles made by the
+  stone, for one, copies content the target cannot read. The clients have to know.
+
+### The API
+
+| Operation | Change |
+|---|---|
+| `createCircle` | optional `secret`: the creator's own secret, set with the Circle |
+| `addTrustee` | optional `secret` for the new Trustee |
+| `inviteMember` | optional `secret`, kept with the invitation and carried over on acceptance. A name that exists already is added at once and gets it as a Trustee |
+| `alterTrustee` | optional `secret`; with only a `secret`, a Trustee may call it for their own `memberId` whatever their level, and a Circle Administrator for anyone of the Circle. An empty secret removes it |
+| `fetchTrustees` | returns `secret` for the requester's own records, and for all records of a Circle the requester administers |
+| `updateMember`, and accepting an invitation | optional `vault`, like `settings`: an empty value removes it |
+| `fetchMembers` | returns `vault` with the requester's own account only |
+| set secrets | `POST /trustees/setSecrets` and `PUT /circles/{circleId}/secrets` (action `SECRETS`): an optional `circleKey`, optional `keyVersion` and a list of `memberId` and `secret`; Circle Administrator; one transaction |
+
+The ID-based resource API has the same fields as its POST twins, except for the acts which last (AUTH-4): `addTrustee` and a trust level in `alterTrustee` have no resource form and need the passphrase in the body.
+
+### Why the backend needs no later change
+
+| Later wish | Needs from the stone |
+|---|---|
+| A post-quantum or other suite | nothing: the values are text, and the sizes leave room |
+| A key per device instead of per Member | nothing: `publicKey` and `secret` can hold several |
+| A passphrase for the vault | nothing: the vault is the client's |
+| Signed lists of Members | nothing: they fit in the Circle's shared value |
+| Hidden file and folder names | in place: see "Names" |
+| Content bound to its Data Object | nothing: a matter of the content format |
+| Playing video while it is fetched | nothing: ranges of ciphertext are served |
+
+### Tests
+
+`SecretsTest` (own secret with READ, another's refused without ADMIN, readers, sealed in the
+database, removal, with the Trustee, `setSecrets` all or nothing and by key version, invitations,
+a new passphrase, a new MasterKey, the vault, the limits) and `ShareBeanDataTest` (Name Keys) in
+eds-core; FitNesse `EDS.API` covers the secrets in its Trustees section; `RUNNING.md` ("Encrypting
+in the Client") walks through a Circle used with RSA keys from OpenSSL that EDS never saw.
+
+## The convention of the clients
+
+Version 1. Everything in this chapter is done by the clients; the stone stores text. A client of
+someone else may follow it, or use the same fields in another way in its own Circles. The code of
+Rune is `eds-quarkus/src/main/webui/src/e2e/`. (Tolk had a copy in Go, `eds-cli/internal/e2e`; it was deleted with T2, and Tolk does not work with chambers.)
+
+### Suite 1
+
+| Use | Algorithm |
+|---|---|
+| Key pair of a Member | ECDH on P-384 |
+| Wrapping for a Member | an ephemeral P-384 key, ECDH, HKDF-SHA-512, AES-256-GCM |
+| Wrapping under a secret | HKDF-SHA-512, AES-256-GCM |
+| Content | the chunked format of `PLAN.md`, Crypto §4, with keys and labels of its own |
+
+All of it is in the browser's WebCrypto and in Go's standard library, so neither client needs a
+library. It is not post-quantum; every stored value names its suite, so a later suite can live
+beside this one without the stone noticing.
+
+### The Member's keys
+
+- **Key pair:** made by the client the first time the Member needs one. The public key goes to
+  `Member.publicKey`, in a form that names the convention and suite.
+- **Account key:** 256 random bits, made at the same time. It wraps the private key, and the result
+  is the `vault`. The account key never goes to the stone. Rune keeps
+  it in the browser's key store as a key that cannot be exported.
+- **A further device** needs the account key once: the device that has it shows it as a link and QR
+  code (`<Rune's address>#device=…`, in the fragment), or the person types it. Then it fetches the
+  vault and has the private key.
+- **Recovery:** the account key, written down, is the **chamber recovery key**, the client's alone.
+  The stone has its own, different secret for the passphrase of the account, the *account recovery
+  code* (`SECURITY.md`, "The account recovery code"): the stone makes it and must never be given the
+  account key, so the two are never derived from one another, never the same string, and a client
+  prints them apart, each with its own label. The code gets the account back into EDS; it recovers no
+  E2E key.
+- **Lost:** without a device and without the recovery key the private key is gone. The person sets up
+  new keys, and an Administrator's client gives them the room keys again (see "Repair"). A room where
+  they were alone is lost.
+
+### The room key
+
+- 256 random bits per Circle with a version that starts at 1, made by the client that creates the
+  Circle.
+- **The Circle's shared value** says that the Circle follows this convention, the suite, the current
+  version, and holds the earlier room keys, each sealed under the current one. Its presence is what
+  makes a room a chamber.
+- **A Member's secret** holds the current room key wrapped for that Member, either to their public
+  key or, until they have one, under the invite secret. The binding (Circle, Member, version) is
+  authenticated.
+- **A device remembers** which rooms are chambers. If the stone later presents such a room without
+  its shared value, the client refuses to write to it instead of sending plain content.
+
+### Inviting
+
+The stone makes the invitation's token and sees it again on acceptance, so the token cannot protect
+anything from the stone. The inviting client therefore makes an **invite secret** of its own, 256
+random bits: it wraps the room key under it, bound to the Circle and the invited name, and sends it as
+`secret` with `inviteMember`. The link and QR code carry the name, the token and the invite secret,
+all in the fragment. The invitee's client accepts as usual, makes the Member's keys, reads its secret,
+opens it with the invite secret, wraps the room key to the new public key and stores that as its
+secret; the invite secret is then forgotten. Because the link never passed the stone, the stone cannot
+replace the key on its way.
+
+A name that exists already has a public key in the directory: the inviter's client wraps the room key
+to it; if the account has no keys yet it is added without a secret and repaired later. The Stone
+Administrator creating a user without a room has nothing to wrap.
+
+### Removing a Member, and changing the key
+
+The client that removes a Member makes a new room key with the next version, wraps it for every
+remaining Member's public key, seals the earlier keys under it and sends all of it in one `setSecrets`
+request with the `keyVersion` it stands on. Old content stays readable through the earlier keys; new
+content uses the new key.
+
+### Repair
+
+An Administrator's client that sees a Trustee with a public key and a missing or outdated secret wraps
+the current room key for them and stores it. That covers an account added before it had keys, a person
+who lost their keys, and someone who accepted an invitation made before a change of key. Without the
+repair a chamber is unusable for such a member (they are in it and can read nothing, and the stone
+never has the room key), so clients repair on sight and do not leave it to chance: Rune tends the
+open chamber, and it tells each side whose turn
+it is. A member without keys has to make them first, which only they can do. `RUNNING.md`, "Chambers:
+Who Gets the Key, and How", is the same from the side of the people.
+
+### Content
+
+- A file is encrypted by the client and uploaded as it is. Its first bytes name the convention, the
+  suite and the version of the room key; then follows the chunked format (64 KiB chunks, the nonce
+  layout of Crypto §4), with an object key derived from the room key and a salt. Thumbnails are
+  encrypted the same way before they are stored (the stone checks a thumbnail by its declared media
+  type and size (at most 256 KiB), not its bytes).
+- Content is bound to the Circle and the key version, not to the Data Object, so a copy or move by the
+  stone within one room keeps working.
+- **A file is read under the room it was listed in**, which the person chose, not under the room the
+  metadata from the stone names. Metadata which names another room is refused by Rune (files,
+  thumbnails, previews, downloads, moves), as an entry of a
+  feature is. Otherwise a stone could name a plain room for a file of a chamber and its content would be
+  shown as it is.
+- **Chat and other features:** the content of an entry is the client's, and in a chamber it is
+  encrypted as a whole, bound to the Circle and the key version. The stone still notes author and time
+  itself (`FEATURES.md`).
+
+### Clients that do not know chambers
+
+The stone cannot keep them out. Such a client shows a chamber as a room with unreadable files and chat,
+and what it writes there is not protected. A client that follows the convention recognises content
+without the convention's first bytes, shows it as not protected and does not pass it off as part of
+the chamber. Hence the warning when a chamber is created.
+
+### Checking keys
+
+The stone hands out the public keys, so it could hand out one of its own before an Administrator wraps
+a room key to it. Invitations by link are not affected. For the rest, clients show a fingerprint of
+each Member's public key, which two people can compare, and remember the first key they saw for each
+Member. A client gives a room key only to the key it remembers: a different one gets none until a
+person has accepted it (Rune asks in the list of members). That takes the
+key the stone serves at that moment, so the fingerprint is compared before it. The first key seen is
+taken as the Member's own, which is why a stone which lies before any administrator has seen the real
+key is not stopped (see the limits below).
+
+### Test vectors
+
+One file of vectors for wrapping, the vault, the secrets, content and entries of features, computed by
+an independent implementation, as for Crypto §4: `eds-quarkus/src/main/webui/vectors/e2e-v1.py` makes
+`eds-quarkus/src/main/webui/src/e2e/vectors.json` (Python with the package `cryptography`, nothing of
+EDS). Rune owns it, and its tests must reproduce it.
+
+### The formats, version 1
+
+Text is UTF-8. `b64u` is Base64, URL-safe, without padding. `HKDF` is HKDF-SHA-512 to 32 bytes;
+without a salt it uses its default. `seal(key, aad, data)` is AES-256-GCM and gives `nonce (12) |
+ciphertext | tag (16)`, the nonce random. Labels start with `eds-e2e/v1/`. JSON is written without
+blanks; readers take any order of fields and pass over fields they do not know.
+
+**The Member's keys**
+
+| Value | Form |
+|---|---|
+| Private key | the P-384 scalar, 48 bytes, big-endian |
+| Public point | uncompressed: `0x04 | X (48) | Y (48)` |
+| `Member.publicKey` | `eds-e2e:1:1:` and `b64u(public point)`: the convention, its version, the suite |
+| Fingerprint | SHA-256 of the public point, the first 16 bytes, as eight groups of four hex digits |
+| Account key | 32 random bytes |
+| Recovery key | the account key as Base32 without padding, in groups of four with hyphens (13 groups) |
+| Device link | `<Rune's address>#device=` and `b64u(account key)` |
+| `Member.vault` | `{"e2e":1,"suite":1,"salt":b64u(32 random bytes),"key":b64u(seal(k, label, private key))}` with `label = eds-e2e/v1/vault|<memberId>` and `k = HKDF(account key, salt, label)` |
+
+**The room key**
+
+| Value | Form |
+|---|---|
+| Room key | 32 random bytes, with a version from 1 |
+| `Trustee.secret`, to a public key | `{"e2e":1,"suite":1,"by":"key","version":v,"epk":b64u(ephemeral public point),"key":b64u(seal(k, label, room key))}` with `label = eds-e2e/v1/secret|<circleId>|<memberId>|<v>`, `shared` the X coordinate of ECDH between the ephemeral private key and the Member's public point, and `k = HKDF(shared, epk | member's point, label)` |
+| `Trustee.secret`, of an invitation | `{"e2e":1,"suite":1,"by":"invite","version":v,"key":b64u(seal(k, label, room key))}` with `label = eds-e2e/v1/invite|<circleId>|<invited name>|<v>` and `k = HKDF(invite secret, no salt, label)`. The name is the one in the link, as it is |
+| `Circle.circleKey` | `{"e2e":1,"suite":1,"version":v,"earlier":{"1":b64u(seal(k, base|1, room key 1)), …}}` with `base = eds-e2e/v1/earlier|<circleId>|<v>` and `k = HKDF(room key v, no salt, base)`. A new chamber has `"earlier":{}` |
+| Invitation link | `<Rune's address>#invite=` and `b64u` of `{"n":name,"t":token,"k":b64u(invite secret)}`; `k` only for a chamber |
+
+**Content**: a file, a thumbnail, an entry of a feature.
+
+```
+header = "EDSE" | 0x01 (format) | 0x01 (suite) | room key version (4, big-endian)
+       | 0x01 | chunk size (4, big-endian) | salt (32) | nonce prefix (7)        = 54 bytes
+key    = HKDF(room key of that version, salt, eds-e2e/v1/content|<circleId>|<version>)
+aad    = header | "|" circleId "|" context
+chunk  = AES-256-GCM(key, nonce = prefix | chunk index (4, big-endian) | last (1 or 0), aad)
+```
+
+The chunks follow the header, each of the chunk size but the last; an empty content is one empty chunk,
+and a content which fills its chunks exactly ends with a full one marked as the last (the layout of
+`PLAN.md`, Crypto §4). Writers use 64 KiB; readers take 16 bytes to 16 MiB. The `context` says what the
+content is, which the reader knows from where it reads: empty for a file, `thumbnail` for a thumbnail,
+`<feature>|<kind>` for an entry, `name` for the name of a file or folder, `calls|signal` for the signal of
+a call and `location|passing|<memberId>` for a position passed on and not kept (`FEATURES.md`), so a thumbnail is not taken for
+its file, nor an expense for a payment, nor a name for a file's content. An entry of a feature in a
+chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
+
+**What a reader refuses**: content of a chamber without `EDSE` at its start is shown as not protected;
+an unknown format or suite, a room key version it has no key for, and anything which does not
+authenticate, is refused with a message.
+
+### Names
+
+The name of a file or folder in a chamber is encrypted like a small content, under the context `name`,
+and stored in the place of the name (the API's `dataName`). The stone, a database dump and a curious
+operator see only Base64url ciphertext, never "tax return.pdf". A client encrypts the name when it
+creates, uploads, renames, copies or moves into the chamber, and decrypts it to show it; a name
+written by a client that does not know chambers is shown as it is, as its unreadable content would be.
+The root folder keeps its `/`. A client stores the plain form of a name: trimmed with the stone's set of spaces, in normal form C, each run of space separators one space. Rune refuses an empty name and a name with a dot first (also behind spaces) before it encrypts it, as the stone can't see it (RUNE-DOT-1); Tolk writes no name of a chamber. Rune also refuses, before it encrypts a name for a chamber, a name which the stone's rule would refuse in a room (below).
+
+The stored name is longer than the name a person types: the ciphertext of a plain name of n UTF-8 bytes is n + 70 bytes, which is 4/3 of that in Base64url characters, rounded up. The stone's name column and its request hold at most `MAX_DATA_NAME_LENGTH` (512) characters, so a plain name may be about 314 UTF-8 bytes (314 bytes seal to 512 characters, 315 bytes to 514; `scripts/test-e2e.ts` pins it): about 314 letters in plain Latin script, fewer in scripts with larger letters. Rune refuses a longer name before it sends anything, with a text which says so (`checkStoredName`). The stone still applies its name
+rule to what it stores (`SECURITY.md`, "Names, invitations and Circle Administrators"), which Base64url passes: letters, digits, `-` and `_`, no mark, no invisible character. The stone never sees a decrypted
+name, so the client applies the same rule to it: no control, format (bidi,
+zero-width), unassigned or private-use character, unpaired surrogate, line or paragraph separator,
+default-ignorable code point or blank symbol, no mark on nothing and no more than four marks on one character, no more than four zero-width joiners between letters (Persian and the Indic scripts write them), emoji parts only as the stone takes them (a flag of two to seven plain tags, and seven tags in all); normal form C, trimmed. Rune's `name-rules.ts` is the function-by-function port of `NameRule.flaw` for a label, with the names of the Java functions. Rune refuses a chamber name with a flaw before it encrypts it (`checkChamberName`, in a chamber only: a room is the stone's to refuse, in its own words), and shows U+FFFD for each character with a flaw in a name which another client wrote, so `invoice<RLO>fdp.exe` shows that it hides its real end, and at most 512 characters. A name already in a chamber is never checked again when it is read, copied or moved, except that moving a legacy name between chambers re-seals the shown name and may meet the length rule. `name-rules.ts` and `NameRule.java` are tested with one file of vectors, `name-vectors.txt` (in Rune's sources, `src/e2e`; the stone's `NameRuleVectorsTest` reads it too), so the two cannot drift apart without a red test. The Unicode tables differ by engine (Rune uses the browser's, the stone the JDK's), so a character assigned in a newer Unicode than one of them knows may be accepted by one and refused by the other: the stone then answers `NO_CHARACTER` in a room, and the stone is the authority.
+
+**Name Key.** The stone keeps a name unique within its folder (ignoring case), but each encryption
+differs, so it cannot compare two encrypted names. A client of a chamber therefore sends a Name Key next to
+the encrypted name: a keyed hash of the name, `nameKey` in the API, Base64url without padding, 1 to 128
+characters (`MAX_NAME_KEY_LENGTH`, pattern `^[A-Za-z0-9_-]{1,128}$`). The stone stores it in
+`eds_metadata.name_key`, returns it in `Metadata.nameKey` and refuses a second Data Object (also a
+folder) with the same Name Key in the same folder (`IDENTIFICATION_WARNING`, "Another record with the
+same name already exists."), with a unique constraint on `(parent_id, name_key)` behind the check so two
+uploads at the same moment cannot both succeed. It compares exactly and never learns the name from it.
+
+- `ADD` stores the Name Key given, or none.
+- `UPDATE` with a new `dataName` replaces the Name Key with the one given, or drops it if none is given,
+  so a key never outlives the name it was made from. A Name Key alone is set on the present name, for
+  objects stored before or for a move to another folder when the key depends on the folder. Without
+  either, the Name Key stays.
+- `COPY` and `MOVE` to another Circle store only the Name Key the request gives for the target Circle; the
+  old one was made with the old Circle's key.
+- Without a Name Key nothing changes: a room, or a client that does not know chambers, is checked by the
+  name as before.
+
+What the clients must agree on: the key, the input and the normalisation, with a test vector in
+`vectors.json`. The stone compares names case-insensitively, so the input should be the name normalised
+(NFC) and lowercased. The key must stay the same across room key versions, or the Name Keys of older
+objects no longer match after a rotation (or the clients re-key them with an `UPDATE`). A Name Key shows
+the stone which objects share a name; with the folder's ID in the input, only within one folder, where the
+stone refuses the second one anyway, at the cost of a new Name Key on a move between folders.
+
+## What the stone still sees
+
+- The media types, sizes and times of files, and the names of rooms. The names of files and folders in a
+  chamber are hidden (see "Names"); in a room they are as given. The names of entries of features, which
+  the clients choose. Which objects in a chamber share a name, by their Name Keys.
+- Who is in a room, who wrote when, reactions, receipts and typing. Of a position passed on and not
+  kept: that a Member reports, to which room and when, and the length of the sealed signal.
+- Who is connected, and to which rooms; and of a call who calls whom and when, never what is said
+  (`FEATURES.md`, "What protects a call").
+- That a room is a chamber.
+
+And limits of what is protected:
+
+- **Rune is served by the stone.** A stone that turns against its users can serve a changed Rune. In a
+  browser, E2E protects against a copy of the database and a curious operator, not against an operator who
+  changes the app. A client which does not take its code from the stone would not have this limit; Tolk is not one for chambers, as it does not work with them. Rune's "About" says so.
+- **A chamber is built against a stone which reads, not against one which lies.** Both clients remember
+  the first public key they saw for a Member, so a stone which gives its own key before any administrator
+  has seen the real one gets the room key. They do not remember which version of a room key they have
+  seen, so a stone can hand a Member a secret from before a Member was removed (the compare-and-set of
+  the key version keeps two Administrators apart, not a lying stone). The author and time of an entry are
+  the stone's own, so it can show one Member's entry as another's. `SECURITY.md`, "What a chamber protects
+  against", lists these with the other attackers.
+- **A passing position is bound to the room and to the sender's ID in its context.** The stone stamps the
+  sender of a signal from the session, and a reader drops a signal whose sealed context names another
+  Member than the stamp, so a Member cannot pass a position on as another's. A stone which lies about the
+  stamp can relabel a sealed position (the room key is shared by the whole room, so the seal cannot tell
+  who sealed) and can pass an old sealed signal again; a reader takes only a position newer than the one
+  it has.
+- **A room which became a chamber** stays a room in a device's cache until the device forgets it, so a
+  position, an entry or a call signal it writes until then is plain.
+- **Content is not bound to its Data Object.** The stone could present one file of a room in the place of
+  another of the same room. It can neither read nor change either.
+
+## Rune
+
+In `RUNE.md`, "Rooms and chambers".
+
+## Tolk
+
+Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-end encryption in Tolk is open (T9).
+
+## Open decisions
+
+- **Room names:** whether to hide them (`FINDINGS.md`, INPUT-4; `SECURITY.md`, "What the stone still sees"). File and folder names are hidden.
+- **A passphrase for the vault** instead of the recovery key, for people who would rather remember than
+  keep something: weaker against a copy of the database, so not offered in version 1.
+- **Signed lists of Members,** so a client need not trust the stone's directory at all: later, if
+  fingerprints prove too little. With them the clients could also remember, per chamber, the highest
+  version of the room key they saw.
+- **The author inside the encrypted body of an entry,** so a stone cannot show it as another's: not in 2.0.
+- **Whether the stone should refuse** its own copy between Circles when one has a shared value: decided
+  no, as EDS does not interpret.
+- A post-quantum suite is added in the clients when browsers offer ML-KEM dependably; improvements such as
+  playing a video while it is fetched, and certificate pinning, are open.

@@ -1,0 +1,12 @@
+{
+  "about": "Examples of one share of an expense (FEATURES.md, 'Plans'): greater than nothing and at most 1,000,000 (whole numbers here). Rune's form check (shapes.ts) shows an expense with another share as damaged; Tolk (--split who:share) refuses to write one. Both test against this file.",
+  "shares": [
+    { "share": 1, "ok": true },
+    { "share": 2, "ok": true },
+    { "share": 1000000, "ok": true },
+    { "share": 1000001, "ok": false },
+    { "share": 2000000, "ok": false },
+    { "share": 0, "ok": false },
+    { "share": -1, "ok": false }
+  ]
+}

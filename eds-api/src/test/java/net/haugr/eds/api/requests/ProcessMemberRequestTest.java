@@ -154,9 +154,29 @@ final class ProcessMemberRequestTest {
         request.setAction(Action.LOGIN);
 
         final Map<String, String> errors = request.validate();
-        assertEquals(2, errors.size());
+        assertEquals(1, errors.size());
         assertEquals("The Session (Credential) is missing.", errors.get(Constants.FIELD_CREDENTIAL));
-        assertEquals("The Credentials are required to create new Session.", errors.get(Constants.FIELD_NEW_CREDENTIAL));
+    }
+
+    @Test
+    void testInvitationIsOnlyForTheUpdateRequest() {
+        for (final Action action : new Action[] { Action.LOGIN, Action.LOGOUT, Action.INVALIDATE, Action.DELETE, Action.CREATE, Action.INVITE, Action.ALTER }) {
+            final ProcessMemberRequest request = new ProcessMemberRequest();
+            request.setAccountName("alice");
+            request.setCredential(TestUtilities.convert(UUID.randomUUID().toString()));
+            request.setCredentialType(CredentialType.INVITATION);
+            request.setAction(action);
+
+            final Map<String, String> errors = request.validate();
+            assertEquals("The invitation is only for the update request which accepts it.", errors.get(Constants.FIELD_CREDENTIALTYPE), action.name());
+        }
+
+        final ProcessMemberRequest update = new ProcessMemberRequest();
+        update.setAccountName("alice");
+        update.setCredential(TestUtilities.convert(UUID.randomUUID().toString()));
+        update.setCredentialType(CredentialType.INVITATION);
+        update.setAction(Action.UPDATE);
+        assertTrue(update.validate().isEmpty());
     }
 
     @Test
@@ -220,6 +240,49 @@ final class ProcessMemberRequestTest {
     }
 
     @Test
+    void testDisplayNameIsCheckedTrimmedOnUpdateAndCreate() {
+        for (final Action action : new Action[] { Action.UPDATE, Action.CREATE }) {
+            final ProcessMemberRequest request = displayNameRequest(action);
+
+            request.setDisplayName("  Alice \uD83D\uDC26 Hansen  ");
+            assertTrue(request.validate().isEmpty());
+            // 100 characters after trimming is fine, 101 is not.
+            request.setDisplayName("  " + "x".repeat(Constants.MAX_DISPLAY_NAME_LENGTH) + "  ");
+            assertTrue(request.validate().isEmpty());
+            request.setDisplayName("x".repeat(Constants.MAX_DISPLAY_NAME_LENGTH + 1));
+            assertTrue(request.validate().containsKey(Constants.FIELD_DISPLAY_NAME));
+            // Not given: nothing to check.
+            request.setDisplayName(null);
+            assertTrue(request.validate().isEmpty());
+        }
+    }
+
+    @Test
+    void testDisplayNameRefusesEmptyBlankControlAndFormatCharacters() {
+        final ProcessMemberRequest request = displayNameRequest(Action.UPDATE);
+
+        for (final String value : new String[] { "", "   ", "\t", "\u00A0", "a\u0000b", "a\u0007b", "a\nb", "a\u202Eb", "a\u200D", "\u200Db", "a\u200Bb", "a\uFEFFb" }) {
+            request.setDisplayName(value);
+            assertTrue(request.validate().containsKey(Constants.FIELD_DISPLAY_NAME), "Accepted: " + value.codePoints().boxed().toList());
+        }
+    }
+
+    @Test
+    void testTrimmedDisplayNameIsWhatIsChecked() {
+        assertEquals("Alice", ProcessMemberRequest.trimmedDisplayName(" \t Alice \n"));
+    }
+
+    private static ProcessMemberRequest displayNameRequest(final Action action) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(action);
+        request.setNewAccountName("Display Named");
+        request.setNewCredential(TestUtilities.convert("New Credential"));
+        return request;
+    }
+
+    @Test
     void testActionUpdateFail() {
         final ProcessMemberRequest request = new ProcessMemberRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
@@ -229,7 +292,7 @@ final class ProcessMemberRequestTest {
 
         final Map<String, String> errors = request.validate();
         assertEquals(1, errors.size());
-        assertEquals("The newAccountName may not exceed 256 characters.", errors.get(Constants.FIELD_NEW_ACCOUNT_NAME));
+        assertEquals("The newAccountName may not exceed 75 characters.", errors.get(Constants.FIELD_NEW_ACCOUNT_NAME));
     }
 
     @Test
@@ -265,5 +328,21 @@ final class ProcessMemberRequestTest {
         final Map<String, String> errors = request.validate();
         assertEquals(1, errors.size());
         assertEquals("The given memberId is invalid.", errors.get(Constants.FIELD_MEMBER_ID));
+    }
+
+    @Test
+    void testNewCredentialIsBounded() {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(Action.CREATE);
+        request.setNewAccountName("bob");
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH]);
+        assertTrue(request.validate().isEmpty());
+
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        final Map<String, String> errors = request.validate();
+        assertEquals(1, errors.size());
+        assertEquals("The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.", errors.get(Constants.FIELD_NEW_CREDENTIAL));
     }
 }

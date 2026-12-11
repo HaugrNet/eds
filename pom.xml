@@ -40,8 +40,7 @@
         <module>eds-api</module>
         <module>eds-core</module>
         <module>eds-quarkus</module>
-        <module>eds-client</module>
-        <module>eds-fitnesse</module>
+        <module>eds-testing</module>
     </modules>
 
     <scm>
@@ -72,29 +71,48 @@
         <!-- SonarQube Settings -->
         <sonar.projectName>Encrypted Data Share</sonar.projectName>
         <sonar.java.coveragePlugin>jacoco</sonar.java.coveragePlugin>
+        <!-- The coverage of all modules together, as the tests of
+             eds-quarkus also cover eds-core and eds-api (eds-quarkus/pom.xml).
+             The path is built from two properties, so no line is too long. -->
+        <eds.jacoco.dir>${maven.multiModuleProjectDirectory}/eds-quarkus/target/jacoco-aggregate</eds.jacoco.dir>
+        <sonar.coverage.jacoco.xmlReportPaths>${eds.jacoco.dir}/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
         <!-- Sonar is by default analyzing everything. But Generated Code is
              beyond our control, so error reports from this are just annoying!
              Legend: *  - zero or more characters
                      ** - zero or more directories -->
         <sonar.exclusions>**/client/**,**/fitnesse/**</sonar.exclusions>
+        <!-- A false positive: eds.it.db.password is the password of the
+             throwaway PostgreSQL container of the tests (accessories/test/
+             postgres.sh, 127.0.0.1 only, removed after each run), not a
+             secret. Only this rule, in the pom files (the pattern is the same for the project
+             and for the modules, which silences the deprecation warning of Sonar about
+             module-relative paths; only the root pom holds the password). -->
+        <sonar.issue.ignore.multicriteria>e1</sonar.issue.ignore.multicriteria>
+        <sonar.issue.ignore.multicriteria.e1.ruleKey>xml:S2068</sonar.issue.ignore.multicriteria.e1.ruleKey>
+        <sonar.issue.ignore.multicriteria.e1.resourceKey>**/pom.xml</sonar.issue.ignore.multicriteria.e1.resourceKey>
 
         <!-- Dependency versions -->
         <version.jakartaee-api>11.0.0</version.jakartaee-api>
         <version.microprofile-openapi-api>4.1.1</version.microprofile-openapi-api>
         <version.microprofile-health-api>4.0.1</version.microprofile-health-api>
         <version.slf4j>2.0.17</version.slf4j>
-        <version.gson>2.13.2</version.gson>
         <version.jersey>4.0.2</version.jersey>
         <version.junit>5.13.1</version.junit>
         <version.assertj>3.27.7</version.assertj>
         <version.logback>1.5.30</version.logback>
         <version.h2>2.4.240</version.h2>
+        <!-- Test scope only, must match the version in the Quarkus Platform BOM -->
+        <version.postgresql>42.7.13</version.postgresql>
         <version.hibernate-core>6.6.40.Final</version.hibernate-core>
         <version.yasson>3.0.4</version.yasson>
 
         <!-- Quarkus versions, the Hibernate version must match the version
              used by the Quarkus Platform BOM, see the Quarkus modules. -->
         <version.quarkus>3.40.1.1</version.quarkus>
+        <!-- PWA build (RUNE.md): Quinoa builds src/main/webui of eds-quarkus with a pinned Node -->
+        <version.quinoa>2.9.3</version.quinoa>
+        <!-- Client generation from the contract: Java in eds-testing, TypeScript in eds-quarkus -->
+        <version.openapi-generator>7.26.0</version.openapi-generator>
         <version.hibernate-core.quarkus>7.4.9.Final</version.hibernate-core.quarkus>
         <!-- JUnit version used by the Quarkus BOM, the Quarkus test framework
              does not work with the version.junit set above -->
@@ -103,8 +121,20 @@
         <!-- Plugin versions -->
         <version.maven-clean-plugin>3.2.0</version.maven-clean-plugin>
         <version.maven-compiler-plugin>3.14.1</version.maven-compiler-plugin>
+        <version.maven-dependency-plugin>3.8.1</version.maven-dependency-plugin>
         <version.maven-resources-plugin>3.3.1</version.maven-resources-plugin>
         <version.maven-surefire-plugin>3.5.3</version.maven-surefire-plugin>
+        <version.exec-maven-plugin>3.5.1</version.exec-maven-plugin>
+        <!-- The PostgreSQL container of the profiles it and load, started by
+             accessories/test/postgres.sh (RUNNING.md, Long-running tests) -->
+        <eds.it.pg.port>55432</eds.it.pg.port>
+        <eds.it.pg.url>jdbc:postgresql://127.0.0.1:${eds.it.pg.port}/eds_it</eds.it.pg.url>
+        <!-- What the stone under test uses: the container, unless a PostgreSQL
+             of your own is given (with EDS_IT_PG_SKIP=true in the environment,
+             so no container is started) -->
+        <eds.it.db.url>${eds.it.pg.url}</eds.it.db.url>
+        <eds.it.db.username>eds_it</eds.it.db.username>
+        <eds.it.db.password>eds_it</eds.it.db.password>
         <version.maven-jar-plugin>3.4.2</version.maven-jar-plugin>
         <version.maven-war-plugin>3.4.0</version.maven-war-plugin>
         <version.maven-shade-plugin>3.6.0</version.maven-shade-plugin>
@@ -120,6 +150,14 @@
         <version.sonar-maven-plugin>5.1.0.4751</version.sonar-maven-plugin>
         <version.cyclonedx-maven-plugin>2.9.1</version.cyclonedx-maven-plugin>
         <version.smallrye-open-api-maven-plugin>4.2.0</version.smallrye-open-api-maven-plugin>
+        <!-- The scanner of the plugin above, for the test which runs the
+             OpenAPI filter as the build does (eds-core, OpenApiFilterTest);
+             only eds-core declares these, so Quarkus keeps its own versions -->
+        <version.smallrye-open-api>${version.smallrye-open-api-maven-plugin}</version.smallrye-open-api>
+        <version.smallrye-config>3.13.4</version.smallrye-config>
+        <!-- Both need these; Hibernate brings older ones, which they only extend -->
+        <version.jboss-logging>3.6.1.Final</version.jboss-logging>
+        <version.jandex>3.5.0</version.jandex>
     </properties>
 
     <dependencyManagement>
@@ -149,12 +187,6 @@
                 <scope>provided</scope>
             </dependency>
             <dependency>
-                <groupId>org.slf4j</groupId>
-                <artifactId>slf4j-nop</artifactId>
-                <version>${version.slf4j}</version>
-                <scope>test</scope>
-            </dependency>
-            <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>eds-api</artifactId>
                 <version>${project.version}</version>
@@ -171,21 +203,10 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>eds-client</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
                 <artifactId>eds-quarkus</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
-            <!-- The following is required to build and run the REST Client -->
-            <dependency>
-                <groupId>com.google.code.gson</groupId>
-                <artifactId>gson</artifactId>
-                <version>${version.gson}</version>
-            </dependency>
             <dependency>
                 <groupId>org.glassfish.jersey.test-framework.providers</groupId>
                 <artifactId>jersey-test-framework-provider-grizzly2</artifactId>
@@ -235,6 +256,12 @@
                 <groupId>com.h2database</groupId>
                 <artifactId>h2</artifactId>
                 <version>${version.h2}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${version.postgresql}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
@@ -469,6 +496,16 @@
     </build>
 
     <profiles>
+        <!-- Builds Tolk, the command line (eds-cli), too: a Go module, so Go
+             must be installed. `mvn -Pcli install` tests it and writes its
+             binaries for five systems to eds-cli/target/dist/. -->
+        <profile>
+            <id>cli</id>
+            <modules>
+                <module>eds-cli</module>
+            </modules>
+        </profile>
+
         <!-- Generates CycloneDX Software Bill of Materials (SBOM) files, see
              README.md for details. Each module gets its own SBOM in
              <module>/target/<module>-<version>-cyclonedx.(json|xml), and the
@@ -493,6 +530,12 @@
                                 </goals>
                                 <configuration>
                                     <outputName>${project.artifactId}-${project.version}-cyclonedx</outputName>
+                                    <!-- The SBOM lists what is shipped: the
+                                         test module (eds-testing) is not, so its
+                                         libraries are left out. -->
+                                    <excludeArtifactId>
+                                        <artifactId>eds-testing</artifactId>
+                                    </excludeArtifactId>
                                 </configuration>
                             </execution>
                         </executions>

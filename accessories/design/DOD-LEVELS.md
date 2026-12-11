@@ -1,0 +1,326 @@
+# Definition of done by levels
+
+Status: **in force since 2026-12-03** (adopted by the owner; the acceptance criteria of
+L2, approved by both reviews, were added by the owner on 2026-12-10). This is the process
+for every ticket, of the backend, Rune or Tolk, whoever works on it. It sits on top
+of the Definition of done in `PLAN.md` (rules 1 to 12, which all stay) and of the
+branch scheme and review rounds in `ITERATIONS.md`: it puts them into levels and
+adds what was missing, a review of the requirement and of the solution BEFORE
+anything is built. Where this file and an older text disagree, this file rules.
+
+## Why this exists
+
+Three weeks of work on the backend showed the same pattern: a solution was built,
+then reviewed, and the review found that it was too big, solved the wrong problem,
+or opened new problems (rounds of 61, 39 and 58 findings, most of them caused by the
+fixes of the round before). A review after the code is the most expensive place to
+learn that a solution does not work. And long unattended runs (24 hours and more)
+multiply that cost, because nobody stops a wrong direction.
+
+The principle: **a solution which will not work is rejected at the earliest level at
+which that can be seen, by someone who did not make it.** Every level has an entry
+gate (ready) and an exit gate (done); a level does not start before the gate of the
+level before it is passed, and every gate is checked by a second pair of eyes.
+
+## The levels
+
+```
+L0 Ticket        why (owner)               -> gate G0  ready for analysis
+L1 Requirements  why and how it must behave -> gate G1  requirement confirmed
+L2 Solution      what can be done           -> gate G2  solution accepted BEFORE code
+L3 Implementation the smallest change       -> gate G3  built as designed
+L4 Verification  proof + independent review -> gate G4  done
+L5 Close         merge, plans, report       -> (end)
+```
+
+Roles: **owner** (decides why, priority, policy, schema and model changes, what is
+accepted as a limit), **coordinator** (Claude: runs the process, writes the notes,
+decides nothing that belongs to the owner), **implementer** (writes the change),
+**reviewer** (a fresh context which did not take part in the level it reviews; reads,
+runs proofs of concept, never fixes). The implementer and the reviewer of a level are
+never the same agent.
+
+### L0: the ticket (the why)
+
+Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
+can name. It has:
+
+- **Why**: one paragraph, in terms of the users (small groups, usually fewer than 50
+  trusted people; the promise is that whoever runs the server sees only ciphertext).
+- **Scope**: which part (the stone, Rune, Tolk, tooling); everything else is out.
+- **Relevance**: the likelihood lens. Does it break the promise, lose data in normal
+  use, or fail a group with no ops person? If it needs a hostile Member or a
+  sustained attacker, it is not a blocker: it becomes an accepted limit, written down.
+- **Budget**: the most working time the owner is willing to spend, and how many load
+  tests (see "Defaults in force"). There is no limit of lines. Without a budget the
+  ticket is not ready.
+- **Acceptance in the owner's words**: how the owner would see that it is solved.
+
+**G0 (ready for analysis)**: why, scope, relevance and budget are written, and the
+ticket is small enough for one change. If it is two things, it is two tickets.
+Reviewer: the coordinator checks the ticket against the lens; the owner confirms
+anything that is accepted as a limit.
+
+### L1: requirements (why and how it must behave)
+
+The coordinator clarifies, in at most one page:
+
+- the **behaviour that must hold** (invariants: the server admin sees only ciphertext;
+  no data is lost; a request is either done or refused as a whole; nothing is stored
+  unsealed that must be sealed), and the **failures that are tolerated**
+  (answered busy, retried, a log line);
+- who and what is affected: callers, the other stone on the same database, Rune,
+  Tolk, scripts, the contract, the documents, the data model;
+- **open questions for the owner**, asked now, before any design. A question that
+  comes up during implementation is a failure of this level.
+
+**G1 (requirement confirmed)**: the requirement note exists and the owner has
+answered the open questions or said which default stands. Reviewer: the owner.
+If the answer is "accept as a limit", the ticket ends here with the limit written
+into `FINDINGS.md` and the documents.
+
+### L2: the solution (what can be done)
+
+Written by the coordinator, at most two pages:
+
+- **Options**, at least two, always including "accept and document" and "the
+  simplest change". For each: what it changes, what it costs, **what new surface it
+  opens** (locks and their order, state, errors and their texts, settings, answers
+  in the contract, the other stone, clients, generated files, schema and model),
+  and how it is undone.
+- The **chosen option** and why the others were rejected.
+- The **proof plan**: how we will know it works, written before the code: the
+  failing case on the unchanged code (a test or a proof of concept that fails now
+  and must pass after), the cases that must stay green, and what cannot be tested.
+- The **acceptance criteria**: a numbered list of what must be true when the ticket
+  is done, taken from the owner's acceptance (L0) and the requirement (L1). Each
+  criterion is one statement which can be checked, at best one which can be written
+  as a test: it names the behaviour, the case and the expected outcome (and the test
+  class, where one is foreseen), so that a reader can say "met" or "not met" without
+  asking. A criterion which cannot be a test (a sentence of a document, a behaviour
+  which needs PostgreSQL, two stones or a browser) says how it is checked instead.
+  The criteria include what must stay as it is. They are the measure of the ticket
+  for both reviews: the design reviewer (R2) approves them before any code, the
+  implementation reviewer (R4) approves that each is met.
+- The **size**: the files expected to change and roughly how many lines. It is
+  information for the reviewer and the owner (a design which has grown past what
+  was expected is a signal), not a limit.
+
+**Review R2, before any code**: a reviewer who did not write the design tries to
+reject it. It reads the code, searches for everyone else the change takes effect
+for (callers, other stone, clients, documents, tests, generated files), runs the
+failing case against the unchanged code to confirm the problem is real, and
+checks that the proof would actually fail without the fix. It judges the
+acceptance criteria one by one: whether each can be checked as written, whether
+those which can be tests would fail on the unchanged code (or guard something
+which must stay), and whether together they cover the requirement, so that a
+change which meets them all is done. It approves the list or names what is
+missing or cannot be checked. It answers with findings and evidence only;
+"nothing found" is a complete answer.
+
+**G2 (solution accepted)**: R2 has no open finding and has approved the acceptance
+criteria, and none of these is true:
+
+- the solution is a new mechanism for something which is a limit or a Low;
+- it is a heuristic (name rules, pattern estimators, source-keyed fairness) which
+  has been bypassed before;
+- it changes the schema, a seal format or the contract after the model freeze
+  without the owner's decision;
+- its working time is expected to be longer than the budget (then the owner is asked first);
+- the proof would also pass without the change.
+
+Implementation does not start before G2.
+
+### L3: implementation
+
+Written by the implementer, in a branch of its own, from the accepted design.
+
+- Tests first: the failing case fails before and passes after. Every acceptance
+  criterion which can be a test is one, and the test says which criterion it
+  checks. The criteria are not changed during the implementation: one which turns
+  out wrong or missing goes back to L2 and through R2.
+- The smallest change; no other topic; no clean-up on the way.
+- Documents and generated files (contract, test data, golden schema) are changed in
+  the same commit, regenerated and never merged as text.
+- The implementer compares its diff with the design note and reports every
+  deviation.
+
+**Stop rules** (they replace "keep going until it works"):
+
+- The change grows past the size of the design by half, or needs a second mechanism:
+  stop, go back to L2.
+- A round of fixes of the change itself fails (a flaky test, a new finding of the
+  same kind): the second time, stop and go back to L2. A third round of corrections
+  is never made.
+- The time budget is used up: stop and report the state; the owner decides.
+
+**G3 (built as designed)**: no deviation, or each deviation went back through R2.
+
+### L4: verification and the review after
+
+1. **Verification of the tree**, as in `ITERATIONS.md` section 3 and rules 1 to 4
+   and 11 of the Definition of done: build, all tests (the unit tests, the FitNesse suites,
+   and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
+   `./eds.sh build --test` runs), coverage, Sonar gate, SBOM.
+   A flaky test is a defect to be understood, not rerun.
+2. **Review R4, after**: a reviewer who wrote neither the design nor the code
+   attacks the implemented change **and the code it affects**, not the diff alone.
+   The affected code is everything which calls the changed code, is called by it,
+   shares its state, locks, formats, settings, contract or documents, or relies on
+   the same rule somewhere else (the other stone, the clients, scripts, tests,
+   generated files). The reviewer works through it: the proof against the change
+   and against the base, other ways into the same logic, locks and their order on
+   the real database, and what each affected place did before and does now.
+   A fault found in code which the change did not touch is **not** assumed to be
+   independent: if the change altered what that code receives, relies on, waits for
+   or is allowed to do, it is a **regression** of the change (a **miss**). Misses
+   are fixed in the same ticket, at once, whether the code was touched or not. Only
+   a finding the reviewer shows to be independent of the change (it behaves the same
+   on the base and nothing the change altered reaches it) becomes a ticket of its
+   own and is not fixed on the way. The burden of showing independence is on the
+   reviewer and the coordinator, not on the change.
+   The reviewer also goes through the **acceptance criteria** which R2 approved,
+   one by one: it reads the test of each and sees it fail on the base and pass on
+   the change (or makes the check the criterion names), and answers "met" or "not
+   met" for each with its evidence. A test which does not check what its
+   criterion says is "not met".
+3. A miss is also a signal about L2: the coordinator writes in one line which
+   question of the solution review would have caught it, and the pattern list gets
+   it (see the second look below).
+
+**G4 (done)**: verification green on the final commit; R4 covered the affected code and has no open miss or regression;
+every acceptance criterion is approved twice, as written by R2 and as met by R4; the
+claims in the commit message and the documents were checked (rule 7).
+
+### L5: close
+
+Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
+(status with the commits, counts computed by script), move decisions into the
+plans, write the report: what was done and where, what was verified with numbers,
+what is open, the questions for the owner with a recommendation. The branch and
+worktree clean-up is the owner's.
+
+## Rules across the levels
+
+- **One ticket at a time.** Work in parallel only on tickets which change disjoint
+  files and no shared format; the coordinator merges one by one.
+- **Unattended runs** run only tickets which have passed G2, are small, and have a
+  budget; at most a few per run; the run ends with a report, never with a new
+  topic. No ticket is started because a review found something: it is written down
+  and waits for the owner.
+- **What runs when** (cost control): per ticket the verification and the narrow
+  review (about 30 minutes plus the review). The verification includes the flow tests of
+  Rune and Tolk (about 3 minutes more, a step of `./eds.sh build --test`): a ticket which
+  changes Rune's modules, Tolk, the API contract or the answers a client reads must have
+  them green, and a ticket which cannot reach them (a change inside the stone only) runs
+  them as well, as they are part of the build with tests. They do not cover the pages of
+  Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
+  the whole code base; per iteration (a set of closed tickets which is merged) a
+  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
+  (hours) and the full review. A 15 minute run is the owner's choice for the
+  development iterations (2026-12-04): short runs do not replace the long ones, they
+  catch what shows early (in the logs of the runs so far, the one stone-level
+  failure of a short run appeared after 4.5 minutes). The load test is an acceptance check of a clean branch, not a debugging
+  tool per ticket.
+- **Build and Sonar after the last edit** (2026-12-07, R5-FEAT-10): the full build with tests and the
+  Sonar gate run on the tree as it will be committed, after the leftovers of the narrow review (R4)
+  are fixed, not before. Two violations of that ticket (a line over 200 characters, a dead store) were
+  seen only by the Sonar run after the implementer had reported a green build. A ticket is not closed
+  by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
+  missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
+  written down as new rows.
+- **Honest reporting** (rule 7): a step that was not run is called not run; what was
+  only reasoned is called reasoned; a count is a number from a log.
+- **Independence**: the reviewer gets the diff or the design and the goal, never the
+  desired answer ("check whether it is safe" yields "it is safe"); the author of a
+  level never reviews it.
+- **Owner decisions** are never taken by an agent; the safest minimal behaviour stays
+  until the owner decides, and the question is written down with a recommendation.
+
+## The second look and the pattern list
+
+The reviewers of R2 and R4 work from a short pattern list of the mistakes this
+project has made, each with a check question. It grows only with new classes of
+mistake (never single cases), proposed by a reviewer and added by the coordinator
+after review. The first entries come from our own rounds, for example:
+
+- A check is made, then the thing is used, without checking again after the lock.
+- A heuristic was bypassed twice; promise less, or replace it.
+- A fix adds locks, state or answer codes nobody checked (and the contract and the
+  documents do not say so).
+- The same rule lives in two places (stone, Rune, Tolk) and they differ.
+- A test would also pass without the change; a proof which was not run against the
+  base.
+- The test stone (H2) behaves differently from the real database (PostgreSQL).
+- A harness or a script assumes the old limits.
+- A generated file was merged as text.
+- A document or an answer text claims more than the code does.
+
+Whether to set up a standing reviewer with a larger list is a decision of its own
+(see "Not decided yet").
+
+## The existing rules by level
+
+| Rule of `PLAN.md` | Level where it is checked |
+|---|---|
+| 1 The build is green | L4 verification |
+| 2 All tests pass (with the flow tests of Rune and Tolk) | L4 verification |
+| 3 Coverage at least 95 % | L4 verification |
+| 4 SonarQube finds nothing new | L4 verification |
+| 5 The review is thorough | R2 before, R4 after, whole-code review per set |
+| 6 A bug gets a test which fails without its fix | L2 proof plan and acceptance criteria, L3 tests first, R4 per criterion |
+| 7 What is claimed was checked | every gate, L5 report |
+| 8 Decisions are written into the plans | L5, with the change |
+| 9 The branches are the user's (exception: iteration merge) | L5 |
+| 10 The design documents say how the system is built | L3 documents in the same commit |
+| 11 The SBOM run is made | L4 verification |
+| 12 Improvements don't create findings | G4 (no open miss), and the earlier gates exist to prevent it |
+
+## A ticket in one screen (template)
+
+```
+Ticket:        <name, one thing>
+Why:           <one paragraph, for the users>
+Scope:         stone | Rune | Tolk | ops      Relevance: blocks | fix if cheap | accept
+Budget:        <hours of working time; load tests (default 3)>
+Acceptance:    <in the owner's words>
+
+L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
+L2 Solution:    <options, chosen, rejected, proof plan, size>                             R2: <reviewer, result>  G2: <date>
+   Criteria:    <1. ... (test) 2. ... (test) 3. ... (how it is checked)>                  R2: <approved, date>
+L3 Change:      <branch, commits, deviations>                                             G3
+L4 Verified:    <numbers>   R4: <reviewer, misses; criteria 1..n met>                     G4
+L5 Closed:      <merge commit, FINDINGS rows, report>
+```
+
+## Defaults in force (the owner may change any of them)
+
+The parameters which the draft left open have these values until the owner sets
+others. Each ticket may carry its own budget; where it does not, these apply.
+
+1. **Budget of a ticket**: at most 4 hours of working time of the agents, unless the
+   ticket says otherwise. There is no limit of changed lines. The time of a load
+   test (and of the waiting for it) does not count; the time of the other
+   verification (the full suite, Sonar) does. A ticket may use at most **3 load
+   tests**; before a fourth is started, the coordinator stops and asks the owner
+   what to do, with the results of the three. Past the time budget, the stop rules
+   of L3 apply: stop, report, ask; over budget is a question to the owner, never a
+   rejection by itself. An unattended run takes at most 3 tickets, all of which
+   have passed G2.
+2. **G1 (requirement confirmed)**: the owner confirms. For a ticket which stays
+   inside a lens the owner has written down (for example "small groups under 50
+   trusted Members; stone first") the coordinator may confirm and log it in the
+   ticket; the owner can overrule at any time, and anything accepted as a limit or
+   touching policy, the schema or a format goes to the owner in any case.
+3. **Whole-code review per set of closed tickets**: stays; one review of the whole
+   code base per set of closed tickets, and a full one with the load test at a
+   release candidate.
+4. **This file sits on top of `PLAN.md` and `ITERATIONS.md`**: all twelve rules stay,
+   and the levels decide when each is checked (table above).
+
+## Not decided yet
+
+- Whether a standing read-only reviewer agent and a pattern list are set up. Until the
+  owner decides, the coordinator briefs a fresh reviewer for R2 and R4 as described
+  above and keeps the list of recurring mistakes in "The second look and the
+  pattern list".

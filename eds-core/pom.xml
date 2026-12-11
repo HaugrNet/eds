@@ -38,10 +38,6 @@
 
         <!-- Test Dependencies, primarily JUnit & Hibernate (for JPA). -->
         <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-nop</artifactId>
-        </dependency>
-        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-engine</artifactId>
         </dependency>
@@ -49,6 +45,10 @@
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
         </dependency>
+        <!-- The logging of the tests: off by logback-test.xml, but tests
+             can capture what a class logs (LogCapture). The jar of logback
+             names no provider of SLF4J for the class path, so the tests'
+             resources do (META-INF/services). -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
@@ -62,13 +62,54 @@
             <artifactId>h2</artifactId>
         </dependency>
         <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <!-- PGConnection.getNotifications() is how the stones of one database
+                 hear each other (PostgresPeers); the runtime brings the driver -->
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
             <groupId>org.hibernate.orm</groupId>
             <artifactId>hibernate-core</artifactId>
-            <scope>test</scope>
+            <!-- Session.doReturningWork() gives the JDBC connection for
+                 streaming the encrypted data, see DataDao -->
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.eclipse</groupId>
             <artifactId>yasson</artifactId>
+        </dependency>
+        <!-- Runs the OpenAPI filter as the smallrye-open-api-maven-plugin
+             does, so its coverage counts (OpenApiFilterTest). -->
+        <dependency>
+            <groupId>io.smallrye</groupId>
+            <artifactId>smallrye-open-api-core</artifactId>
+            <version>${version.smallrye-open-api}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.smallrye</groupId>
+            <artifactId>smallrye-open-api-jaxrs</artifactId>
+            <version>${version.smallrye-open-api}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.smallrye.config</groupId>
+            <artifactId>smallrye-config</artifactId>
+            <version>${version.smallrye-config}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.logging</groupId>
+            <artifactId>jboss-logging</artifactId>
+            <version>${version.jboss-logging}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.smallrye</groupId>
+            <artifactId>jandex</artifactId>
+            <version>${version.jandex}</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 
@@ -94,6 +135,29 @@
                     <threadCount>8</threadCount>
                     <forkCount>8</forkCount>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/ExpirySweepZoneTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <!-- A JVM east of UTC, as the machine of a stone may be: the
+                         database session takes its zone. Its own execution, as the zone is
+                         that of the whole JVM and the other tests are not to run in it. -->
+                    <execution>
+                        <id>zone-east-of-utc</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <argLine>-Duser.timezone=Pacific/Auckland</argLine>
+                            <test>ExpirySweepZoneTest</test>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>io.smallrye</groupId>
@@ -109,38 +173,28 @@
                         <configuration>
                             <infoTitle>EDS - Encrypted Data Share REST API</infoTitle>
                             <infoVersion>${project.version}</infoVersion>
-                            <infoDescription>REST API and core logic for EDS, Encrypted Data Share.</infoDescription>
                             <infoContactName>Kim Jensen</infoContactName>
                             <infoContactUrl>https://haugr.net/</infoContactUrl>
                             <infoLicenseName>Apache License 2.0</infoLicenseName>
                             <infoLicenseUrl>https://www.apache.org/licenses/LICENSE-2.0</infoLicenseUrl>
+                            <!-- OpenAPI 3.0.x for now, for the widest generator
+                                 support; a move to 3.1 is a later step (PLAN.md, OpenAPI). -->
+                            <openApiVersion>3.0.3</openApiVersion>
+                            <!-- The contract's paths stay relative to the API root
+                                 (/api/v1, the @ApplicationPath of EDSApplication);
+                                 clients are given that root as their base URL. -->
+                            <applicationPathDisable>true</applicationPathDisable>
+                            <filter>net.haugr.eds.core.services.openapi.EDSOpenApiFilter</filter>
+                            <!-- Subclasses (all requests extend Authentication, all responses
+                                 EDSResponse) are rendered as allOf with a reference to the parent
+                                 schema, so the common fields are documented once. -->
+                            <systemPropertyVariables>
+                                <mp.openapi.extensions.smallrye.auto-inheritance>
+                                    BOTH
+                                </mp.openapi.extensions.smallrye.auto-inheritance>
+                            </systemPropertyVariables>
                             <schemaFilename>openapi</schemaFilename>
                             <outputDirectory>${project.build.directory}/generated</outputDirectory>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-resources-plugin</artifactId>
-                <version>${version.maven-resources-plugin}</version>
-                <executions>
-                    <execution>
-                        <id>copy-openapi-to-release</id>
-                        <phase>prepare-package</phase>
-                        <goals>
-                            <goal>copy-resources</goal>
-                        </goals>
-                        <configuration>
-                            <outputDirectory>${project.basedir}/../accessories/release</outputDirectory>
-                            <resources>
-                                <resource>
-                                    <directory>${project.build.directory}/generated</directory>
-                                    <includes>
-                                        <include>openapi.json</include>
-                                    </includes>
-                                </resource>
-                            </resources>
                         </configuration>
                     </execution>
                 </executions>
@@ -156,5 +210,66 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Integration tests on PostgreSQL: mvn -Pit verify starts a
+             PostgreSQL in a container (accessories/test/postgres.sh), runs the
+             tests which are written for PostgreSQL as well as H2 against it,
+             and removes the container afterwards. Without this profile those
+             tests are skipped. -->
+        <profile>
+            <id>it</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>${version.exec-maven-plugin}</version>
+                        <configuration>
+                            <executable>${maven.multiModuleProjectDirectory}/accessories/test/postgres.sh</executable>
+                            <environmentVariables>
+                                <EDS_IT_PG_PORT>${eds.it.pg.port}</EDS_IT_PG_PORT>
+                            </environmentVariables>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>postgres-start</id>
+                                <phase>generate-test-resources</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>start</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>postgres-stop</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <arguments>
+                                        <argument>stop</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <eds.test.postgresql.url>${eds.it.pg.url}?user=eds_it&amp;password=eds_it</eds.test.postgresql.url>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

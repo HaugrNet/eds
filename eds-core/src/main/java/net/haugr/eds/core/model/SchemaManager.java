@@ -21,11 +21,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,15 +36,21 @@ import org.slf4j.LoggerFactory;
  * <p>Prepares the EDS database, before the StartupBean verifies it. If the
  * EDS schema does not exist yet, it is created from the shared schema script
  * (META-INF/eds-schema.sql), in a single transaction. An existing schema is
- * left untouched, as EDS 2.0 does not upgrade databases in place.</p>
+ * brought to the schema version of this EDS by the upgrades of
+ * {@link SchemaMigrations}, in order, under the same lock as the creation. A
+ * database of a version older than the first supported one, or newer than
+ * this EDS knows, is refused: {@link Outcome#FAILED}, with the reason in the
+ * log. EDS 2.0 has no upgrade yet, as it is the first release of its
+ * schema.</p>
  *
  * <p>The database, user and password are a prerequisite, as creating them
  * requires administrative rights, which EDS should not have.</p>
  *
  * <p>Several EDS instances may start at the same time against an empty
- * database. For PostgreSQL, the schema creation is therefore serialized with
- * a transaction scoped advisory lock, and the schema is checked again once the
- * lock is held, so only the first instance creates it. As a safety net for
+ * database, or one which is to be upgraded. For PostgreSQL, the schema creation
+ * and the upgrade are therefore serialized with a transaction scoped advisory
+ * lock, and the schema, or its version, is checked again once the lock is held,
+ * so only the first instance creates or upgrades it. As a safety net for
  * all databases, a failed creation is treated as success, if the schema
  * exists afterwards, i.e. it was created by another instance.</p>
  *
@@ -58,9 +66,9 @@ public class SchemaManager {
     private static final String SCHEMA_SCRIPT = "META-INF/eds-schema.sql";
     private static final String VERSION_TABLE = "eds_versions";
     private static final String POSTGRESQL = "PostgreSQL";
-    // Arbitrary, but fixed, key for the PostgreSQL advisory lock, which
-    // serializes the schema creation between EDS instances ("EDSSCHMA").
-    private static final long SCHEMA_LOCK_KEY = 0x4544535343484D41L;
+    // The PostgreSQL advisory lock which serializes the schema creation
+    // between EDS instances; its key is arbitrary, but fixed ("EDSSCHMA").
+    private static final String SCHEMA_LOCK = "SELECT pg_advisory_xact_lock(" + 0x4544535343484D41L + ')';
 
     /**
      * The outcome of preparing the database.
@@ -78,7 +86,10 @@ public class SchemaManager {
     }
 
     private final DataSource dataSource;
-    private volatile String lastConnectionError = null;
+    private final SchemaMigrations migrations;
+    private final AtomicReference<SQLException> lastConnectionFailure = new AtomicReference<>();
+    private volatile String databaseProduct = null;
+    private volatile Boolean persistent = null;
 
     /**
      * Creates a new Schema Manager for the given datasource.
@@ -86,7 +97,19 @@ public class SchemaManager {
      * @param dataSource The datasource of the EDS database
      */
     public SchemaManager(final DataSource dataSource) {
+        this(dataSource, SchemaMigrations.standard());
+    }
+
+    /**
+     * Creates a new Schema Manager with the given upgrades, which tests use
+     * to try the mechanism with a list of their own.
+     *
+     * @param dataSource The datasource of the EDS database
+     * @param migrations The schema versions and upgrades
+     */
+    public SchemaManager(final DataSource dataSource, final SchemaMigrations migrations) {
         this.dataSource = dataSource;
+        this.migrations = migrations;
     }
 
     /**
@@ -97,26 +120,73 @@ public class SchemaManager {
      *
      * @return The outcome
      */
+    // A refused connection is kept for the caller, who decides how to report
+    // and retry it, rather than logged here at every attempt.
     public Outcome prepare() {
         final Connection connection;
         try {
             connection = dataSource.getConnection();
         } catch (SQLException e) {
-            lastConnectionError = e.getMessage();
+            lastConnectionFailure.set(e);
             return Outcome.UNREACHABLE;
         }
 
         try (connection) {
+            final DatabaseMetaData metaData = connection.getMetaData();
+            final String product = metaData.getDatabaseProductName();
+            databaseProduct = product;
+            // H2 is persistent when it is file based, and not when it is
+            // in-memory; everything else is PostgreSQL, which persists.
+            persistent = persistentDatabase(connection);
             if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
                 LOGGER.info("The EDS schema exists.");
             } else {
                 createSchema(connection);
             }
-            return Outcome.READY;
+            if (!upgrade(connection)) {
+                return Outcome.FAILED;
+            }
+            return chamberFlagExists(connection) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
-            LOGGER.error("Cannot prepare the EDS database: {}", e.getMessage(), e);
+            LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
         }
+    }
+
+    /** The ceiling of a test system, unless eds.data.max.total.size sets one. */
+    public static final long TEST_SYSTEM_BYTES = 2L << 30;
+
+    /** The ceiling of a production system, unless eds.data.max.total.size sets one. */
+    public static final long PRODUCTION_SYSTEM_BYTES = 250L << 30;
+
+    /**
+     * The ceiling that applies for all stored content together: the setting
+     * {@code eds.data.max.total.size} if it is positive, otherwise the default
+     * for the kind of system (2 GiB test, 250 GiB production).
+     *
+     * @param settings   EDS Settings
+     * @param connection Connection of the EDS database
+     * @return Ceiling in bytes of encrypted content
+     */
+    public static long ceiling(final Settings settings, final Connection connection) throws SQLException {
+        final long configured = settings.getDataMaxTotalSize();
+        if (configured > 0) {
+            return configured;
+        }
+        return persistentDatabase(connection) ? PRODUCTION_SYSTEM_BYTES : TEST_SYSTEM_BYTES;
+    }
+
+    /**
+     * Whether the database keeps its data over a restart: everything except
+     * in-memory H2.
+     *
+     * @param connection Connection of the EDS database
+     * @return True if the data survives a restart
+     */
+    public static boolean persistentDatabase(final Connection connection) throws SQLException {
+        final DatabaseMetaData metaData = connection.getMetaData();
+        final String url = metaData.getURL();
+        return !(url != null && url.toLowerCase(Locale.ROOT).startsWith("jdbc:h2:mem:"));
     }
 
     /**
@@ -125,9 +195,39 @@ public class SchemaManager {
      * @return Message of the last connection failure, or null
      */
     public String getLastConnectionError() {
-        return lastConnectionError;
+        final SQLException failure = lastConnectionFailure.get();
+        if (failure == null) {
+            return null;
+        }
+        return failure.getMessage();
     }
 
+    /**
+     * Returns the product name of the database, e.g. "H2" or "PostgreSQL".
+     *
+     * @return Database product name, or null if the database has not been
+     *         reached since EDS started
+     */
+    public String getDatabaseProduct() {
+        return databaseProduct;
+    }
+
+    /**
+     * Returns whether the data survives a restart of EDS. In-memory H2 means
+     * a test system, as it loses everything when it stops.
+     *
+     * @return True if persistent, false if not, null if the database has not
+     *         been reached since EDS started
+     */
+    public Boolean isPersistent() {
+        return persistent;
+    }
+
+    // The statements are those of the schema script in the EDS JAR, never
+    // anything from outside. They run one by one, not as a batch: they are
+    // DDL, run once, a failure stops at its statement, and drivers differ in
+    // what they allow in a batch.
+    @SuppressWarnings({"findsecbugs:SQL_INJECTION_JDBC", "java:S6912"})
     private static void createSchema(final Connection connection) throws SQLException, IOException {
         final List<String> statements = SqlScript.split(readSchema());
         final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
@@ -139,7 +239,7 @@ public class SchemaManager {
                 // Blocks while another instance holds the lock, i.e. while it
                 // creates the schema. The lock is released by the commit or
                 // rollback, or if the connection is lost.
-                statement.execute("SELECT pg_advisory_xact_lock(" + SCHEMA_LOCK_KEY + ')');
+                statement.execute(SCHEMA_LOCK);
                 if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
                     connection.commit();
                     LOGGER.info("The EDS schema was created by another EDS instance.");
@@ -168,12 +268,120 @@ public class SchemaManager {
     }
 
     /**
+     * The start-up probe of the chamber flag of the Circle (R9-E2E-6): EDS 2.0 is not released, the schema version stays 4
+     * and a development database made before the flag is created anew, not repaired, so without a version to tell it
+     * the missing column is what is looked for. It goes when 2.0 is out, as migrations do the work then.
+     *
+     * @return False if the database was made before the chamber flag, which the log tells
+     */
+    private static boolean chamberFlagExists(final Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT chamber FROM eds_circles WHERE 1 = 0");
+            return true;
+        } catch (SQLException e) {
+            LOGGER.error("The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md). {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Brings the schema to the version of this EDS. The version is read
+     * first without a lock, which is all that is needed when it is the
+     * current one, as it is at nearly every start.
+     *
+     * @return False if the database can't be used, as its version is older
+     *         than the first supported one, or newer than this EDS knows
+     */
+    private boolean upgrade(final Connection connection) throws SQLException {
+        final int found = schemaVersion(connection);
+        final int current = migrations.currentVersion();
+        boolean usable = true;
+
+        if (found == 0 || found == current) {
+            // No version at all is reported by the StartupBean, which reads it
+            // too; this is not where it is settled.
+            LOGGER.debug("The EDS schema has the version {}.", found);
+        } else if (found > current) {
+            LOGGER.error("The database has the schema version {}, which is newer than the version {} this EDS knows. "
+                    + "Start the newer EDS which made it; a database is never taken back to an older version, "
+                    + "restore the backup made before the upgrade for that.", found, current);
+            usable = false;
+        } else if (found < migrations.firstVersion()) {
+            LOGGER.error("The database has the schema version {}, from a development build before EDS 2.0, and the oldest version "
+                    + "that can be upgraded is {}. There is no upgrade from it: create the database anew.", found, migrations.firstVersion());
+            usable = false;
+        } else {
+            migrate(connection);
+        }
+
+        return usable;
+    }
+
+    /**
+     * Runs the upgrades from the version of the database to the current
+     * one, in one transaction which holds the lock of the schema. The version
+     * is read again once the lock is held, as another instance which got the
+     * lock first has upgraded the database then, and nothing is left to do.
+     * The upgrades and the rows of their versions are committed together, or
+     * not at all, where the database can undo a change of the schema.
+     */
+    private void migrate(final Connection connection) throws SQLException {
+        final boolean autoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            if (POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
+                statement.execute(SCHEMA_LOCK);
+            }
+            final int found = schemaVersion(connection);
+            for (final SchemaMigrations.Migration migration : migrations.from(found)) {
+                LOGGER.info("Upgrading the EDS schema from the version {} to {}: {}", migration.from(), migration.to(), migration.description());
+                migration.step().run(connection);
+                recordVersion(connection, migration);
+            }
+            connection.commit();
+            LOGGER.info("The EDS schema has the version {}.", migrations.currentVersion());
+        } catch (SQLException e) {
+            connection.rollback();
+            throw new SQLException("The upgrade of the EDS schema failed, and is undone as far as the database can: " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            connection.rollback();
+            throw new SQLException("The upgrade of the EDS schema failed: " + e.getMessage(), e);
+        } finally {
+            connection.setAutoCommit(autoCommit);
+        }
+    }
+
+    private static void recordVersion(final Connection connection, final SchemaMigrations.Migration migration) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, ?)")) {
+            statement.setInt(1, migration.to());
+            statement.setString(2, migration.edsVersion());
+            statement.executeUpdate();
+        }
+    }
+
+    /**
+     * The schema version in force: that of the row of the version table with
+     * the highest ID, as the StartupBean reads it.
+     *
+     * @return The version, or 0 if the table has no row
+     */
+    private static int schemaVersion(final Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery("SELECT schema_version FROM " + VERSION_TABLE + " ORDER BY id DESC")) {
+            return result.next() ? result.getInt(1) : 0;
+        }
+    }
+
+    /**
      * Databases differ in how they store unquoted identifiers (PostgreSQL in
-     * lower case, H2 in upper case), so the metadata is asked for both.
+     * lower case, H2 in upper case), so the metadata is asked for both. Only
+     * the Connection's current schema counts, where the tables are created;
+     * EDS tables in another schema of the same database are not this EDS.
      */
     private static boolean tableExists(final DatabaseMetaData metaData, final String table) throws SQLException {
+        final String schema = metaData.getConnection().getSchema();
         for (final String name : List.of(table.toLowerCase(Locale.ROOT), table.toUpperCase(Locale.ROOT))) {
-            try (ResultSet tables = metaData.getTables(null, null, name, new String[] { "TABLE" })) {
+            try (ResultSet tables = metaData.getTables(null, schema, name, new String[] { "TABLE" })) {
                 if (tables.next()) {
                     return true;
                 }

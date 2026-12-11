@@ -154,3 +154,13 @@ marseille
 paris
 france
 bienvenue
+
+# Phrases of the dense scripts, which the estimate rates by their letters
+天地玄黄宇宙洪荒
+中华人民共和国万岁
+我爱北京天安门
+我爱你一生一世
+一生一世
+5201314
+사랑해요
+愛してる

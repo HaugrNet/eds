@@ -35,12 +35,11 @@ jobs:
           java -version
           mvn -v
 
-      - name: Build (skip tests)
-        run: mvn -B -ntp -DskipTests -Psbom install
-
-      # Uncomment to run unit tests instead of skipping
-      # - name: Build and run tests
-      #   run: mvn -B -ntp verify
+      # All unit tests and the FitNesse suites (on H2). The tests on
+      # PostgreSQL (-Pit) and the load test (-Pload) need a container and
+      # time, and are run by hand: see RUNNING.md, Long-running Tests
+      - name: Build and test (unit tests and FitNesse)
+        run: mvn -B -ntp -Psbom install
 
       - name: Archive build artifacts (optional)
         if: ${{ success() }}
@@ -62,6 +61,15 @@ jobs:
           podman build --format docker -f accessories/podman/Containerfile \
               -t eds-quarkus:ci eds-quarkus/target
 
+      # The stone alone: the server without the web app, a JAR of its own
+      # (target/eds-stone.jar) built from the modules installed above, and an
+      # image from the same Containerfile
+      - name: Build the stone alone and its container image
+        run: |
+          mvn -B -ntp -DskipTests -Dstone -pl eds-quarkus package
+          podman build --format docker -f accessories/podman/Containerfile \
+              --build-arg JAR=eds-stone.jar -t eds-stone:ci eds-quarkus/target
+
       - name: Install Syft
         id: syft
         uses: anchore/sbom-action/download-syft@v0
@@ -75,6 +83,22 @@ jobs:
           podman save --format oci-archive -o "${RUNNER_TEMP}/eds-quarkus.tar" eds-quarkus:ci
           ${{ steps.syft.outputs.cmd }} scan "oci-archive:${RUNNER_TEMP}/eds-quarkus.tar" \
               -o cyclonedx-json=target/container-eds-quarkus-cyclonedx.json
+
+      - name: Generate stone container SBOM
+        id: stone-sbom
+        run: |
+          podman save --format oci-archive -o "${RUNNER_TEMP}/eds-stone.tar" eds-stone:ci
+          ${{ steps.syft.outputs.cmd }} scan "oci-archive:${RUNNER_TEMP}/eds-stone.tar" \
+              -o cyclonedx-json=target/container-eds-stone-cyclonedx.json
+
+      # The npm packages of Rune are not in the Maven SBOM. Syft reads them
+      # from the lockfile, only those which are part of the web app, not the
+      # tools which build it (devDependencies)
+      - name: Generate Rune npm SBOM
+        id: rune-sbom
+        run: |
+          ${{ steps.syft.outputs.cmd }} scan file:eds-quarkus/src/main/webui/package-lock.json \
+              -o cyclonedx-json=target/rune-npm-cyclonedx.json
 
       - name: Install Grype
         id: grype
@@ -100,6 +124,22 @@ jobs:
               --fail-on high \
               -o table \
               -o json=grype-report-eds-container.json
+
+      - name: Scan stone container SBOM for vulnerabilities
+        if: ${{ !cancelled() && steps.stone-sbom.outcome == 'success' }}
+        run: |
+          ${{ steps.grype.outputs.cmd }} sbom:target/container-eds-stone-cyclonedx.json \
+              --fail-on high \
+              -o table \
+              -o json=grype-report-eds-stone-container.json
+
+      - name: Scan Rune npm SBOM for vulnerabilities
+        if: ${{ !cancelled() && steps.rune-sbom.outcome == 'success' }}
+        run: |
+          ${{ steps.grype.outputs.cmd }} sbom:target/rune-npm-cyclonedx.json \
+              --fail-on high \
+              -o table \
+              -o json=grype-report-rune-npm.json
 
       - name: Upload vulnerability report
         if: ${{ always() }}

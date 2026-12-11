@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,7 @@ import net.haugr.eds.api.responses.AuthenticateResponse;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -54,11 +56,72 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
         final SettingRequest request = new SettingRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
-        request.setCredential(crypto.stringToBytes("Invalid Credentials"));
+        request.setCredential(Crypto.stringToBytes("Invalid Credentials"));
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.DATABASE_ERROR.getCode(), response.getReturnCode());
         assertEquals("The Database is invalid, EDS neither can nor will work correctly until resolved.", response.getReturnMessage());
+    }
+
+    /**
+     * A stone has no account to begin with, and no name for one: the first
+     * who comes becomes its Stone Administrator, under the name given.
+     * After that an unknown name is unknown, "admin" as any other.
+     */
+    @Test
+    void testFirstAccountBecomesStoneAdministrator() {
+        for (final net.haugr.eds.core.model.entities.MemberEntity member : dao.findAllAscending(net.haugr.eds.core.model.entities.MemberEntity.class, "id")) {
+            dao.delete(member);
+        }
+        deleteCircles(entityManager);
+        assertEquals(0L, dao.countMembers());
+        final ManagementBean bean = prepareManagementBean();
+
+        // Only a login (or the MasterKey request) claims the stone: its answer carries the account recovery code.
+        final AuthenticateResponse notClaimed = bean.authenticated(prepareRequest(Authentication.class, "dude"));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), notClaimed.getReturnCode(), notClaimed.getReturnMessage());
+        assertEquals(0L, dao.countMembers());
+        assertTrue(claimByLogin(bean, "dude").isOk());
+        final AuthenticateResponse first = bean.authenticated(prepareRequest(Authentication.class, "dude"));
+        assertEquals(ReturnCode.SUCCESS.getCode(), first.getReturnCode(), first.getReturnMessage());
+        assertEquals(net.haugr.eds.api.common.MemberRole.ADMIN, dao.findMemberByName("dude").getMemberRole());
+        assertEquals(1L, dao.countMembers());
+
+        // The stone has an account now, so nobody else is made one by coming.
+        for (final String name : new String[] { Constants.ADMIN_ACCOUNT, "sysop" }) {
+            final AuthenticateResponse later = bean.authenticated(prepareRequest(Authentication.class, name));
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), later.getReturnCode());
+            assertEquals("Cannot authenticate the Account from the given Credentials.", later.getReturnMessage());
+        }
+        assertEquals(1L, dao.countMembers());
+
+        // And the first one is known again, by the passphrase it came with.
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.authenticated(prepareRequest(Authentication.class, "dude")).getReturnCode());
+        final Authentication wrong = prepareRequest(Authentication.class, "dude");
+        wrong.setCredential(credentialOf("someone else"));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.authenticated(wrong).getReturnCode());
+    }
+
+    /**
+     * The Stone Administrator may be claimed under the name admin in any case, never under a name which only looks like it
+     * (a Cyrillic a), as no other account may take that name later; and a name whose fold is too long is no name.
+     */
+    @Test
+    void testTheClaimOfAStoneIsRefusedForANameWhichLooksLikeAdmin() {
+        for (final net.haugr.eds.core.model.entities.MemberEntity member : dao.findAllAscending(net.haugr.eds.core.model.entities.MemberEntity.class, "id")) {
+            dao.delete(member);
+        }
+        deleteCircles(entityManager);
+        final ManagementBean bean = prepareManagementBean();
+
+        for (final String name : new String[] { "\u0430dmin", "adm1n", "\uFF41dmin", "\u00DF".repeat(38) }) {
+            final net.haugr.eds.api.responses.ProcessMemberResponse refused = claimByLogin(bean, name);
+            assertFalse(refused.isOk(), name);
+            assertEquals(0L, dao.countMembers(), name);
+        }
+        assertTrue(claimByLogin(bean, "ADMIN").isOk());
+        assertEquals(1L, dao.countMembers());
+        assertEquals(net.haugr.eds.api.common.MemberRole.ADMIN, dao.findMemberByName("admin").getMemberRole());
     }
 
     @Test
@@ -66,6 +129,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final Authentication request = null;
 
+        // Null is passed on purpose, to check how it is refused.
         final AuthenticateResponse response = bean.authenticated(request);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Cannot Process a NULL Object.", response.getReturnMessage());
@@ -89,7 +153,7 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final SettingRequest request = new SettingRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
-        request.setCredential(crypto.stringToBytes("Invalid Credentials"));
+        request.setCredential(Crypto.stringToBytes("Invalid Credentials"));
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -103,14 +167,14 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
         final SettingResponse response = bean.settings(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Cannot complete this request, as it is only allowed for the System Administrator.", response.getReturnMessage());
+        assertEquals("Cannot complete this request, as it is only allowed for an administrator.", response.getReturnMessage());
     }
 
     @Test
     void testAuthorizationWithInvalidCredentials() {
         final ManagementBean bean = prepareManagementBean();
         final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_5);
-        request.setCredential(crypto.stringToBytes("something wrong"));
+        request.setCredential(Crypto.stringToBytes("something wrong"));
 
         final FetchCircleResponse response = bean.fetchCircles(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
@@ -135,6 +199,26 @@ final class ManagementBeanAuthenticatedTest extends DatabaseSetup {
 
         final FetchCircleResponse response = bean.fetchCircles(request);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Could not uniquely identify an account for 'member6'.", response.getReturnMessage());
+        assertEquals("Cannot authenticate the Account from the given Credentials.", response.getReturnMessage());
+    }
+
+    @Test
+    void testAnUnknownNameIsAnsweredAsAWrongPassphraseAfterTheSameWork() {
+        // Neither the answer nor the time may tell whether a name
+        // exists; an unknown name derives a key as a known one does.
+        final ManagementBean bean = prepareManagementBean();
+        final Authentication wrong = prepareRequest(Authentication.class, MEMBER_1);
+        wrong.setCredential(credentialOf("not the passphrase of member1"));
+        Crypto.takePasswordKeyDerivationsOfThisThread();
+        final AuthenticateResponse refused = bean.authenticated(wrong);
+        final long derivedForWrong = Crypto.takePasswordKeyDerivationsOfThisThread();
+
+        final AuthenticateResponse unknown = bean.authenticated(prepareRequest(Authentication.class, "nobody by this name"));
+        final long derivedForUnknown = Crypto.takePasswordKeyDerivationsOfThisThread();
+
+        assertEquals(refused.getReturnCode(), unknown.getReturnCode());
+        assertEquals(refused.getReturnMessage(), unknown.getReturnMessage());
+        assertEquals(1L, derivedForWrong);
+        assertEquals(derivedForWrong, derivedForUnknown);
     }
 }

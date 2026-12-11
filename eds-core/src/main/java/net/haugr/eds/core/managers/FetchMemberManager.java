@@ -17,6 +17,7 @@
 package net.haugr.eds.core.managers;
 
 import java.util.ArrayList;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -50,6 +51,16 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
 
     /**
      * {@inheritDoc}
+     *
+     * <p>Only the Member's own account: the client reads the flag there.</p>
+     */
+    @Override
+    protected boolean allowedBeforeNewPassphrase(final FetchMemberRequest request) {
+        return Objects.equals(request.getMemberId(), member.getExternalId());
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public FetchMemberResponse perform(final FetchMemberRequest request) {
@@ -66,6 +77,15 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
                 // the information already retrieved as part of the
                 // Authentication/Authorization logic.
                 addMemberToResponse(response, member);
+                // Their settings for clients are theirs alone.
+                response.getMembers().getFirst().setSettings(member.getSettings());
+                // As is their vault (E2E.md).
+                response.getMembers().getFirst().setVault(member.getVault());
+                // Whether they have an account recovery code is theirs alone to see.
+                response.getMembers().getFirst().setHasRecoveryKey(member.getRecoveryKey() != null);
+                if (member.getRecoveryIssued() != null) {
+                    response.getMembers().getFirst().setRecoveryIssued(member.getRecoveryIssued().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+                }
                 response.setCircles(convertCircles(trustees));
             } else {
                 final MemberEntity requestedMember = dao.find(MemberEntity.class, request.getMemberId());
@@ -78,7 +98,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
             }
         } else {
             final List<MemberEntity> members = dao.findAllAscending(MemberEntity.class, "name");
-            response.setMembers(convertMembers(members));
+            response.setMembers(convertMembers(members, firstAdministratorId()));
         }
 
         return response;
@@ -86,7 +106,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
 
     /**
      * <p>When requesting to see information about a different Member, a set of
-     * rules must be applied. Generally, the System Administrator can always see
+     * rules must be applied. Generally, the Stone Administrator can always see
      * all Accounts - however, for other Members, the rules to apply must follow
      * the rules defined via the Settings.</p>
      *
@@ -114,28 +134,38 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         }
     }
 
-    private static void addMemberToResponse(final FetchMemberResponse response, final MemberEntity memberEntity) {
+    private void addMemberToResponse(final FetchMemberResponse response, final MemberEntity memberEntity) {
         final List<Member> members = new ArrayList<>(1);
-        members.add(convert(memberEntity));
+        members.add(convert(memberEntity, firstAdministratorId()));
         response.setMembers(members);
     }
 
-    private static List<Member> convertMembers(final Collection<MemberEntity> entities) {
+    /** The internal Id of the first Stone Administrator, or null on a stone without accounts. */
+    private Long firstAdministratorId() {
+        final MemberEntity first = stoneAdministrator();
+        return (first != null) ? first.getId() : null;
+    }
+
+    private static List<Member> convertMembers(final Collection<MemberEntity> entities, final Long firstAdministratorId) {
         final List<Member> circles = new ArrayList<>(entities.size());
 
         for (final MemberEntity entity : entities) {
-            circles.add(convert(entity));
+            circles.add(convert(entity, firstAdministratorId));
         }
 
         return circles;
     }
 
-    private static Member convert(final MemberEntity entity) {
+    private static Member convert(final MemberEntity entity, final Long firstAdministratorId) {
         final Member member = new Member();
 
         member.setMemberId(entity.getExternalId());
         member.setAccountName(entity.getName());
         member.setMemberRole(entity.getMemberRole());
+        member.setFirstAdministrator(Objects.equals(entity.getId(), firstAdministratorId));
+        member.setMustChangePassphrase(entity.isMustChangePassphrase());
+        member.setDisplayName(entity.getDisplayName());
+        member.setAvatar(entity.getAvatar());
         member.setPublicKey(entity.getMemberKey());
         member.setAdded(entity.getAdded());
 

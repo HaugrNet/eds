@@ -49,7 +49,8 @@ enum LockSql {
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
     COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
-    LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION, DELETE_SESSIONS_OF_MEMBER;
+    LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION, DELETE_SESSIONS_OF_MEMBER,
+    INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -189,6 +190,9 @@ enum LockSql {
             case COUNT_SESSIONS_OF_MEMBER -> "SELECT COUNT(*) FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id WHERE m.external_id = ?";
             case DELETE_SESSION -> "DELETE FROM eds_sessions WHERE id = ?";
             case DELETE_SESSIONS_OF_MEMBER -> "DELETE FROM eds_sessions WHERE member_id = ?";
+            // What a database writer does to the key rows (R9-CRYPTO-1): a row without a seal, and a changed algorithm.
+            case INSERT_KEY_ROW -> "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', ?)";
+            case CHANGE_ALGORITHM_OF_KEY -> "UPDATE eds_keys SET algorithm = 'PBE_GCM_256' WHERE id = ?";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

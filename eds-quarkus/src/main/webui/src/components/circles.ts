@@ -1,9 +1,9 @@
 import { MemberRole, TrustLevel, type Circle, type Member } from '../api';
 import { managesRoom } from '../access-rules';
 import { openNewRoomDialog } from './new-room-dialog';
-import { isChamberRoom } from '../e2e/rooms';
+import { isChamberRoom, listedAsChamber } from '../e2e/rooms';
 import { clear, h } from '../dom';
-import { addMember, allRooms, renameRoom, setRoomAvatar, deleteUser, hasAdministratorRole, isFirstAdministrator, listUsers, myTrustees, removeMember, roomsOf, setRole } from '../account';
+import { addMember, allRooms, circleOf, renameRoom, setRoomAvatar, deleteUser, hasAdministratorRole, isFirstAdministrator, listUsers, myTrustees, removeMember, roomsOf, setRole } from '../account';
 import { count, unread, watchRooms } from '../notifications';
 import { chat } from '../chat';
 import { api, errorMessage, session } from '../session';
@@ -152,7 +152,7 @@ export class EdsCircles extends HTMLElement {
     const seen = trustees.status === 'fulfilled' && users.status === 'fulfilled'
       ? JSON.stringify([
         trustees.value.map((trustee) => [trustee.circleId, trustee.circleName, trustee.circleAvatar, trustee.trustLevel]),
-        everyRoom.map((circle) => [circle.circleId, circle.circleName, circle.avatar]),
+        everyRoom.map((circle) => [circle.circleId, circle.circleName, circle.avatar, circle.chamber]),
         users.value.map((user) => [user.memberId, user.accountName, user.avatar, user.memberRole, user.firstAdministrator]),
       ])
       : '';
@@ -179,7 +179,7 @@ export class EdsCircles extends HTMLElement {
           membershipChanged(circleId);
         }
       }
-      const own: Circle[] = trustees.value.map((trustee) => ({ circleId: trustee.circleId, circleName: trustee.circleName, avatar: trustee.circleAvatar }));
+      const own: Circle[] = trustees.value.map(circleOf);
       this.own = [...own].sort((a, b) => (a.circleName ?? '').localeCompare(b.circleName ?? ''));
       // All rooms on the chat line: their unread counts and new messages.
       void watchRooms(own);
@@ -218,11 +218,9 @@ export class EdsCircles extends HTMLElement {
     const details = h('div', { class: 'details' });
     const li = h('li', { class: 'room' });
     const toggle = h('button', { class: 'icon disclose', 'aria-label': t('Members of {room}', { room: circle.circleName ?? '' }) }, '▸');
-    // A chamber is marked; whether a room is one is only known to its members.
+    // A chamber is marked: the stone says so for every Circle it shows, a room of the member's or one an administrator sees.
     const mark = h('span', { class: 'chamber-mark', hidden: true, title: t('A chamber: end-to-end encrypted. Only its members can read the content, with the key of the chamber on their devices.') }, t('Chamber'));
-    if (member) {
-      void isChamberRoom(circleId).then((chamber) => { mark.hidden = !chamber; }).catch(() => undefined);
-    }
+    void isChamberRoom(circleId).then((chamber) => { mark.hidden = !chamber; }).catch(() => undefined);
     const button = h('button', { class: 'circle', 'aria-current': this.selected === circleId ? 'true' : undefined },
       avatar('room', circle.avatar, circle.circleName ?? ''),
       h('span', { class: 'circle-name-text' }, circle.circleName ?? ''),
@@ -316,7 +314,7 @@ export class EdsCircles extends HTMLElement {
     }
     if (this.selected === circleId) {
       // Already open: show it again, without folding its members away.
-      const circle: Circle = { circleId, circleName: button.querySelector('.circle-name-text')?.textContent ?? '' };
+      const circle: Circle = { circleId, circleName: button.querySelector('.circle-name-text')?.textContent ?? '', chamber: listedAsChamber(circleId) };
       this.dispatchEvent(new CustomEvent('room-select', { detail: circle, bubbles: true }));
     } else {
       button.click();

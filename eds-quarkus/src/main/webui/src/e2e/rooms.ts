@@ -1,4 +1,4 @@
-import { CredentialType, ResponseError, TrustLevel, type Trustee } from '../api';
+import { CredentialType, ResponseError, TrustLevel, type Circle, type Trustee } from '../api';
 import { friendly } from '../messages';
 import { api, session } from '../session';
 import { t } from '../i18n';
@@ -15,8 +15,10 @@ import { openSignal, sealSignal } from './signals';
  * Rooms and chambers (E2E.md). A room is a Circle as it always was: the
  * stone encrypts, and sees the content while it handles it. A chamber is a
  * Circle whose content Rune encrypts before the stone gets it, with a room
- * key which only the people of the chamber have. The stone can't tell the
- * two apart; a chamber is known by its shared value.
+ * key which only the people of the chamber have. The stone knows which a
+ * Circle is from its creation on and says so (`Circle.chamber`, which never
+ * changes); the shared value, which only the Trustees get, is the second
+ * signal, and a disagreement of the two is never taken for a plain room.
  *
  * How this device stands to a room:
  * - `room`: not a chamber.
@@ -25,10 +27,14 @@ import { openSignal, sealSignal } from './signals';
  *   one, reads what was written with it, and waits for an administrator.
  * - `waiting`: a chamber, and nobody gave this Member its key yet.
  * - `locked`: a chamber, and this device hasn't the Member's keys.
- * - `stripped`: this device knew the room as a chamber, and the stone now
- *   presents it as a room. Nothing is written to it.
+ * - `stripped`: the stone presents a chamber as a room (this device knew it
+ *   as one, or the flag and the shared value disagree), or it says "chamber"
+ *   and has no shared value for a member who is in it. Nothing is written to it.
+ * - `viewing`: a chamber which this Member is not in (the Stone Administrator,
+ *   who is no Trustee of it, has no shared value by design): its lists are
+ *   read, nothing is written.
  */
-export type RoomKind = 'room' | 'ready' | 'behind' | 'waiting' | 'locked' | 'stripped';
+export type RoomKind = 'room' | 'ready' | 'behind' | 'waiting' | 'locked' | 'stripped' | 'viewing';
 
 export interface RoomState {
   kind: RoomKind;
@@ -36,10 +42,21 @@ export interface RoomState {
   keys: Map<number, Uint8Array>;
   /** The key new content is written with; only when `ready`. */
   current?: RoomKey;
+  /** For `stripped`: the stone says chamber and gives no shared value, as against a room it presents as one. */
+  valueMissing?: boolean;
 }
 
 const states = new Map<string, Promise<RoomState>>();
 const PLAIN: RoomState = { kind: 'room', keys: new Map() };
+/** What the lists of Circles said of each Circle: a chamber or not (the flag, the shared value, or this device's memory). */
+const listed = new Map<string, boolean>();
+/**
+ * The room keys of chambers made in this session whose first secret may not be on the stone yet,
+ * for the retry. Emptied by `forgetRooms()` (at logout), so a key never outlives the session.
+ */
+const madeKeys = new Map<string, RoomKey>();
+/** Stands for the Circle's ID in the shared value of version 1, which the request which makes the Circle must carry before the ID exists. */
+const PLACEHOLDER_ID = 'pending';
 
 /** Fired on the document when what this device knows of a room's keys changed, with the Circle's ID. */
 export const ROOM_CHANGED = 'e2e-room-changed';
@@ -50,7 +67,24 @@ export function forgetRooms(circleId?: string): void {
     states.delete(circleId);
   } else {
     states.clear();
+    listed.clear();
+    madeKeys.clear();
   }
+}
+
+/** Notes what a list of Circles says of each: a chamber is `chamber` true, or a shared value of the convention, or one this device knows as such. */
+export function noteCircles(circles: Circle[]): void {
+  const known = knownChambers(session()?.memberId ?? '');
+  for (const circle of circles) {
+    if (circle.circleId) {
+      listed.set(circle.circleId, circle.chamber === true || isChamber(circle.circleKey) || known.has(circle.circleId));
+    }
+  }
+}
+
+/** What the lists said of a Circle; false if it was not in them (then `isChamberRoom` opens it). */
+export function listedAsChamber(circleId: string): boolean {
+  return listed.get(circleId) === true;
 }
 
 /**
@@ -78,24 +112,37 @@ export function roomState(circleId: string): Promise<RoomState> {
   return state;
 }
 
-/** True if the room is a chamber, whatever this device can do in it. */
+/**
+ * True if the room is a chamber, whatever this device can do in it: `stripped` and `viewing` count.
+ * A Circle which a list gave is answered from the list, without a read of its own.
+ */
 export async function isChamberRoom(circleId: string): Promise<boolean> {
-  return (await roomState(circleId)).kind !== 'room';
+  return listed.get(circleId) ?? (await roomState(circleId)).kind !== 'room';
 }
 
 async function open(circleId: string): Promise<RoomState> {
   const memberId = session()?.memberId ?? '';
   const circle = (await api.circles.getCircleById({ circleId })).circles?.[0];
+  const flagged = circle?.chamber === true;
   const shared = circle?.circleKey;
-  if (!isChamber(shared)) {
+  const valued = isChamber(shared);
+  if (!flagged && !valued) {
     return knownChambers(memberId).has(circleId) ? { kind: 'stripped', keys: new Map() } : PLAIN;
   }
   rememberChamber(memberId, circleId);
+  if (!flagged) {
+    // A shared value of a room: the two signals disagree, so it is not taken for a plain room.
+    return { kind: 'stripped', keys: new Map() };
+  }
+  if (!valued) {
+    // The flag says chamber and the value is not there. The Stone Administrator, who is no Trustee, never gets it; a Trustee should.
+    return (await ownTrustee(circleId)) ? { kind: 'stripped', keys: new Map(), valueMissing: true } : { kind: 'viewing', keys: new Map() };
+  }
   const pair = keyPair();
   if (!pair) {
     return { kind: keyState() === 'none' ? 'waiting' : 'locked', keys: new Map() };
   }
-  const secret = await ownSecret(circleId);
+  const secret = (await ownTrustee(circleId))?.secret ?? undefined;
   if (secretKind(secret) !== 'key') {
     return { kind: 'waiting', keys: new Map() };
   }
@@ -112,22 +159,23 @@ async function open(circleId: string): Promise<RoomState> {
     : { kind: 'behind', keys };
 }
 
-async function ownSecret(circleId: string): Promise<string | undefined> {
+async function ownTrustee(circleId: string): Promise<Trustee | undefined> {
   const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
     credentialType: CredentialType.Session,
     credential: session()?.token,
     circleId,
     memberId: session()?.memberId,
   } });
-  return response.trustees?.[0]?.secret ?? undefined;
+  return response.trustees?.[0];
 }
 
 /**
  * Sets secrets, and the shared value if given, standing on the version of
- * the key this device has (0 for a chamber which has no key yet). If the
+ * the key this device has. If the
  * stone's key is at another version, another administrator changed it
  * meanwhile: nothing was set, this device reads the room again, and the
- * administrator is told to try again.
+ * administrator is told to try again. A chamber is at version 1 from its
+ * creation on.
  */
 async function setSecrets(circleId: string, keyVersion: number, secrets: { memberId: string; secret: string }[], circleKey?: string): Promise<void> {
   if (secrets.length === 0 && circleKey === undefined) {
@@ -161,7 +209,12 @@ export function refusal(state: RoomState): string | null {
     case 'locked':
       return t('This device does not have your keys yet. Enter your recovery key to read chambers here.');
     case 'stripped':
+      if (state.valueMissing) {
+        return t('The stone has taken the shared value of this chamber away. Rune writes nothing to it.');
+      }
       return t('This room was a chamber, and the stone now presents it as an ordinary room. Rune writes nothing to it.');
+    case 'viewing':
+      return t('You are not in this chamber, so Rune writes nothing to it.');
   }
 }
 
@@ -239,20 +292,53 @@ export async function ensureKeys(): Promise<string | null> {
 }
 
 /**
- * Turns a Circle which was just created into a chamber: makes its room
- * key, and stores its mark and the creator's secret in one step. The
- * Member's keys must be there (ensureKeys).
+ * Makes a chamber: the room key, the shared value of version 1 and the kind
+ * go in the request which creates the Circle, and the creator's secret follows
+ * in a second one, as it is bound to the Circle's ID, which the stone makes.
+ * The Member's keys must be there (ensureKeys). If the second request fails
+ * the chamber exists without a secret of its own: it holds nothing, the key
+ * stays in memory for `finishChamber`, and the Member is told. Returns the
+ * ID of the Circle.
  */
-export async function makeChamber(circleId: string): Promise<void> {
-  const pair = keyPair();
+export async function makeChamber(name: string): Promise<string> {
   const memberId = session()?.memberId;
-  if (!pair || !memberId) {
+  if (!keyPair() || !memberId) {
     throw new Error(t('This device does not have your keys yet. Enter your recovery key first, under your name in the menu.'));
   }
   const room: RoomKey = { key: random(32), version: 1 };
-  await setSecrets(circleId, 0, [{ memberId, secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) }], await sharedValue(circleId, room, []));
+  // Version 1 has no earlier keys, so the Circle's ID does not enter into the value.
+  const response = await api.circles.postCircles({ processCircleRequest: { circleName: name, chamber: true, circleKey: await sharedValue(PLACEHOLDER_ID, room, []) } });
+  const circleId = response.circleId ?? '';
+  madeKeys.set(circleId, room);
   rememberChamber(memberId, circleId);
+  try {
+    await finishChamber(circleId);
+  } catch (error) {
+    throw new Error(t('The chamber "{name}" was made, but your key for it could not be stored: {reason} Open it to finish it, or to delete it.', { name, reason: explain(error) }));
+  }
+  return circleId;
+}
+
+/**
+ * Stores the creator's secret of a chamber made in this session, whose first
+ * request went through and the second did not. Without the key in memory
+ * (another session) it can't be done: the chamber is deleted instead.
+ */
+export async function finishChamber(circleId: string): Promise<void> {
+  const room = madeKeys.get(circleId);
+  const pair = keyPair();
+  const memberId = session()?.memberId;
+  if (!room || !pair || !memberId) {
+    throw new Error(t('The key of this chamber is no longer in memory.'));
+  }
+  await setSecrets(circleId, 1, [{ memberId, secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) }]);
+  madeKeys.delete(circleId);
   forgetRooms(circleId);
+}
+
+/** True if a chamber made in this session can still be finished. */
+export function canFinish(circleId: string): boolean {
+  return madeKeys.has(circleId);
 }
 
 /**
@@ -288,7 +374,9 @@ export async function secretFor(circleId: string, memberId: string, publicKey: s
 /**
  * After accepting an invitation by a link: every secret of this Member
  * which is wrapped under the invite secret is opened with it and wrapped to
- * the Member's own key, so the invite secret can be forgotten.
+ * the Member's own key, so the invite secret can be forgotten. A link with
+ * an invite secret names a chamber: a Circle which the stone answers as a
+ * room is refused (the stone and the link disagree).
  */
 export async function adoptInvitation(name: string, invite: Uint8Array): Promise<void> {
   const pair = keyPair();
@@ -298,6 +386,13 @@ export async function adoptInvitation(name: string, invite: Uint8Array): Promise
   }
   const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: { credentialType: CredentialType.Session, credential: session()?.token } });
   for (const trustee of response.trustees ?? []) {
+    if (trustee.circleId) {
+      // The link carries an invite secret, which only a chamber has: a Circle which the stone answers as a room is not taken.
+      const circle = (await api.circles.getCircleById({ circleId: trustee.circleId })).circles?.[0];
+      if (circle?.chamber !== true) {
+        throw new Error(t('The link says this is a chamber, and the stone says it is a room. Rune does not take it.'));
+      }
+    }
     if (trustee.circleId && secretKind(trustee.secret) === 'invite') {
       const room = await openSecretWithInvite(trustee.secret as string, invite, trustee.circleId, name);
       await api.circles.putCircleTrusteeById({

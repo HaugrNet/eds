@@ -1,10 +1,11 @@
-import { CredentialType, MemberRole, FeatureState, RecoveryAction, TrustLevel, type Circle, type Member, type Trustee } from './api';
+import { CredentialType, MemberRole, FeatureState, RecoveryAction, ResponseError, TrustLevel, type Circle, type Member, type Trustee } from './api';
 import { newAcceptProgress, type AcceptProgress, type Invitation } from './invitation';
 import { friendly } from './messages';
 import { api, base64, endSession, login, session } from './session';
 import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
-import { adoptInvitation, changeKey, ensureKeys, forgetRooms, inviteSecret, makeChamber, memberKeyState, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
+import { adoptInvitation, canFinish, changeKey, ensureKeys, finishChamber, forgetRooms, inviteSecret, listedAsChamber, makeChamber, memberKeyState, noteCircles, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
+import { secretKind } from './e2e/convention';
 import { switchFeature } from './features/features';
 import { issuedCode, readTypedCode } from './recovery-code';
 import { mustBeDone, passphraseProof } from './guarded';
@@ -19,11 +20,8 @@ import { mustBeDone, passphraseProof } from './guarded';
 export async function createRoom(name: string, chamber: boolean, features: string[] = ['chat']): Promise<{ circleId: string; recoveryKey: string | null }> {
   // The keys first: without them there is no chamber, and no room is left behind.
   const recoveryKey = chamber ? await ensureKeys() : null;
-  const response = await api.circles.postCircles({ processCircleRequest: { circleName: name } });
-  const circleId = response.circleId ?? '';
-  if (chamber) {
-    await makeChamber(circleId);
-  }
+  // The kind is chosen in the request which creates the Circle, and stays.
+  const circleId = chamber ? await makeChamber(name) : (await api.circles.postCircles({ processCircleRequest: { circleName: name } })).circleId ?? '';
   // The features chosen for it; one the stone doesn't offer is left out, and can be switched on in the room later.
   for (const feature of features) {
     await switchFeature(circleId, feature, FeatureState.On).catch(() => undefined);
@@ -370,7 +368,12 @@ export async function myTrustees(): Promise<Trustee[]> {
 
 /** The rooms the logged-in member is in. */
 export async function myRooms(): Promise<Circle[]> {
-  return (await myTrustees()).map((trustee) => ({ circleId: trustee.circleId, circleName: trustee.circleName, avatar: trustee.circleAvatar }));
+  return (await myTrustees()).map(circleOf);
+}
+
+/** A room of the memberships: the kind is as the lists of Circles said (see `noteCircles`), which the badge asks `isChamberRoom` about anyway. */
+export function circleOf(trustee: Trustee): Circle {
+  return { circleId: trustee.circleId, circleName: trustee.circleName, avatar: trustee.circleAvatar, chamber: listedAsChamber(trustee.circleId ?? '') };
 }
 
 /** The logged-in member's own account, e.g. for the avatar in the header. */
@@ -406,7 +409,51 @@ export async function renameRoom(circleId: string, name: string): Promise<void> 
 
 /** Every room in EDS; for every administrator, who reads them. */
 export async function allRooms(): Promise<Circle[]> {
-  return (await api.circles.getCircles()).circles ?? [];
+  const circles = (await api.circles.getCircles()).circles ?? [];
+  noteCircles(circles);
+  return circles;
+}
+
+/**
+ * Whether a chamber is unfinished: it is the own creator's, with no one else
+ * in it, no secret of its own and no content (its creation was cut off
+ * between the two requests). Rune offers to finish or delete it then.
+ */
+export async function isUnfinished(circleId: string): Promise<boolean> {
+  const me = session()?.memberId;
+  const trustees = (await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
+    credentialType: CredentialType.Session,
+    credential: session()?.token,
+    circleId,
+  } })).trustees ?? [];
+  if (trustees.length !== 1 || trustees[0].memberId !== me || secretKind(trustees[0].secret) === 'key') {
+    return false;
+  }
+  const root = await api.data.getData({ circleId, pageSize: 100 }).catch((error) => {
+    if (error instanceof ResponseError && error.response.status === 404) {
+      return undefined;
+    }
+    throw error;
+  });
+  return (root?.metadata ?? []).every((entry) => entry.typeName === 'folder');
+}
+
+/** Retries the first secret of an unfinished chamber made in this session. */
+export async function finishUnfinished(circleId: string): Promise<boolean> {
+  if (!canFinish(circleId)) {
+    return false;
+  }
+  await finishChamber(circleId);
+  return true;
+}
+
+/** Deletes an unfinished chamber. It lasts, so it takes the passphrase, not the session. */
+export async function deleteUnfinished(circleId: string, passphrase: string): Promise<void> {
+  if (!(await isUnfinished(circleId))) {
+    throw new Error(t('This chamber is not unfinished: it has content or other members.'));
+  }
+  mustBeDone(await api.circles.deleteCircle({ processCircleRequest: { ...passphraseProof(passphrase), circleId } }));
+  forgetRooms(circleId);
 }
 
 /** All users (accounts) of EDS, by name. */

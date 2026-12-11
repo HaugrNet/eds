@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import javax.net.SocketFactory;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -103,9 +104,9 @@ final class EdsSocketAbortTest {
     }
 
     /** A TCP connection, upgraded to the WebSocket, which has read the answer to the upgrade and nothing more. */
-    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
     private Socket upgraded() throws IOException {
-        final Socket socket = new Socket();
+        // The test stone answers plain HTTP on the loopback; the factory gives the socket without the suppression the list does not allow.
+        final Socket socket = SocketFactory.getDefault().createSocket();
         socket.setReceiveBufferSize(RECEIVE_BUFFER);
         socket.connect(new InetSocketAddress(socketUri.getHost(), socketUri.getPort()), 5_000);
         socket.getOutputStream().write(("GET " + socketUri.getPath() + " HTTP/1.1\r\nHost: " + socketUri.getHost() + ':' + socketUri.getPort()

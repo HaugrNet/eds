@@ -364,3 +364,5 @@ Stone and Java sides before the freeze: about 45 hours without Q7, 49 with it.
 - The JDK 27 GA page and the main-language Oracle 25.0.5 page (mirrors via search only); a separate backport of `SecP384r1MLKEM1024`.
 - That a row-seal test is unaffected by widening (read the seal list, ran nothing).
 - Whether any current Rune release already writes a `.`-separated field (the parser reading says it cannot read one; no writer was searched).
+
+Done 2026-12-11: PQC-1a built, merged and gated (tests only: PqcValues, PqcSizes H2 and PostgreSQL, rotation reseal tests, EdsPqcSizesTest; whole build with tests, flow 248, together 30, Sonar passes). No limit was too small. Real figures: hybrid key entry 2232 chars (14 fit in 32768), secret about 2.4 KB, 369 chamber key versions, stone public_key 2292 of 16384. Left over for PQC-1b: the `"suite":99` / `"suite":"x"` test (the stone ignores the suite) and a FitNesse fixture.

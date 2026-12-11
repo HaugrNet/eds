@@ -1,0 +1,886 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.NameForms;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
+import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.model.entities.CaseFolding;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>What happens when two requests make the same name at the same moment: the
+ * database holds names unique (within a folder, and for accounts, ignoring case),
+ * so exactly one of them wins, and the other gets the answer which the check of the
+ * name gives to a request which comes after, not an error of the database.</p>
+ *
+ * <p>Each test makes the race itself: a connection of the test holds a row
+ * which isn't committed, so the request doesn't see it in its check, and its
+ * insert waits for the unique key until the row is committed, and then loses.
+ * Two tests run two requests at once. The tests commit, so they run on a database
+ * of their own, in a thread each; the second class, for PostgreSQL, runs them on
+ * the database of the release ({@link LockDatabase}).</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+abstract class AbstractNameRaceTest extends DatabaseSetup {
+
+    private static final String TAKEN = "Another record with the same name already exists.";
+    private static final String CIRCLE_TAKEN = "A Circle with the requested name exists already, or has a name which looks like it.";
+    private static final String ACCOUNT_LOOKS_LIKE = "An Account with the requested AccountName exists already, or has a name which looks like it.";
+    private static final String ACCOUNT_TAKEN = "An Account with the requested AccountName already exist.";
+    private static final long UNIQUE_KEY_WAIT_MILLIS = 2_000;
+    private static final int DATA_TYPE = 2;
+    private static final String DECLARATION = """
+            {"feature": "board", "version": 1, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
+
+    // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
+    private static LockDatabase database;
+    private static EntityManagerFactory own;
+
+    /**
+     * Opens the database the tests run on.
+     *
+     * @param lockDatabase The database
+     */
+    protected static void use(final LockDatabase lockDatabase) {
+        database = lockDatabase;
+        own = lockDatabase.factory();
+        // The Circles of this class get IDs of their own: the rotations offered are kept by the Circle's ID in the JVM.
+        try (Connection connection = lockDatabase.dataSource().getConnection(); PreparedStatement statement = connection.prepareStatement(LockSql.RESTART_CIRCLE_IDS_NAME_RACE.text(lockDatabase.dialect()))) {
+            statement.execute();
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // =========================================================================
+    // The names of Data Objects and folders: the request which loses the race
+    // =========================================================================
+
+    @Test
+    void testAnAddWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String circle = createCircle("add race");
+        final long root = rootOf(circle);
+
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> insertMetadata(holder, root, circle, "Raced"),
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(add(circle, null, "RACED"))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(TAKEN, lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_RACED, root));
+    }
+
+    @Test
+    void testARenameWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String circle = createCircle("rename race");
+        final long root = rootOf(circle);
+        final String renamed = addCommitted(circle, "Renamed");
+
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> insertMetadata(holder, root, circle, "Taken"),
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(update(renamed, "TAKEN"))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals("The name 'TAKEN' provided is already being used in the given folder.", lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_RENAMED, root));
+    }
+
+    @Test
+    void testACopyAndAMoveWhichLoseTheRaceForANameAreAnsweredAsTheCheckAnswers() throws Exception {
+        final String from = createCircle("transfer from");
+        final String to = createCircle("transfer to");
+        final long target = rootOf(to);
+        final String file = addCommitted(from, "Moved.txt");
+
+        for (final Action action : List.of(Action.COPY, Action.MOVE)) {
+            final ProcessDataResponse lost = againstARowHeld(
+                    holder -> insertMetadata(holder, target, to, "moved.TXT"),
+                    () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(action, file, to))));
+
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), action + ": " + lost.getReturnMessage());
+            assertEquals(TAKEN, lost.getReturnMessage(), action.name());
+            // The holder's row was committed: one in the target, and the source is where it was.
+            assertEquals(1, count(LockSql.COUNT_MOVED_UNDER_TARGET, target));
+            assertEquals(1, count(LockSql.COUNT_MOVED_IN_CIRCLE, from));
+            update(LockSql.DELETE_MOVED, target);
+        }
+    }
+
+    /**
+     * The copy takes the content row of its source before it adds its own row, in the order of the delete of a Circle
+     * (the content rows, then the rows of the objects). It waits for the name here, so the row is held at that point.
+     */
+    @Test
+    void testACopyHoldsTheContentRowBeforeItWaitsForItsName() throws Exception {
+        final String from = createCircle("copy order from");
+        final String to = createCircle("copy order to");
+        final long target = rootOf(to);
+        final String file = addCommitted(from, "Moved.txt");
+        final long content = count(LockSql.DATA_ID_OF_METADATA, single(LockSql.METADATA_ID, file));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            insertMetadata(holder, target, to, "moved.TXT");
+            final Future<ProcessDataResponse> copy = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(Action.COPY, file, to))));
+            awaitBlocked(copy, UNIQUE_KEY_WAIT_MILLIS);
+            assertFalse(copy.isDone(), "The copy should wait for the name which the other holds.");
+            assertTrue(isHeld(content), "The copy should hold the content row of its source while it waits for its name.");
+            holder.commit();
+
+            final ProcessDataResponse lost = copy.get(60, TimeUnit.SECONDS);
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+            assertEquals(TAKEN, lost.getReturnMessage());
+        }
+        assertEquals(1, count(LockSql.COUNT_MOVED_UNDER_TARGET, target));
+        assertFalse(isHeld(content), "The row is free once the copy is answered.");
+    }
+
+    @Test
+    void testAFeatureFolderWhichLosesTheRaceForItsNameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String circle = createCircle("feature race");
+        final long root = rootOf(circle);
+        final byte[] admin = token(Constants.ADMIN_ACCOUNT);
+        final byte[] owner = token(MEMBER_1);
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(admin, "board", DECLARATION)).isOk());
+
+        final EDSResponse lost = againstARowHeld(
+                holder -> insertMetadata(holder, root, circle, ".Board"),
+                () -> inOwnTransaction(em -> new FeatureBean(em, settings).setCircleFeature(owner, circle, "board", FeatureState.ON)));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertTrue(lost.getReturnMessage().contains("'.board' already"), lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_BOARD, root));
+    }
+
+    @Test
+    void testTwoAddsOfTheSameNameAtOnceGiveOneSuccessAndTheSameAnswerForTheOther() throws Exception {
+        final String circle = createCircle("two adds");
+        final long root = rootOf(circle);
+
+        for (int round = 0; round < 5; round++) {
+            final String name = "Plan " + round;
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessDataResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).processData(add(circle, null, name))));
+                final Future<ProcessDataResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).processData(add(circle, null, name.toUpperCase(Locale.ROOT)))));
+                final List<ProcessDataResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessDataResponse::isOk).count(), answers.toString());
+                final ProcessDataResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_METADATA_NAMED, root, name.toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    // =========================================================================
+    // The folder which is deleted while something is added to it
+    // =========================================================================
+
+    @Test
+    void testAnAddToAFolderWhichIsDeletedMeanwhileIsAnsweredAsAFolderWhichIsGone() throws Exception {
+        // H2 doesn't lock the parent of a foreign key when a row is inserted, and doesn't wait for a delete of it.
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The database doesn't lock the parent row of a foreign key");
+        final String circle = createCircle("folder race");
+        final String folder = addCommitted(circle, "Doomed", Constants.FOLDER_TYPENAME);
+        final long folderRow = single(LockSql.METADATA_ID, folder);
+
+        // The delete of the folder, not committed: the folder is there for the request, until it is committed.
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> update(holder, LockSql.DELETE_METADATA, folderRow),
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(addTo(circle, folder, "Late"))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(0, count(LockSql.COUNT_CHILDREN, folderRow));
+    }
+
+    // =========================================================================
+    // The first content of an object
+    // =========================================================================
+
+    @Test
+    void testTheFirstContentOfAnObjectWaitsForTheWriterWhichIsMakingIt() throws Exception {
+        final String circle = createCircle("first content");
+        final String file = addCommitted(circle, "Empty", Constants.DATA_TYPENAME, 0);
+        assertEquals(0, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        final long metadata = single(LockSql.METADATA_ID, file);
+        final byte[] token = token(MEMBER_1);
+
+        // Another writer holds the row of the object, as the first of two writers does while it makes the content.
+        final ProcessDataResponse second = againstALockHeld(
+                holder -> {
+                    lockRow(holder, metadata);
+                    insertContent(holder, metadata, circle);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(500)), 500, null)));
+
+        // It waited, found the content of the first, and replaced it: one row, with the content of the second.
+        assertTrue(second.isOk(), second.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_DATA_OF_METADATA, metadata));
+        assertTrue(count(LockSql.COUNT_PARTS_OF_METADATA, metadata) >= 1);
+    }
+
+    @Test
+    void testTwoFirstUploadsAtOnceLeaveOneContentRow() throws Exception {
+        final String circle = createCircle("two uploads");
+        final byte[] token = token(MEMBER_1);
+
+        for (int round = 0; round < 5; round++) {
+            final String file = addCommitted(circle, "Upload " + round, Constants.DATA_TYPENAME, 0);
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final List<Future<ProcessDataResponse>> uploads = List.of(
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(300)), 300, null))),
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(400)), 400, null))));
+
+                for (final Future<ProcessDataResponse> upload : uploads) {
+                    final ProcessDataResponse response = upload.get(60, TimeUnit.SECONDS);
+                    assertTrue(response.isOk(), response.getReturnMessage());
+                }
+            }
+            assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        }
+        assertStoredBytesAreTheSumOfTheParts(circle);
+    }
+
+    @Test
+    void testTwoThumbnailsAtOnceLeaveOne() throws Exception {
+        final String circle = createCircle("two thumbnails");
+        final String file = addCommitted(circle, "Shown.png");
+        final byte[] token = token(MEMBER_1);
+
+        for (int round = 0; round < 3; round++) {
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final List<Future<ProcessDataResponse>> stored = List.of(
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).storeThumbnail(token.clone(), file, "image/png", new byte[] { 1, 2, 3 }))),
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).storeThumbnail(token.clone(), file, "image/png", new byte[] { 4, 5, 6 }))));
+
+                for (final Future<ProcessDataResponse> thumbnail : stored) {
+                    final ProcessDataResponse response = thumbnail.get(60, TimeUnit.SECONDS);
+                    assertTrue(response.isOk(), response.getReturnMessage());
+                }
+            }
+            assertEquals(1, count(LockSql.COUNT_CHILDREN_OF_OBJECT, file));
+        }
+    }
+
+    @Test
+    void testAThumbnailOfAnObjectDeletedMeanwhileIsAnsweredAsAnObjectWhichIsGone() throws Exception {
+        final String circle = createCircle("thumbnail race");
+        final String file = addCommitted(circle, "Gone.png");
+        final long row = single(LockSql.METADATA_ID, file);
+        final byte[] token = token(MEMBER_1);
+
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> {
+                    update(holder, LockSql.DELETE_DATA_OF_METADATA, row);
+                    update(holder, LockSql.DELETE_METADATA, row);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).storeThumbnail(token.clone(), file, "image/png", new byte[] { 1, 2, 3 })));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(0, count(LockSql.COUNT_CHILDREN, row));
+    }
+
+    // =========================================================================
+    // Accounts
+    // =========================================================================
+
+    @Test
+    void testAnAccountWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Racer " + UUID.randomUUID();
+
+        final ProcessMemberResponse lost = againstARowHeld(
+                holder -> insertMember(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(createMember(name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(ACCOUNT_TAKEN, lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
+    }
+
+    @Test
+    void testARenameOfAnAccountWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Renamed " + UUID.randomUUID();
+
+        final ProcessMemberResponse lost = againstARowHeld(
+                holder -> insertMember(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(rename(MEMBER_3, name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals("The new Account Name already exists.", lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_MEMBER3));
+    }
+
+    @Test
+    void testAnInvitationWhichLosesTheRaceForANameIsAnsweredWithTheCodeOfTheCheck() throws Exception {
+        final String name = "Invited " + UUID.randomUUID();
+
+        final ProcessMemberResponse lost = againstARowHeld(
+                holder -> insertMember(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(invite(name.toUpperCase(Locale.ROOT)))));
+
+        // The check answers CONSTRAINT_ERROR for a name which is taken, by an account or an invitation.
+        assertEquals(ReturnCode.CONSTRAINT_ERROR.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
+    }
+
+    /** A Cyrillic a in the second, so the names differ in their lower case form, and look the same. */
+    @Test
+    void testTwoAccountsWhichLookTheSameAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Lane " + round + ' ' + UUID.randomUUID();
+            final String lookAlike = name.replace("a", "\u0430");
+            assertNotEquals(CaseFolding.of(name), CaseFolding.of(lookAlike));
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessMemberResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(name))));
+                final Future<ProcessMemberResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(lookAlike))));
+                final List<ProcessMemberResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
+                final ProcessMemberResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertTrue(ACCOUNT_TAKEN.equals(loser.getReturnMessage()) || ACCOUNT_LOOKS_LIKE.equals(loser.getReturnMessage()), loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_MEMBERS_LOOKING_LIKE, NameForms.skeleton(name)));
+        }
+    }
+
+    @Test
+    void testTwoCirclesWhichLookTheSameAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Plan circle " + round + ' ' + UUID.randomUUID();
+            final String lookAlike = name.replace("a", "\u0430");
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessCircleResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name))));
+                final Future<ProcessCircleResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(lookAlike))));
+                final List<ProcessCircleResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessCircleResponse::isOk).count(), answers.toString());
+                final ProcessCircleResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(CIRCLE_TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_CIRCLES_LOOKING_LIKE, NameForms.skeleton(name)));
+        }
+    }
+
+    @Test
+    void testTwoAccountsOfNamesWhichDifferByCaseAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Twin " + round + ' ' + UUID.randomUUID();
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessMemberResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(name))));
+                final Future<ProcessMemberResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(createMember(name.toLowerCase(Locale.ROOT)))));
+                final List<ProcessMemberResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
+                final ProcessMemberResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(ACCOUNT_TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    @Test
+    void testManyAcceptancesOfOneInvitationAtOnceGiveOneWinner() throws Exception {
+        final int accepters = 4;
+        final String name = "Once " + UUID.randomUUID();
+        final byte[] token = inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(invite(name))).getInvitation();
+        final CyclicBarrier together = new CyclicBarrier(accepters);
+
+        final List<ProcessMemberResponse> answers = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(accepters)) {
+            final List<Future<ProcessMemberResponse>> running = new ArrayList<>();
+            for (int i = 0; i < accepters; i++) {
+                final String passphrase = "Accepter " + i + " passphrase " + UUID.randomUUID();
+                running.add(executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processMember(accept(name, token.clone(), passphrase)))));
+            }
+            for (final Future<ProcessMemberResponse> answer : running) {
+                answers.add(answer.get(120, TimeUnit.SECONDS));
+            }
+        }
+
+        assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
+        for (final ProcessMemberResponse lost : answers.stream().filter(answer -> !answer.isOk()).toList()) {
+            assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+            assertEquals("The given invitation is invalid.", lost.getReturnMessage());
+        }
+    }
+
+    // =========================================================================
+    // Circles
+    // =========================================================================
+
+    @Test
+    void testACircleWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Racing circle " + UUID.randomUUID();
+
+        final ProcessCircleResponse lost = againstARowHeld(
+                holder -> insertCircle(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
+    }
+
+    @Test
+    void testARenameOfACircleWhichLosesTheRaceForANameIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String name = "Renamed circle " + UUID.randomUUID();
+        final String circle = createCircle("rename circle race");
+
+        final ProcessCircleResponse lost = againstARowHeld(
+                holder -> insertCircle(holder, name),
+                () -> inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(renameCircle(circle, name.toUpperCase(Locale.ROOT)))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(CIRCLE_TAKEN, lost.getReturnMessage());
+        assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
+        assertEquals(0, count(LockSql.COUNT_CIRCLE_NAMED, circle, name.toLowerCase(Locale.ROOT)));
+    }
+
+    @Test
+    void testTwoCirclesOfNamesWhichDifferByCaseAtOnceGiveOneSuccess() throws Exception {
+        for (int round = 0; round < 3; round++) {
+            final String name = "Twin circle " + round + ' ' + UUID.randomUUID();
+            final CyclicBarrier together = new CyclicBarrier(2);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessCircleResponse> first = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name))));
+                final Future<ProcessCircleResponse> second = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, settings).processCircle(createCircleNamed(name.toLowerCase(Locale.ROOT)))));
+                final List<ProcessCircleResponse> answers = List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+
+                assertEquals(1, answers.stream().filter(ProcessCircleResponse::isOk).count(), answers.toString());
+                final ProcessCircleResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
+                assertEquals(CIRCLE_TAKEN, loser.getReturnMessage());
+            }
+            assertEquals(1, count(LockSql.COUNT_CIRCLES_NAMED, name.toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    // =========================================================================
+    // The race itself
+    // =========================================================================
+
+    /**
+     * Holds a row which isn't committed, starts the request, and commits when it waits for the row, or has ended.
+     * PostgreSQL makes the request which comes second wait for the key of a row which another has not committed,
+     * and refuse it once it is; H2 refuses it at once. The answer is the same.
+     */
+    private static <T extends EDSResponse> T againstARowHeld(final HeldRow held, final Callable<T> request) throws Exception {
+        return race(held, request, false);
+    }
+
+    /**
+     * As {@link #againstARowHeld}, for a request which must wait for the lock of a row on both databases:
+     * it has not ended when it waits.
+     */
+    private static <T extends EDSResponse> T againstALockHeld(final HeldRow held, final Callable<T> request) throws Exception {
+        return race(held, request, true);
+    }
+
+    private static <T extends EDSResponse> T race(final HeldRow held, final Callable<T> request, final boolean mustWait) throws Exception {
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            held.hold(holder);
+            final Future<T> running = executor.submit(request);
+            // H2 doesn't count a wait for a unique key as a blocked session, so it is taken for one after a while.
+            awaitBlocked(running, mustWait ? 0 : UNIQUE_KEY_WAIT_MILLIS);
+            if (mustWait) {
+                assertFalse(running.isDone(), "The request should wait for the lock of the other.");
+            }
+            holder.commit();
+
+            return running.get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    /** What the connection which holds a row does, without committing. */
+    @FunctionalInterface
+    private interface HeldRow {
+
+        void hold(Connection holder) throws SQLException;
+    }
+
+    private static <T extends EDSResponse> T atTheSameTime(final CyclicBarrier together, final Function<EntityManager, T> work) throws Exception {
+        together.await(30, TimeUnit.SECONDS);
+
+        return inOwnTransaction(work);
+    }
+
+    /** A request which fails has nothing to commit, as the stone's own transaction rolls it back. */
+    private static <T extends EDSResponse> T inOwnTransaction(final Function<EntityManager, T> work) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final T response = work.apply(em);
+                if (response.isOk() && !em.getTransaction().getRollbackOnly()) {
+                    em.getTransaction().commit();
+                }
+                return response;
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Requests
+    // =========================================================================
+
+    private String createCircle(final String name) {
+        final ProcessCircleResponse response = inOwnTransaction(em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.CREATE);
+            request.setCircleName(name + ' ' + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getCircleId();
+    }
+
+    private static ProcessCircleRequest createCircleNamed(final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+
+        return request;
+    }
+
+    private static ProcessCircleRequest renameCircle(final String circleId, final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setCircleId(circleId);
+        request.setCircleName(name);
+
+        return request;
+    }
+
+    private static ProcessDataRequest add(final String circleId, final String folderId, final String name) {
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, circleId, name, 10);
+        request.setFolderId(folderId);
+
+        return request;
+    }
+
+    private static ProcessDataRequest addTo(final String circleId, final String folderId, final String name) {
+        return add(circleId, folderId, name);
+    }
+
+    private static ProcessDataRequest update(final String dataId, final String name) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setDataId(dataId);
+        request.setDataName(name);
+
+        return request;
+    }
+
+    private static ProcessDataRequest transfer(final Action action, final String dataId, final String circleId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(circleId);
+
+        return request;
+    }
+
+    private String addCommitted(final String circleId, final String name) {
+        return addCommitted(circleId, name, Constants.DATA_TYPENAME, 10);
+    }
+
+    private String addCommitted(final String circleId, final String name, final String typeName) {
+        return addCommitted(circleId, name, typeName, 10);
+    }
+
+    private String addCommitted(final String circleId, final String name, final String typeName, final int bytes) {
+        final ProcessDataResponse response = inOwnTransaction(em -> {
+            final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, circleId, name, bytes);
+            request.setTypeName(typeName);
+            return prepareShareBean(em, settings).processData(request);
+        });
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getDataId();
+    }
+
+    private static ProcessMemberRequest createMember(final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.CREATE);
+        request.setNewAccountName(name);
+        request.setNewCredential(credentialOf(name));
+
+        return request;
+    }
+
+    private static ProcessMemberRequest rename(final String account, final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.UPDATE);
+        request.setNewAccountName(name);
+
+        return request;
+    }
+
+    private static ProcessMemberRequest invite(final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.INVITE);
+        request.setNewAccountName(name);
+
+        return request;
+    }
+
+    private static ProcessMemberRequest accept(final String name, final byte[] token, final String passphrase) {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAccountName(name);
+        request.setAction(Action.UPDATE);
+        request.setCredentialType(CredentialType.INVITATION);
+        request.setCredential(token);
+        request.setNewCredential(passphrase.getBytes(StandardCharsets.UTF_8));
+
+        return request;
+    }
+
+    private byte[] token(final String account) {
+        final ProcessMemberResponse response = inOwnTransaction(em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+            request.setAction(Action.LOGIN);
+            return prepareManagementBean(em, settings).processMember(request);
+        });
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getSession();
+    }
+
+    // =========================================================================
+    // The database
+    // =========================================================================
+
+    private static Connection holder() throws SQLException {
+        final Connection connection = database.dataSource().getConnection();
+        database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_10S);
+        connection.setAutoCommit(false);
+
+        return connection;
+    }
+
+    // Not sealed, like the Circles it is inserted into: the row is never loaded as an entity (a test which lists or fetches it would get INTEGRITY_ERROR).
+    private static void insertMetadata(final Connection connection, final long parent, final String circleId, final String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) "
+                + "VALUES (?, ?, (SELECT id FROM eds_circles WHERE external_id = ?), ?, ?, ?)")) {
+            statement.setString(1, UUID.randomUUID().toString());
+            statement.setLong(2, parent);
+            statement.setString(3, circleId);
+            statement.setLong(4, DATA_TYPE);
+            statement.setString(5, name);
+            statement.setString(6, name.toLowerCase(Locale.ROOT));
+            statement.executeUpdate();
+        }
+    }
+
+    private static void insertCircle(final Connection connection, final String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
+            final String external = UUID.randomUUID().toString();
+            statement.setString(1, external);
+            statement.setString(2, name);
+            statement.setString(3, CaseFolding.of(name));
+            statement.setString(4, NameForms.skeleton(name));
+            statement.executeUpdate();
+            Seals.resealCircle(connection, external);
+        }
+    }
+
+    private static void insertMember(final Connection connection, final String name) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_members (external_id, name, name_lower, name_skeleton, salt, pbe_iterations, public_key, private_key, display_name) "
+                + "VALUES (?, ?, ?, ?, ?, 1, 'public', 'private', ?)")) {
+            final String external = UUID.randomUUID().toString();
+            statement.setString(1, external);
+            statement.setString(2, name);
+            statement.setString(3, CaseFolding.of(name));
+            statement.setString(4, NameForms.skeleton(name));
+            statement.setString(5, "salt of " + external);
+            statement.setString(6, name);
+            statement.executeUpdate();
+            Seals.resealMember(connection, external);
+        }
+    }
+
+    private static void insertContent(final Connection connection, final long metadata, final String circleId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("INSERT INTO eds_data (metadata_id, key_id, checksum) "
+                + "VALUES (?, (SELECT MAX(k.id) FROM eds_keys k JOIN eds_circles c ON c.id = k.circle_id WHERE c.external_id = ?), 'first')")) {
+            statement.setLong(1, metadata);
+            statement.setString(2, circleId);
+            statement.executeUpdate();
+        }
+    }
+
+    private static void lockRow(final Connection connection, final long metadata) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE")) {
+            statement.setLong(1, metadata);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    fail("The row to lock is there.");
+                }
+            }
+        }
+    }
+
+    private static void update(final Connection connection, final LockSql statement, final Object... parameters) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            bind(prepared, parameters);
+            prepared.executeUpdate();
+        }
+    }
+
+    private static void update(final LockSql statement, final Object... parameters) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection()) {
+            update(connection, statement, parameters);
+        }
+    }
+
+    /** Whether another transaction holds the content row: a probe which skips a held row, and which keeps nothing it finds free. */
+    private static boolean isHeld(final long dataId) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement prepared = connection.prepareStatement(LockSql.PROBE_DATA.text(database.dialect()))) {
+            prepared.setLong(1, dataId);
+            try (ResultSet result = prepared.executeQuery()) {
+                return !result.next();
+            }
+        }
+    }
+
+    private static long rootOf(final String circleId) throws SQLException {
+        return count(LockSql.ROOT_OF_CIRCLE, circleId);
+    }
+
+    private static long single(final LockSql statement, final String parameter) throws SQLException {
+        return count(statement, parameter);
+    }
+
+    private static long count(final LockSql statement, final Object... parameters) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            bind(prepared, parameters);
+            try (ResultSet result = prepared.executeQuery()) {
+                if (!result.next()) {
+                    fail("No result of " + statement);
+                }
+                return result.getLong(1);
+            }
+        }
+    }
+
+    private static void bind(final PreparedStatement statement, final Object... parameters) throws SQLException {
+        for (int i = 0; i < parameters.length; i++) {
+            statement.setObject(i + 1, parameters[i]);
+        }
+    }
+
+    /** The stored bytes of the Circle are what its parts add up to: no content row was counted twice. */
+    private static void assertStoredBytesAreTheSumOfTheParts(final String circleId) throws SQLException {
+        final long stored = count(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId);
+        final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
+        assertEquals(parts, stored);
+    }
+
+    /**
+     * Waits until the request waits for a lock, or has ended (e.g. failed before it came to wait).
+     */
+    private static void awaitBlocked(final Future<?> request, final long graceMillis) throws SQLException {
+        final long start = System.currentTimeMillis();
+        final long until = start + 20_000;
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
+            statement.setString(1, database.sessionName());
+            while (System.currentTimeMillis() < until) {
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next() && (result.getLong(1) >= 1)) {
+                        return;
+                    }
+                }
+                if (ended(request) || ((graceMillis > 0) && (System.currentTimeMillis() - start >= graceMillis))) {
+                    return;
+                }
+            }
+        }
+        fail("The request didn't come to wait for the row.");
+    }
+
+    private static boolean ended(final Future<?> request) {
+        try {
+            request.get(20, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException _) {
+            return request.isDone();
+        } catch (ExecutionException _) {
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+    }
+}

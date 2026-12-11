@@ -19,17 +19,28 @@ package net.haugr.eds.core.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
+import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.sql.Statement;
+import net.haugr.eds.core.LogCapture;
+import java.net.URLClassLoader;
+import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.setup.fakes.FakeUnreachableDataSource;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Tests for the {@link SchemaManager}, with a real (in-memory) H2 database.
@@ -48,21 +59,63 @@ final class SchemaManagerTest {
 
         assertEquals(Outcome.READY, manager.prepare());
         assertNull(manager.getLastConnectionError());
-        assertEquals(10, count(dataSource, "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'"));
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_versions"));
-        assertEquals(2, count(dataSource, "SELECT count(*) FROM eds_datatypes"));
+        assertEquals(18, count(dataSource, Sql.COUNT_TABLES));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+        assertEquals(4, count(dataSource, Sql.COUNT_DATATYPES));
     }
 
     @Test
     void testExistingSchemaIsLeftUnchanged() throws SQLException {
         final DataSource dataSource = newDatabase();
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
-        execute(dataSource, "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')");
+        execute(dataSource, Sql.INSERT_MARKER);
 
         // A second instance, or a restart, finds the schema and keeps the data
         assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_versions"));
-        assertEquals(1, count(dataSource, "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'"));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+        assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
+    }
+
+    /**
+     * A database made before the chamber flag of eds_circles has the schema version 4, so only the column probe
+     * notices it: the start stops, and the log says to create the database anew (R9-E2E-6, criterion 22).
+     */
+    @Test
+    void testDatabaseMadeBeforeTheChamberFlagIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader().getResourceAsStream("schema/eds-schema-before-chamber.sql").readAllBytes(),
+                StandardCharsets.UTF_8);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            for (final String sql : SqlScript.split(script)) {
+                statement.execute(sql);
+            }
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(message -> message.contains("create it anew")), log.errors().toString());
+        }
+    }
+
+    /** A Circle inserted without the kind is a room (the column defaults to 0), and the kind is 0 or 1 only. */
+    @Test
+    void testACircleWithoutAKindIsARoomAndTheKindIsZeroOrOne() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES (?, ?, ?, ?)")) {
+                insert.setString(1, "raw");
+                insert.setString(2, "raw");
+                insert.setString(3, "raw");
+                insert.setString(4, "raw");
+                insert.executeUpdate();
+            }
+            connection.commit();
+        }
+        assertEquals(0, count(dataSource, Sql.CHAMBER_OF_RAW));
     }
 
     @Test
@@ -78,11 +131,83 @@ final class SchemaManagerTest {
         // A view named like the version table makes the creation fail, while
         // the version table itself still does not exist afterwards.
         final DataSource dataSource = newDatabase();
-        execute(dataSource, "CREATE VIEW eds_versions AS SELECT 1 AS id");
+        execute(dataSource, Sql.CREATE_VERSIONS_VIEW);
 
         assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
     }
 
+    /**
+     * A file based H2 keeps its data, so it is a production system, with the
+     * larger ceiling; an in-memory one is a test system.
+     */
+    @Test
+    void testPersistentDatabaseHasTheProductionCeiling(@TempDir final Path directory) throws SQLException {
+        final JdbcDataSource persistent = new JdbcDataSource();
+        persistent.setURL("jdbc:h2:file:" + directory.resolve("eds").toAbsolutePath());
+        persistent.setUser("sa");
+        final SchemaManager manager = new SchemaManager(persistent);
+        final Settings settings = newSettings();
+
+        assertEquals(Outcome.READY, manager.prepare());
+        assertEquals(Boolean.TRUE, manager.isPersistent());
+        assertEquals("H2", manager.getDatabaseProduct());
+        try (Connection connection = persistent.getConnection()) {
+            assertEquals(SchemaManager.PRODUCTION_SYSTEM_BYTES, SchemaManager.ceiling(settings, connection));
+        }
+        try (Connection connection = newDatabase().getConnection()) {
+            assertEquals(SchemaManager.TEST_SYSTEM_BYTES, SchemaManager.ceiling(settings, connection));
+        }
+    }
+
+    /** A database which doesn't tell its URL is taken to be persistent. */
+    @Test
+    void testDatabaseWithoutUrlIsPersistent() throws SQLException {
+        final DatabaseMetaData metaData = (DatabaseMetaData) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{DatabaseMetaData.class},
+                (proxy, method, arguments) -> null);
+        try (Connection connection = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
+                (proxy, method, arguments) -> "getMetaData".equals(method.getName()) ? metaData : null)) {
+            assertTrue(SchemaManager.persistentDatabase(connection));
+        }
+    }
+
+    /** Without a context class loader, the schema is read with that of EDS. */
+    @Test
+    void testCreatesSchemaWithoutContextClassLoader() throws SQLException {
+        final DataSource dataSource = newDatabase();
+
+        assertEquals(Outcome.READY, withContextClassLoader(null, () -> new SchemaManager(dataSource).prepare()));
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+    }
+
+    /** A missing schema script fails the preparation, and creates nothing. */
+    @Test
+    void testMissingSchemaScript() throws Exception {
+        final DataSource dataSource = newDatabase();
+
+        try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
+            assertEquals(Outcome.FAILED, withContextClassLoader(empty, () -> new SchemaManager(dataSource).prepare()));
+        }
+        assertEquals(0, count(dataSource, Sql.COUNT_TABLES));
+    }
+
+    private static <T> T withContextClassLoader(final ClassLoader loader, final Supplier<T> work) {
+        final Thread thread = Thread.currentThread();
+        final ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
+        try {
+            return work.get();
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+    }
+
+    /** Settings of the test's own, with the defaults, as the shared ones may be changed by other tests. */
+    private static Settings newSettings() {
+        return Settings.independent();
+    }
+
+    // The in-memory test database has H2's default account.
+    @SuppressWarnings("findsecbugs:HARD_CODE_PASSWORD")
     private static DataSource newDatabase() {
         final JdbcDataSource dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
@@ -91,17 +216,36 @@ final class SchemaManagerTest {
         return dataSource;
     }
 
-    private static void execute(final DataSource dataSource, final String sql) throws SQLException {
-        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    /** The statements of the tests, a closed set of constants. */
+    private enum Sql {
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW
+    }
+
+    private static String sql(final Sql statement) {
+        return switch (statement) {
+            case COUNT_TABLES -> "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'";
+            case COUNT_VERSIONS -> "SELECT count(*) FROM eds_versions";
+            case COUNT_DATATYPES -> "SELECT count(*) FROM eds_datatypes";
+            case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
+            case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
+            case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+            case CHAMBER_OF_RAW -> "SELECT chamber FROM eds_circles WHERE external_id = 'raw'";
+        };
+    }
+
+    private static void execute(final DataSource dataSource, final Sql statement) throws SQLException {
+        try (Connection connection = dataSource.getConnection(); PreparedStatement prepared = connection.prepareStatement(sql(statement))) {
+            prepared.execute();
         }
     }
 
-    private static long count(final DataSource dataSource, final String sql) throws SQLException {
+    private static long count(final DataSource dataSource, final Sql statement) throws SQLException {
         try (Connection connection = dataSource.getConnection();
-             Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(sql)) {
-            assertTrue(result.next());
+             PreparedStatement prepared = connection.prepareStatement(sql(statement));
+             ResultSet result = prepared.executeQuery()) {
+            if (!result.next()) {
+                return fail("No row from: " + statement);
+            }
             return result.getLong(1);
         }
     }

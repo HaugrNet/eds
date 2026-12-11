@@ -16,10 +16,12 @@
  */
 package net.haugr.eds.api.common;
 
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+
 /**
  * <p>This is the types of credentials allowed for the Authentication Process.
- * It can be either an Invitation (Signature, with a shared secret). Or it can
- * be a Passphrase, which together a System &amp; Account Salt.</p>
+ * It can be a Passphrase, a Session, or an Invitation token issued by the
+ * Stone Administrator.</p>
  *
  * <p>Regardless of the type, the information given will be used to decrypt the
  * Asymmetric Key, which was generated and stored with the Account. The Private
@@ -29,6 +31,11 @@ package net.haugr.eds.api.common;
  * @author Kim Jensen
  * @since EDS 1.0
  */
+@Schema(description = "How the credential in a request is to be used. Values: PASSPHRASE (default; the credential is the Member's "
+        + "passphrase), SESSION (the credential is a session key from a login; the account name is omitted), "
+        + "INVITATION (the credential is the invitation token from an invite; used once to set the new Member's passphrase), "
+        + "RECOVERY (the credential is the Member's account recovery code, 32 bytes; used with the update request to choose a new passphrase "
+        + "when the old one is forgotten, and in the MasterKey request by the Stone Administrator).")
 public enum CredentialType {
 
     /**
@@ -53,10 +60,19 @@ public enum CredentialType {
     SESSION,
 
     /**
-     * If the Signature is chosen, it is because a Member has been invited to
-     * create their own Account. The Signature is provided by the System
-     * Administrator to the potential Member, who can then create the Account
-     * with a higher degree of control over the Credentials.
+     * If the Invitation is chosen, it is because a Member has been invited to
+     * create their own Account. The invitation token is returned once to the
+     * Stone Administrator, who passes it on to the potential Member. The
+     * Member then uses it once to set their own Credentials.
      */
-    SIGNATURE
+    INVITATION,
+
+    /**
+     * The Member forgot the passphrase and gives the account recovery code
+     * instead, which the stone made when the Member had chosen the
+     * passphrase, and which only the Member holds. It is used with the update
+     * request, together with the new passphrase, and burns the code: the
+     * answer holds a new one. The credential is the 32 bytes of the code.
+     */
+    RECOVERY
 }

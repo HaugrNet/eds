@@ -18,6 +18,8 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -49,55 +51,59 @@ final class SettingsTest extends DatabaseSetup {
     }
 
     @Test
+    void testAnIndependentSettingsHasTheDefaultsAndIsItsOwn() {
+        final Settings own = Settings.independent();
+        final String key = StandardSetting.PBE_ITERATIONS.getKey();
+        final String shared = Settings.getInstance().get(key);
+
+        assertNotSame(Settings.getInstance(), own);
+        assertSame(Settings.getInstance(), Settings.getInstance());
+        assertEquals(StandardSetting.PBE_ITERATIONS.getValue(), own.get(key));
+
+        own.set(key, "12345");
+        assertEquals("12345", own.get(key));
+        assertEquals(shared, Settings.getInstance().get(key));
+    }
+
+    @Test
     void testReadingDefaultSettings() {
         final Settings mySettings = newSettings();
 
         final Set<KeyAlgorithm> aes = prepareSetOf(KeyAlgorithm.Type.SYMMETRIC);
-        final Set<KeyAlgorithm> rsa = prepareSetOf(KeyAlgorithm.Type.ASYMMETRIC);
-        final Set<KeyAlgorithm> sha = prepareSetOf(KeyAlgorithm.Type.SIGNATURE);
+        final Set<KeyAlgorithm> asymmetric = prepareSetOf(KeyAlgorithm.Type.ASYMMETRIC);
         final Set<KeyAlgorithm> pbe = prepareSetOf(KeyAlgorithm.Type.PASSWORD);
 
         assertTrue(aes.contains(mySettings.getSymmetricAlgorithm()));
-        assertTrue(rsa.contains(mySettings.getAsymmetricAlgorithm()));
-        assertTrue(sha.contains(mySettings.getSignatureAlgorithm()));
+        assertTrue(asymmetric.contains(mySettings.getAsymmetricAlgorithm()));
         assertTrue(pbe.contains(mySettings.getPasswordAlgorithm()));
-        assertEquals("Default salt, also used as kill switch. Must be set in DB.", mySettings.getSalt());
-        assertEquals("UTF-8", mySettings.getCharset().name());
+        assertEquals("UTF-8", Settings.getCharset().name());
     }
 
     @Test
     void testUpdateDefaultSettings() {
         final Settings mySettings = newSettings();
 
-        mySettings.set(StandardSetting.SYMMETRIC_ALGORITHM, KeyAlgorithm.AES_CBC_192.name());
-        assertEquals(KeyAlgorithm.AES_CBC_192, mySettings.getSymmetricAlgorithm());
+        mySettings.set(StandardSetting.SYMMETRIC_ALGORITHM, KeyAlgorithm.AES_GCM_256.name());
+        assertEquals(KeyAlgorithm.AES_GCM_256, mySettings.getSymmetricAlgorithm());
 
-        mySettings.set(StandardSetting.ASYMMETRIC_ALGORITHM, KeyAlgorithm.RSA_4096.name());
-        assertEquals(KeyAlgorithm.RSA_4096, mySettings.getAsymmetricAlgorithm());
+        mySettings.set(StandardSetting.ASYMMETRIC_ALGORITHM, KeyAlgorithm.MLKEM1024_P384.name());
+        assertEquals(KeyAlgorithm.MLKEM1024_P384, mySettings.getAsymmetricAlgorithm());
 
-        mySettings.set(StandardSetting.ASYMMETRIC_ALGORITHM, KeyAlgorithm.RSA_8192.name());
-        assertEquals(KeyAlgorithm.RSA_8192, mySettings.getAsymmetricAlgorithm());
+        mySettings.set(StandardSetting.HASH_ALGORITHM, HashAlgorithm.SHA_384.name());
+        assertEquals(HashAlgorithm.SHA_384, mySettings.getHashAlgorithm());
 
-        mySettings.set(StandardSetting.SIGNATURE_ALGORITHM, KeyAlgorithm.SHA_256.name());
-        assertEquals(KeyAlgorithm.SHA_256, mySettings.getSignatureAlgorithm());
+        mySettings.set(StandardSetting.PBE_ALGORITHM, KeyAlgorithm.PBE_GCM_256.name());
+        assertEquals(KeyAlgorithm.PBE_GCM_256, mySettings.getPasswordAlgorithm());
 
-        mySettings.set(StandardSetting.HASH_ALGORITHM, HashAlgorithm.SHA_256.name());
-        assertEquals(HashAlgorithm.SHA_256, mySettings.getHashAlgorithm());
-
-        mySettings.set(StandardSetting.PBE_ALGORITHM, KeyAlgorithm.PBE_CBC_192.name());
-        assertEquals(KeyAlgorithm.PBE_CBC_192, mySettings.getPasswordAlgorithm());
-
-        mySettings.set(StandardSetting.PBE_ALGORITHM, KeyAlgorithm.PBE_CBC_256.name());
-        assertEquals(KeyAlgorithm.PBE_CBC_256, mySettings.getPasswordAlgorithm());
-
-        mySettings.set(StandardSetting.EDS_SALT, "UUID value");
-        assertEquals("UUID value", mySettings.getSalt());
+        mySettings.set(StandardSetting.INVITATION_TIMEOUT, "24");
+        assertEquals(24, mySettings.getInvitationTimeout());
 
         mySettings.set(StandardSetting.EDS_LOCALE, Locale.GERMAN.toString());
         assertEquals(Locale.GERMAN, mySettings.getLocale());
 
-        mySettings.set(StandardSetting.EDS_CHARSET, "ISO-8859-15");
-        assertEquals("ISO-8859-15", mySettings.getCharset().name());
+        // Text is UTF-8, whatever is stored under the old key.
+        mySettings.set("eds.system.charset", "UTF-16");
+        assertEquals("UTF-8", Settings.getCharset().name());
 
         mySettings.set(StandardSetting.SANITY_STARTUP, "false");
         assertFalse(mySettings.hasSanityStartup());
@@ -115,7 +121,8 @@ final class SettingsTest extends DatabaseSetup {
     @Test
     void testShowOtherMemberInformation() {
         final Settings mySettings = newSettings();
-        assertTrue(mySettings.hasShareTrustees());
+        // Off by default.
+        assertFalse(mySettings.hasShareTrustees());
         mySettings.set(StandardSetting.SHOW_TRUSTEES, "false");
         assertFalse(mySettings.hasShareTrustees());
         mySettings.set(StandardSetting.SHOW_TRUSTEES, "true");

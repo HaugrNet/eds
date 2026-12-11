@@ -1,0 +1,427 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.LogCapture;
+import net.haugr.eds.core.exceptions.EDSException;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The limits of the downloads at once (AVAIL-1), and the time a client has
+ * to take what is written to it.
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class StreamLimitTest {
+
+    private static final long HOUR = 3600;
+
+    @Test
+    void testAMemberHasOnlySomePlaces() {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place first = limit.take(1, 10, 2, HOUR);
+        limit.take(1, 10, 2, HOUR);
+
+        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(1, 10, 2, HOUR));
+        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+        assertEquals(StreamLimit.MEMBER_BUSY, refused.getMessage());
+        assertEquals(2, limit.running());
+
+        // Others are not held up by that Member, and the place which comes back is given again.
+        limit.take(2, 10, 2, HOUR);
+        first.release();
+        limit.take(1, 10, 2, HOUR);
+        assertEquals(3, limit.running());
+    }
+
+    @Test
+    void testTheStoneHasOnlySomePlaces() {
+        final StreamLimit limit = new StreamLimit();
+        limit.take(1, 3, 0, HOUR);
+        limit.take(2, 3, 0, HOUR);
+        final StreamLimit.Place third = limit.take(3, 3, 0, HOUR);
+        final EDSException refused = assertThrows(EDSException.class, () -> limit.take(4, 3, 0, HOUR));
+        assertEquals(ReturnCode.SERVICE_BUSY, refused.getReturnCode());
+        assertEquals(StreamLimit.STONE_BUSY, refused.getMessage());
+
+        third.release();
+        limit.take(4, 3, 0, HOUR);
+        assertEquals(3, limit.running());
+    }
+
+    @Test
+    void testZeroIsNoLimit() {
+        final StreamLimit limit = new StreamLimit();
+        for (int i = 0; i < 100; i++) {
+            limit.take(1, 0, 0, HOUR);
+        }
+        assertEquals(100, limit.running());
+    }
+
+    @Test
+    void testAPlaceIsGivenBackOnce() {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, 1, 1, HOUR);
+        limit.take(2, 0, 0, HOUR);
+        place.release();
+        place.release();
+        assertEquals(1, limit.running(), "Releasing twice gives back one place only.");
+    }
+
+    @Test
+    void testAPlaceWhichWasNotGivenBackEnds() {
+        final StreamLimit limit = new StreamLimit();
+        // The response was never written, so nobody closes the place; it ends with the longest time a download can take.
+        limit.take(1, 1, 1, 0);
+
+        limit.take(1, 1, 1, HOUR);
+        assertEquals(1, limit.running());
+    }
+
+    @Test
+    void testAPlaceWhichEndedByTimeIsNotRunningAnyMore() {
+        final StreamLimit limit = new StreamLimit();
+        // A leaked place, which nobody releases and whose time is over, must not be counted (WriteLimit reads running()): no take comes to purge it,
+        // so it is running() itself which does.
+        limit.take(1, 10, 1, 0);
+        assertEquals(0, limit.running());
+
+        limit.take(2, 10, 1, HOUR);
+        assertEquals(1, limit.running());
+    }
+
+    @Test
+    void testTheBusyAnswersAreSummedUpInTheLog() {
+        final StreamLimit limit = new StreamLimit();
+        limit.take(1, 1, 1, HOUR);
+        try (LogCapture log = LogCapture.of(StreamLimit.class)) {
+            for (int i = 0; i < 5; i++) {
+                assertThrows(EDSException.class, () -> limit.take(1, 1, 1, HOUR));
+            }
+            // The first at once; the rest within the minute aren't logged one by one.
+            assertEquals(1, log.warnings().size(), String.valueOf(log.warnings()));
+            assertTrue(log.warnings().getFirst().startsWith("1 download(s) were answered as busy"), log.warnings().getFirst());
+        }
+    }
+
+    @Test
+    void testAFewAccountsCanNotKeepEveryPlace() {
+        // The review: three Members held all 16 places with downloads they never
+        // read, renewed each minute; the Stone Administrator got 503 on every try.
+        final StreamLimit limit = new StreamLimit();
+        final List<StreamLimit.Place> held = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            final long member = 1 + (i % 3);
+            held.add(limit.take(member, "198.51.100." + member, 16, 6, HOUR));
+        }
+        assertThrows(EDSException.class, () -> limit.take(1, "198.51.100.1", 16, 6, HOUR));
+
+        // Whoever else asks gets places, until the shares of the sources are even.
+        for (int i = 0; i < 4; i++) {
+            limit.take(9, "203.0.113.9", 16, 6, HOUR);
+        }
+        final EDSException even = assertThrows(EDSException.class, () -> limit.take(9, "203.0.113.9", 16, 6, HOUR));
+        assertEquals(StreamLimit.STONE_BUSY, even.getMessage());
+        assertEquals(4, held.stream().filter(StreamLimit.Place::revoked).count());
+        assertEquals(16, limit.running());
+
+        // Asking again doesn't win them back: their shares are even with the newcomer's.
+        for (long member = 1; member <= 3; member++) {
+            final long asker = member;
+            assertThrows(EDSException.class, () -> limit.take(asker, "198.51.100." + asker, 16, 6, HOUR));
+        }
+    }
+
+    @Test
+    void testSpreadOverEveryAddressIsTheAcceptedLimit() {
+        // HTTP4-4, accepted for 2.0 (Q15; SECURITY.md "Places of the streams", RUNNING.md): three Members
+        // hold all 16 places over 16 addresses, one place for each address. No address holds two more than
+        // another, so nobody takes from anybody. This test passes on the code as it is, by design: it pins
+        // the limit so that the text can't drift from the code. It fails the day the shares change.
+        final StreamLimit limit = new StreamLimit();
+        final List<StreamLimit.Place> held = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            held.add(limit.take(1 + (i % 3), "198.51.100." + i, 16, 6, HOUR));
+        }
+        assertEquals(16, limit.running());
+
+        // A newcomer from a 17th address is refused, and nothing is taken from the holders.
+        final EDSException newcomer = assertThrows(EDSException.class, () -> limit.take(9, "203.0.113.9", 16, 6, HOUR));
+        assertEquals(StreamLimit.STONE_BUSY, newcomer.getMessage());
+        assertEquals(0, held.stream().filter(StreamLimit.Place::revoked).count());
+
+        // A Member who holds places gets no more than six, from any address: the first holds six, the others five.
+        final EDSException six = assertThrows(EDSException.class, () -> limit.take(1, "203.0.113.1", 16, 6, HOUR));
+        assertEquals(StreamLimit.MEMBER_BUSY, six.getMessage());
+        final EDSException five = assertThrows(EDSException.class, () -> limit.take(2, "203.0.113.2", 16, 6, HOUR));
+        assertEquals(StreamLimit.STONE_BUSY, five.getMessage());
+        assertEquals(0, held.stream().filter(StreamLimit.Place::revoked).count());
+        assertEquals(16, limit.running());
+    }
+
+    @Test
+    void testTheMembersBehindOneAddressShareItsPlaces() {
+        // A family behind one router: one source, several Members.
+        final StreamLimit limit = new StreamLimit();
+        final List<StreamLimit.Place> first = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            first.add(limit.take(1, "192.0.2.1", 8, 6, HOUR));
+        }
+        limit.take(2, "192.0.2.1", 8, 6, HOUR);
+        limit.take(2, "192.0.2.1", 8, 6, HOUR);
+
+        // Full: the third Member takes of the first, who holds most.
+        limit.take(3, "192.0.2.1", 8, 6, HOUR);
+        limit.take(3, "192.0.2.1", 8, 6, HOUR);
+        assertEquals(2, first.stream().filter(StreamLimit.Place::revoked).count());
+        // 4, 2, 2: the second Member still holds two fewer than the first.
+        limit.take(2, "192.0.2.1", 8, 6, HOUR);
+        assertEquals(3, first.stream().filter(StreamLimit.Place::revoked).count());
+        assertThrows(EDSException.class, () -> limit.take(1, "192.0.2.1", 8, 6, HOUR));
+        assertEquals(8, limit.running());
+    }
+
+    @Test
+    void testThePlaceWhichMovesLeastGoesFirst() {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place reading = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        final StreamLimit.Place stalled = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        final StreamLimit.Place alsoReading = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        reading.moved(1_000_000);
+        alsoReading.moved(500_000);
+        stalled.moved(10);
+
+        limit.take(2, "203.0.113.2", 3, 0, HOUR);
+        assertTrue(stalled.revoked());
+        assertFalse(reading.revoked());
+        assertFalse(alsoReading.revoked());
+        // A revoked place given back is no place of anybody's.
+        stalled.release();
+        assertEquals(3, limit.running());
+    }
+
+    @Test
+    void testARevokedPlaceEndsTheStreamWhichWaits() throws Exception {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, "198.51.100.1", 2, 0, HOUR);
+        limit.take(1, "198.51.100.1", 2, 0, HOUR).moved(1000);
+        final CountDownLatch inside = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final CompletableFuture<String> outcome = new CompletableFuture<>();
+        final Thread stream = Thread.ofVirtual().start(() -> {
+            try {
+                place.enter();
+                inside.countDown();
+                block(never);
+                outcome.complete("not interrupted");
+            } catch (InterruptedIOException _) {
+                final boolean revoked = place.leave();
+                outcome.complete("interrupted, revoked " + revoked + ", still interrupted " + Thread.currentThread().isInterrupted());
+            } catch (IOException e) {
+                outcome.complete(e.getMessage());
+            }
+        });
+        assertTrue(inside.await(20, TimeUnit.SECONDS));
+        limit.take(2, "203.0.113.2", 2, 0, HOUR);
+        assertEquals("interrupted, revoked true, still interrupted false", outcome.get(20, TimeUnit.SECONDS));
+        stream.join();
+
+        // Once revoked, the next write or read doesn't start.
+        final IOException next = assertThrows(IOException.class, place::enter);
+        assertEquals(StreamLimit.REVOKED, next.getMessage());
+    }
+
+    @Test
+    void testAPlaceWhichIsNotRevokedLeavesTheThreadAlone() throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, null, 2, 0, HOUR);
+        place.enter();
+        // The stone has room: nothing is revoked.
+        limit.take(2, "203.0.113.2", 2, 0, HOUR);
+        assertFalse(place.leave());
+        assertFalse(Thread.currentThread().isInterrupted());
+        assertFalse(place.revoked());
+    }
+
+    @Test
+    void testAnUploadWhichLosesItsPlaceIsEnded() throws Exception {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, "198.51.100.1", 2, 0, HOUR);
+        limit.take(1, "198.51.100.1", 2, 0, HOUR).moved(1000);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final InputStream body = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                reading.countDown();
+                block(never);
+                return -1;
+            }
+        };
+        final CompletableFuture<String> outcome = new CompletableFuture<>();
+        try (PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
+            final Thread upload = Thread.ofVirtual().start(() -> {
+                try {
+                    outcome.complete("read " + paced.read());
+                } catch (IOException e) {
+                    outcome.complete(e.getMessage() + ", still interrupted " + Thread.currentThread().isInterrupted());
+                }
+            });
+            assertTrue(reading.await(20, TimeUnit.SECONDS));
+            limit.take(2, "203.0.113.2", 2, 0, HOUR);
+            assertEquals(StreamLimit.REVOKED + ", still interrupted false", outcome.get(20, TimeUnit.SECONDS));
+            upload.join();
+        }
+    }
+
+    @Test
+    void testEveryEndOfARevokedPlaceIsARevoked() throws IOException {
+        // Before a read: the place is revoked already.
+        final StreamLimit stopped = new StreamLimit();
+        final StreamLimit.Place before = full(stopped);
+        stopped.take(2, "203.0.113.2", 2, 0, HOUR);
+        assertThrows(StreamLimit.Revoked.class, before::enter);
+        assertRevokedRead(InputStream.nullInputStream(), before);
+
+        // After a read which returned: the place went meanwhile.
+        final StreamLimit limitOfReturned = new StreamLimit();
+        final StreamLimit.Place returned = full(limitOfReturned);
+        try (InputStream returning = new InputStream() {
+            @Override
+            public int read() {
+                limitOfReturned.take(2, "203.0.113.2", 2, 0, HOUR);
+                return 'x';
+            }
+        }) {
+            assertRevokedRead(returning, returned);
+        }
+
+        // After a read which failed: the place went meanwhile.
+        final StreamLimit limitOfFailed = new StreamLimit();
+        final StreamLimit.Place failed = full(limitOfFailed);
+        try (InputStream failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                limitOfFailed.take(2, "203.0.113.2", 2, 0, HOUR);
+                throw new IOException("Connection reset");
+            }
+        }) {
+            assertRevokedRead(failing, failed);
+        }
+    }
+
+    // The read of a paced input on the place is a Revoked; the input is closed after it.
+    private static void assertRevokedRead(final InputStream body, final StreamLimit.Place place) {
+        try (PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
+            assertThrows(StreamLimit.Revoked.class, paced::read);
+        }
+    }
+
+    // The place of a stone which is full, which the next request revokes.
+    private static StreamLimit.Place full(final StreamLimit limit) {
+        final StreamLimit.Place place = limit.take(1, "198.51.100.1", 2, 0, HOUR);
+        limit.take(1, "198.51.100.1", 2, 0, HOUR).moved(1000);
+        return place;
+    }
+
+    // Waits as a blocked write or read does, until it is interrupted.
+    private static void block(final CountDownLatch never) throws InterruptedIOException {
+        try {
+            never.await();
+        } catch (InterruptedException e) {
+            throw new InterruptedIOException(e.getMessage());
+        }
+    }
+
+    @Test
+    void testAWriteWhichIsInTimeIsLeftAlone() {
+        final WriteDeadline deadline = WriteDeadline.start(10_000_000_000L);
+        assertFalse(deadline.end());
+        assertFalse(Thread.currentThread().isInterrupted());
+
+        // No limit: nothing is started, and nothing ended.
+        final WriteDeadline none = WriteDeadline.start(0);
+        assertFalse(none.end());
+        assertFalse(Thread.currentThread().isInterrupted());
+        final ContentStreamer.ClientAbortException gone = none.failed(new IOException("Broken pipe"));
+        assertEquals("Broken pipe", gone.getMessage());
+    }
+
+    @Test
+    void testAWriteWhichTakesTooLongIsInterrupted() {
+        final WriteDeadline deadline = WriteDeadline.start(50_000_000L);
+        // The thread is held in the write, which is not what a sleep is: it waits, as a blocked write does.
+        final long until = System.nanoTime() + 20_000_000_000L;
+        while (!Thread.currentThread().isInterrupted() && (System.nanoTime() < until)) {
+            Thread.onSpinWait();
+        }
+        assertTrue(Thread.currentThread().isInterrupted(), "The deadline interrupts the thread which writes.");
+
+        final ContentStreamer.ClientAbortException late = deadline.failed(new IOException("Interrupted"));
+        assertTrue(late.getMessage().contains("did not take the content within 50 ms"), late.getMessage());
+        assertFalse(Thread.currentThread().isInterrupted(), "And it is cleared with the deadline.");
+    }
+
+    @Test
+    void testAnInterruptedWriteWhichWentThroughStillClearsIt() {
+        final WriteDeadline deadline = WriteDeadline.start(50_000_000L);
+        final long until = System.nanoTime() + 20_000_000_000L;
+        while (!Thread.currentThread().isInterrupted() && (System.nanoTime() < until)) {
+            Thread.onSpinWait();
+        }
+
+        assertTrue(deadline.end());
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void testTheOutputOfAStuckClientIsEnded() throws IOException {
+        // A client which doesn't read: the write waits for something which never comes, until it is interrupted.
+        final CountDownLatch never = new CountDownLatch(1);
+        try (OutputStream stuck = new OutputStream() {
+            @Override
+            public void write(final int value) throws IOException {
+                try {
+                    never.await();
+                } catch (InterruptedException e) {
+                    throw new IOException("Interrupted", e);
+                }
+            }
+        }) {
+            final WriteDeadline deadline = WriteDeadline.start(100_000_000L);
+            final IOException thrown = assertThrows(IOException.class, () -> stuck.write(1));
+            assertTrue(deadline.failed(thrown).getMessage().contains("did not take the content"));
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+    }
+}

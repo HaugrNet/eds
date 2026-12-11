@@ -338,9 +338,9 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
     }
 
     @Test
-    void testCreatingAndAddingTrusteeAsSystemAdmin() {
+    void testCreatingAndAddingTrusteeAsStoneAdmin() {
         final String circleName = "Admin Circle";
-        // Step 1, create a new Circle as System Administrator
+        // Step 1, create a new Circle as Stone Administrator
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest circleRequest = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
         circleRequest.setAction(Action.CREATE);
@@ -447,16 +447,16 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
     }
 
     /**
-     * This test is testing a border case scenario, where a System Administrator
+     * This test is testing a border case scenario, where a Stone Administrator
      * is attempting to perform an illegal action on a Circle of Trust. The
-     * System Administrator is a member of the Circle, and is thus not allowed
-     * to perform the given action. Yet, as System Administrator, the path for
+     * Stone Administrator is a member of the Circle, and is thus not allowed
+     * to perform the given action. Yet, as Stone Administrator, the path for
      * verification of permissions is traversing a slightly different one than
      * standard members. Hence, the rejection with the strange error, hinting
      * that the Administrator is not a member if the Circle.
      */
     @Test
-    void testAddingNewTrusteeAsCircleMemberAndSystemAdministrator() {
+    void testAddingNewTrusteeAsCircleMemberAndStoneAdministrator() {
         final ManagementBean bean = prepareManagementBean();
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         request.setAction(Action.ADD);
@@ -555,14 +555,21 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
     @Test
     void testRemoveTrusteeAsWritingTrustee() {
         final ManagementBean bean = prepareManagementBean();
+        // A writing Trustee may not remove another Trustee...
+        final ProcessTrusteeRequest other = prepareRequest(ProcessTrusteeRequest.class, MEMBER_2);
+        other.setAction(Action.REMOVE);
+        other.setCircleId(CIRCLE_1_ID);
+        other.setMemberId(MEMBER_3_ID);
+        final ProcessTrusteeResponse refused = bean.processTrustee(other);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("The requesting Account is not permitted to Process a Trustee", refused.getReturnMessage());
+
+        // ...but may leave the Circle, i.e. remove themselves.
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_2);
         request.setAction(Action.REMOVE);
         request.setCircleId(CIRCLE_1_ID);
         request.setMemberId(MEMBER_2_ID);
-
-        final ProcessTrusteeResponse response = bean.processTrustee(request);
-        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("The requesting Account is not permitted to Process a Trustee", response.getReturnMessage());
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(request).getReturnCode());
     }
 
     @Test
@@ -630,20 +637,25 @@ final class ManagementBeanTrusteeTest extends DatabaseSetup {
         addRequest.setMemberId(MEMBER_2_ID);
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(addRequest).getReturnCode());
 
-        // Step 3; Remove self
+        // Step 3; Removing self is refused, as member 1 is the only Administrator of the Circle
         final ProcessTrusteeRequest removeRequest = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         removeRequest.setAction(Action.REMOVE);
         removeRequest.setCircleId(circleId);
         removeRequest.setMemberId(MEMBER_1_ID);
-        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(removeRequest).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.processTrustee(removeRequest).getReturnCode());
 
-        // Step 4; As Admin, make the remaining user Circle Admin
+        // Step 4; As Admin, make the other user Circle Admin, so member 1 may leave
         final ProcessTrusteeRequest alterRequest = prepareRequest(ProcessTrusteeRequest.class, Constants.ADMIN_ACCOUNT);
         alterRequest.setAction(Action.ALTER);
         alterRequest.setCircleId(circleId);
         alterRequest.setMemberId(MEMBER_2_ID);
         alterRequest.setTrustLevel(TrustLevel.ADMIN);
         assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(alterRequest).getReturnCode());
+        final ProcessTrusteeRequest leaveRequest = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        leaveRequest.setAction(Action.REMOVE);
+        leaveRequest.setCircleId(circleId);
+        leaveRequest.setMemberId(MEMBER_1_ID);
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processTrustee(leaveRequest).getReturnCode());
 
         // Step 5; As member 2, I'm fetching the list of Trustees for the circle
         final FetchTrusteeRequest fetchRequest = prepareRequest(FetchTrusteeRequest.class, MEMBER_2);

@@ -54,13 +54,7 @@ public enum Permission {
     FETCH_DATA_TYPE(TrustLevel.READ, "Fetch Data Types."),
 
     /**
-     * Fetching Signatures is a Member-only feature, whereby a Member may
-     * receive a list of their own Signatures, with status information.
-     */
-    FETCH_SIGNATURES(TrustLevel.ALL, "Fetch Signatures."),
-
-    /**
-     * Processing of Members is limited to the System Administrator. However,
+     * Processing of Members is limited to the Stone Administrator. However,
      * any given Member may update their own settings, which include accountName
      * and Passphrase.
      */
@@ -87,44 +81,30 @@ public enum Permission {
     /**
      * DataTypes is used, if the Clients wishes to have more control over what
      * an Object represents, which may be needed if multiple clients are
-     * accessing the same instance without sharing other information. However,
-     * only Circle Administrators may add new DataTypes for Circles.
+     * accessing the same instance without sharing other information. Data
+     * Types are of the whole stone, so only the Stone Administrator may add,
+     * change or delete them, as with the settings. Every administrator may
+     * read them.
      */
-    PROCESS_DATA_TYPE(TrustLevel.WRITE, "Process Data Type."),
+    PROCESS_DATA_TYPE(TrustLevel.SYSOP, "Process Data Type."),
 
     /**
-     * Anyone may create a Digital Signature for a given Document.
-     */
-    CREATE_SIGNATURE(TrustLevel.ALL, "Create Digital Signature."),
-
-    /**
-     * Anyone may verify a digital Signature for a Document.
-     */
-    VERIFY_SIGNATURE(TrustLevel.ALL, "Verify Digital Signature."),
-
-    /**
-     * Altering the settings is only allowed to be performed by a System
-     * Administrator, as part of the setup or later altering the system.
+     * Every administrator may read the settings, but altering them is only
+     * allowed to be performed by the Stone Administrator, as part of the setup
+     * or later altering the system.
      */
     SETTING(TrustLevel.SYSOP, "Process Settings."),
 
     /**
-     * Changing the Master Key is only allowed to be performed by the System
+     * Changing the Master Key is only allowed to be performed by the Stone
      * Administrator, and it must be done upon startup, as the system may
      * otherwise be useless.
      */
     MASTER_KEY(TrustLevel.SYSOP, "Update Master Key."),
 
     /**
-     * Retrieving a complete listing of all metadata is useful if the EDS is
-     * used to store part of data, and the two storage's gets out-of-sync. The
-     * request can and should only be made by a System Administrator.
-     */
-    INVENTORY(TrustLevel.SYSOP, "System Inventory."),
-
-    /**
      * The Sanity checks are something limited to the System or Circle
-     * Administrators, the System Administrator may read the information for all
+     * Administrators, the Stone Administrator may read the information for all
      * Circles, but Circle Administrators are only allowed to read the data for
      * their own Circle(s).
      */

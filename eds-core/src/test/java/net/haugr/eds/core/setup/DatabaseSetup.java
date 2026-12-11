@@ -16,11 +16,16 @@
  */
 package net.haugr.eds.core.setup;
 
-import java.lang.reflect.Constructor;
+import java.nio.charset.StandardCharsets;
+import javax.sql.DataSource;
+import java.util.Map;
+import java.sql.DriverManager;
+import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationTargetException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 import jakarta.persistence.EntityManager;
@@ -33,9 +38,14 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.ShareBean;
@@ -44,12 +54,13 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
-import net.haugr.eds.core.jce.EDSKeyPair;
+import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
-import net.haugr.eds.core.jce.IVSalt;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -108,6 +119,22 @@ public class DatabaseSetup {
     // derived from the account name and a random suffix, which on its own
     // is strong enough. If changed, please re-generate the test data!
     private static final String PASSPHRASE_SUFFIX = " pjvgr.yxupm-37i23.8kq4h_9s";
+    // The MasterKey secret of the test data (data.sql), installed before each
+    // test. If changed, please re-generate the test data!
+    protected static final String TEST_MASTERKEY_SECRET = passphraseOf("Test MasterKey");
+    // The salt and the iterations of the stretch of the test MasterKey (stored in data.sql). If changed, please
+    // re-generate the test data!
+    private static final byte[] TEST_KDF_SALT = "eds-test-masterkey-salt-0123456".getBytes(StandardCharsets.UTF_8);
+    /**
+     * A copy of the salt, so the array of the test data can't be changed by a test.
+     *
+     * @return The salt
+     */
+    public static byte[] testKdfSalt() {
+        return TEST_KDF_SALT.clone();
+    }
+
+    public static final int TEST_KDF_ITERATIONS = MasterKey.MIN_ITERATIONS;
     // A new MasterKey secret, which differs from the default MasterKey.
     protected static final String NEW_MASTERKEY_SECRET = passphraseOf("MasterKey");
     // A new Passphrase for an existing or invited Account.
@@ -119,7 +146,24 @@ public class DatabaseSetup {
     private static final String PERSISTENCE_NAME = "net.haugr.jpa";
     private static final EntityManagerFactory FACTORY = Persistence.createEntityManagerFactory(PERSISTENCE_NAME);
     protected final EntityManager entityManager = FACTORY.createEntityManager();
+    // The database of the tests, for the SchemaManager: connections of their own, made from the
+    // settings of the persistence unit, so it's the same database whichever it is.
+    protected final DataSource dataSource = (DataSource) Proxy.newProxyInstance(
+            DatabaseSetup.class.getClassLoader(), new Class<?>[] { DataSource.class }, (proxy, method, args) -> {
+                if ("getConnection".equals(method.getName())) {
+                    final Map<String, Object> properties = FACTORY.getProperties();
+                    // Hibernate masks the user and password in the factory's
+                    // properties; the persistence unit (H2 in memory) has "sa"
+                    // and an empty password.
+                    return DriverManager.getConnection(
+                            String.valueOf(properties.get("jakarta.persistence.jdbc.url")),
+                            System.getProperty("jakarta.persistence.jdbc.user", "sa"),
+                            System.getProperty("jakarta.persistence.jdbc.password", ""));
+                }
+                throw new UnsupportedOperationException(method.getName());
+            });
     protected final CommonDao dao = new CommonDao(entityManager);
+    protected final SchemaManager schemaManager = new SchemaManager(dataSource);
     protected final Settings settings = Settings.getInstance();
     protected final Crypto crypto = new Crypto(settings);
 
@@ -130,6 +174,9 @@ public class DatabaseSetup {
             transaction.begin();
         }
         settings.set(StandardSetting.IS_READY.getKey(), "true");
+        // The tests are a test stone: its start, and nothing else, opens the claim (ClaimCode); no test relies on a gate which is open by itself.
+        ClaimCode.getInstance().start(true, false, null);
+        installTestMasterKey();
         // The test data (data.sql) was generated with this number of
         // iterations. In production, the StartupBean loads the persisted
         // value, but the tests are not using the StartupBean.
@@ -145,15 +192,25 @@ public class DatabaseSetup {
     }
 
 
-    protected static MasterKey prepareNewMasterKeyInstance(final Settings settings) {
-        final Constructor<?> constructor = MasterKey.class.getDeclaredConstructors()[0];
-        constructor.setAccessible(true);
+    /**
+     * Installs the MasterKey, which the test data was generated with, as
+     * version 1. Tests may change or lock the MasterKey, so it is installed
+     * again before each test.
+     */
+    protected static void deleteCircles(final EntityManager entityManager) {
+        // A stone which has had accounts has Circles (a claim is refused then); the rows go with their keys and folders.
+        entityManager.flush();
+        entityManager.createNativeQuery("DELETE FROM eds_circles").executeUpdate();
+        entityManager.clear();
+    }
 
-        try {
-            return (MasterKey) constructor.newInstance(settings);
-        } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
-            throw new EDSException(ReturnCode.ERROR, e);
-        }
+    /** Derives a MasterKey as the test data has it: the salt and the few iterations of the tests, so a test isn't slowed by the stretch. */
+    protected static MasterKey.Material deriveTestKey(final byte[] secret) {
+        return MasterKey.derive(secret, testKdfSalt(), TEST_KDF_ITERATIONS);
+    }
+
+    protected static void installTestMasterKey() {
+        MasterKey.getInstance().install(deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
     }
 
     protected ManagementBean prepareManagementBean() {
@@ -165,7 +222,9 @@ public class DatabaseSetup {
     }
 
     protected ManagementBean prepareManagementBean(final EntityManager entityManager, final Settings settings) {
-        return new ManagementBean(entityManager, settings);
+        // The schema manager knows the database, which the version request
+        // reports; H2 in memory here.
+        return new ManagementBean(entityManager, schemaManager, settings, null, null);
     }
 
     protected ShareBean prepareShareBean() {
@@ -193,6 +252,42 @@ public class DatabaseSetup {
     }
 
     /**
+     * An entity manager which runs the action once, when a query is created whose name (or, for a native query, whose
+     * text) contains the prefix: right before it runs, or, with {@code after}, right after the first single result.
+     */
+    protected EntityManager acting(final String queryPrefix, final boolean after, final Runnable action) {
+        final boolean[] done = {false};
+        return (EntityManager) Proxy.newProxyInstance(DatabaseSetup.class.getClassLoader(), new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
+            final boolean named = ("createNamedQuery".equals(method.getName()) || "createNativeQuery".equals(method.getName()))
+                    && ((String) args[0]).contains(queryPrefix);
+            if (named && !after && !done[0]) {
+                done[0] = true;
+                action.run();
+            }
+            try {
+                final Object result = method.invoke(entityManager, args);
+                if (named && after && !done[0]) {
+                    return Proxy.newProxyInstance(DatabaseSetup.class.getClassLoader(), new Class<?>[]{Query.class}, (queryProxy, queryMethod, queryArgs) -> {
+                        try {
+                            final Object value = queryMethod.invoke(result, queryArgs);
+                            if ("getSingleResult".equals(queryMethod.getName()) && !done[0]) {
+                                done[0] = true;
+                                action.run();
+                            }
+                            return (value == result) ? queryProxy : value;
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+                }
+                return result;
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
+    }
+
+    /**
      * Returns the Passphrase used in the tests for the given Account.
      *
      * @param account Account Name
@@ -210,7 +305,21 @@ public class DatabaseSetup {
      * @return Passphrase for the Account as bytes
      */
     protected static byte[] credentialOf(final String account) {
-        return new Crypto(Settings.getInstance()).stringToBytes(passphraseOf(account));
+        return Crypto.stringToBytes(passphraseOf(account));
+    }
+
+    /**
+     * Claims a stone without accounts with the login of the account (only a login or the MasterKey request claims a
+     * stone, as their answers carry the account recovery code of the Stone Administrator).
+     *
+     * @param bean    The bean of the requests
+     * @param account The name, whose passphrase is the one of {@link #credentialOf}
+     * @return The answer of the login
+     */
+    protected static ProcessMemberResponse claimByLogin(final ManagementBean bean, final String account) {
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, account);
+        login.setAction(Action.LOGIN);
+        return bean.processMember(login);
     }
 
     protected static <T extends Authentication> T prepareRequest(final Class<T> clazz, final String account) {
@@ -227,12 +336,20 @@ public class DatabaseSetup {
         }
     }
 
-    protected static <T extends Authentication> T prepareSessionRequest(final Class<T> clazz, final String session) {
+    /**
+     * Prepares a Request with the Session token from a login. The token is
+     * copied, as EDS overwrites the credential of a request after use.
+     *
+     * @param clazz   Request class
+     * @param session Session token, as returned by the login
+     * @param <T>     Request type
+     * @return New Request
+     */
+    protected static <T extends Authentication> T prepareSessionRequest(final Class<T> clazz, final byte[] session) {
         try {
-            final Crypto myCrypto = new Crypto(Settings.getInstance());
             final T request = clazz.getConstructor().newInstance();
 
-            request.setCredential(myCrypto.stringToBytes(session));
+            request.setCredential(Arrays.copyOf(session, session.length));
             request.setCredentialType(CredentialType.SESSION);
 
             return request;
@@ -245,8 +362,9 @@ public class DatabaseSetup {
         final MemberEntity entity = new MemberEntity();
         entity.setName(accountName);
         entity.setPbeAlgorithm(settings.getPasswordAlgorithm());
-        entity.setRsaAlgorithm(algorithm);
-        entity.setSalt(crypto.encryptWithMasterKey(externalId));
+        entity.setPbeIterations(settings.getPasswordIterations());
+        entity.setKeyAlgorithm(algorithm);
+        entity.setSalt(crypto.sealWithMasterKey("eds/member/salt|" + externalId, Crypto.stringToBytes(externalId)));
         entity.setPublicKey(publicKey);
         entity.setPrivateKey(privateKey);
         entity.setMemberRole(DEFAULT_ROLE);
@@ -255,17 +373,16 @@ public class DatabaseSetup {
         return entity;
     }
 
-    protected MemberEntity prepareMember(final String externalId, final EDSKeyPair keyPair) {
+    protected MemberEntity prepareMember(final String externalId, final MemberKeyPair keyPair) {
         final KeyAlgorithm pbeAlgorithm = settings.getPasswordAlgorithm();
-        final IVSalt salt = new IVSalt();
-        final SecretEDSKey secretKey = crypto.generatePasswordKey(pbeAlgorithm, crypto.stringToBytes(DEFAULT_SECRET), salt.getArmored());
-        secretKey.setSalt(salt);
+        final byte[] salt = generateData(16);
+        final SecretEDSKey secretKey = crypto.generatePasswordKey(pbeAlgorithm, Crypto.stringToBytes(DEFAULT_SECRET), salt, settings.getPasswordIterations());
 
         return prepareMember(externalId,
                 DEFAULT_ACCOUNT_NAME,
                 settings.getAsymmetricAlgorithm(),
-                Crypto.armoringPublicKey(keyPair.getPublic().getKey()),
-                Crypto.encryptAndArmorPrivateKey(secretKey, keyPair.getPrivate().getKey()));
+                keyPair.getPublic().armored(),
+                crypto.protectPrivateKeys(secretKey, Crypto.stringToBytes("eds/member/key|" + externalId), "eds/member/key-outer|" + externalId, keyPair));
     }
 
     protected static ProcessDataRequest prepareAddDataRequest(final String account, final String circleId, final String dataName, final int bytes) {
@@ -292,53 +409,79 @@ public class DatabaseSetup {
     }
 
     /**
-     * Some of our tests require that we change the Settings, but as changing
-     * the settings may affect other tests, hence for those - a new Settings
-     * instance is enforced, which has to be done via Reflection.
+     * An EntityManager which is closed already, as one whose database is
+     * gone: every use of it fails.
      *
-     * @return New Settings instance
+     * @return The closed EntityManager
      */
-    protected Settings newSettings() {
-        try {
-            final Constructor<Settings> constructor = Settings.class.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            final Settings mySettings = constructor.newInstance();
-            mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
-
-            return mySettings;
-        } catch (NoSuchMethodException | IllegalAccessException | InstantiationException | InvocationTargetException e) {
-            throw new EDSException(ReturnCode.ERROR, "Cannot instantiate Service Object", e);
+    protected EntityManager closedEntityManager() {
+        try (EntityManager closed = entityManager.getEntityManagerFactory().createEntityManager()) {
+            return closed;
         }
     }
 
     /**
-     * Testing requiring a customized MasterKey should use this method to get
-     * a new instance of the Singleton Class MasterKey. It requires an instance
-     * of the Settings to work, so it is possible to alter the content and thus
-     * behavior without affecting other tests requiring the MasterKey and
-     * Settings.
+     * Some of our tests require that we change the Settings, but as changing
+     * the settings may affect other tests, hence for those - a new Settings
+     * instance is enforced.
      *
-     * @param settings Customized Settings instance for the MasterKey instance
-     * @return New MasterKey instance
+     * @return New Settings instance
      */
-    protected static MasterKey newMasterKey(final Settings settings) {
-        try {
-            final Constructor<MasterKey> constructor = MasterKey.class.getDeclaredConstructor(Settings.class);
-            constructor.setAccessible(true);
-            return constructor.newInstance(settings);
-        } catch (InvocationTargetException e) {
-            final Throwable target = e.getTargetException();
-            if (target instanceof EDSException) {
-                throw new EDSException(((EDSException) target).getReturnCode(), target.getMessage(), e);
-            }
-            throw new EDSException(ReturnCode.ERROR, target.getMessage(), e);
-        } catch (SecurityException | IllegalArgumentException | NoSuchMethodException | InstantiationException | IllegalAccessException e) {
-            throw new EDSException(ReturnCode.ERROR, e.getMessage(), e);
+    protected Settings newSettings() {
+        final Settings mySettings = Settings.independent();
+        mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
+
+        return mySettings;
+    }
+
+    /**
+     * Makes another Member an Administrator of a Circle, as the Stone
+     * Administrator does, so the Circle's only Administrator may leave it,
+     * be invalidated or deleted (a Circle keeps an Administrator).
+     *
+     * @param circleId The external ID of the Circle
+     * @param memberId The external ID of the Member, who is a Trustee of it
+     */
+    protected void makeAdministratorOf(final String circleId, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.ALTER);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        request.setTrustLevel(TrustLevel.ADMIN);
+        final ProcessTrusteeResponse response = prepareManagementBean().processTrustee(request);
+        if (!response.isOk()) {
+            throw new IllegalStateException(response.getReturnMessage());
         }
+    }
+
+    /**
+     * Makes a second administrator, as the Stone Administrator does: an account
+     * with the role ADMIN which has chosen its passphrase, and is not the
+     * Stone Administrator (it has no mark).
+     *
+     * @param bean The bean to make it with
+     * @return The name of the account, whose passphrase is that of the tests
+     */
+    protected String createAdministrator(final ManagementBean bean) {
+        final String account = "second admin";
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.CREATE);
+        request.setNewAccountName(account);
+        request.setNewCredential(credentialOf(account));
+        request.setMemberRole(MemberRole.ADMIN);
+        final ProcessMemberResponse response = bean.processMember(request);
+        if (!response.isOk()) {
+            throw new IllegalStateException(response.getReturnMessage());
+        }
+        hasChosenPassphrase(account);
+
+        return account;
     }
 
     protected KeyEntity prepareKey() {
         final KeyEntity entity = new KeyEntity();
+        // The Circle Secret of the first Circle of the test data.
+        entity.setCircle(find(CircleEntity.class, 1L));
         entity.setAlgorithm(settings.getSymmetricAlgorithm());
         entity.setStatus(Status.ACTIVE);
         save(entity);
@@ -353,6 +496,21 @@ public class DatabaseSetup {
         save(entity);
 
         return entity;
+    }
+
+    /**
+     * The account was made by an administrator and its Member has since
+     * chosen their own passphrase. For the tests which use such an account
+     * and aren't about the choosing: the account is as the choosing leaves
+     * it, with the passphrase of the tests (the stone refuses a new passphrase
+     * which is the old one, so the test can't do it through a request).
+     *
+     * @param account The account's name
+     */
+    protected void hasChosenPassphrase(final String account) {
+        final MemberEntity entity = dao.findMemberByName(account);
+        entity.setMustChangePassphrase(false);
+        save(entity);
     }
 
     protected <E extends EDSEntity> void save(final E entity) {

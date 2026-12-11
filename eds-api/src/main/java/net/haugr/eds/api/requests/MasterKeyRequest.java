@@ -16,9 +16,12 @@
  */
 package net.haugr.eds.api.requests;
 
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.ByteArrayAdapter;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
@@ -27,10 +30,11 @@ import java.io.Serial;
 import java.util.Map;
 
 /**
- * <p>The MasterKey Request Object is needed to change the internally used
- * MasterKey. The MasterKey is not persisted but must be set when the system is
- * started to &quot;unlock&quot; it. The same request can also be used to lock
- * a running system, so nothing will work.</p>
+ * <p>The MasterKey Request Object is needed to set the internally used
+ * MasterKey when a stone is first set up, and to give it again to
+ * &quot;unlock&quot; the stone when it is started. The MasterKey is not
+ * persisted. It is never changed: an unlocked stone refuses a secret which
+ * isn't its own MasterKey.</p>
  *
  * <p>The MasterKey is used to encrypt/decrypt the &quot;salt&quot; of a member,
  * which is a piece of static information used to check the member credentials.
@@ -40,10 +44,9 @@ import java.util.Map;
  * data can be retrieved, as it acts as a second lock for both parts.</p>
  *
  * <p>Either the secret or a URL to a secret must be given. This is mandatory
- * information, which must be provided to alter the MasterKey. Setting a new
- * MasterKey can only be performed before adding Member Accounts, since it is
- * not possible to re-encrypt the Member Accounts later, as the keys are all
- * stores encrypted and can only be decrypted with member secrets.</p>
+ * information, which must be provided to set or give the MasterKey. A stone
+ * can't take another MasterKey later, since the keys of the Member Accounts
+ * are stored encrypted with it.</p>
  *
  * <p>Please see {@link Authentication} for information about the account and
  * credentials information.</p>
@@ -51,7 +54,8 @@ import java.util.Map;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL })
+@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEW_CREDENTIAL })
+@Schema(description = "Request to set the MasterKey from a secret or a URL (Stone Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */
@@ -59,15 +63,34 @@ public final class MasterKeyRequest extends Authentication {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Secret as Bytes. */
+    @Schema(description = "The MasterKey secret, Base64-encoded. Must meet the entropy rules (at "
+            + "least 15 characters, not a common value, an estimated 128 bits or more).",
+            type = SchemaType.STRING, format = "byte")
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbTypeAdapter(ByteArrayAdapter.class)
     @JsonbNillable
     private byte[] secret = null;
 
     /** The Secret as URL. */
+    @Schema(description = "URL to read the MasterKey secret from, instead of sending the secret: a file: URL without a host "
+            + "(a regular file) or an https: URL (200, no redirects); at most 16 KiB, read within 10 seconds. While EDS is locked the passphrase "
+            + "can't be checked first, so a stone which has accounts doesn't read this URL but the source it is configured with; send the secret to unlock it. "
+            + "An https: source which the request names is read at a public address only, a file: source only if no other user of the computer "
+            + "may read it and it is the file of the user who runs the stone. The URL is never stored.",
+            examples = { "https://keys.example.com/eds-masterkey" })
     @JsonbProperty(value = Constants.FIELD_URL)
     @JsonbNillable
     private String url = null;
+
+    /** The new passphrase of a Stone Administrator who gives the account recovery code. */
+    @Schema(description = "Only with credential type RECOVERY: the new passphrase of the Stone Administrator, Base64-encoded, "
+            + "which must meet the entropy rules. The request then recovers the account, as the update request with the account "
+            + "recovery code does, and gives the MasterKey.",
+            type = SchemaType.STRING, format = "byte")
+    @JsonbProperty(value = Constants.FIELD_NEW_CREDENTIAL)
+    @JsonbTypeAdapter(ByteArrayAdapter.class)
+    @JsonbNillable
+    private byte[] newCredential = null;
 
     // =========================================================================
     // Standard Methods (Constructor, Setters & Getters)
@@ -118,6 +141,24 @@ public final class MasterKeyRequest extends Authentication {
         return url;
     }
 
+    /**
+     * Set the new passphrase, for a request with the account recovery code.
+     *
+     * @param newCredential The new passphrase
+     */
+    public void setNewCredential(final byte[] newCredential) {
+        this.newCredential = Utilities.copy(newCredential);
+    }
+
+    /**
+     * Retrieves the new passphrase, for a request with the account recovery code.
+     *
+     * @return The new passphrase, or null
+     */
+    public byte[] getNewCredential() {
+        return Utilities.copy(newCredential);
+    }
+
     // =========================================================================
     // Standard Methods
     // =========================================================================
@@ -128,6 +169,13 @@ public final class MasterKeyRequest extends Authentication {
     @Override
     public Map<String, String> validate() {
         final Map<String, String> errors = super.validate();
+
+        if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
+            errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required when the account recovery code is given.");
+        }
+        if ((getCredentialType() != CredentialType.RECOVERY) && (newCredential != null)) {
+            errors.put(Constants.FIELD_NEW_CREDENTIAL, "A new passphrase is only given together with the account recovery code.");
+        }
 
         if ((secret == null) == (url == null)) {
             // Both fields can neither be set nor missing.

@@ -16,11 +16,23 @@
  */
 package net.haugr.eds.core.model;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
+import org.hibernate.FlushMode;
+import org.hibernate.Session;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
@@ -28,17 +40,25 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
-import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.services.ConflictFailures;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.Externable;
+import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.RowSealListener;
+import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
@@ -50,6 +70,16 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public class CommonDao {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(CommonDao.class);
+
+    // The content rows of a Circle, locked in the order of their IDs.
+    private static final String LOCK_CONTENT_OF_CIRCLE = "SELECT id FROM eds_data WHERE metadata_id IN "
+            + "(SELECT id FROM eds_metadata WHERE circle_id = ?) ORDER BY id FOR UPDATE";
+    /** The answer for a Circle which is not there, also one deleted while a request waited for its lock. */
+    public static final String NO_SUCH_CIRCLE = "No Circle could be found with the given Id.";
+    /** The key of the advisory lock of the first setup, fixed: "EDSSETUP", cut. */
+    public static final long SETUP_LOCK = 0x4544535345545550L;
+
     protected static final String EXTERNAL_ID = "externalId";
     protected static final String PARENT_ID = "parentId";
     protected static final String MEMBER = "member";
@@ -57,6 +87,73 @@ public class CommonDao {
     protected static final String SINCE = "since";
     protected static final String NAME = "name";
     protected final EntityManager entityManager;
+    /** The check of a lock, given by the manager which counts its requests, or null. */
+    private Consumer<String> lockGuard = null;
+    // Changes of the stored bytes of Circles, not yet written; by the
+    // internal ID of the Circle, in order, see changeStoredBytes.
+    private final Map<Long, Long> storedBytesChanges = new TreeMap<>();
+    private boolean storedBytesHeld = false;
+    // The changes of the stored bytes written by this DAO, together.
+    private long storedBytesWritten = 0;
+
+    /**
+     * Gives the DAO the check which a lock of a row asks first: that the
+     * request was counted as a write (see {@code WriteLimit}). The manager
+     * which counts its requests gives it; a DAO without it locks as before.
+     * Only the helpers which take a lock ask: reads, the lock which the first
+     * account takes, and the flag which holds the stored bytes, do not.
+     *
+     * @param guard Called with the name of the lock helper, before it locks
+     */
+    public final void guardLocks(final Consumer<String> guard) {
+        this.lockGuard = guard;
+    }
+
+    /**
+     * Asks the check given to {@link #guardLocks}, if there is one.
+     *
+     * @param lock The name of the helper which is about to lock
+     */
+    protected final void guarded(final String lock) {
+        if (lockGuard != null) {
+            lockGuard.accept(lock);
+        }
+    }
+
+    /**
+     * Limits for the rest of the transaction how long a statement waits for
+     * a lock of a row, see {@link LockTimeout}. On PostgreSQL the limit ends
+     * with the transaction; on H2 it is put back with {@link #restoreLockWait}.
+     *
+     * @param millis The wait, in milliseconds
+     * @return What {@link #restoreLockWait} needs to put the old limit back
+     */
+    public long limitLockWait(final long millis) {
+        final long[] before = new long[1];
+        entityManager.unwrap(Session.class).doWork(connection -> before[0] = LockTimeout.apply(connection, millis));
+
+        return before[0];
+    }
+
+    /**
+     * Puts back the limit which {@link #limitLockWait} replaced, where the
+     * database keeps it for the connection (H2); nothing on PostgreSQL.
+     *
+     * @param previous What {@link #limitLockWait} answered
+     */
+    public void restoreLockWait(final long previous) {
+        entityManager.unwrap(Session.class).doWork(connection -> LockTimeout.restore(connection, previous));
+    }
+
+    /**
+     * The Entity Manager of this DAO, for a DAO of another kind which is to
+     * work in the same persistence context.
+     *
+     * @return The Entity Manager
+     */
+    public EntityManager entityManager() {
+        return entityManager;
+    }
 
     /**
      * <p>Default Constructor.</p>
@@ -101,6 +198,18 @@ public class CommonDao {
 
             entityManager.persist(entity);
             saved = entity;
+            if (entity instanceof CircleEntity circle) {
+                // Every Circle has its row of stored bytes from the start;
+                // without it, a change of them would be lost without notice.
+                // The Circle's ID is set by the insert of persist (IDENTITY).
+                entityManager.createNativeQuery("INSERT INTO eds_circle_storage (circle_id) VALUES (?)")
+                        .setParameter(1, circle.getId())
+                        .executeUpdate();
+            } else if (entity instanceof DataEntity data) {
+                // New content saved as a whole adds its parts to its Circle;
+                // content is only ever given to a new entity (see setData).
+                changeStoredBytes(data.getMetadata().getCircle().getId(), data.storedLength());
+            }
         } else {
             saved = entityManager.merge(entity);
         }
@@ -108,11 +217,189 @@ public class CommonDao {
         return saved;
     }
 
+    /**
+     * The state of a violation of a unique constraint (SQL standard; PostgreSQL and H2).
+     */
+    private static final String UNIQUE_VIOLATION = "23505";
+
+    /**
+     * The states of a violation of a foreign key: PostgreSQL has one for a
+     * missing parent and for a child which is left; H2 has one for each.
+     */
+    private static final Set<String> REFERENCE_VIOLATIONS = Set.of("23503", "23506");
+
+    /** How deep the causes of an exception are searched for the SQL state. */
+    private static final int MAX_CAUSES = 10;
+    /** How many of the accounts of the highest cost are looked at for one which holds; more than the rows a writer is likely to change. */
+    private static final int COST_CANDIDATES = 8;
+
+    /** The parameter of the named queries which find by the case folded name. */
+    private static final String NAME_LOWER = "nameLower";
+    private static final String EXTERNAL_CIRCLE_ID = "externalCircleId";
+
+    /**
+     * Saves an entity like {@link #save(EDSEntity)}, and writes it to the
+     * database at once, so a unique constraint or a foreign key which the
+     * database holds against the write is answered here, where the caller
+     * knows what it means: a name which another request took at the same
+     * moment is the same answer as the check of the name before it. The
+     * check before is the answer to almost every request; this is for the one
+     * which lost the race. Any other failure of the database goes on as it
+     * was.
+     *
+     * @param entity    The entity to save
+     * @param unique    The refusal for a unique constraint, or null to let it go on
+     * @param reference The refusal for a foreign key (a parent which is gone, or a child which exists), or null to let it go on
+     * @return The saved entity
+     */
+    public EDSEntity saveChecked(final EDSEntity entity, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        try {
+            final EDSEntity saved = save(entity);
+            entityManager.flush();
+            return saved;
+        } catch (PersistenceException e) {
+            throw refusal(e, unique, reference);
+        }
+    }
+
+    /**
+     * Writes what the transaction changed so far, and answers a violation of a
+     * unique constraint or a foreign key as {@link #saveChecked} does: for a
+     * name which is changed, or a row which is deleted.
+     *
+     * @param unique    The refusal for a unique constraint, or null to let it go on
+     * @param reference The refusal for a foreign key, or null to let it go on
+     */
+    public void flushChecked(final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        try {
+            entityManager.flush();
+        } catch (PersistenceException e) {
+            throw refusal(e, unique, reference);
+        }
+    }
+
+    /**
+     * The refusal for a failure of a checked write, or the failure itself. A
+     * failure without an SQL state (a stale row of a lost race, which the
+     * busy answer is for) is let through as it is.
+     */
+    static RuntimeException refusal(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
+        final String state = sqlState(failure);
+        if (state == null) {
+            return failure;
+        }
+        if ((unique != null) && UNIQUE_VIOLATION.equals(state)) {
+            return unique.get();
+        }
+        if ((reference != null) && REFERENCE_VIOLATIONS.contains(state)) {
+            return reference.get();
+        }
+
+        return failure;
+    }
+
+    private static String sqlState(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return sql.getSQLState();
+            }
+            cause = cause.getCause();
+        }
+
+        return null;
+    }
+
+    /**
+     * Locks the row of a Data Object (or a folder) until the end of the
+     * transaction, as the row of its Circle is: for a request which writes what
+     * belongs to it, and must not run beside another which does the same.
+     *
+     * @param metadata The row
+     * @return Whether the row is there, and locked; false if it was deleted meanwhile
+     */
+    public boolean lockMetadata(final MetadataEntity metadata) {
+        guarded("lockMetadata");
+        return !entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE")
+                .setParameter(1, metadata.getId())
+                .getResultList()
+                .isEmpty();
+    }
+
+    /**
+     * <p>Runs a read of many rows without the flush Hibernate does before
+     * each query. That flush checks every entity of the
+     * persistence context for changes, the byte arrays of the content among
+     * them, so a read which runs a query for each of the rows it shows grew
+     * with the square of them. What was changed before is written first; the
+     * read itself must change nothing. The flush mode is set back afterwards,
+     * so the rest of the transaction works as before.</p>
+     *
+     * @param read The read
+     * @param <T>  What it gives
+     * @return What the read gives
+     */
+    public <T> T reading(final Supplier<T> read) {
+        entityManager.flush();
+        // Hibernate's own mode, as JPA's has no MANUAL or ALWAYS to restore.
+        // The session is the EntityManager's, not one to close here.
+        final FlushMode mode = entityManager.unwrap(Session.class).getHibernateFlushMode();
+        entityManager.unwrap(Session.class).setHibernateFlushMode(FlushMode.COMMIT);
+        try {
+            return read.get();
+        } finally {
+            entityManager.unwrap(Session.class).setHibernateFlushMode(mode);
+        }
+    }
+
+    /**
+     * The names of the Members of the given external IDs, in one query. The
+     * rows are read as entities, so their seals, which cover the names, are
+     * checked: a name changed in the database is not shown.
+     *
+     * @param externalIds External IDs of Members
+     * @return The name of each Member found, by its external ID
+     */
+    public Map<String, String> findMemberNames(final Collection<String> externalIds) {
+        final Map<String, String> names = HashMap.newHashMap(externalIds.size());
+        if (!externalIds.isEmpty()) {
+            for (final MemberEntity member : entityManager.createQuery("select m from MemberEntity m where m.externalId in :ids", MemberEntity.class)
+                    .setParameter("ids", externalIds)
+                    .getResultList()) {
+                names.put(member.getExternalId(), member.getName());
+            }
+        }
+        return names;
+    }
+
+    /**
+     * Takes entities out of the persistence context, so they aren't checked
+     * for changes at the commit. Only for entities which were read and
+     * have no change which isn't written yet.
+     *
+     * @param entities The entities
+     */
+    public void detach(final Collection<? extends EDSEntity> entities) {
+        entities.forEach(entityManager::detach);
+    }
+
+    /**
+     * Forgets every entity which was read. After an entity failed its seal the
+     * context holds it, and a second read would give it without a check.
+     */
+    public void clear() {
+        entityManager.clear();
+    }
+
     public <E extends EDSEntity> E find(final Class<E> edsEntity, final Long id) {
         return entityManager.find(edsEntity, id);
     }
 
     public <E extends EDSEntity> E find(final Class<E> edsEntity, final Long id, final LockModeType lockModeType) {
+        if (lockModeType != LockModeType.NONE) {
+            guarded("find");
+        }
+
         return entityManager.find(edsEntity, id, lockModeType);
     }
 
@@ -156,32 +443,558 @@ public class CommonDao {
         return entityManager.getReference(edsEntity, id);
     }
 
+    /**
+     * Locks the row of a Circle until the end of the transaction, so writes
+     * which must not run in parallel for one Circle are serialized, and reads
+     * it anew under the lock. The lock alone doesn't reload an entity which is
+     * in the persistence context already, and a request which waited for the
+     * lock holds what it read before: a save of it would write the whole row
+     * back, and undo what the holder of the lock committed (the external key
+     * a rotation stored; PLAN.md, Locking and stale writes). So whatever is
+     * changed on the Circle after this call is changed on the committed row.
+     * The Circle is locked before it is changed; what was changed before this
+     * call is written first (only the columns changed, see
+     * {@link CircleEntity}), so it isn't lost.
+     *
+     * @param circle The Circle
+     * @throws EDSException IDENTIFICATION_WARNING, {@link #NO_SUCH_CIRCLE}, if
+     *                      the Circle was deleted while this waited for the lock
+     */
+    public void lockCircle(final CircleEntity circle) {
+        guarded("lockCircle");
+        entityManager.flush();
+        try {
+            entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException e) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE, e);
+        }
+    }
+
+    /**
+     * Finds a Circle and locks its row until the end of the transaction. A
+     * Circle which is gone gives null, also one which was deleted while this
+     * waited for the lock, so work which runs beside the requests (e.g. the
+     * rotation of its Circle Secret) can leave it alone. This holds for a
+     * Circle which isn't in the persistence context yet; one which is gets
+     * its lock there, which fails if its row is gone. The Circle is read
+     * anew under the lock, as {@link #lockCircle} does, so it is never what
+     * an earlier read left in the persistence context.
+     *
+     * @param id Internal ID of the Circle
+     * @return The locked Circle, as committed, or null if it is gone
+     * @throws EntityNotFoundException if the Circle is in the persistence
+     *                                 context and its row is gone; this is not
+     *                                 translated, as {@link #lockCircle} does
+     */
+    public CircleEntity findAndLockCircle(final long id) {
+        guarded("findAndLockCircle");
+        final CircleEntity circle = entityManager.find(CircleEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (circle != null) {
+            refresh(circle);
+        }
+        return circle;
+    }
+
+    /**
+     * Locks, until the transaction ends, what only one stone of a PostgreSQL
+     * database may do at a time: the first setup of the MasterKey (PLAN.md,
+     * Several stones on one database). The stone which comes second waits for
+     * the first to commit, and finds what it stored. On H2, which has one
+     * stone, nothing is locked.
+     */
+    public void lockSetup() {
+        entityManager.unwrap(Session.class).doWork(connection -> {
+            if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
+                try (java.sql.Statement statement = connection.createStatement()) {
+                    statement.execute("SELECT pg_advisory_xact_lock(" + SETUP_LOCK + ')');
+                }
+            }
+        });
+    }
+
+    /**
+     * Locks the row of a Member by its internal ID, if it is still there.
+     * Members are locked before Circles (a Member who leaves, is invalidated
+     * or changes takes its own row first, then its Circles); one deleted
+     * while this waited gives false.
+     *
+     * @param id Internal ID of the Member
+     * @return Whether the Member is there, and locked
+     */
+    public boolean lockMemberIfThere(final long id) {
+        guarded("lockMemberIfThere");
+        return !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
+                .setParameter("id", id)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList()
+                .isEmpty();
+    }
+
+    /**
+     * Holds the row of a Member until the end of the transaction, shared (a
+     * change of its role waits for the commit), and reads it anew, if it is
+     * still there. Members come before Circles in the order of the locks, so
+     * it is held before any Circle is locked. What this transaction has to
+     * write is written first.
+     *
+     * @param member The Member, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean holdMemberIfThere(final MemberEntity member) {
+        guarded("holdMemberIfThere");
+        entityManager.flush();
+        final boolean there = !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
+                .setParameter("id", member.getId())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
+        if (there) {
+            entityManager.refresh(member);
+        }
+
+        return there;
+    }
+
+    /**
+     * Holds the row of a Trustee until the end of the transaction, shared
+     * (a removal or a change of its level waits for the commit), and reads it
+     * anew, if it is still there. What this transaction has to write is
+     * written first, so the hold is the last lock it takes before the commit,
+     * or one it takes under the lock of the Trustee's Circle.
+     *
+     * @param trustee The Trustee, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean holdTrusteeIfThere(final TrusteeEntity trustee) {
+        guarded("holdTrusteeIfThere");
+        entityManager.flush();
+        final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+                .setParameter("id", trustee.getId())
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
+        if (there) {
+            entityManager.refresh(trustee);
+        }
+
+        return there;
+    }
+
+    /**
+     * Locks the row of a Circle by its internal ID, if it is still there: a
+     * Circle deleted while this waited for its lock gives false, so the
+     * request can say so.
+     *
+     * @param id Internal ID of the Circle
+     * @return Whether the Circle is there, and locked
+     */
+    public boolean lockCircleIfThere(final long id) {
+        guarded("lockCircleIfThere");
+        return !entityManager.createQuery("select c from CircleEntity c where c.id = :id", CircleEntity.class)
+                .setParameter("id", id)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList()
+                .isEmpty();
+    }
+
+    /**
+     * Locks the rows of several Circles, in the order of their IDs, so two
+     * transactions which lock some of the same never wait for each other.
+     *
+     * @param circles The Circles
+     * @throws EDSException SERVICE_BUSY if a Circle was deleted while this
+     *                      waited for its lock: the callers name no Circle,
+     *                      and a new request works without it
+     */
+    public void lockCircles(final Collection<CircleEntity> circles) {
+        guarded("lockCircles");
+        circles.stream()
+                .collect(java.util.stream.Collectors.toMap(CircleEntity::getId, java.util.function.Function.identity(), (a, b) -> a, TreeMap::new))
+                .values()
+                .forEach(circle -> {
+                    entityManager.flush();
+                    try {
+                        entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
+                    } catch (EntityNotFoundException e) {
+                        throw new EDSException(ReturnCode.SERVICE_BUSY, "A Circle of the account was deleted at the same moment; try again.", e);
+                    }
+                });
+    }
+
+    /**
+     * Locks the rows of a Circle which its writes hold until their commit,
+     * as the deletion of the Circle takes them before it deletes the Trustee
+     * rows: first the content rows of all its Data Objects, then the rows of
+     * the Data Objects and folders, each in the order of their IDs (on
+     * PostgreSQL; H2 locks in the order it finds them), until the end of the
+     * transaction. A write holds its content rows, then the row of its Data
+     * Object (or a key share of it, or of its folder, for a row it adds), and
+     * its Trustee row last (PLAN.md, The order of the locks), so the deletion
+     * waits for the writes which hold some of them, and the writes which come
+     * later wait for the deletion, holding none: the two never wait for each
+     * other. The locks are exclusive ({@code FOR UPDATE}), so they wait for
+     * the key share which a row added to a Data Object or folder holds.
+     *
+     * @param circle The Circle
+     */
+    public void lockRowsOfCircle(final CircleEntity circle) {
+        guarded("lockRowsOfCircle");
+        entityManager.flush();
+        entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
+                .setParameter(1, circle.getId())
+                .getResultList();
+        entityManager.createNativeQuery("SELECT id FROM eds_metadata WHERE circle_id = ? ORDER BY id FOR UPDATE")
+                .setParameter(1, circle.getId())
+                .getResultList();
+    }
+
+    /**
+     * Deletes the content of all Data Objects of a Circle, before the Circle
+     * itself and its Circle Secrets are deleted. Each content row goes before
+     * its parts, which the database deletes with it (a bulk delete of the
+     * entity would take the parts first): the rotation of the Circle Secret
+     * holds a content row while it replaces its parts, so each would wait for
+     * the other. The rows are locked first, in the order of their IDs (on
+     * PostgreSQL; H2 locks in the order it finds them), so two transactions
+     * which each hold some of them wait in one direction only.
+     *
+     * @param circle The Circle
+     */
+    public void deleteContentOfCircle(final CircleEntity circle) {
+        guarded("deleteContentOfCircle");
+        entityManager.flush();
+        entityManager.createNativeQuery(LOCK_CONTENT_OF_CIRCLE)
+                .setParameter(1, circle.getId())
+                .getResultList();
+        entityManager.createNativeQuery("DELETE FROM eds_data WHERE metadata_id IN (SELECT id FROM eds_metadata WHERE circle_id = ?)")
+                .setParameter(1, circle.getId())
+                .executeUpdate();
+    }
+
+    /**
+     * Deletes a Circle, whose Trustees and content are deleted already; the
+     * database takes its Circle Secrets, folders, features and invitations
+     * with it.
+     *
+     * @param circle The Circle
+     */
+    public void deleteCircle(final CircleEntity circle) {
+        entityManager.flush();
+        entityManager.detach(circle);
+        entityManager.createQuery("delete from CircleEntity c where c.id = :id")
+                .setParameter("id", circle.getId())
+                .executeUpdate();
+    }
+
+    /**
+     * Reads the entity anew from the database, e.g. after the row of its
+     * Circle was locked, so it shows what was committed until then. What
+     * this transaction changed is written first, so it isn't lost.
+     *
+     * @param entity The entity
+     * @param <E>    Entity type
+     */
+    public <E extends EDSEntity> void refresh(final E entity) {
+        entityManager.flush();
+        entityManager.refresh(entity);
+    }
+
+    /**
+     * Deletes an entity. The database deletes the content of a Data Object
+     * with it (ON DELETE CASCADE), which the code doesn't see, so what is
+     * still stored for it is taken from its Circle's total first. The
+     * callers delete the content before, so normally there is nothing left.
+     * The row of a Data Object is locked before its stored length is read, so
+     * content which is being written to it is committed and counted; the caller
+     * takes the rows of the content first (the order of the locks), which this
+     * can't restore.
+     *
+     * @param entity The entity
+     * @param <E>    Entity type
+     */
     public <E extends EDSEntity> void delete(final E entity) {
+        if ((entity instanceof MetadataEntity metadata) && (metadata.getId() != null)) {
+            // A row which is gone isn't counted: the remove below is then answered as a conflict.
+            if (lockMetadata(metadata)) {
+                changeStoredBytes(metadata.getCircle().getId(), -storedLengthOfObject(metadata.getId()));
+            }
+        } else if ((entity instanceof DataEntity data) && (data.getId() != null)) {
+            changeStoredBytes(data.getMetadata().getCircle().getId(), -storedLengthOfData(data.getId()));
+        }
         entityManager.remove(entity);
     }
 
-    public void removeSession(final MemberEntity member) {
-        member.setSessionChecksum(null);
-        member.setSessionCrypto(null);
-        member.setSessionExpire(null);
+    // =========================================================================
+    // The stored bytes of each Circle (PLAN.md, Streaming, "The storage
+    // ceiling: a total for each Circle")
+    // -------------------------------------------------------------------------
+    // eds_circle_storage.stored_bytes is the sum of part_length of the parts
+    // of the Circle's objects. It changes in the same transaction as the
+    // parts, and only by a statement which adds to it: the entities have no
+    // version, so reading, adding and saving it would lose a change made
+    // meanwhile. It isn't part of CircleEntity, so a save of the Circle can't
+    // write an old value back.
+    //   The statement holds the Circle's row of eds_circle_storage until the
+    // commit, so writes to one Circle wait for each other there; never for
+    // the row of eds_circles, which the delete of a Circle locks first (see
+    // the schema). A request which streams content holds its changes until
+    // the parts are written, to keep that wait short, and writes them in the
+    // order of the Circles' IDs, so two moves between the same two Circles
+    // can't each hold one and wait for the other.
+    // =========================================================================
 
-        save(member);
+    /**
+     * Changes the stored bytes of a Circle. The change is written at once,
+     * unless the changes are held (see {@link #holdStoredBytes()}).
+     *
+     * @param circleId Internal ID of the Circle
+     * @param bytes    Bytes added, negative for bytes removed
+     */
+    public void changeStoredBytes(final long circleId, final long bytes) {
+        if (bytes != 0) {
+            storedBytesChanges.merge(circleId, bytes, Long::sum);
+            if (!storedBytesHeld) {
+                writeStoredBytes();
+            }
+        }
+    }
+
+    /**
+     * Holds the changes of the stored bytes until {@link #writeStoredBytes()},
+     * e.g. while content is streamed after its thumbnails were deleted, or
+     * for the two Circles of a move.
+     */
+    public void holdStoredBytes() {
+        storedBytesHeld = true;
+    }
+
+    /**
+     * Writes the changes of the stored bytes, in the order of the Circles'
+     * IDs, and ends a hold. A Circle which is gone meanwhile has no row to
+     * change, and nothing to keep.
+     */
+    public void writeStoredBytes() {
+        storedBytesHeld = false;
+        for (final Map.Entry<Long, Long> change : storedBytesChanges.entrySet()) {
+            entityManager.createNativeQuery("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ? WHERE circle_id = ?")
+                    .setParameter(1, change.getValue())
+                    .setParameter(2, change.getKey())
+                    .executeUpdate();
+            storedBytesWritten += change.getValue();
+        }
+        storedBytesChanges.clear();
+    }
+
+    /**
+     * What this DAO has changed the stored bytes by, written and held, all
+     * Circles together: positive if its transaction adds content.
+     *
+     * @return Bytes added, negative for bytes removed
+     */
+    public long storedBytesAdded() {
+        return storedBytesWritten + heldStoredBytes();
+    }
+
+    /** The changes of the stored bytes which are held, all Circles together. */
+    private long heldStoredBytes() {
+        long held = 0;
+        for (final long change : storedBytesChanges.values()) {
+            held += change;
+        }
+
+        return held;
+    }
+
+    /**
+     * Locks, until the transaction ends, the last check of the storage
+     * ceiling, so the writes which add content check the total one after
+     * the other, each with what those before it committed. The rows of the
+     * schema version are locked, which every stone has (as
+     * {@link #lockForTheFirstAccount()} does, which only a stone without
+     * accounts, and so without content, takes). It is taken after the
+     * content is written, as the last lock of the transaction, so it is held
+     * only until the commit, and a write which holds it waits for no other.
+     */
+    public void lockStoredBytes() {
+        guarded("lockStoredBytes");
+        entityManager.createQuery("select v from VersionEntity v order by v.id asc")
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
+    }
+
+    /**
+     * The stored bytes of all Circles together, with the changes of this DAO
+     * which are held: a row for each Circle is read, not the parts.
+     *
+     * @return Stored bytes
+     */
+    public long storedBytes() {
+        final long written = ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage")
+                .getSingleResult()).longValue();
+
+        return written + heldStoredBytes();
+    }
+
+    /**
+     * The stored length of the content of a Data Object, without reading it.
+     *
+     * @param metadataId Internal ID of the Data Object
+     * @return Length of its parts, 0 if it has none
+     */
+    protected long storedLengthOfObject(final long metadataId) {
+        return ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data d "
+                        + "JOIN eds_data_parts p ON p.data_id = d.id WHERE d.metadata_id = ?")
+                .setParameter(1, metadataId)
+                .getSingleResult()).longValue();
+    }
+
+    private long storedLengthOfData(final long dataId) {
+        return ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(part_length), 0) FROM eds_data_parts WHERE data_id = ?")
+                .setParameter(1, dataId)
+                .getSingleResult()).longValue();
+    }
+
+    /**
+     * Ends one Session.
+     *
+     * @param session The Session to end
+     */
+    public void removeSession(final SessionEntity session) {
+        entityManager.remove(session);
+    }
+
+    /**
+     * Ends the oldest Sessions of a Member when a login makes room for its own, by one statement:
+     * a Session which another login ended meanwhile is no failure. The pending changes are written
+     * first, so the new Session row of the login (which names the Member row) is sent before
+     * a Session row is deleted: a writer which holds the Member row and ends its Sessions then
+     * meets this login at the Member row, not at a Session row which this login holds.
+     *
+     * @param sessions The Sessions to end, as read before the new one was saved
+     */
+    public void removeOldSessions(final List<SessionEntity> sessions) {
+        entityManager.flush();
+        entityManager
+                .createNamedQuery("session.removeByIds")
+                .setParameter("ids", sessions.stream().map(SessionEntity::getId).toList())
+                .executeUpdate();
+        sessions.forEach(entityManager::detach);
+    }
+
+    /**
+     * Ends all Sessions of a Member (PLAN.md, "Several sessions").
+     *
+     * @param member The Member, who may be new and not yet saved
+     */
+    public void removeSessions(final MemberEntity member) {
+        member.setSessionExpire(null);
+        if (member.getId() != null) {
+            entityManager
+                    .createNamedQuery("session.removeByMember")
+                    .setParameter(MEMBER, member)
+                    .executeUpdate();
+        }
+    }
+
+    /**
+     * The Sessions of a Member, the one which expires first at the top.
+     *
+     * @param member The Member
+     * @return Their Sessions
+     */
+    public List<SessionEntity> findSessions(final MemberEntity member) {
+        return entityManager
+                .createNamedQuery("session.findByMember", SessionEntity.class)
+                .setParameter(MEMBER, member)
+                .getResultList();
+    }
+
+    /**
+     * <p>Reads the Trustee rows of the Member in the Circle, which checks
+     * their seals. The queries which find an object of a Circle for a Member
+     * use the Trustee row only to say that the Member belongs to the Circle:
+     * they return no Trustee, so nothing checks it. A row which someone put
+     * into the database, or changed, would give access; this reads it, and
+     * fails for such a row.</p>
+     *
+     * @param memberId The internal Id of the Member
+     * @param circleId The internal Id of the Circle
+     */
+    protected final void verifyMembership(final Long memberId, final Long circleId) {
+        entityManager.createNamedQuery("trustee.findByMemberIdAndCircleId", TrusteeEntity.class)
+                .setParameter("mid", memberId)
+                .setParameter("cid", circleId)
+                .getResultList();
+    }
+
+    /**
+     * Reads all Trustee rows of the Member, as {@link #verifyMembership}.
+     *
+     * @param memberId The internal Id of the Member
+     */
+    protected final void verifyMemberships(final Long memberId) {
+        entityManager.createNamedQuery("trustee.findByMemberId", TrusteeEntity.class)
+                .setParameter("mid", memberId)
+                .getResultList();
     }
 
     public MemberEntity findMemberByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("member.findByName")
-                .setParameter("name", name);
+                .setParameter(NAME_LOWER, CaseFolding.of(name));
 
         return findSingleRecord(query);
     }
 
-    public List<MemberEntity> findMemberByRole(final MemberRole role) {
+    /**
+     * The account whose name looks like the given name ({@link NameForms#skeleton(String)}): the same
+     * account when the names are the same but for case, another when it is a look-alike. Its seal is checked.
+     *
+     * @param name The name, as stored (trimmed)
+     * @return The account, or null if no account looks like it
+     */
+    public MemberEntity findMemberBySkeleton(final String name) {
         final Query query = entityManager
-                .createNamedQuery("member.findByRole")
-                .setParameter("role", role);
+                .createNamedQuery("member.findBySkeleton")
+                .setParameter("nameSkeleton", NameForms.skeleton(name));
 
-        return findList(query);
+        return findSingleRecord(query);
+    }
+
+    /**
+     * The Stone Administrator: the account which is marked so in its sealed
+     * row. The database holds the mark unique; the seal of the row which is
+     * loaded is checked.
+     *
+     * @return The Stone Administrator, or null on a stone without one
+     */
+    public MemberEntity findStoneAdministrator() {
+        final List<MemberEntity> found = entityManager
+                .createNamedQuery("member.findStoneAdministrator", MemberEntity.class)
+                .setMaxResults(1)
+                .getResultList();
+
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /**
+     * The name of the Stone Administrator in the form names are compared in
+     * ({@code name_lower}, see {@link CaseFolding}), if it has the role, read
+     * as a column and not as an entity: the seal of a row can't be checked
+     * before the MasterKey is known, and this is read while the stone is
+     * locked. It only decides whose passphrase the work is spent on; the
+     * account which is then authenticated is loaded and checked.
+     *
+     * @return The folded name of the Stone Administrator, or null if there is none or it isn't an Administrator
+     */
+    public String findStoneAdministratorFoldedName() {
+        final List<?> found = entityManager.createNamedQuery("member.stoneAdministratorAccount").getResultList();
+        if (found.isEmpty()) {
+            return null;
+        }
+        final Object[] row = (Object[]) found.getFirst();
+
+        return (row[1] == MemberRole.ADMIN) ? (String) row[0] : null;
     }
 
     /**
@@ -192,27 +1005,41 @@ public class CommonDao {
      * @param checksum Checksum of a Member SessionKey
      * @return MemberEntity with a matching SessionKey checksum
      */
-    public MemberEntity findMemberByChecksum(final String checksum) {
+    public SessionEntity findSessionByChecksum(final String checksum) {
         final Query query = entityManager
-                .createNamedQuery("member.findByChecksum")
+                .createNamedQuery("session.findByChecksum")
                 .setParameter("checksum", checksum);
 
         return findSingleRecord(query);
     }
 
     public MemberEntity findMemberByNameAndCircleId(final String name, final String externalCircleId) {
-        final Query query = entityManager
-                .createNamedQuery("member.findByNameAndCircle")
-                .setParameter("name", name)
-                .setParameter("externalCircleId", externalCircleId);
-        final List<MemberEntity> found = findList(query);
+        final MemberEntity found = findMemberByNameAndCircleIdOrNull(name, externalCircleId);
 
-        if (found.isEmpty()) {
+        if (found == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING,
                     "No Trustee information found for member '" + name + "' and circle '" + externalCircleId + "'.");
         }
 
-        return found.getFirst();
+        return found;
+    }
+
+    /**
+     * The Member of the given name, if it is a Trustee of the Circle.
+     *
+     * @param name             The name of the account
+     * @param externalCircleId The external Id of the Circle
+     * @return The Member, or null if it is no Trustee of the Circle
+     */
+    public MemberEntity findMemberByNameAndCircleIdOrNull(final String name, final String externalCircleId) {
+        final Query query = entityManager
+                .createNamedQuery("trustee.findByNameAndCircle")
+                .setParameter(NAME_LOWER, CaseFolding.of(name))
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId);
+        // The Trustee row is what is found, so its seal is checked, and the Member comes with it.
+        final List<TrusteeEntity> found = findList(query);
+
+        return found.isEmpty() ? null : found.getFirst().getMember();
     }
 
     public List<TrusteeEntity> findTrusteesByMember(final MemberEntity member, final Set<TrustLevel> permissions) {
@@ -228,7 +1055,7 @@ public class CommonDao {
         final Query query = entityManager
                 .createNamedQuery("trust.findByMemberAndExternalCircleId")
                 .setParameter(MEMBER, member)
-                .setParameter("externalCircleId", externalCircleId)
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId)
                 .setParameter("permissions", permissions);
 
         return findList(query);
@@ -237,7 +1064,21 @@ public class CommonDao {
     public CircleEntity findCircleByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("circle.findByName")
-                .setParameter("name", name);
+                .setParameter(NAME_LOWER, CaseFolding.of(name));
+
+        return findSingleRecord(query);
+    }
+
+    /**
+     * The Circle whose name looks like the given name ({@link NameForms#skeleton(String)}).
+     *
+     * @param name The name, as stored (trimmed)
+     * @return The Circle, or null if no Circle looks like it
+     */
+    public CircleEntity findCircleBySkeleton(final String name) {
+        final Query query = entityManager
+                .createNamedQuery("circle.findBySkeleton")
+                .setParameter("nameSkeleton", NameForms.skeleton(name));
 
         return findSingleRecord(query);
     }
@@ -272,6 +1113,14 @@ public class CommonDao {
         return (long) query.getSingleResult();
     }
 
+    public List<TrusteeEntity> findTrusteesByCircle(final String externalCircleId) {
+        final Query query = entityManager
+                .createNamedQuery("trustee.findByExternalCircleId")
+                .setParameter(EXTERNAL_CIRCLE_ID, externalCircleId);
+
+        return findList(query);
+    }
+
     public TrusteeEntity findTrusteeByCircleAndMember(final String externalCircleId, final String externalMemberId) {
         final Query query = entityManager
                 .createNamedQuery("trustee.findByCircleAndMember")
@@ -281,12 +1130,265 @@ public class CommonDao {
         return findSingleRecord(query);
     }
 
-    public SettingEntity findSettingByKey(final StandardSetting setting) {
+    public SettingEntity findSettingByName(final String name) {
         final Query query = entityManager
                 .createNamedQuery("setting.findByName")
-                .setParameter("name", setting.getKey());
+                .setParameter("name", name);
 
         return findSingleRecord(query);
+    }
+
+    public EntityManager getEntityManager() {
+        return entityManager;
+    }
+
+    /**
+     * Detaches the entity from the persistence context, so later changes
+     * made directly via JDBC aren't overwritten by a flush.
+     *
+     * @param entity Entity to detach
+     */
+    public void detach(final EDSEntity entity) {
+        entityManager.detach(entity);
+    }
+
+    /**
+     * Finds the current MasterKey record, i.e. the active one with the highest
+     * version, or null if no MasterKey was set up yet.
+     *
+     * @return Current MasterKey record, or null
+     */
+    public MasterKeyEntity findCurrentMasterKey() {
+        final Query query = entityManager
+                .createNamedQuery("masterkey.findCurrent")
+                .setMaxResults(1);
+
+        return findSingleRecord(query);
+    }
+
+    /**
+     * Finds the MasterKey which is replacing the current one, if a replacement is under way.
+     *
+     * @return The record, or null if none is
+     */
+    public MasterKeyEntity findNextMasterKey() {
+        final Query query = entityManager
+                .createNamedQuery("masterkey.findNext")
+                .setMaxResults(1);
+
+        return findSingleRecord(query);
+    }
+
+    /**
+     * The invitations of a chain of invited Members which are pending, at a time.
+     *
+     * @param root The Member at the root of the chain
+     * @param now  The time
+     * @return The number of pending invitations
+     */
+    public long countPendingInvitationsOfChain(final long root, final LocalDateTime now) {
+        return entityManager.createQuery("select count(m) from MemberEntity m where m.invitedBy = :root and m.invitationExpire > :now", Long.class)
+                .setParameter("root", root)
+                .setParameter("now", now)
+                .getSingleResult();
+    }
+
+    /**
+     * The invitations made by a chain of invited Members (accepted or not) since a time.
+     *
+     * @param root  The Member at the root of the chain
+     * @param since The start of the window
+     * @return The number of accounts invited since then
+     */
+    public long countInvitationsOfChainSince(final long root, final LocalDateTime since) {
+        return entityManager.createQuery("select count(m) from MemberEntity m where m.invitedBy = :root and m.invitedAt >= :since", Long.class)
+                .setParameter("root", root)
+                .setParameter(SINCE, since)
+                .getSingleResult();
+    }
+
+    /**
+     * The accounts of invitations which were not accepted, and have not expired.
+     *
+     * @return The Members
+     */
+    public List<MemberEntity> findPendingInvitations() {
+        return entityManager.createQuery("select m from MemberEntity m where m.privateKey = :marker and m.invitationExpire > :now", MemberEntity.class)
+                .setParameter("marker", CredentialType.INVITATION.name())
+                .setParameter("now", Utilities.newDate())
+                .getResultList();
+    }
+
+    /**
+     * Ends every Session: they are sealed with the MasterKey which is replaced.
+     *
+     * @return How many there were
+     */
+    public int removeAllSessions() {
+        return entityManager.createQuery("delete from SessionEntity").executeUpdate();
+    }
+
+    /**
+     * Ends the Sessions whose copy of the private keys is not sealed with the given version of the MasterKey: those
+     * which a login wrote with the older one behind the take-over.
+     *
+     * @param header The first characters of every value which the version sealed ({@code MasterKey.headerOf})
+     * @return How many there were
+     */
+    public int removeSessionsNotSealedWith(final String header) {
+        return entityManager.createQuery("delete from SessionEntity s where s.crypto not like :header")
+                .setParameter("header", header + '%')
+                .executeUpdate();
+    }
+
+    /**
+     * Finds every MasterKey record, the highest version first.
+     *
+     * @return The records of all versions the database has had
+     */
+    public List<MasterKeyEntity> findAllMasterKeys() {
+        return entityManager.createNamedQuery("masterkey.findAllByVersion", MasterKeyEntity.class).getResultList();
+    }
+
+    // =========================================================================
+    // Authentication attempt limits (#68)
+    // -------------------------------------------------------------------------
+    // The columns failed_logins, first_failed_at and locked_until of
+    // eds_members are only read and written here, by single statements, and
+    // are not part of MemberEntity: so a request which saves its Member can't
+    // write an old count back, and attempts at the same moment can't
+    // overwrite each other's count, as each statement locks the row while it
+    // changes it.
+    // =========================================================================
+
+    /**
+     * <p>Counts an attempt at the passphrase of an account, before it is
+     * checked, and locks the account when the count reaches the limit. The
+     * window starts anew when there is none, when it has passed, or after a
+     * lock which has ended. An attempt while the account is locked isn't
+     * counted, and doesn't extend the lock.</p>
+     *
+     * <p>The first statement locks the row, so an attempt at the same moment
+     * waits until this one is committed, and then counts on top of it, or
+     * finds the account locked.</p>
+     *
+     * @param memberId    The internal Id of the account
+     * @param now         The time of the attempt
+     * @param windowStart Attempts before this time are outside the window
+     * @param max         The number of attempts which locks the account
+     * @param lockedUntil Until when the account is then locked
+     * @return True if the passphrase may be tried, false if the account is
+     * locked
+     */
+    public boolean beginAttempt(final long memberId, final LocalDateTime now, final LocalDateTime windowStart, final int max, final LocalDateTime lockedUntil) {
+        final int counted = entityManager.createNativeQuery(
+                        "update eds_members set" +
+                        "  failed_logins = case when (first_failed_at is null) or (first_failed_at < :windowStart) or (locked_until is not null)" +
+                        "                       then 1 else failed_logins + 1 end," +
+                        "  first_failed_at = case when (first_failed_at is null) or (first_failed_at < :windowStart) or (locked_until is not null)" +
+                        "                         then :now else first_failed_at end," +
+                        "  locked_until = null " +
+                        "where id = :id" +
+                        "  and ((locked_until is null) or (locked_until <= :now))")
+                .setParameter("id", memberId)
+                .setParameter("now", now)
+                .setParameter("windowStart", windowStart)
+                .executeUpdate();
+        if (counted > 0) {
+            entityManager.createNativeQuery(
+                            "update eds_members set locked_until = :lockedUntil " +
+                            "where id = :id" +
+                            "  and failed_logins >= :max")
+                    .setParameter("id", memberId)
+                    .setParameter("lockedUntil", lockedUntil)
+                    .setParameter("max", max)
+                    .executeUpdate();
+        }
+
+        return counted > 0;
+    }
+
+    /**
+     * Clears the count of attempts, and a lock: after an accepted passphrase,
+     * which proves the account's owner, and when the account gets a new
+     * passphrase. Nothing is written when there is nothing to clear.
+     *
+     * @param memberId The internal Id of the account
+     */
+    public void clearFailedLogins(final long memberId) {
+        entityManager.createNativeQuery(
+                        "update eds_members set failed_logins = 0, first_failed_at = null, locked_until = null " +
+                        "where id = :id" +
+                        "  and ((failed_logins <> 0) or (first_failed_at is not null) or (locked_until is not null))")
+                .setParameter("id", memberId)
+                .executeUpdate();
+    }
+
+    /**
+     * Lets those who come to a stone without accounts in one at a time,
+     * until the transaction ends: the row of the schema version, which
+     * every stone has, is locked for it. What is locked says nothing; it
+     * is a row which is there before any account is.
+     */
+    public void lockForTheFirstAccount() {
+        entityManager.createQuery("select v from VersionEntity v order by v.id asc")
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
+    }
+
+    /**
+     * The account whose passphrase costs most to check: the most PBKDF2
+     * iterations, of the accounts whose rows hold. A name which has no
+     * account takes as much work as that, so what an account costs is no way
+     * to tell whether a name is one, also after the setting of the iterations
+     * was changed (older accounts keep the iterations they were made with).
+     * An account with an invitation pending is not one: its row is made with
+     * the setting of the day.
+     *
+     * <p>The rows are not checked when they are found, and the first of the
+     * few with the highest cost which pass the check of a load (the seal and
+     * the bounds of the values) is the answer: a row which was changed with
+     * SQL, to cost more or in any other way, neither stops the answer nor sets
+     * the work. All of the few are checked (it is a few microseconds, and no
+     * oracle), and the rows which fail are let go of, so the context holds
+     * nothing which was not checked, and no exception marks the transaction
+     * for rollback. A row which fails and was changed in this context before
+     * the call loses its change: the callers call it before they change
+     * anything.</p>
+     *
+     * @return The account, null on a stone without accounts, or where no account is whole
+     */
+    public MemberEntity findMemberOfHighestPasswordCost() {
+        final List<MemberEntity> found = new ArrayList<>(COST_CANDIDATES);
+        RowSealListener.withoutCheck(() -> found.addAll(entityManager
+                .createNamedQuery("member.findOfHighestPasswordCost", MemberEntity.class)
+                .setParameter("max", Settings.MAX_PBE_ITERATIONS)
+                .setMaxResults(COST_CANDIDATES)
+                .getResultList()));
+        MemberEntity costly = null;
+        for (final MemberEntity candidate : found) {
+            if (!holds(candidate)) {
+                entityManager.detach(candidate);
+            } else if (costly == null) {
+                costly = candidate;
+            }
+        }
+
+        return costly;
+    }
+
+    private static boolean holds(final MemberEntity member) {
+        return member.isSealed() && member.isSane();
+    }
+
+    /**
+     * The number of Circles of the stone, of which a stone without accounts
+     * has none.
+     *
+     * @return The number of Circles
+     */
+    public Long countCircles() {
+        return (Long) findSingleRecord(entityManager.createNamedQuery("circle.countCircles"));
     }
 
     public Long countMembers() {
@@ -335,7 +1437,6 @@ public class CommonDao {
      * @param <E>   Entity Type to return a list if
      * @return List of found Entities or an empty list if none were found
      */
-    @SuppressWarnings("unchecked")
     public static <E> List<E> findList(final Query query) {
         try {
             final List<E> list = query.getResultList();
@@ -345,8 +1446,27 @@ public class CommonDao {
             // empty list. Which is always easier to deal with.
             return (list != null) ? list : new ArrayList<>(0);
         } catch (IllegalStateException | PersistenceException e) {
+            if (ConflictFailures.isUnstorable(e)) {
+                // A value of the request, which the database refuses: the request is wrong, not the database.
+                throw new EDSException(ReturnCode.VERIFICATION_WARNING, ConflictFailures.UNSTORABLE, e);
+            }
+            final String busy = ConflictFailures.busyMessage(e);
+            if (busy != null) {
+                // A conflict with another request, or no free connection in the pool: busy, and nothing is told of the
+                // database. Logged here, as the caller answers a failure of the query without a line above DEBUG.
+                logBusy(e);
+                throw new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
+            }
             // This should be and will hopefully remain unreachable code.
-            throw new EDSException(ReturnCode.DATABASE_ERROR, e.getMessage(), e);
+            throw new EDSException(ReturnCode.DATABASE_ERROR, "The database could not answer the query.", e);
         }
+    }
+
+    private static void logBusy(final RuntimeException failure) {
+        // The class and a fixed word only: the text of the database can hold the values of a key.
+        if (LOGGER.isInfoEnabled()) {
+            LOGGER.info("The query was answered as busy, {}: {}", ConflictFailures.busyCause(failure), failure.getClass().getSimpleName());
+        }
+        LOGGER.debug("The query was answered as busy: {}", failure.getClass().getSimpleName());
     }
 }

@@ -17,12 +17,19 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.enterprise.event.Event;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.FetchCircleRequest;
@@ -37,9 +44,13 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.socket.AccessChange;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -51,6 +62,171 @@ import org.junit.jupiter.api.Test;
  * @since EDS 1.0
  */
 final class ManagementBeanCircleTest extends DatabaseSetup {
+
+    @Test
+    void testOnlyASuccessfulChangeIsAnnounced() {
+        final List<Object> announced = new ArrayList<>();
+        final ManagementBean bean = new ManagementBean(entityManager, settings, null, announcer(announced));
+
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        create.setAction(Action.CREATE);
+        create.setCircleName("announced");
+        final ProcessCircleResponse created = bean.processCircle(create);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        // A new Circle ends no access, so the socket isn't told.
+        assertEquals(List.of(), announced);
+
+        // A change of it names it, so only its connections are checked.
+        final ProcessCircleRequest update = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        update.setAction(Action.UPDATE);
+        update.setCircleId(created.getCircleId());
+        update.setCircleName("announced again");
+        final ProcessCircleResponse updated = bean.processCircle(update);
+        assertTrue(updated.isOk(), updated.getReturnMessage());
+        assertEquals(List.of(AccessChange.of(created.getCircleId())), announced);
+
+        // The name of another Circle fails, and isn't announced.
+        final ProcessCircleRequest again = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        again.setAction(Action.UPDATE);
+        again.setCircleId(created.getCircleId());
+        again.setCircleName(CIRCLE_2);
+        assertFalse(bean.processCircle(again).isOk());
+        assertEquals(1, announced.size());
+    }
+
+    @Test
+    void testEachChangeNamesWhatItMayEnd() {
+        final List<Object> announced = new ArrayList<>();
+        final ManagementBean bean = new ManagementBean(entityManager, settings, null, announcer(announced));
+
+        // A new account ends no access.
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName("announced member");
+        create.setNewCredential(credentialOf("announced member"));
+        assertTrue(bean.processMember(create).isOk());
+        assertEquals(List.of(), announced);
+
+        // A login may end another Session of the account, and of nobody
+        // else: it names its Member.
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        login.setAction(Action.LOGIN);
+        assertTrue(bean.processMember(login).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID)), announced);
+
+        // A change of a Trustee names its Circle.
+        final ProcessTrusteeRequest alter = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        alter.setAction(Action.ALTER);
+        alter.setCircleId(CIRCLE_1_ID);
+        alter.setMemberId(MEMBER_2_ID);
+        alter.setTrustLevel(TrustLevel.READ);
+        assertTrue(bean.processTrustee(alter).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID), AccessChange.of(CIRCLE_1_ID)), announced);
+    }
+
+    @Test
+    void testAChangeOfAMemberNamesThatMember() {
+        // Who asks, or whom an administrator alters or deletes.
+        final List<Object> announced = new ArrayList<>();
+        final ManagementBean bean = new ManagementBean(entityManager, settings, null, announcer(announced));
+
+        // A login which fails ends nothing.
+        final ProcessMemberRequest wrong = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        wrong.setCredential(credentialOf("not the passphrase"));
+        wrong.setAction(Action.LOGIN);
+        assertFalse(bean.processMember(wrong).isOk());
+        assertEquals(List.of(), announced);
+
+        // A login and the logout of its Session name who asked.
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        login.setAction(Action.LOGIN);
+        final ProcessMemberResponse session = bean.processMember(login);
+        assertTrue(session.isOk(), session.getReturnMessage());
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, session.getSession());
+        logout.setAction(Action.LOGOUT);
+        assertTrue(bean.processMember(logout).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID), AccessChange.ofMember(MEMBER_2_ID)), announced);
+        announced.clear();
+
+        // An administrator who alters the role of another, or deletes them,
+        // names the other, not themselves.
+        final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        create.setAction(Action.CREATE);
+        create.setNewAccountName("named member");
+        create.setNewCredential(credentialOf("named member"));
+        final String createdId = bean.processMember(create).getMemberId();
+        assertNotNull(createdId);
+        final ProcessMemberRequest alter = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        alter.setAction(Action.ALTER);
+        alter.setMemberId(createdId);
+        alter.setMemberRole(MemberRole.ADMIN);
+        assertTrue(bean.processMember(alter).isOk());
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(createdId);
+        assertTrue(bean.processMember(delete).isOk());
+        assertEquals(List.of(AccessChange.ofMember(createdId), AccessChange.ofMember(createdId)), announced);
+        announced.clear();
+
+        // A change of the own account names who asked, whomever it names.
+        final ProcessMemberRequest update = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        update.setAction(Action.UPDATE);
+        update.setMemberId(MEMBER_3_ID);
+        update.setSettings("{}");
+        assertTrue(bean.processMember(update).isOk());
+        assertEquals(List.of(AccessChange.ofMember(MEMBER_2_ID)), announced);
+        announced.clear();
+
+        // An invitation ends no access; accepting it names the new Member.
+        final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("named invitee");
+        final ProcessMemberResponse invited = bean.processMember(invite);
+        assertTrue(invited.isOk(), invited.getReturnMessage());
+        assertEquals(List.of(), announced);
+        final ProcessMemberRequest accept = new ProcessMemberRequest();
+        accept.setAccountName("named invitee");
+        accept.setAction(Action.UPDATE);
+        accept.setCredentialType(CredentialType.INVITATION);
+        accept.setCredential(invited.getInvitation());
+        accept.setNewCredential(credentialOf("New Passphrase"));
+        assertTrue(bean.processMember(accept).isOk());
+        assertEquals(List.of(AccessChange.ofMember(invited.getMemberId())), announced);
+    }
+
+    @Test
+    void testAChangeWithoutACircleOrMemberIsOfEveryone() {
+        assertTrue(AccessChange.EVERYONE.touchesEveryone());
+        assertEquals(AccessChange.EVERYONE, AccessChange.of(null));
+        assertEquals(AccessChange.EVERYONE, AccessChange.ofMember(null));
+        assertFalse(AccessChange.of(CIRCLE_1_ID).touchesEveryone());
+        assertFalse(AccessChange.ofMember(MEMBER_2_ID).touchesEveryone());
+        assertNull(AccessChange.ofMember(MEMBER_2_ID).circleId());
+        assertNull(AccessChange.of(CIRCLE_1_ID).memberId());
+    }
+
+    @Test
+    void testADeletedCircleIsNoLongerWaitedFor() {
+        // A rotation put off for a Circle is forgotten with it.
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        create.setAction(Action.CREATE);
+        create.setCircleName("put off");
+        final ProcessCircleResponse created = bean.processCircle(create);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        final long circle = dao.find(CircleEntity.class, created.getCircleId()).getId();
+        CircleRotations.retryLater(circle);
+        try {
+            assertTrue(CircleRotations.isWaiting(circle));
+            final ProcessCircleRequest delete = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            delete.setAction(Action.DELETE);
+            delete.setCircleId(created.getCircleId());
+            assertTrue(bean.processCircle(delete).isOk());
+            assertFalse(CircleRotations.isWaiting(circle));
+        } finally {
+            CircleRotations.forget(circle);
+        }
+    }
 
     @Test
     void testEmptyFetchRequest() {
@@ -95,7 +271,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertTrue(createResponse.isOk());
 
         final byte[] bytes = generateData(512);
-        final String data = crypto.bytesToString(bytes);
+        final String data = Crypto.bytesToString(bytes);
         final ProcessDataRequest addRequest = prepareRequest(ProcessDataRequest.class, MEMBER_5);
         addRequest.setAction(Action.ADD);
         addRequest.setCircleId(createResponse.getCircleId());
@@ -119,7 +295,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertTrue(dataFileResponse.isOk());
         assertEquals(1, dataFileResponse.getMetadata().size());
         assertEquals("My Data Object", dataFileResponse.getMetadata().getFirst().getDataName());
-        assertEquals(data, crypto.bytesToString(dataFileResponse.getData()));
+        assertEquals(data, Crypto.bytesToString(dataFileResponse.getData()));
     }
 
     @Test
@@ -150,7 +326,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
     void testFetchAllCirclesAsMember1WithShowCirclesTrue() {
         final Settings mySettings = newSettings();
         mySettings.set(StandardSetting.SHOW_CIRCLES.getKey(), "true");
-        final ManagementBean bean = prepareManagementBean();
+        final ManagementBean bean = prepareManagementBean(mySettings);
         final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_1);
         final FetchCircleResponse response = bean.fetchCircles(request);
 
@@ -196,10 +372,12 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         assertEquals("The Circle '" + circleName + "' was successfully created.", response.getReturnMessage());
         assertNotNull(response.getCircleId());
 
+        // By default (eds.show.all.circles false), a Member gets only their
+        // own Circles: circle1, circle2 and the new one.
         final FetchCircleRequest fetchRequest = prepareRequest(FetchCircleRequest.class, MEMBER_1);
         final FetchCircleResponse fetchResponse = bean.fetchCircles(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(4, fetchResponse.getCircles().size());
+        assertEquals(3, fetchResponse.getCircles().size());
         // Circles are sorted by name, so our newly created Circle will be the first
         assertEquals(response.getCircleId(), fetchResponse.getCircles().getFirst().getCircleId());
         assertEquals(circleName, fetchResponse.getCircles().getFirst().getCircleName());
@@ -230,6 +408,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         newMemberRequest.setNewCredential(credentialOf(newUser));
         final ProcessMemberResponse newMemberResponse = bean.processMember(newMemberRequest);
         assertEquals("The Member '" + newUser + "' was successfully added to EDS.", newMemberResponse.getReturnMessage());
+        hasChosenPassphrase(newUser);
 
         final String circleName = "New Circle";
         final ProcessCircleRequest newCircleRequest = prepareRequest(ProcessCircleRequest.class, newUser);
@@ -253,7 +432,9 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         final ProcessCircleRequest createRequest = prepareRequest(ProcessCircleRequest.class, MEMBER_5);
         createRequest.setAction(Action.CREATE);
         createRequest.setCircleName("Extra Encrypted");
-        createRequest.setCircleKey(UUID.randomUUID().toString());
+        // A chamber: its first shared value is of the convention.
+        createRequest.setChamber(true);
+        createRequest.setCircleKey("{\"e2e\":1,\"version\":1}");
 
         final ProcessCircleResponse createResponse = bean.processCircle(createRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), createResponse.getReturnCode());
@@ -263,26 +444,47 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         updateRequest.setCredential(credentialOf(MEMBER_5));
         updateRequest.setAction(Action.UPDATE);
         updateRequest.setCircleId(createResponse.getCircleId());
-        updateRequest.setCircleKey(UUID.randomUUID().toString());
+        // The shared value of a chamber is changed with the secrets, never by an update.
+        updateRequest.setCircleKey("{\"e2e\":1,\"version\":2}");
         final ProcessCircleResponse updateResponse = bean.processCircle(updateRequest);
-        assertEquals(ReturnCode.SUCCESS.getCode(), updateResponse.getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), updateResponse.getReturnCode());
 
+        // member5's own Circles only: circle3 and the new one.
         final FetchCircleRequest fetchRequest = prepareRequest(FetchCircleRequest.class, MEMBER_5);
         final FetchCircleResponse fetchResponse = bean.fetchCircles(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(4, fetchResponse.getCircles().size());
+        assertEquals(2, fetchResponse.getCircles().size());
         // Sorting alphabetically on lowercase names should reveal a correct
         // sorting where the list is as follows:
-        //  * circle1
-        //  * circle2
         //  * circle3
         //  * Extra Encrypted
         // Note, that it could be considered a bug that the list earlier was
         // sorted with uppercase letters before lowercase letters, thus 'Z' came
         // before 'a'. The queries sort on lower(name), so the order is the same
         // for all databases, regardless of their collation.
-        assertEquals(createResponse.getCircleId(), fetchResponse.getCircles().get(3).getCircleId());
-        assertEquals(updateRequest.getCircleKey(), fetchResponse.getCircles().get(3).getCircleKey());
+        assertEquals(createResponse.getCircleId(), fetchResponse.getCircles().get(1).getCircleId());
+        assertEquals("{\"e2e\":1,\"version\":1}", fetchResponse.getCircles().get(1).getCircleKey());
+        assertTrue(fetchResponse.getCircles().get(1).isChamber());
+    }
+
+    @Test
+    void testNoOneSetsTheCircleKeyOfARoomByAnUpdate() {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.UPDATE);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setCircleKey(UUID.randomUUID().toString());
+
+        // A room has no shared value, and the Stone Administrator, who needn't be a Trustee, has no way to one: an answer, not a failure.
+        final ProcessCircleResponse response = bean.processCircle(request);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("A room has no shared value: the kind of a Circle is chosen when it is made.", response.getReturnMessage());
+
+        // Without the key the same request is a plain update.
+        request.setCredential(credentialOf(Constants.ADMIN_ACCOUNT));
+        request.setCircleKey(null);
+        request.setCircleName("renamed by the administrator");
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processCircle(request).getReturnCode());
     }
 
     @Test
@@ -300,7 +502,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
     }
 
     @Test
-    void testCreateCircleWithSystemAdminAsCircleAdmin() {
+    void testCreateCircleWithStoneAdminAsCircleAdmin() {
         final String circleName = "My circle";
         final ManagementBean bean = prepareManagementBean();
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
@@ -324,7 +526,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
         final ProcessCircleResponse response = bean.processCircle(request);
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("A Circle with the requested name already exists.", response.getReturnMessage());
+        assertEquals("A Circle with the requested name exists already, or has a name which looks like it.", response.getReturnMessage());
     }
 
     @Test
@@ -411,7 +613,7 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
 
         final ProcessCircleResponse response = bean.processCircle(request);
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("A Circle with the requested name already exists.", response.getReturnMessage());
+        assertEquals("A Circle with the requested name exists already, or has a name which looks like it.", response.getReturnMessage());
     }
 
     @Test
@@ -491,5 +693,17 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         } else {
             assertTrue(response.getCircles().isEmpty());
         }
+    }
+
+    /** An Event which keeps what is fired. */
+    private static Event<AccessChange> announcer(final List<Object> announced) {
+        return (Event<AccessChange>) Proxy.newProxyInstance(ManagementBeanCircleTest.class.getClassLoader(), new Class<?>[] { Event.class },
+                (proxy, method, args) -> {
+                    if ("fire".equals(method.getName())) {
+                        announced.add(args[0]);
+                        return null;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
     }
 }

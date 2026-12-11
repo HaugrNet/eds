@@ -1,0 +1,148 @@
+# The vectors of the rule for the names of a label (NameRule.flaw with Kind.LABEL) and of the stone's trim (AbstractRequest.normalisedName).
+# Read by NameRuleVectorsTest (eds-api) and by scripts/test-safety.ts (Rune): the two must give the same answers. Change a rule, change this file.
+# A line: kind TAB input TAB expected TAB why. flaw: expected is ok or NOTHING_VISIBLE, NO_CHARACTER, INVISIBLE, LOOSE_MARK, MARK_STACK, for the name as it is stored.
+# norm: expected is the name after the stone's trim and Unicode normal form C. Escapes: \u{HEX} one code point, \T{abc} the tag characters of the ASCII text (U+0020 to U+007E), \\ a backslash.
+# Written in ASCII, and a tab in a name is \u{9}. A comment starts a line. The why is for the reader of a failure and is never parsed.
+
+# ok: ordinary names, spaces, scripts with their marks, emoji sequences
+flaw	report.pdf	ok	plain ASCII
+flaw	Steuererkl\u{E4}rung 2026.pdf	ok	Latin letter with umlaut
+flaw	a\u{A0}b	ok	a no-break space between words, a label may hold any space
+flaw	a\u{20}\u{20}b	ok	two spaces inside
+flaw	123	ok	digits
+flaw	\u{4E2D}\u{6587}	ok	Chinese
+flaw	\u{D55C}\u{AE00}	ok	Hangul syllables
+flaw	\u{E2B}\u{E19}\u{E36}\u{E48}\u{E07}	ok	Thai with a vowel sign and a tone mark
+flaw	\u{928}\u{93F}	ok	Devanagari with a spacing mark
+flaw	\u{5E9}\u{5C1}\u{5B8}\u{5DC}\u{5D5}\u{5B9}\u{5DD}	ok	Hebrew with points
+flaw	\u{645}\u{62D}\u{645}\u{651}\u{62F}	ok	Arabic with a shadda
+flaw	\u{20000}	ok	a letter outside the Basic Multilingual Plane
+flaw	\u{2764}\u{FE0F}	ok	a heart with the emoji selector
+flaw	\u{2764}\u{FE0E}	ok	a heart with the text selector
+flaw	1\u{FE0F}\u{20E3}	ok	a keycap
+flaw	#\u{FE0F}\u{20E3}	ok	a keycap of the number sign
+flaw	*\u{FE0F}\u{20E3}	ok	a keycap of the asterisk
+flaw	9\u{FE0F}\u{20E3}	ok	a keycap of the digit 9
+flaw	\u{1F469}\u{200D}\u{1F4BB}	ok	woman, joiner, laptop
+flaw	\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}	ok	a skin tone, then the joiner
+flaw	\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}	ok	the rainbow flag
+flaw	\u{1F3F4}\T{gbeng}\u{E007F}	ok	the flag of England: a black flag, five tags, the cancel tag
+# letter joiners: a ZWNJ or ZWJ between two letters, at most four in a name
+flaw	\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645}	ok	Persian with the half-space
+flaw	\u{915}\u{94D}\u{200D}\u{937}	ok	a Devanagari conjunct: the joiner follows the virama, a mark, after a letter
+flaw	a\u{200C}b\u{200C}c\u{200C}d\u{200C}e	ok	four non-joiners
+flaw	a\u{200C}b\u{200D}c\u{200C}d\u{200D}e	ok	four joiners of both kinds
+flaw	a\u{200C}b\u{200C}c\u{200C}d\u{200C}e\u{200C}f	INVISIBLE	five non-joiners
+flaw	a\u{200C}b\u{200D}c\u{200C}d\u{200D}e\u{200C}f	INVISIBLE	five joiners of both kinds
+flaw	\u{200C}a	INVISIBLE	a non-joiner at the start
+flaw	a\u{200C}	INVISIBLE	a non-joiner at the end
+flaw	1\u{200D}a	INVISIBLE	a joiner after a digit
+flaw	a\u{200D}1	INVISIBLE	a joiner before a digit
+flaw	a\u{200C}\u{200C}b	INVISIBLE	two joiners in a row
+flaw	\u{915}\u{94D}\u{200D}1	INVISIBLE	a joiner after a letter and a mark, before a digit
+flaw	\u{1F469}\u{200D}a	INVISIBLE	a joiner after a pictograph, before a letter
+# marks: at most four on one character, none on nothing
+flaw	a\u{301}\u{302}\u{303}\u{304}	ok	four marks on a letter
+flaw	a\u{301}\u{302}\u{303}\u{304}\u{305}	MARK_STACK	five marks on a letter
+flaw	a\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}\u{301}\u{302}	MARK_STACK	twenty marks on a letter
+flaw	xa\u{301}\u{302}\u{303}\u{304}\u{305}y	MARK_STACK	five marks in the middle of a name
+flaw	\u{20000}\u{301}\u{302}\u{303}\u{304}	ok	four marks on a letter outside the Basic Multilingual Plane
+flaw	\u{20000}\u{301}\u{302}\u{303}\u{304}\u{305}	MARK_STACK	five marks on a letter outside the Basic Multilingual Plane
+flaw	\u{2764}\u{FE0F}\u{301}\u{302}\u{303}	ok	a heart, its selector (a mark) and three more marks make four
+flaw	\u{2764}\u{FE0F}\u{301}\u{302}\u{303}\u{304}	MARK_STACK	a heart, its selector and four more marks make five
+flaw	\u{301}x	LOOSE_MARK	a mark first
+flaw	a\u{20}\u{301}b	LOOSE_MARK	a mark after a space
+flaw	\u{301}\u{302}x	LOOSE_MARK	two marks first
+# flags: a black flag, two to seven tag letters or digits, the cancel tag; seven tags in a name
+flaw	\u{1F3F4}\T{gb}\u{E007F}	ok	two tags
+flaw	\u{1F3F4}\T{abcde}\u{E007F}	ok	five tags
+flaw	\u{1F3F4}\T{abcdefg}\u{E007F}	ok	seven tags
+flaw	\u{1F3F4}\T{az}\u{E007F}	ok	the tags a and z are the ends of the letters
+flaw	\u{1F3F4}\T{g0}\u{E007F}	ok	the tag 0 is a digit
+flaw	\u{1F3F4}\T{g9}\u{E007F}	ok	the tag 9 is a digit
+flaw	\u{1F3F4}\T{a}\u{E007F}	INVISIBLE	one tag
+flaw	\u{1F3F4}\T{abcdefgh}\u{E007F}	INVISIBLE	eight tags
+flaw	\u{1F3F4}\T{GB}\u{E007F}	INVISIBLE	upper-case tags
+flaw	\u{1F3F4}\T{g }\u{E007F}	INVISIBLE	a space tag
+flaw	\u{1F3F4}\T{g:}\u{E007F}	INVISIBLE	the tag after 9 is no digit
+flaw	\u{1F3F4}\T{g/}\u{E007F}	INVISIBLE	the tag before 0 is no digit
+flaw	\u{1F3F4}\T{g`}\u{E007F}	INVISIBLE	the tag before a is no letter
+flaw	\u{1F3F4}\u{E0067}\u{E007B}\u{E007F}	INVISIBLE	the tag after z is no letter
+flaw	\u{1F3F4}\u{E0067}\u{E007D}\u{E007F}	INVISIBLE	a closing brace as a tag
+flaw	\u{1F3F4}\T{please read this note}\u{E007F}	INVISIBLE	a hidden sentence
+flaw	\u{1F3F4}\T{gb}	INVISIBLE	no cancel tag
+flaw	x\T{gb}\u{E007F}	INVISIBLE	tags with no black flag
+flaw	\u{E0001}	INVISIBLE	the language tag
+flaw	\u{E007F}	INVISIBLE	a cancel tag alone
+flaw	a\T{b}c	INVISIBLE	a tag outside a flag
+flaw	\u{1F3F4}\T{gb}\u{E007F}\u{1F3F4}\T{abc}\u{E007F}	ok	two flags of 2 and 3 tags, 5 in all
+flaw	\u{1F3F4}\T{abc}\u{E007F}\u{1F3F4}\T{defg}\u{E007F}	ok	two flags of 3 and 4 tags, 7 in all
+flaw	\u{1F3F4}\T{abcd}\u{E007F}\u{1F3F4}\T{efgh}\u{E007F}	INVISIBLE	two flags of 4 and 4 tags, 8 in all
+flaw	\u{1F3F4}\T{abcde}\u{E007F}\u{1F3F4}\T{fghij}\u{E007F}	INVISIBLE	two flags of 5 tags, 10 in all
+flaw	\u{1F3F4}\T{abcdefg}\u{E007F}\u{1F3F4}\T{hi}\u{E007F}	INVISIBLE	a flag of 7 tags and one of 2, 9 in all
+flaw	\u{1F3F4}\T{abcdefg}\u{E007F}\u{1F3F4}\T{abcdefg}\u{E007F}\u{1F3F4}\T{abcdefg}\u{E007F}\u{1F3F4}\T{abcdefg}\u{E007F}	INVISIBLE	four flags of 7 tags
+# symbols which draw nothing or a box
+flaw	a\u{FFFC}b	INVISIBLE	the object replacement character
+flaw	a\u{303F}b	INVISIBLE	the ideographic variation indicator
+flaw	a\u{13441}b	INVISIBLE	the Egyptian blank U+13441
+flaw	a\u{13442}b	INVISIBLE	the Egyptian blank U+13442
+flaw	a\u{2D7F}b	INVISIBLE	the Tifinagh consonant joiner
+flaw	a\u{1BC9D}b	INVISIBLE	the Duployan thick letter selector
+flaw	a\u{1BC9E}b	INVISIBLE	the Duployan double mark
+# invisible characters
+flaw	a\u{200B}b	INVISIBLE	a zero-width space
+flaw	a\u{AD}b	INVISIBLE	a soft hyphen
+flaw	a\u{FEFF}b	INVISIBLE	the byte order mark
+flaw	a\u{202E}b	INVISIBLE	a right-to-left override
+flaw	a\u{34F}b	INVISIBLE	the combining grapheme joiner
+flaw	a\u{3164}b	INVISIBLE	the Hangul filler
+flaw	a\u{2800}b	INVISIBLE	the blank Braille pattern
+flaw	a\u{1D159}b	INVISIBLE	the null notehead
+flaw	a\u{16FE4}b	INVISIBLE	the Khitan filler
+flaw	a\u{2028}b	INVISIBLE	a line separator
+flaw	a\u{2029}b	INVISIBLE	a paragraph separator
+flaw	a\u{0}b	INVISIBLE	NUL
+flaw	a\u{9}b	INVISIBLE	a tab
+flaw	a\u{A}b	INVISIBLE	a line feed
+flaw	a\u{1F}b	INVISIBLE	a unit separator, a control which the stone trims at the ends only
+flaw	a\u{2065}b	INVISIBLE	unassigned and default-ignorable, U+2065
+flaw	a\u{FFF0}b	INVISIBLE	unassigned and default-ignorable, U+FFF0
+flaw	a\u{FFA0}b	INVISIBLE	the half-width Hangul filler
+flaw	a\u{2060}b	INVISIBLE	the word joiner
+flaw	a\u{180B}b	INVISIBLE	a Mongolian free variation selector
+flaw	a\u{1BCA0}b	INVISIBLE	a shorthand format control
+flaw	a\u{1D173}b	INVISIBLE	a musical format control
+flaw	a\u{E0FFF}b	INVISIBLE	unassigned and default-ignorable at the end of the tag block
+flaw	a\u{FE0F}	INVISIBLE	a variation selector after a letter
+flaw	a\u{FE0E}	INVISIBLE	a text selector after a letter
+flaw	1\u{FE0F}x	INVISIBLE	a variation selector after a digit with no keycap
+flaw	1\u{FE0F}	INVISIBLE	a variation selector after a digit at the end
+# no character: unassigned, private use, surrogates
+flaw	a\u{378}b	NO_CHARACTER	an unassigned code point
+flaw	a\u{E000}b	NO_CHARACTER	a private-use code point
+flaw	a\u{D800}b	NO_CHARACTER	a lone surrogate
+flaw	a\u{FFFF}b	NO_CHARACTER	a noncharacter
+flaw	a\u{E1000}b	NO_CHARACTER	unassigned after the tag block
+flaw	a\u{10FFFF}b	NO_CHARACTER	the last code point
+flaw	a\u{301}\u{D800}	NO_CHARACTER	a lone surrogate in a run of marks: the first flaw counts
+# nothing visible
+flaw		NOTHING_VISIBLE	an empty name
+flaw	\u{20}	NOTHING_VISIBLE	a space
+flaw	\u{A0}\u{3000}	NOTHING_VISIBLE	a no-break space and an ideographic space
+flaw	\u{2003}\u{2007}	NOTHING_VISIBLE	an em space and a figure space
+# the trim and the normal form of the stone: the name is trimmed, then in normal form C
+norm	\u{FEFF}x	\u{FEFF}x	the byte order mark is no space for the stone
+norm	\u{1F}.env	.env	a unit separator is trimmed
+norm	\u{1C}\u{1D}\u{1E}\u{1F}x	x	the four separators U+001C to U+001F are trimmed
+norm	\u{85}x	\u{85}x	the next line control is no space
+norm	\u{A0}x\u{3000}	x	a no-break space and an ideographic space are trimmed
+norm	\u{9}\u{A}\u{B}\u{C}\u{D}\u{20}x\u{D}\u{20}	x	the controls TAB to CR and the space are trimmed
+norm	\u{2028}\u{2029}x	x	a line and a paragraph separator are trimmed
+norm	\u{2000}x\u{2007}\u{202F}	x	spaces of other widths are trimmed
+norm	\u{1680}x	x	the Ogham space mark is trimmed
+norm	\u{20}\u{20}		nothing but spaces is empty
+norm	a\u{20}\u{20}b	a\u{20}\u{20}b	spaces inside stay
+norm	\u{200B}x	\u{200B}x	a zero-width space is no space for the stone
+norm	e\u{301}	\u{E9}	normal form C composes
+norm	\u{1100}\u{1161}	\u{AC00}	normal form C composes Hangul
+norm	\u{2000}e\u{301}	\u{E9}	the trim and the composition together

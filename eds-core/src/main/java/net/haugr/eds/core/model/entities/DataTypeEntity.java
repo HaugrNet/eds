@@ -20,10 +20,22 @@ import net.haugr.eds.api.common.Constants;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.NamedQuery;
+import jakarta.persistence.PostLoad;
 import jakarta.persistence.Table;
+
+import java.util.List;
 
 /**
  * <p>EDS DataType Entity, maps the DataType table from the Database.</p>
+ *
+ * <p>The types are not sealed, but the first four are fixed: the code takes the
+ * type with ID 1 to be the folder, and everything which decides what a row
+ * is reads the name of its type. So a type with one of the IDs 1 to 4 which
+ * doesn't carry the name it was made with fails when it is loaded, as a row
+ * which fails its seal does. A writer of the database can still add a type of
+ * his own, and change the names of the types he added; the standard types
+ * can't be swapped, which is what moving every object of one kind to another
+ * would take.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -42,6 +54,12 @@ import jakarta.persistence.Table;
                 "where m.type = :type")
 @Table(name = "eds_datatypes")
 public class DataTypeEntity extends EDSEntity {
+
+    /** The name of the table. */
+    public static final String TABLE = "eds_datatypes";
+
+    /** The names of the types with the IDs 1 to 4, in the order of their IDs, as the schema makes them. */
+    private static final List<String> STANDARD = List.of(Constants.FOLDER_TYPENAME, Constants.DATA_TYPENAME, Constants.THUMBNAIL_TYPENAME, Constants.ENTRY_TYPENAME);
 
     @Column(name = "datatype_name", unique = true, nullable = false, length = Constants.MAX_NAME_LENGTH)
     private String name = null;
@@ -67,5 +85,13 @@ public class DataTypeEntity extends EDSEntity {
 
     public String getType() {
         return type;
+    }
+
+    /** Checks that a standard type still carries its name, as it is loaded; see {@link RowSealListener}. */
+    @PostLoad
+    void checkNameAfterLoad() {
+        final Long id = getId();
+        final boolean standard = (id != null) && (id >= 1) && (id <= STANDARD.size());
+        RowSealListener.checkFixed(TABLE, String.valueOf(id), !standard || STANDARD.get((int) (id - 1)).equals(name));
     }
 }

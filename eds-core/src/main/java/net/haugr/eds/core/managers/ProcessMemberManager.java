@@ -16,38 +16,49 @@
  */
 package net.haugr.eds.core.managers;
 
-import java.security.PublicKey;
-import java.security.SecureRandom;
+import jakarta.json.JsonException;
+import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.RecoveryAction;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.JsonFactories;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IdentificationException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.exceptions.VerificationException;
-import net.haugr.eds.core.jce.EDSKeyPair;
+import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
-import net.haugr.eds.core.jce.IVSalt;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.InvitationEntity;
+import net.haugr.eds.api.common.NameForms;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.SessionEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 
 /**
@@ -58,12 +69,51 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessMemberManager extends AbstractManager<MemberDao, ProcessMemberResponse, ProcessMemberRequest> {
 
-    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String RESERVED_ACCOUNT_NAME = "admin";
+    private static final String CREDENTIAL = "Credential";
     private static final int INVALIDATED_PASSWORD_LENGTH = 64;
-    private static final String SYSTEM_ADMINISTRATOR_NOT_DELETABLE = "The System Administrator Account may not be deleted.";
+    // 256 bits, PLAN.md, Crypto "Invitations".
+    private static final int INVITATION_TOKEN_LENGTH = 32;
+    // 256 bits, PLAN.md, Crypto §2a.
+    private static final int SESSION_TOKEN_LENGTH = 32;
+    /** The answer to every invitation which can't be accepted, whatever the reason. */
+    private static final String INVALID_INVITATION = "The given invitation is invalid.";
+    /** What a name without a pending invitation is compared with: a token nobody was given. */
+    private static final byte[] NO_INVITATION_TOKEN = new byte[INVITATION_TOKEN_LENGTH];
+    // Marker for the key columns of an Account with a pending invitation.
+    static final String INVITATION_MARKER = CredentialType.INVITATION.name();
+    // Labels of the Circle Secret sealed for an invitation into a Circle.
+    private static final String GRANT_SALT = "eds/invitation/grant";
+    private static final String GRANT_AAD = "eds/invitation/grant|";
+    static final String GRANT_OUTER_AAD = "eds/invitation/grant-outer|";
+    // A stone may have several administrators; only the first, which claimed
+    // it, makes, unmakes or deletes them, as it alone gives the MasterKey.
+    private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first Stone Administrator may make, unmake or delete administrators.";
+    private static final String STONE_ADMINISTRATOR_NOT_DELETABLE = "The Stone Administrator Account may not be deleted.";
+
+    /** The Member whose Sessions or access the request may have ended, by ID. */
+    private String touchedMemberId = null;
+
+    /** An update brings the very passphrase which the request is made with, for an account which must change it. */
+    private boolean sameAsTheOneToReplace = false;
+
+    /** The passphrase the request is made with, kept for the rotation of the keys, which wraps the keys under it again. */
+    private byte[] passphraseOfTheRequest = null;
 
     public ProcessMemberManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new MemberDao(entityManager));
+    }
+
+    /**
+     * The Member whose Sessions or access the request may have ended: the
+     * one who asked (a login, a logout, a change of the own account), or the
+     * one an administrator altered or deleted. Nobody else's end with it, so
+     * the socket checks only the connections of this Member.
+     *
+     * @return The ID of the Member, or null if the request didn't get that far
+     */
+    public String touchedMemberId() {
+        return touchedMemberId;
     }
 
     /**
@@ -74,16 +124,29 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         throwConditionalNullException(request, ReturnCode.VERIFICATION_WARNING, "Cannot Process a NULL Object.");
         final ProcessMemberResponse response;
 
-        if (request.getCredentialType() == CredentialType.SIGNATURE) {
+        if (request.getCredentialType() == CredentialType.INVITATION) {
             verify(request);
             final byte[] newCredential = request.getNewCredential();
             throwConditionalException((newCredential == null) || (newCredential.length == 0),
                     ReturnCode.VERIFICATION_WARNING, "The " + Constants.FIELD_NEW_CREDENTIAL + " is missing in Request.");
 
             response = processInvitation(request);
+        } else if (request.getCredentialType() == CredentialType.RECOVERY) {
+            // Not authenticated by a passphrase: the account recovery code is the proof.
+            verify(request);
+            response = processRecovery(request);
         } else {
             // Pre-checks, & destruction of credentials
             verifyRequest(request, Permission.PROCESS_MEMBER);
+            // Read before the credential is cleared: a new passphrase which
+            // is the one the administrator knows would change nothing.
+            sameAsTheOneToReplace = member.isMustChangePassphrase()
+                    && (request.getAction() == Action.UPDATE)
+                    && (request.getNewCredential() != null)
+                    && Arrays.equals(request.getCredential(), request.getNewCredential());
+            if (request.getAction() == Action.REKEY) {
+                passphraseOfTheRequest = request.getCredential().clone();
+            }
             Arrays.fill(request.getCredential(), (byte) 0);
             response = processActions(request);
         }
@@ -91,117 +154,533 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The login, the logout, and an update which brings a new passphrase,
+     * given with the old one (a Session can't change a passphrase).</p>
+     */
+    @Override
+    protected boolean allowedBeforeNewPassphrase(final ProcessMemberRequest request) {
+        return switch (request.getAction()) {
+            case LOGIN, LOGOUT -> true;
+            case UPDATE -> (request.getCredentialType() == CredentialType.PASSPHRASE) && (request.getNewCredential() != null);
+            default -> false;
+        };
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The login, whose answer carries the account recovery code of the claim.</p>
+     */
+    @Override
+    protected boolean mayClaimTheStone(final ProcessMemberRequest request) {
+        return request.getAction() == Action.LOGIN;
+    }
+
     private ProcessMemberResponse processActions(final ProcessMemberRequest request) {
+        requirePassphraseFor(request);
+        // The Member who asks, unless the action finds another: read before
+        // the action, which may delete the account.
+        touchedMemberId = member.getExternalId();
+        // A login and a logout never wait for a count: they write the session of their own Member only. But the
+        // session row waits for a Member row which a write holds, so they give up on it after the lock timeout.
+        // Everything else changes accounts, Circles or Trustees, and may wait for the rows of others.
+        if ((request.getAction() != Action.LOGIN) && (request.getAction() != Action.LOGOUT)) {
+            enterWrite();
+        } else {
+            exemptFromTheCount();
+        }
         return switch (request.getAction()) {
             case CREATE -> createMember(request);
             case INVITE -> inviteMember(request);
-            case LOGIN -> loginMember(request);
+            case LOGIN -> loginMember();
             case LOGOUT -> logoutMember();
             case ALTER -> alterMember(request);
             case UPDATE -> updateMember(request);
-            case INVALIDATE -> invalidate(request);
+            case INVALIDATE -> invalidate();
+            case RECOVER -> recoveryOfTheAccount(request);
+            case REKEY -> rekeyMember(request);
             case DELETE -> deleteMember(request);
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
         };
     }
 
+    /** Creates an account: an administrator, with its passphrase, not a Session (AUTH-4); the role ADMIN only the Stone Administrator. */
     private ProcessMemberResponse createMember(final ProcessMemberRequest request) {
-        // Creating new Members can only be performed by the System
-        // Administrator, not by anyone else.
+        // Creating new Members can only be performed by a Member with the
+        // role ADMIN, not by anyone else.
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Members are not permitted to create new Accounts.");
         }
+        // The role asked for is part of the right to create, so it is tested before the passphrase is asked for:
+        // nobody is asked for a passphrase for an act they may not do. It says nothing about any name.
+        final MemberRole role = whichRole(request);
+        if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
+            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
+        }
+        requirePassphrase(request, "create an account");
 
-        final String accountName = request.getNewAccountName().trim();
+        final String accountName = identityNameOf(request.getNewAccountName());
+        // First: the name of the Stone Administrator, and what looks like it, is kept, whether or not the account exists.
+        checkNotReserved(accountName, false);
         final MemberEntity found = dao.findMemberByName(accountName);
         if (found != null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "An Account with the requested AccountName already exist.");
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_EXISTS);
+        }
+        if (dao.findMemberBySkeleton(accountName) != null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, ACCOUNT_LOOKS_LIKE_ONE);
         }
 
-        final MemberRole role = whichRole(request);
+        // The role which allowed it is held and read anew, before the account
+        // is made: an Administrator whose role was taken back meanwhile may not.
+        confirmAdministratorRole();
         final MemberEntity created = createNewAccount(accountName, role, request.getNewCredential());
+        applyDisplayName(created, request);
+        // The administrator knows the passphrase: the Member chooses their
+        // own before anything else is allowed (SECURITY.md).
+        created.setMustChangePassphrase(true);
+        dao.save(created);
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(created) + " was successfully added to EDS.");
         response.setMemberId(created.getExternalId());
 
         return response;
     }
 
+    /**
+     * <p>Invites a new Member. The Stone Administrator may invite anyone;
+     * other Members only into a Circle they administer (PLAN.md, Crypto,
+     * Invitations). With a Circle, the invited Member gets access to it when
+     * accepting: the Circle Secret is sealed with a key derived from the
+     * token, so only the person with the token can unlock it, and nobody has
+     * to grant the access after the acceptance. A name which already has an
+     * account is added to the Circle at once, without an invitation, if its
+     * Member has chosen their own passphrase; otherwise it is refused.</p>
+     *
+     * <p>A name with a pending invitation can't be invited again, but an
+     * expired invitation doesn't hold its name: it is replaced by the new
+     * one, with a new token, and whatever room access it had goes. (The
+     * sanity check removes expired invitations too, but only when it
+     * runs.)</p>
+     *
+     * <p>Every invitation needs the passphrase of the inviter, not a Session
+     * ({@link #requirePassphraseFor}), also one for an existing name.</p>
+     */
     private ProcessMemberResponse inviteMember(final ProcessMemberRequest request) {
-        // Invitations can only be issued by the System Administrator, not by
-        // anyone else.
-        if (member.getMemberRole() != MemberRole.ADMIN) {
-            throw new IllegalActionException("Members are not permitted to invite new Members.");
+        if (request.getMemberRole() == MemberRole.ADMIN) {
+            throw new IllegalActionException("An invitation makes a user; an administrator is made by creating the account, or by changing the role afterwards.");
         }
+        final boolean administrator = member.getMemberRole() == MemberRole.ADMIN;
+        final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), administrator);
+        final String memberName = identityNameOf(request.getNewAccountName());
+        // Members come before the Circle in the order of the locks.
+        final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
+        lockTheChain(administrator);
+        if (inviter != null) {
+            // The current Circle Secret is given, also if a rotation started
+            // meanwhile; see PLAN.md, Crypto C6.
+            dao.lockCircle(inviter.getCircle());
+            // Read anew, and checked again: an Administrator of the Circle
+            // who was demoted or removed while this waited may not invite.
+            confirmTrustee(inviter, TrustLevel.ADMIN);
+        } else {
+            // Without a Circle, the role ADMIN allowed it: held, and read anew.
+            confirmAdministratorRole();
+        }
+        return inviteLocked(request, inviter, memberName, held);
+    }
 
-        final String memberName = request.getNewAccountName().trim();
+    /** The invitation, with the chain, the Circle and the account named locked. */
+    private ProcessMemberResponse inviteLocked(final ProcessMemberRequest request, final TrusteeEntity inviter, final String memberName, final MemberEntity held) {
+        final TrustLevel trustLevel = invitedTrustLevel(request);
+
         final MemberEntity found = dao.findMemberByName(memberName);
-        if (found != null) {
-            throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as the account already exists.");
+        final MemberEntity lookAlike = (found == null) ? refuseLookAlike(memberName) : null;
+        final MemberEntity replaced = (found != null) ? found : lookAlike;
+        final boolean expired = (replaced != null) && hasExpiredInvitation(replaced);
+        if ((found != null) && !expired) {
+            if (Objects.equals(found.getPrivateKey(), INVITATION_MARKER)) {
+                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as one is pending for the name until " + found.getInvitationExpire() + " (UTC).");
+            }
+            if (inviter == null) {
+                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as the account already exists.");
+            }
+            // An account which wasn't one before the Circle was locked (made,
+            // or its invitation accepted, meanwhile) isn't held: asked again.
+            throwConditionalException((held == null) || !Objects.equals(held.getId(), found.getId()),
+                    ReturnCode.SERVICE_BUSY, "The name became an account while it was invited; try again.");
+            return addToCircle(found, inviter, trustLevel, request.getSecret());
+        }
+        refuseTooManyInvitations(member.getMemberRole() == MemberRole.ADMIN);
+
+        // The token is only returned to the inviter. EDS keeps a keyed hash
+        // (HMAC with a MasterKey-derived key), so a copy of the database
+        // can't be used to accept the invitation.
+        final byte[] token = new byte[INVITATION_TOKEN_LENGTH];
+        RANDOM.nextBytes(token);
+
+        // An invitation makes a user, never an administrator: a link which
+        // falls into the wrong hands must not give more than that.
+        final MemberEntity entity = invitedAccount(expired ? replaced : null, memberName, token, MemberRole.STANDARD);
+
+        String into = "";
+        if (inviter != null) {
+            final InvitationEntity grant = new InvitationEntity();
+            grant.setMember(entity);
+            grant.setCircle(inviter.getCircle());
+            grant.setKey(inviter.getKey());
+            grant.setTrustLevel(trustLevel);
+            final SecretEDSKey circleKey = unwrapCircleKey(inviter);
+            grant.setCircleKey(sealGrant(token, entity, inviter.getCircle(), circleKey));
+            // The invited Member's secret in the Circle (E2E.md) waits with
+            // the invitation, sealed as it will be with the Trustee.
+            grant.setExternalKey(sealTrusteeSecret(circleKey, inviter.getCircle(), entity, request.getSecret()));
+            dao.save(grant);
+            into = " to the Circle '" + inviter.getCircle().getName() + "'";
         }
 
-        final String uuid = UUID.randomUUID().toString();
-        final byte[] signature = crypto.sign(keyPair.getPrivate().getKey(), crypto.stringToBytes(uuid));
-
-        final MemberEntity entity = new MemberEntity();
-        entity.setName(memberName);
-        entity.setSalt(crypto.encryptWithMasterKey(uuid));
-        entity.setPbeAlgorithm(settings.getPasswordAlgorithm());
-        entity.setRsaAlgorithm(settings.getSignatureAlgorithm());
-        entity.setPrivateKey(CredentialType.SIGNATURE.name());
-        entity.setPublicKey(Base64.getEncoder().encodeToString(signature));
-        entity.setMemberRole(whichRole(request));
-        dao.save(entity);
-
-        final ProcessMemberResponse response = new ProcessMemberResponse("An invitation was successfully issued for '" + memberName + "'.");
+        final ProcessMemberResponse response = new ProcessMemberResponse("An invitation" + into + " was successfully issued for '" + memberName + "'.");
         response.setMemberId(entity.getExternalId());
-        response.setSignature(signature);
+        response.setInvitation(token);
 
         return response;
+    }
+
+    /**
+     * For a name which is no account: it is not the name of the Stone Administrator or a look-alike of it, and no other
+     * account or invitation looks like it, unless that is an invitation which has expired. (An account which exists may be
+     * invited into a Circle by its name.)
+     *
+     * @return The expired invitation which looks like the name, to be replaced, or null for none
+     */
+    private MemberEntity refuseLookAlike(final String memberName) {
+        checkNotReserved(memberName, false);
+        final MemberEntity lookAlike = dao.findMemberBySkeleton(memberName);
+        if ((lookAlike != null) && !hasExpiredInvitation(lookAlike)) {
+            throw new EDSException(ReturnCode.CONSTRAINT_ERROR, ACCOUNT_LOOKS_LIKE_ONE);
+        }
+
+        return lookAlike;
+    }
+
+    /** Whether the number of invitations applies to the requester: not to an administrator, and not if both limits are off. */
+    private boolean limited(final boolean administrator) {
+        return !administrator && ((settings.getInvitationMaxPending() > 0) || (settings.getInvitationMaxPerHour() > 0));
+    }
+
+    /**
+     * The Member at the root of the chain of invitations the requester belongs to: the one who made
+     * the first account of it, or the requester, if their account wasn't made by an invitation.
+     */
+    private long chainRoot() {
+        return (member.getInvitedBy() != null) ? member.getInvitedBy() : member.getId();
+    }
+
+    /**
+     * Takes the row of the root of the chain, so two invitations of one chain at the same moment are
+     * counted one after the other. The Members come before the Circle in the order of the locks. A
+     * root which is gone (the account was deleted) leaves the requester's own row to take.
+     */
+    private void lockTheChain(final boolean administrator) {
+        if (limited(administrator) && !dao.lockMemberIfThere(chainRoot()) && !dao.lockMemberIfThere(member.getId())) {
+            throw new AuthorizationException(NO_LONGER_PERMITTED);
+        }
+    }
+
+    /**
+     * A Member who is not an administrator, with everybody invited by them and by those (the chain),
+     * may have eds.invitation.max.pending invitations of new names pending, and make
+     * eds.invitation.max.per.hour in an hour (AUTH-7; 0 is no limit). Counted under the row of the root.
+     */
+    private void refuseTooManyInvitations(final boolean administrator) {
+        if (!limited(administrator)) {
+            return;
+        }
+        final LocalDateTime now = Utilities.newDate();
+        final long root = chainRoot();
+        final int pending = settings.getInvitationMaxPending();
+        if ((pending > 0) && (dao.countPendingInvitationsOfChain(root, now) >= pending)) {
+            throw new IllegalActionException("The stone allows " + pending + " pending invitations of new names to you and those you invited; "
+                    + "one must be accepted or expire first.");
+        }
+        final int perHour = settings.getInvitationMaxPerHour();
+        if ((perHour > 0) && (dao.countInvitationsOfChainSince(root, now.minusHours(1)) >= perHour)) {
+            throw new IllegalActionException("The stone allows " + perHour + " invitations of new names an hour to you and those you invited; try again later.");
+        }
+    }
+
+    /**
+     * The account of an invitation, which only the token can turn into a
+     * real one. An expired invitation is taken over: its token and its room
+     * access are replaced, so nothing of it can be used any more.
+     */
+    private MemberEntity invitedAccount(final MemberEntity expired, final String name, final byte[] token, final MemberRole role) {
+        final MemberEntity entity = (expired != null) ? expired : new MemberEntity();
+        if (expired != null) {
+            for (final InvitationEntity old : dao.findInvitations(expired)) {
+                dao.delete(old);
+            }
+        }
+        entity.setName(name);
+        // The person chooses their own when accepting the invitation.
+        entity.setDisplayName(name);
+        entity.setSalt(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
+        entity.setPbeAlgorithm(settings.getPasswordAlgorithm());
+        entity.setPbeIterations(settings.getPasswordIterations());
+        entity.setKeyAlgorithm(settings.getAsymmetricAlgorithm());
+        entity.setPrivateKey(INVITATION_MARKER);
+        entity.setPublicKey(INVITATION_MARKER);
+        entity.setMemberRole(role);
+        entity.setInvitationExpire(Utilities.newDate().plusHours(settings.getInvitationTimeout()));
+        // The account stays in the chain of the Member who made it, also when it is accepted: whoever accepts
+        // their own invitations gets no new quota by it (AUTH-7).
+        entity.setInvitedAt(Utilities.newDate());
+        entity.setInvitedBy((member.getMemberRole() == MemberRole.ADMIN) ? null : chainRoot());
+        // Written at once: a name which another request took at the same moment
+        // is answered as the check before the invitation answers it (the same
+        // code; whether it is an account or an invitation can't be told).
+        dao.saveChecked(entity, () -> new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as an account or an invitation exists for the name."), null);
+
+        return entity;
+    }
+
+    /**
+     * An account of the name is added to the Circle at once, with the Circle
+     * Secret wrapped to its public key: its row is held, shared, and read
+     * anew, before the Circle is locked, so a rotation of its keys came
+     * first, or waits for this commit and then finds the new Trustee row
+     * with the others of the Member. A pending invitation of the name isn't
+     * held, as it is refused or replaced; it is let go of again, so the name
+     * is read as committed once the Circle is locked (an invitation accepted
+     * meanwhile is then an account which isn't held).
+     *
+     * @param memberName The name invited
+     * @return The account of the name, held, or null if the name had none
+     */
+    private MemberEntity holdAccountNamed(final String memberName) {
+        final MemberEntity named = dao.findMemberByName(memberName);
+        MemberEntity held = null;
+        if ((named != null) && !Objects.equals(named.getPrivateKey(), INVITATION_MARKER) && dao.holdMemberIfThere(named)) {
+            held = named;
+        } else if (named != null) {
+            dao.detach(named);
+        }
+
+        return held;
+    }
+
+    private static boolean hasExpiredInvitation(final MemberEntity account) {
+        return Objects.equals(account.getPrivateKey(), INVITATION_MARKER)
+                && (account.getInvitationExpire() != null)
+                && account.getInvitationExpire().isBefore(Utilities.newDate());
+    }
+
+    private TrusteeEntity findInvitingTrustee(final String circleId, final boolean administrator) {
+        if (circleId == null) {
+            if (!administrator) {
+                throw new AuthorizationException("Members may only invite into a Circle which they administer.");
+            }
+            return null;
+        }
+
+        final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(circleId, member.getExternalId());
+        if ((trustee == null) || !TrustLevel.getLevels(TrustLevel.ADMIN).contains(trustee.getTrustLevel())) {
+            throw new AuthorizationException("Only an administrator of the Circle may invite into it.");
+        }
+
+        return trustee;
+    }
+
+    private static TrustLevel invitedTrustLevel(final ProcessMemberRequest request) {
+        final TrustLevel level = (request.getTrustLevel() != null) ? request.getTrustLevel() : TrustLevel.WRITE;
+        if (!EnumSet.of(TrustLevel.READ, TrustLevel.WRITE, TrustLevel.ADMIN).contains(level)) {
+            throw new VerificationException("The trust level of an invited Member must be READ, WRITE or ADMIN.");
+        }
+
+        return level;
+    }
+
+    private ProcessMemberResponse addToCircle(final MemberEntity existing, final TrusteeEntity inviter, final TrustLevel trustLevel, final String secret) {
+        refuseUnchosenPassphrase(existing);
+        if (dao.findTrusteeByCircleAndMember(inviter.getCircle().getExternalId(), existing.getExternalId()) != null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Member is already a trustee of the requested Circle.");
+        }
+
+        final TrusteeEntity trustee = new TrusteeEntity();
+        trustee.setMember(existing);
+        trustee.setCircle(inviter.getCircle());
+        trustee.setTrustLevel(trustLevel);
+        final SecretEDSKey circleKey = unwrapCircleKey(inviter);
+        grantCircleSecrets(trustee, inviter, circleKey);
+        trustee.setExternalKey(sealTrusteeSecret(circleKey, inviter.getCircle(), existing, secret));
+        dao.save(trustee);
+
+        final ProcessMemberResponse response = new ProcessMemberResponse(theMember(existing) + " was added to the Circle '" + inviter.getCircle().getName() + "'.");
+        response.setMemberId(existing.getExternalId());
+
+        return response;
+    }
+
+    /**
+     * Seals the Circle Secret for an invitation: inside with a key derived
+     * from the invitation token with HKDF-SHA512, outside with the MasterKey,
+     * both bound to the invited Member and the Circle.
+     */
+    private String sealGrant(final byte[] token, final MemberEntity invited, final CircleEntity circle, final SecretEDSKey circleKey) {
+        final String binding = grantBinding(invited, circle);
+        final byte[] aad = Crypto.stringToBytes(GRANT_AAD + binding);
+        final byte[] encoded = circleKey.getEncoded();
+        try {
+            final byte[] inner = Crypto.seal(grantKey(token, binding), aad, encoded);
+            return crypto.sealWithMasterKey(GRANT_OUTER_AAD + binding, inner);
+        } finally {
+            Arrays.fill(encoded, (byte) 0);
+        }
+    }
+
+    private SecretEDSKey openGrant(final byte[] token, final InvitationEntity grant) {
+        final String binding = grantBinding(grant.getMember(), grant.getCircle());
+        final byte[] inner = crypto.openWithMasterKey(GRANT_OUTER_AAD + binding, grant.getCircleKey());
+        final byte[] raw = Crypto.open(grantKey(token, binding), Crypto.stringToBytes(GRANT_AAD + binding), inner);
+        try {
+            final KeyAlgorithm algorithm = grant.getKey().getAlgorithm();
+            return new SecretEDSKey(algorithm, new javax.crypto.spec.SecretKeySpec(raw, algorithm.getName()));
+        } finally {
+            Arrays.fill(raw, (byte) 0);
+        }
+    }
+
+    private static SecretEDSKey grantKey(final byte[] token, final String binding) {
+        return Crypto.deriveKey(token, Crypto.stringToBytes(GRANT_SALT), Crypto.stringToBytes(GRANT_AAD + binding));
+    }
+
+    static String grantBinding(final MemberEntity invited, final CircleEntity circle) {
+        return invited.getExternalId() + '|' + circle.getExternalId();
+    }
+
+    /**
+     * <p>A Session lets a client act for the Member without the passphrase,
+     * and can be stolen. So what would keep the account from its owner, or
+     * outlast the Session, needs the passphrase: a login, so a
+     * Session can't make another with a new expiry, and a change of the
+     * Account Name, invalidating or deleting the own account, and replacing
+     * or removing the public key or the vault (E2E.md).</p>
+     *
+     * <p>The first public key and vault may come with a Session: Rune and
+     * Tolk make them after a login, when the account has no vault, which is
+     * what they take for having no keys, and Rune no longer has the
+     * passphrase then. Once there is a vault, both need the passphrase. A new passphrase needs the old one, as
+     * before ({@link #updateOwnCredential(ProcessMemberRequest)}).</p>
+     *
+     * <p>The acts which give somebody else lasting access, or take an account away,
+     * need it too (AUTH-4): creating an account, changing a role and deleting another
+     * account ask for it where the act is authorized, in their methods, so an account
+     * which may not do the act is told so first. An invitation asks first, here, as its
+     * authorization needs the Trustee rows.</p>
+     *
+     * @param request The request, whose Credential Type is checked
+     */
+    private void requirePassphraseFor(final ProcessMemberRequest request) {
+        if (request.getCredentialType() != CredentialType.PASSPHRASE) {
+            final String what = switch (request.getAction()) {
+                case LOGIN -> "log in";
+                case INVALIDATE -> "invalidate the Account";
+                case RECOVER -> "issue or remove the account recovery code";
+                case REKEY -> "rotate the keys";
+                case DELETE -> (request.getMemberId() == null) ? "delete the own Account" : null;
+                case UPDATE -> whatUpdateNeedsThePassphrase(request);
+                // An invitation is the only act which is asked first: its authorization needs the Trustee rows.
+                case INVITE -> "invite";
+                default -> null;
+            };
+            if (what != null) {
+                requirePassphrase(request, what);
+            }
+        }
+    }
+
+    private String whatUpdateNeedsThePassphrase(final ProcessMemberRequest request) {
+        final String what;
+        if (!isEmpty(nameOf(request.getNewAccountName()))) {
+            what = "change the Account Name";
+        } else if (((request.getPublicKey() != null) || (request.getVault() != null)) && (member.getVault() != null)) {
+            what = "replace or remove the public key or the vault";
+        } else {
+            what = null;
+        }
+        return what;
     }
 
     private static MemberRole whichRole(final ProcessMemberRequest request) {
         return (request.getMemberRole() != null) ? request.getMemberRole() : MemberRole.STANDARD;
     }
 
-    private ProcessMemberResponse loginMember(final ProcessMemberRequest request) {
-        // Step 1; Based on the Session Key, we're building an encrypted file,
-        // which again will be used as the base for both the check sums and the
-        // PBE-based key to encrypt the Member's private key.
-        final byte[] rawSessionKey = request.getNewCredential();
-        final byte[] masterEncrypted = crypto.encryptWithMasterKey(rawSessionKey);
-        // Done with the sessionKey, destroy in memory, so the Garbage Collector
-        // can later clean it up, this way, it should be harder for a hacker to
-        // extract it from memory.
-        Arrays.fill(rawSessionKey, (byte) 0);
+    private ProcessMemberResponse loginMember() {
+        // Step 1; A random Session token (PLAN.md, Crypto §2a), returned once. The
+        // database only gets an HMAC of it for the lookup, which can't be
+        // computed without the MasterKey.
+        final byte[] token = new byte[SESSION_TOKEN_LENGTH];
+        RANDOM.nextBytes(token);
+        final String checksum = crypto.hmacWithMasterKey(SESSION_LOOKUP_LABEL, token);
 
-        // Now to the exciting part, the Salt is taken from the Member and used
-        // to generate a new PBE-based Symmetric Key, which again is used to
-        // encrypt the already encrypted SessionKey. This makes it a bit more
-        // challenging to extract the information if there is no access to the
-        // MasterKey.
-        final String salt = crypto.decryptWithMasterKey(member.getSalt());
-        final SecretEDSKey key = crypto.generatePasswordKey(member.getPbeAlgorithm(), masterEncrypted, salt);
-        final String privateKey = Crypto.encryptAndArmorPrivateKey(key, keyPair.getPrivate().getKey());
-        final String checksum = crypto.generateChecksum(masterEncrypted);
+        // Step 2; The Session copy of the private keys, double wrapped like
+        // the permanent copy: inside with the Session key (HKDF of the token,
+        // the Member and the expiry), outside with the MasterKey. Requests
+        // with the Session thus don't need PBKDF2.
+        member.setSessionExpire(Utilities.newDate().plusMinutes(settings.getSessionTimeout()).truncatedTo(ChronoUnit.SECONDS));
+        final SecretEDSKey key = sessionKey(member, token);
+        final String privateKey = crypto.protectPrivateKeys(key, sessionKeyAad(member), sessionOuterAad(member), keyPair);
 
-        member.setSessionChecksum(checksum);
-        member.setSessionCrypto(privateKey);
-        member.setSessionExpire(Utilities.newDate().plusMinutes(settings.getSessionTimeout()));
-        dao.save(member);
+        // Step 3; A Session of its own (PLAN.md, "Several sessions"): the
+        // Member's other Sessions stay, up to the limit, beyond which the
+        // one that expires first ends.
+        // Two logins at the same moment may both stay below the limit and leave one Session
+        // more than it, until the next login, which ends the surplus.
+        final List<SessionEntity> sessions = dao.findSessions(member);
+        final SessionEntity created = new SessionEntity();
+        created.setMember(member);
+        created.setChecksum(checksum);
+        created.setCrypto(privateKey);
+        created.setExpire(member.getSessionExpire());
+        dao.save(created);
+        final int surplus = (sessions.size() - settings.getSessionMaxPerMember()) + 1;
+        if (surplus > 0) {
+            dao.removeOldSessions(sessions.subList(0, surplus));
+        }
 
-        return new ProcessMemberResponse(theMember(member) + " has successfully logged in.");
+        final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " has successfully logged in.");
+        response.setSession(token);
+        // Clients need it to recognise the Member, e.g. their own entries of a feature.
+        response.setMemberId(member.getExternalId());
+        if (claimedByThisRequest()) {
+            // The first account of the stone: its first passphrase was just chosen, so this is when its code is made.
+            response.setRecoveryKey(issueRecoveryKeyIfEnabled(member, keyPair));
+        }
+
+        return response;
     }
 
     private ProcessMemberResponse logoutMember() {
-        dao.removeSession(member);
+        // A logout ends the Session it comes with, and leaves the Member's
+        // other Sessions alone. Without a Session, there is nothing to end.
+        if (session != null) {
+            dao.removeSession(session);
+            session = null;
+        }
         return new ProcessMemberResponse();
     }
 
+    /** Changes the role of an account: the Stone Administrator only, and with its passphrase, not a Session (AUTH-4). */
     private ProcessMemberResponse alterMember(final ProcessMemberRequest request) {
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Only Administrators may update the Role of a member.");
         }
+        if (!isStoneAdministrator(member)) {
+            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
+        }
+        requirePassphrase(request, "change the role of an account");
 
         if (member.getExternalId().equals(request.getMemberId())) {
             throw new IllegalActionException("It is not permitted to alter own account.");
@@ -209,11 +688,22 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
         final String memberId = request.getMemberId();
         final MemberEntity entity = dao.find(MemberEntity.class, memberId);
-        if (isSystemAdministrator(entity)) {
-            throw new IllegalActionException("The role of the System Administrator Account may not be altered.");
+        if (entity == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The requested Member cannot be found.");
+        }
+        if (isStoneAdministrator(entity)) {
+            throw new IllegalActionException("The role of the Stone Administrator Account may not be altered.");
+        }
+        // Read again once locked, so a passphrase changed meanwhile isn't undone.
+        lockAndRereadMember(entity);
+        // An invitation is made a STANDARD account on purpose: a link which
+        // falls into the wrong hands must not give more than that.
+        if (hasPendingInvitation(entity)) {
+            throw new IllegalActionException("The Member has not accepted the invitation yet; the role can't be changed.");
         }
         entity.setMemberRole(request.getMemberRole());
         dao.save(entity);
+        touchedMemberId = entity.getExternalId();
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(entity) + " has successfully been given the new role '" + request.getMemberRole() + "'.");
         response.setMemberId(memberId);
@@ -221,62 +711,271 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
+    /** The Member's settings for clients must be a JSON object; EDS doesn't look into it. */
+    private static String checkedSettings(final String settings) {
+        try {
+            JsonFactories.readObject(settings);
+            return settings;
+        } catch (JsonException | IllegalStateException e) {
+            final VerificationException exception = new VerificationException("The settings must be a JSON object.");
+            exception.initCause(e);
+            throw exception;
+        }
+    }
+
     private ProcessMemberResponse updateMember(final ProcessMemberRequest request) {
-        final String newAccountName = trim(request.getNewAccountName());
+        final String newAccountName = identityNameOf(request.getNewAccountName());
 
         // The new Credential is verified before anything is changed, so a
         // weak Credential doesn't leave the Account partially updated.
         if ((request.getNewCredential() != null) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
-            verifyEntropy("Credential", request.getNewCredential(), member.getName(), newAccountName);
+            verifyPassphrase(CREDENTIAL, request.getNewCredential(), member.getName(), newAccountName);
         }
 
+        if (sameAsTheOneToReplace) {
+            throw new VerificationException("The new passphrase is the one the account was made with; choose another.");
+        }
+
+        // Locked and read again before it is changed: a change of the
+        // passphrase which came first has given the account new keys, which
+        // the passphrase of this request doesn't open, and a small change
+        // (an avatar) mustn't write the old keys back.
+        if (!lockAndRereadMember(member) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
         updateOwnAccountName(newAccountName);
-        updateOwnCredential(request);
+        // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
+        // for it, as the administrator knew the passphrase before, and must never see the code.
+        final boolean firstChoice = (request.getNewCredential() != null) && member.isMustChangePassphrase();
+        final MemberKeyPair pair = updateOwnCredential(request, firstChoice);
+        // Any later change ends the code the account has, and gives a new one: a code never outlives the passphrase
+        // it was given with, so one which somebody else took at a choice they could make (who made the account, or
+        // accepted its invitation) is of no use once the Member has chosen a passphrase of their own.
+        final boolean replacesCode = (request.getNewCredential() != null) && !firstChoice && (member.getRecoveryKey() != null);
+        if (request.getNewCredential() != null) {
+            // The Member has chosen their own passphrase.
+            member.setMustChangePassphrase(false);
+        }
         updateOwnPublicKey(request);
+        applyDisplayName(member, request);
+        updateOwnClientData(request);
+        final byte[] recoveryCode;
+        if (firstChoice) {
+            recoveryCode = issueRecoveryKeyIfEnabled(member, pair);
+        } else if (replacesCode) {
+            recoveryCode = replaceRecoveryKey(member, keyPair);
+        } else {
+            recoveryCode = null;
+        }
         dao.save(member);
 
         final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " was successfully updated.");
         response.setMemberId(member.getExternalId());
+        response.setRecoveryKey(recoveryCode);
         return response;
+    }
+
+    /** The avatar, the settings and the vault of the request, those it has. */
+    private void updateOwnClientData(final ProcessMemberRequest request) {
+        if (request.getAvatar() != null) {
+            // An empty avatar removes it.
+            member.setAvatar(request.getAvatar().isEmpty() ? null : request.getAvatar());
+        }
+        if (request.getSettings() != null) {
+            // Empty settings remove them.
+            member.setSettings(request.getSettings().isBlank() ? null : checkedSettings(request.getSettings()));
+        }
+        if (request.getVault() != null) {
+            // The vault (E2E.md) is stored as given; an empty one removes it.
+            member.setVault(request.getVault().isEmpty() ? null : request.getVault());
+        }
+    }
+
+    /**
+     * Sets the display name of the request, if it has one, as it was checked
+     * by the request: with the white space around it removed. Without one,
+     * the account keeps the one it has.
+     */
+    private static void applyDisplayName(final MemberEntity account, final ProcessMemberRequest request) {
+        if (request.getDisplayName() != null) {
+            account.setDisplayName(labelOf(request.getDisplayName()));
+        }
+    }
+
+    private static EDSException accountNameExists() {
+        return new EDSException(ReturnCode.CONSTRAINT_ERROR, "The new Account Name already exists.");
+    }
+
+    /**
+     * The name {@value #RESERVED_ACCOUNT_NAME}, which scripts and examples
+     * use for the Stone Administrator, is only ever the Stone Administrator's:
+     * the claim of a stone may give it, and the Stone Administrator may take it
+     * by a rename; no other account is made with it or renamed to it, so it
+     * never stands for another account once the Stone Administrator has
+     * another name. Compared as names are, by their folded form.
+     */
+    static void checkNotReserved(final String accountName, final boolean exactNameAllowed) {
+        final boolean looksLikeIt = NameForms.skeleton(RESERVED_ACCOUNT_NAME).equals(NameForms.skeleton(accountName));
+        if (looksLikeIt && !(exactNameAllowed && RESERVED_ACCOUNT_NAME.equals(CaseFolding.of(accountName)))) {
+            throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The account name " + RESERVED_ACCOUNT_NAME
+                    + ", and any name which looks like it, is kept for the Stone Administrator.");
+        }
     }
 
     private void updateOwnAccountName(final String newAccountName) {
         if (!isEmpty(newAccountName)) {
-            if (isSystemAdministrator(member)) {
-                throw new IllegalActionException("The System Administrator Account may not be renamed.");
-            }
-            if (Constants.ADMIN_ACCOUNT.equalsIgnoreCase(newAccountName)) {
-                throw new IllegalActionException("The Account Name '" + Constants.ADMIN_ACCOUNT + "' is reserved for the System Administrator.");
-            }
-
+            checkNotReserved(newAccountName, member.isStoneAdministrator());
             final MemberEntity existing = dao.findMemberByName(newAccountName);
-            if (existing != null) {
-                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "The new Account Name already exists.");
+            if ((existing != null) && !Objects.equals(existing.getId(), member.getId())) {
+                throw accountNameExists();
+            }
+            // An account which looks the same is another account too; the account itself does (its own name in another case).
+            final MemberEntity lookAlike = dao.findMemberBySkeleton(newAccountName);
+            if ((lookAlike != null) && !Objects.equals(lookAlike.getId(), member.getId())) {
+                throw new EDSException(ReturnCode.CONSTRAINT_ERROR, ACCOUNT_LOOKS_LIKE_ONE);
             }
 
             member.setName(newAccountName);
+            // Written at once: a name which another request took at the same
+            // moment is answered as the check above answers it.
+            dao.flushChecked(ProcessMemberManager::accountNameExists, null);
         }
     }
 
-    private void updateOwnCredential(final ProcessMemberRequest request) {
+    /**
+     * Sets the passphrase the request gives. A later change keeps the keys, and
+     * the first choice of an account an administrator made gives it new ones:
+     * the passphrase it was made with is one the administrator knew.
+     *
+     * @param request     The request
+     * @param firstChoice Whether it is the first passphrase the Member chooses
+     * @return The keys of the account after the change
+     */
+    private MemberKeyPair updateOwnCredential(final ProcessMemberRequest request, final boolean firstChoice) {
         final byte[] credential = request.getNewCredential();
+        MemberKeyPair pair = keyPair;
         if (credential != null) {
-            if (request.getCredentialType() != CredentialType.PASSPHRASE) {
-                throw new EDSException(ReturnCode.VERIFICATION_WARNING, "It is only permitted to update the credentials when authenticating with Passphrase.");
+            requirePassphrase(request, "update the credentials");
+
+            if (firstChoice) {
+                // New keys, wrapped for the Circles the account has.
+                pair = rekeyAndRewrap(credential);
+            } else {
+                // The keys stay, only the passphrase around them is another: the
+                // Circle Secrets are wrapped to the public key, so no Circle is
+                // touched. The account recovery code is replaced by the caller.
+                changePassphrase(member, keyPair, credential);
             }
-
-            final EDSKeyPair pair = updateMemberPassword(member, credential);
             Arrays.fill(credential, (byte) 0);
+        }
 
-            final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
-            for (final TrusteeEntity trustee : list) {
-                final KeyAlgorithm algorithm = trustee.getKey().getAlgorithm();
-                final SecretEDSKey circleKey = Crypto.extractCircleKey(algorithm, keyPair.getPrivate(), trustee.getCircleKey());
-                trustee.setCircleKey(Crypto.encryptAndArmorCircleKey(pair.getPublic(), circleKey));
+        return pair;
+    }
 
-                dao.save(trustee);
+    /**
+     * <p>Gives the Member a new key pair, which is for a Member who fears that
+     * the keys have been copied: someone who took a copy of the private keys and
+     * had the passphrase then can't use them for what the Member joins after
+     * this. The passphrase stays, or the new credential is the new one. The
+     * Circle Secrets of the Member are wrapped anew to the new keys, and a new
+     * account recovery code is made, as the one before held the old keys.</p>
+     *
+     * @param request The request
+     * @return The answer, with the new code
+     */
+    private ProcessMemberResponse rekeyMember(final ProcessMemberRequest request) {
+        final byte[] fresh = (request.getNewCredential() != null) ? request.getNewCredential() : passphraseOfTheRequest;
+        try {
+            if (request.getNewCredential() != null) {
+                verifyPassphrase(CREDENTIAL, fresh, member.getName());
+            }
+            // Locked and read again before it is changed, as for any change of the keys.
+            if (!lockAndRereadMember(member)) {
+                throw new AuthenticationException(WRONG_CREDENTIALS);
+            }
+            final MemberKeyPair pair = rekeyAndRewrap(fresh);
+            final ProcessMemberResponse response = new ProcessMemberResponse(theMember(member) + " has new keys.");
+            response.setMemberId(member.getExternalId());
+            response.setRecoveryKey(issueRecoveryKeyIfEnabled(member, pair));
+
+            return response;
+        } finally {
+            Arrays.fill(fresh, (byte) 0);
+        }
+    }
+
+    /**
+     * Gives the account new keys under the passphrase, and wraps the Circle
+     * Secrets of its Circles anew to them. The account is locked and read
+     * again by the caller.
+     *
+     * @param passphrase The passphrase the new keys are sealed with
+     * @return The new keys
+     */
+    private MemberKeyPair rekeyAndRewrap(final byte[] passphrase) {
+        // The new keys first, which takes long, for PBKDF2 and a new key
+        // pair. Then the Circles are locked, and the Trustee rows read
+        // anew. A rotation of a Circle Secret, see PLAN.md, Crypto C6,
+        // either came before and wrapped to the old keys, which are still
+        // those of this request, so it is wrapped anew here, or it comes
+        // after and wraps to the new keys. Neither undoes the other.
+        final MemberKeyPair pair = rekeyAndSetPassphrase(member, passphrase);
+        final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
+        dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
+
+        for (final TrusteeEntity trustee : rowsWhichAreStillThere(list)) {
+            rewrapCircleSecrets(trustee, pair.getPublic());
+            dao.save(trustee);
+        }
+
+        return pair;
+    }
+
+    /**
+     * Holds the Trustee rows which are still there, read anew, in the order
+     * of their IDs. A row removed while the request waited for the lock of its
+     * Circle needs nothing wrapped, and is left out.
+     */
+    private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
+        final List<TrusteeEntity> there = new ArrayList<>();
+        for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
+            if (dao.holdTrusteeIfThere(trustee)) {
+                there.add(trustee);
             }
         }
+
+        return there;
+    }
+
+    /**
+     * Issues a new account recovery code for the Member, which ends the one
+     * before, or removes it. It needs the passphrase, as a Session which was
+     * stolen must not be able to read the new code, or end the old one.
+     *
+     * @param request The request, with what to do
+     * @return The answer, with the new code
+     */
+    private ProcessMemberResponse recoveryOfTheAccount(final ProcessMemberRequest request) {
+        // Locked and read again first, so the code is made for the keys the account has.
+        if (!lockAndRereadMember(member)) {
+            throw new AuthenticationException(WRONG_CREDENTIALS);
+        }
+        final ProcessMemberResponse response;
+        if (request.getRecovery() == RecoveryAction.REMOVE) {
+            member.setRecoveryKey(null);
+            member.setRecoveryIssued(null);
+            dao.save(member);
+            response = new ProcessMemberResponse(theMember(member) + " has no account recovery code any more.");
+        } else {
+            if (!settings.hasRecovery()) {
+                throw new IllegalActionException("This stone has the account recovery code switched off.");
+            }
+            response = new ProcessMemberResponse("A new account recovery code was made for " + theMember(member) + ".");
+            response.setRecoveryKey(issueRecoveryKey(member, keyPair));
+        }
+        response.setMemberId(member.getExternalId());
+
+        return response;
     }
 
     private void updateOwnPublicKey(final ProcessMemberRequest request) {
@@ -296,12 +995,23 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * @param request Request Object
      * @return New Response Object
      */
-    private ProcessMemberResponse invalidate(final ProcessMemberRequest request) {
-        // Invitations can only be issued by the System Administrator, not by
-        // anyone else.
+    private ProcessMemberResponse invalidate() {
+        // The Stone Administrator's account is the way back into the stone.
         if (member.getMemberRole() == MemberRole.ADMIN) {
-            throw new IllegalActionException("The System Administrator Account may not be invalidated.");
+            throw new IllegalActionException("The Stone Administrator Account may not be invalidated.");
         }
+        // The account leaves its Circles first, as it does when it is deleted:
+        // the Circle Secret is rotated, so what an intruder may have kept of
+        // the account's keys is of no use, and the last Trustee of a Circle
+        // can't leave (nobody could read it again). Only then does it get a
+        // password nobody knows. An invalidated account that stayed a Trustee
+        // would count as "another Trustee" for the others, and all of them
+        // could invalidate themselves out of a Circle.
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
+        trustees.forEach(dao::delete);
+        // The account is locked by now, and read again, so that what another
+        // change of it committed while this waited is not written back.
+        dao.refresh(member);
 
         // The credential of the request has already been overwritten with
         // zeros, so it cannot be used. Instead, the Account is given a random
@@ -309,8 +1019,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final byte[] randomPassword = new byte[INVALIDATED_PASSWORD_LENGTH];
         RANDOM.nextBytes(randomPassword);
 
-        dao.removeSession(member);
-        updateMemberPassword(member, randomPassword);
+        dao.removeSessions(member);
+        rekeyAndSetPassphrase(member, randomPassword);
         Arrays.fill(randomPassword, (byte) 0);
 
         final ProcessMemberResponse response = new ProcessMemberResponse();
@@ -319,25 +1029,80 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
+    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too (AUTH-4). */
     private ProcessMemberResponse deleteMember(final ProcessMemberRequest request) {
         final ProcessMemberResponse response;
 
         if (request.getMemberId() != null) {
-            if (member.getMemberRole() != MemberRole.ADMIN) {
-                throw new IllegalActionException("Members are not permitted to delete Accounts.");
+            // Deleting another account is for the Stone Administrator alone, as
+            // its mark never moves it is checked here, before anything is looked up.
+            if (!member.isStoneAdministrator()) {
+                throw new IllegalActionException(STONE_ADMINISTRATOR_ONLY);
             }
+            requirePassphrase(request, "delete another account");
 
             response = processDeleteAsAdmin(request);
         } else {
             // Deleting self
-            if (isSystemAdministrator(member)) {
-                throw new IllegalActionException(SYSTEM_ADMINISTRATOR_NOT_DELETABLE);
+            if (isStoneAdministrator(member)) {
+                throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
             }
-            dao.delete(member);
+            checkNotLastTrustee(member);
+            rotateAfterLeaving(member);
             response = new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(member) + " has been successfully deleted.");
         }
 
         return response;
+    }
+
+    /**
+     * Deletes a Member, whose Circles rotate their Circle Secret now, as for
+     * a Trustee who leaves (PLAN.md, Crypto C6).
+     *
+     * @param leaving The Member who is deleted
+     */
+    private void rotateAfterLeaving(final MemberEntity leaving) {
+        final List<TrusteeEntity> trustees = lockAndMarkCircles(leaving);
+        // The Trustee rows go with the account, by the database.
+        trustees.forEach(dao::detach);
+        dao.delete(leaving);
+    }
+
+    /**
+     * Locks the Member and the Member's Circles, checks that the Member is
+     * not the last Trustee of any of them, and marks each Circle for a
+     * rotation of its Circle Secret now, as for a Trustee who leaves (PLAN.md,
+     * Crypto C6). The caller then removes the Trustee rows, or the Member.
+     *
+     * @param leaving The Member who leaves all of its Circles
+     * @return The Trustee rows of the Member
+     */
+    private List<TrusteeEntity> lockAndMarkCircles(final MemberEntity leaving) {
+        // The Member first, then its Circles in the order of their IDs, before
+        // anything changes: the order every change of a Member and its Circles
+        // takes. A Member or Circle deleted while this waited for it is told as
+        // gone, or passed over.
+        if (!dao.lockMemberIfThere(leaving.getId())) {
+            throw new IdentificationException("No such Account exist.");
+        }
+        final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
+        final List<CircleEntity> circles = new ArrayList<>();
+        trustees.stream().map(TrusteeEntity::getCircle).sorted(Comparator.comparing(CircleEntity::getId)).forEach(circle -> {
+            if (dao.lockCircleIfThere(circle.getId())) {
+                circles.add(circle);
+            }
+        });
+        // Under the locks, the Member is checked again: another Trustee may
+        // have left one of its Circles while this waited.
+        checkNotLastTrustee(leaving);
+        for (final CircleEntity circle : circles) {
+            // Read again once locked, so a change committed meanwhile isn't
+            // written back.
+            dao.refresh(circle);
+            circle.setRotateCircleKeyDue(Utilities.newDate());
+            dao.save(circle);
+        }
+        return trustees;
     }
 
     private ProcessMemberResponse processDeleteAsAdmin(final ProcessMemberRequest request) {
@@ -349,65 +1114,205 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
-        if (isSystemAdministrator(found)) {
-            throw new IllegalActionException(SYSTEM_ADMINISTRATOR_NOT_DELETABLE);
+        // The requesting Stone Administrator's own row first, held and read
+        // anew, then the account to delete, locked and read anew (the Members
+        // in the order of the locks). The Stone Administrator is the
+        // requester and is refused as its own target above, so no other
+        // Account carries the mark.
+        confirmAdministratorRole();
+        if (!dao.lockMemberIfThere(found.getId())) {
+            throw new IdentificationException("No such Account exist.");
         }
+        dao.refresh(found);
+        checkNotLastTrustee(found);
+        rotateAfterLeaving(found);
+        touchedMemberId = found.getExternalId();
 
-        dao.delete(found);
         return new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(found) + " has successfully been deleted.");
     }
 
+    /**
+     * With an account its Trustee records go. If it is the last Trustee of a
+     * Circle, the last copy of the Circle Secret which can be unwrapped
+     * would go with it, and the Circle's data could never be read again. So
+     * such Circles are deleted, or get another Trustee, first; the same rule
+     * as for leaving a Circle (see {@link ProcessTrusteeManager}).
+     */
+    private void checkNotLastTrustee(final MemberEntity account) {
+        final List<String> circles = dao.findCircleNamesOfLastTrustee(account);
+        if (!circles.isEmpty()) {
+            throw new IllegalActionException(theMember(account) + " is the last Member of '" + String.join("', '", circles)
+                    + "', whose data nobody could read again. Delete these Circles or add another Member to them first.");
+        }
+        final List<String> unmanaged = dao.findCircleNamesOfLastAdministrator(account);
+        if (!unmanaged.isEmpty()) {
+            throw new IllegalActionException(theMember(account) + " is the last Administrator of '" + String.join("', '", unmanaged)
+                    + "', which nobody could manage then. Make another Member an Administrator of these Circles, or delete them, first.");
+        }
+    }
+
+    /**
+     * Whether the account has an invitation pending, which the token belongs
+     * to. Two keyed hashes are made and compared in constant time whether the
+     * account exists or not, so neither the answer nor the time tells an
+     * unknown name from an account without an invitation or a wrong token.
+     *
+     * @param account The account of the name given, null if there is none
+     * @param token   The token given
+     * @return True if the invitation is pending, and the token is its token
+     */
+    private boolean invitationMatches(final MemberEntity account, final byte[] token) {
+        final boolean pending = (account != null)
+                && Objects.equals(account.getPrivateKey(), INVITATION_MARKER)
+                && (account.getInvitationExpire() != null);
+        final byte[] given = Crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, token));
+        final byte[] unknown = Crypto.stringToBytes(crypto.hmacWithMasterKey(INVITATION_LABEL, NO_INVITATION_TOKEN));
+        final byte[] stored = pending ? Crypto.stringToBytes(account.getSalt()) : unknown;
+
+        return MessageDigest.isEqual(stored, given) && pending;
+    }
+
+    /**
+     * The account of the name, for a request which isn't authenticated: an
+     * account which fails its seal is answered as an account which doesn't
+     * exist, so neither the answer nor the time tells that it was changed.
+     */
+    private MemberEntity findAccountUnauthenticated(final String name) {
+        try {
+            return dao.findMemberByName(name);
+        } catch (RecordIntegrityException _) {
+            dao.clear();
+            return null;
+        }
+    }
+
+    /**
+     * <p>Chooses a new passphrase for an account with its account recovery
+     * code, which replaces the forgotten one; the code is burned, and the
+     * answer holds a new one. The request is not authenticated, so it must not
+     * tell who has an account, see {@link #openRecovery}.</p>
+     *
+     * <p>The keys of the account stay, so nothing of its Circles is touched;
+     * all its Sessions end, and a lock with them. Nobody who didn't have the
+     * code has cost the stone more than the read of one row and two AEAD
+     * openings: the passphrase is only derived once the code has opened the
+     * wrapper.</p>
+     */
+    private ProcessMemberResponse processRecovery(final ProcessMemberRequest request) {
+        throwIfSystemIsNotReady();
+        final byte[] code = request.getCredential();
+        final byte[] newPassphrase = request.getNewCredential();
+        try {
+            final MemberEntity account = findAccountUnauthenticated(nameOf(request.getAccountName()));
+            final MemberKeyPair pair = openRecovery(account, code);
+            // Only who holds a valid code is counted, before the passphrase is derived and the account is locked, so a
+            // flood of wrong codes costs nobody a slot; the slot is held through the derivation, which the code earned.
+            enterWrite(account.getId());
+            final byte[] recoveryCode = recoverAccount(account, pair, newPassphrase);
+            touchedMemberId = account.getExternalId();
+            RecoveryAttempts.recovered(account.getExternalId());
+            final ProcessMemberResponse response = new ProcessMemberResponse("The account was recovered; log in with the new passphrase.");
+            response.setMemberId(account.getExternalId());
+            response.setRecoveryKey(recoveryCode);
+
+            return response;
+        } finally {
+            Arrays.fill(code, (byte) 0);
+            Arrays.fill(newPassphrase, (byte) 0);
+        }
+    }
+
+    /**
+     * <p>Accepts an invitation. The request is not authenticated, so it must
+     * not tell who has an account: an unknown name, an account without a
+     * pending invitation and a wrong token all give the same refusal, after
+     * the same work (see {@link #invitationMatches}). Only with the right
+     * token is an expired invitation told.</p>
+     */
     private ProcessMemberResponse processInvitation(final ProcessMemberRequest request) {
-        final MemberEntity account = dao.findMemberByName(request.getAccountName());
-        if (account == null) {
-            throw new IdentificationException("Account does not exist.");
+        throwIfSystemIsNotReady();
+        final MemberEntity account = findAccountUnauthenticated(nameOf(request.getAccountName()));
+
+        final byte[] token = request.getCredential();
+        final byte[] recoveryCode;
+        try {
+            if (!invitationMatches(account, token)) {
+                throw new AuthenticationException(INVALID_INVITATION);
+            }
+            // One token is one use: the account is locked and read again, so
+            // of many requests with the same token only the first finds the
+            // invitation pending; the others, which waited for the lock, are
+            // answered as for a used or unknown invitation.
+            // Counted once the token matched, as the account whose row is locked next.
+            enterWrite(account.getId());
+            if (!dao.lockMemberIfThere(account.getId())) {
+                throw new AuthenticationException(INVALID_INVITATION);
+            }
+            dao.refresh(account);
+            if (!invitationMatches(account, token)) {
+                throw new AuthenticationException(INVALID_INVITATION);
+            }
+            if (account.getInvitationExpire().isBefore(Utilities.newDate())) {
+                throw new AuthenticationException("The invitation has expired.");
+            }
+
+            final byte[] newSecret = request.getNewCredential();
+            verifyPassphrase(CREDENTIAL, newSecret, account.getName());
+
+            account.setMemberKey(request.getPublicKey());
+            applyDisplayName(account, request);
+            if ((request.getVault() != null) && !request.getVault().isEmpty()) {
+                account.setVault(request.getVault());
+            }
+            account.setInvitationExpire(null);
+            final MemberKeyPair pair = rekeyAndSetPassphrase(account, newSecret);
+            Arrays.fill(newSecret, (byte) 0);
+            // The Member has just chosen the passphrase, so this is when the account recovery code is made.
+            recoveryCode = issueRecoveryKeyIfEnabled(account, pair);
+
+            // The room access of the invitation: the Circle Secret is opened
+            // with the token, and wrapped to the new Member's keys.
+            for (final InvitationEntity grant : dao.findInvitations(account)) {
+                if (grant.getKey().getStatus() != Status.ACTIVE) {
+                    // The Circle Secret was rotated since the invitation was
+                    // issued (PLAN.md, Crypto C6); the access went with it.
+                    dao.delete(grant);
+                    continue;
+                }
+                final TrusteeEntity trustee = new TrusteeEntity();
+                trustee.setMember(account);
+                trustee.setCircle(grant.getCircle());
+                trustee.setKey(grant.getKey());
+                trustee.setTrustLevel(grant.getTrustLevel());
+                trustee.setCircleKey(wrapCircleKey(account, grant.getCircle(), grant.getKey(), openGrant(token, grant)));
+                // The secret which waited with the invitation (E2E.md).
+                trustee.setExternalKey(grant.getExternalKey());
+                dao.save(trustee);
+                dao.delete(grant);
+            }
+        } finally {
+            Arrays.fill(token, (byte) 0);
         }
 
-        if (!Objects.equals(account.getPrivateKey(), CredentialType.SIGNATURE.name())) {
-            throw new VerificationException("Account does not have an invitation pending.");
-        }
-
-        final String secret = crypto.decryptWithMasterKey(account.getSalt());
-        // Although multiple System Administrators may exist, it will
-        // make everything very cumbersome if all their keys have to be
-        // checked. Hence, it is limited to the first.
-        final MemberEntity admin = dao.findMemberByName(Constants.ADMIN_ACCOUNT);
-        final PublicKey publicKey = crypto.dearmoringPublicKey(admin.getPublicKey());
-
-        if (!crypto.verify(publicKey, crypto.stringToBytes(secret), request.getCredential())) {
-            throw new AuthenticationException("The given signature is invalid.");
-        }
-
-        final byte[] newSecret = request.getNewCredential();
-        verifyEntropy("Credential", newSecret, account.getName());
-
-        final KeyAlgorithm pbeAlgorithm = settings.getPasswordAlgorithm();
-        final IVSalt salt = new IVSalt();
-        final EDSKeyPair pair = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-        final SecretEDSKey key = crypto.generatePasswordKey(pbeAlgorithm, newSecret, salt.getArmored());
-        key.setSalt(salt);
-
-        account.setSalt(crypto.encryptWithMasterKey(salt.getArmored()));
-        account.setPbeAlgorithm(pbeAlgorithm);
-        account.setRsaAlgorithm(pair.getAlgorithm());
-        account.setMemberKey(request.getPublicKey());
-        account.setPublicKey(Crypto.armoringPublicKey(pair.getPublic().getKey()));
-        account.setPrivateKey(Crypto.encryptAndArmorPrivateKey(key, pair.getPrivate().getKey()));
-        dao.save(account);
-
+        touchedMemberId = account.getExternalId();
         final ProcessMemberResponse response = new ProcessMemberResponse("The invitation was successfully processed for '" + account.getName() + "'.");
         response.setMemberId(account.getExternalId());
+        response.setRecoveryKey(recoveryCode);
 
         return response;
     }
 
     /**
-     * The System Administrator Account is recreated by name, by whoever uses
-     * the name first, if it no longer exists. Hence, it may neither be
-     * renamed, deleted nor have its role altered.
+     * The Stone Administrator is the account which claimed the stone, see
+     * {@link #stoneAdministrator()}. A stone is only claimed while it has no
+     * account, so there must always be this one: it may neither be deleted
+     * nor have its role altered. It is not known by its name, which it chose
+     * and may change like any other account, but by the sealed mark of its
+     * row.
      */
-    private static boolean isSystemAdministrator(final MemberEntity entity) {
-        return (entity != null) && Constants.ADMIN_ACCOUNT.equalsIgnoreCase(entity.getName());
+    private boolean isStoneAdministrator(final MemberEntity entity) {
+        final MemberEntity first = stoneAdministrator();
+        return (entity != null) && (first != null) && Objects.equals(first.getId(), entity.getId());
     }
 
     /**

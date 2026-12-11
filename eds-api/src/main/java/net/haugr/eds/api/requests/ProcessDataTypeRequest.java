@@ -16,10 +16,12 @@
  */
 package net.haugr.eds.api.requests;
 
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.Share;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import java.io.Serial;
@@ -44,23 +46,29 @@ import java.util.Map;
         Constants.FIELD_ACTION,
         Constants.FIELD_TYPENAME,
         Constants.FIELD_TYPE })
+@Schema(description = "Request to create, update or delete a Data Type. The default types `data`, `folder`, `thumbnail` and `entry` can't be changed, and `thumbnail` and `entry` can't be deleted.")
 public final class ProcessDataTypeRequest extends Authentication implements ActionRequest {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+    private static final String TYPE_NAME_INVALID = "The name of the DataType is missing or invalid.";
 
     /** The Action. */
+    @Schema(description = "Set by the endpoint; a value sent in the request is ignored.")
     @JsonbProperty(value = Constants.FIELD_ACTION)
     @JsonbNillable
     private Action action = Action.PROCESS;
 
     /** The TypeName. */
+    @Schema(description = "Name of the Data Type. No invisible character, no space but the plain space (never two in a row, never first or last), "
+            + "at most 4 combining marks on one character.", maxLength = Constants.MAX_NAME_LENGTH, examples = { "pdf" })
     @JsonbProperty(value = Constants.FIELD_TYPENAME)
     @JsonbNillable
     private String typeName = null;
 
     /** The Type. */
+    @Schema(description = "The definition of the type, e.g. a MIME type. Free text.", maxLength = Constants.MAX_STRING_LENGTH, examples = { "application/pdf" })
     @JsonbProperty(value = Constants.FIELD_TYPE)
     @JsonbNillable
     private String type = null;
@@ -146,11 +154,12 @@ public final class ProcessDataTypeRequest extends Authentication implements Acti
         } else {
             switch (action) {
                 case PROCESS:
-                    checkNotNullEmptyOrTooLong(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, "The name of the DataType is missing or invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, TYPE_NAME_INVALID);
+                    checkValidName(errors, Constants.FIELD_TYPENAME, typeName, Constants.MAX_NAME_LENGTH, TYPE_NAME_INVALID, NameRule.Kind.IDENTITY);
                     checkNotNullEmptyOrTooLong(errors, Constants.FIELD_TYPE, type, Constants.MAX_STRING_LENGTH, "The type of the DataType is missing or invalid.");
                     break;
                 case DELETE:
-                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, "The name of the DataType is missing or invalid.");
+                    checkNotNullOrEmpty(errors, Constants.FIELD_TYPENAME, typeName, TYPE_NAME_INVALID);
                     break;
                 default:
                     errors.put(Constants.FIELD_ACTION, "Not supported Action has been provided.");

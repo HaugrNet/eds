@@ -41,12 +41,14 @@ final class MemberTest {
         final Member member = new Member();
         member.setMemberId(memberId);
         member.setAccountName(accountName);
+        member.setDisplayName("Display Name");
         member.setMemberRole(MemberRole.STANDARD);
         member.setPublicKey(publicKey);
         member.setAdded(added);
 
         assertEquals(memberId, member.getMemberId());
         assertEquals(accountName, member.getAccountName());
+        assertEquals("Display Name", member.getDisplayName());
         assertEquals(MemberRole.STANDARD, member.getMemberRole());
         assertEquals(publicKey, member.getPublicKey());
         assertEquals(added, member.getAdded());

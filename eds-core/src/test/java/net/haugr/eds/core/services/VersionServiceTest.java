@@ -34,7 +34,7 @@ final class VersionServiceTest extends DatabaseSetup {
     void testVersion() {
         final VersionService service = new VersionService(prepareManagementBean());
 
-        try (final Response response = service.version()) {
+        try (final Response response = service.version(null)) {
             assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());
         }
     }
@@ -44,7 +44,7 @@ final class VersionServiceTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean();
         final VersionService service = new VersionService(bean);
 
-        try (final Response response = service.version()) {
+        try (final Response response = service.version(null)) {
             assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());
         }
     }

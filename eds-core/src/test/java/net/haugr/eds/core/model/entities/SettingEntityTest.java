@@ -55,13 +55,15 @@ final class SettingEntityTest extends DatabaseSetup {
 
         final List<SettingEntity> mySettings = dao.findAllAscending(SettingEntity.class, "id");
         assertNotNull(mySettings);
-        Assertions.assertEquals(StandardSetting.values().length + 1, mySettings.size());
+        // The settings of the test data, the row of their names, and the one this test made.
+        Assertions.assertEquals(StandardSetting.values().length + 2, mySettings.size());
     }
 
     @Test
     void testDaoFindSettings() {
         final List<SettingEntity> mySettings = dao.findAllAscending(SettingEntity.class, "id");
         assertNotNull(mySettings);
-        assertEquals(StandardSetting.values().length, mySettings.size());
+        // The settings of the test data and the row of their names.
+        assertEquals(StandardSetting.values().length + 1, mySettings.size());
     }
 }

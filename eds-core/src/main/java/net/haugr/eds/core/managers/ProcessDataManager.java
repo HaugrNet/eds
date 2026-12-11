@@ -21,21 +21,25 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import jakarta.persistence.EntityManager;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.ProcessDataResponse;
-import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
-import net.haugr.eds.core.jce.Crypto;
-import net.haugr.eds.core.jce.IVSalt;
+import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.stream.ContentCopier;
+import net.haugr.eds.core.stream.WriteLimit;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
@@ -51,8 +55,34 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDataResponse, ProcessDataRequest> {
 
+    /** How often a copy looks again for content replaced while it waited for it. */
+    private static final int MAX_REPLACED = 5;
+
+    /** The answer for a name which is taken in the folder: ADD, COPY and MOVE, before and after the database's own check. */
+    private static final String NAME_TAKEN = "Another record with the same name already exists.";
+
+    /** The answer for a folder which is gone, when something is made in it. */
+    private static final String NO_FOLDER = "The folder is gone, it was deleted meanwhile.";
+
+    /** The answer for the root folder of a Circle, which can't be renamed or deleted. */
+    private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
+
+    private final ConnectionSource readers;
+    private String sourceCircleId = null;
+
     public ProcessDataManager(final Settings settings, final EntityManager entityManager) {
+        this(settings, entityManager, null);
+    }
+
+    /**
+     * @param settings      EDS Settings
+     * @param entityManager EntityManager
+     * @param readers       Opens the Connection which reads the source of a
+     *                      large copy, or null if large content can't be copied
+     */
+    public ProcessDataManager(final Settings settings, final EntityManager entityManager, final ConnectionSource readers) {
         super(settings, new DataDao(entityManager));
+        this.readers = readers;
     }
 
     /**
@@ -63,11 +93,19 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // Pre-checks, & destruction of credentials
         verifyRequest(request, Permission.PROCESS_DATA);
         Arrays.fill(request.getCredential(), (byte) 0);
+        // Every action writes, and may wait for a row which a long upload holds: counted before the first lock.
+        enterWrite();
+        // The Circle the Data Object is in now, for the announcement of the change: read here, as DELETE and MOVE remove the
+        // object, and after the count, as a query may flush and take a row before the count is made. Nothing is read for
+        // a request whose Session was not verified.
+        if ((request.getAction() != Action.ADD) && (request.getDataId() != null)) {
+            sourceCircleId = dao.findCircleIdOfData(request.getDataId());
+        }
 
         // Since the verification above is of a more general nature, it is
         // important that the processing is being double-checked against the
         // actual Circle.
-        return switch (request.getAction()) {
+        final ProcessDataResponse response = switch (request.getAction()) {
             case ADD -> processAddData(request);
             case UPDATE -> processUpdateData(request);
             case COPY -> processCopyData(request);
@@ -76,26 +114,47 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
         };
+        // The last checks before the commit: the Member may still write in
+        // the Circles the request used (a large copy may take long), and what
+        // was added still fits under the storage ceiling, with what other
+        // writes committed meanwhile.
+        confirmUsedTrustees();
+        StorageCeiling.confirm(settings, dao);
+
+        return response;
+    }
+
+    /**
+     * The Circle the Data Object was in before the change, for the announcement of it.
+     *
+     * @return The Circle's Id, or null if the request names no Data Object, or it was not found
+     */
+    public String sourceCircleId() {
+        return sourceCircleId;
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {
-        final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
-        final MetadataEntity existingName = dao.findInFolder(member, parent.getId(), request.getDataName());
-
-        if (existingName != null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Another record with the same name already exists.");
-        }
-
+        // The name is trimmed once, and that is the name which is checked,
+        // stored and answered, as UPDATE has it.
+        final String name = trimmedName(request.getDataName());
         final TrusteeEntity trustee = findTrustee(request.getCircleId());
+        final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, parent));
+        checkNameIsFree(name, parent.getId());
+        checkNameKey(null, request.getNameKey(), parent.getId());
+
         final DataTypeEntity type = findDataType(request.getTypeName());
+        FeatureFolder.refuseIf(Objects.equals(Constants.ENTRY_TYPENAME, type.getName()));
+        Thumbnails.refuseIf(Objects.equals(Constants.THUMBNAIL_TYPENAME, type.getName()));
         final byte[] bytes = request.getData();
+        checkInlineSize(bytes);
         final ProcessDataResponse response;
 
         if (Objects.equals(Constants.FOLDER_TYPENAME, type.getName())) {
-            response = createFolder(trustee, request);
+            response = createFolder(trustee, request, name);
         } else {
-            final MetadataEntity metadataEntity = createMetadata(trustee, request.getDataName(), parent.getId(), type);
-            encryptAndSaveData(trustee, metadataEntity, null, bytes);
+            final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), parent.getId(), type, request.getMediaType());
+            encryptAndSaveData(trustee, metadataEntity, bytes);
             response = buildProcessDataResponse(metadataEntity.getExternalId(), theDataObject(metadataEntity) + " was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         }
 
@@ -104,38 +163,85 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     private ProcessDataResponse processUpdateData(final ProcessDataRequest request) {
         final MetadataEntity entity = findMetadataAndTrustee(request);
+        FeatureFolder.refuseIf(FeatureFolder.isFeature(dao, entity));
+        Thumbnails.refuseIf(Thumbnails.isThumbnail(entity));
+        if (request.getDataName() != null) {
+            refuseRoot(entity);
+        }
+        throwConditionalException((request.getData() != null) && Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName()),
+                ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
+        if (request.getData() != null) {
+            // The content and thumbnails are replaced; their rows are held
+            // before the Data Object's own row changes, as a move or delete
+            // takes them.
+            dao.lockContentWithThumbnails(entity);
+            // The first content of an object: its row is held, so a second
+            // first write waits, and finds the content of this one.
+            dao.findContentInfoForWrite(entity);
+        }
 
         // First, let's identify the folder if we're not updating it yet, only
         // after the name has also been checked.
         Long folderId = entity.getParentId();
         if (request.getFolderId() != null) {
             final MetadataEntity folder = checkFolder(entity, request.getFolderId());
+            FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
             folderId = folder.getId();
         }
 
-        entity.setName(checkName(entity, request.getDataName(), folderId));
-        checkData(entity, request.getData());
+        final String name = checkName(entity, request.getDataName(), folderId);
+        // A new name comes with its own Name Key, or with none, so the old
+        // one never outlives the name it was made from. A Name Key alone is
+        // added to the present name, e.g. for an object stored before it.
+        // Checked before anything is set, as the query flushes the managed entity.
+        final String nameKey = ((request.getDataName() != null) || (request.getNameKey() != null)) ? request.getNameKey() : entity.getNameKey();
+        checkNameKey(entity.getId(), nameKey, folderId);
+        entity.setName(name);
+        entity.setNameKey(nameKey);
+        if (request.getMediaType() != null) {
+            entity.setMediaType(request.getMediaType());
+        }
         entity.setParentId(folderId);
         dao.save(entity);
+        // Written here, before anything else is read: a name or Name Key which
+        // another request took at the same moment, or a folder which was deleted
+        // meanwhile, is answered as the checks before answer it.
+        dao.flushChecked(() -> nameUsed(name), () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
+        checkInlineSize(request.getData());
+        checkData(entity, request.getData());
 
         return buildProcessDataResponse(entity.getExternalId(), theDataObject(entity) + " was successfully updated.");
     }
 
     private ProcessDataResponse processCopyData(final ProcessDataRequest request) {
         final TrusteeEntity targetTrustee = findTargetTrustee(request.getTargetCircleId());
-        final MetadataEntity metadataEntity = findMetadataEntity(request.getDataId());
-        final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request);
+        final MetadataEntity metadataEntity = findSourceEntity(request.getDataId());
+        Thumbnails.refuseIf(Thumbnails.isThumbnail(metadataEntity));
+        final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request, true);
 
-        return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully copied from '" + metadataEntity.getCircle().getName() + "' to '" + targetTrustee.getCircle().getName() + "'.");
+        return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully copied from '"
+                + metadataEntity.getCircle().getName() + "' to '" + targetTrustee.getCircle().getName() + "'.");
     }
 
     private ProcessDataResponse processMoveData(final ProcessDataRequest request) {
         final TrusteeEntity targetTrustee = findTargetTrustee(request.getTargetCircleId());
-        final MetadataEntity metadataEntity = findMetadataEntity(request.getDataId());
-        final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request);
+        final MetadataEntity metadataEntity = findSourceEntity(request.getDataId());
+        Thumbnails.refuseIf(Thumbnails.isThumbnail(metadataEntity));
+        // The move deletes the content and thumbnails at its end; their rows
+        // are held from the start, in the order every such request takes them.
+        dao.lockContentWithThumbnails(metadataEntity);
+        // The row of the object follows, so the content which is being written
+        // as its first is seen when it is copied, and not lost with the delete.
+        dao.lockObject(metadataEntity);
+        // The stored bytes of both Circles change at the end, in the order
+        // of their IDs, so two moves between them can't wait for each other.
+        dao.holdStoredBytes();
+        final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request, false);
         deleteMetaDataAndDataEntities(metadataEntity);
+        dao.writeStoredBytes();
 
-        return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully moved from '" + metadataEntity.getCircle().getName() + "' to '" + targetTrustee.getCircle().getName() + "'.");
+        return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully moved from '"
+                + metadataEntity.getCircle().getName() + "' to '" + targetTrustee.getCircle().getName() + "'.");
     }
 
     private static ProcessDataResponse buildProcessDataResponse(final String externalDataId, final String returnMessage) {
@@ -161,17 +267,24 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     private ProcessDataResponse processDeleteData(final ProcessDataRequest request) {
         final MetadataEntity entity = findMetadataAndTrustee(request);
+        FeatureFolder.refuseIf(FeatureFolder.isFeature(dao, entity));
+        refuseRoot(entity);
 
         if (Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName())) {
             // If the Entity is a Folder, then we must check if it
-            // currently has content, if so - then we cannot delete it.
-            final long count = dao.countFolderContent(entity.getId());
-            if (count > 0) {
-                throw new EDSException(ReturnCode.INTEGRITY_WARNING, "The Folder cannot be removed as it is not empty.");
+            // currently has content, if so - then we cannot delete it. Its row
+            // is held first, so what is added to it at this moment is either
+            // seen by the count, or waits for the delete and finds the folder gone.
+            dao.lockMetadata(entity);
+            if (dao.countFolderContent(entity.getId()) > 0) {
+                throw notEmpty();
             }
         }
 
         deleteMetaDataAndDataEntities(entity);
+        // Written here, so what is added to the Data Object between the check
+        // and the delete (a thumbnail) is answered as the check answers it.
+        dao.flushChecked(null, ProcessDataManager::notEmpty);
         return new ProcessDataResponse(theDataObject(entity) + " has been removed from the Circle '" + entity.getCircle().getName() + "'.");
     }
 
@@ -187,62 +300,182 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, "Member is not permitted to perform this action for the target Circle.");
         }
 
-        return trustee;
+        // Confirmed before the commit, as the source's row: the content is
+        // written with the Circle Secret taken from it.
+        return useTrustee(trustee);
     }
 
-    private MetadataEntity findMetadataEntity(final String externalDataId) {
+    /**
+     * The Data Object to copy or move. A Member may see it with READ, but
+     * copying or moving it needs WRITE or ADMIN in its Circle, checked here
+     * before anything else, whether it has content or not; before, a move of
+     * an object without content deleted it from a Circle the Member could
+     * only read.
+     */
+    private MetadataEntity findSourceEntity(final String externalDataId) {
         final MetadataEntity entity = dao.findMetadataByMemberAndExternalId(member.getId(), externalDataId);
         if (entity == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No data could be found for the given Data Id '" + externalDataId + "'.");
         }
+        findTrustee(entity.getCircle().getExternalId());
         if (Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName())) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "It is not permitted to copy or move folders.");
         }
+        FeatureFolder.refuseIf(FeatureFolder.isEntry(entity));
 
         return entity;
     }
 
-    private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request) {
+    /**
+     * Copies the content to a new Data Object in the target Circle,
+     * re-encrypted chunk by chunk (PLAN.md, S4), so large content is
+     * never held in memory as a whole. A move removes the source afterwards,
+     * so only a copy counts against the storage ceiling.
+     */
+    private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
-        final MetadataEntity metadataEntity = createMetadata(trustee, oldMetadataEntity.getName(), folder.getId(), oldMetadataEntity.getType());
-        final DataEntity dataEntity = dao.findDataByMemberAndExternalId(member, oldMetadataEntity.getExternalId());
-        if (dataEntity != null) {
-            final byte[] bytes = decryptData(dataEntity);
-            encryptAndSaveData(trustee, metadataEntity, null, bytes);
+        // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
+        final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
+        // A name which is taken in the target folder is refused as ADD refuses it.
+        checkNameIsFree(name, folder.getId());
+        // The Name Key is made with a key of the Circle, so the old one is
+        // meaningless in the target Circle; only the request can give one.
+        checkNameKey(null, request.getNameKey(), folder.getId());
+        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
+        // the rows of the Data Objects and folders, which this adds to and holds a key share of.
+        final SourceContent locked = lockSourceContent(oldMetadataEntity);
+        final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
+        if (locked != null) {
+            final long sourceId = locked.id();
+            final long sourceKeyId = locked.keyId();
+            final TrusteeEntity sourceTrustee = findTrustee(oldMetadataEntity.getCircle().getExternalId());
+            // Read again once the content is held: a rotation which began
+            // while this waited gave the Trustee the secret the content may
+            // now be on.
+            refreshTrustee(sourceTrustee);
+            final DataFormat.Context sourceContext = new DataFormat.Context(oldMetadataEntity.getCircle().getExternalId(), oldMetadataEntity.getExternalId(), sourceKeyId);
+            final long lockedId = sourceId;
+            final long sourceLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, lockedId));
+            if (addsContent) {
+                StorageCeiling.check(settings, dao, -1, sourceLength);
+            }
+            final ContentCopier.Source source = new ContentCopier.Source(lockedId, sourceLength, unwrapCircleKey(sourceTrustee, sourceKeyId), sourceContext);
+
+            final DataEntity target = new DataEntity();
+            target.setMetadata(metadataEntity);
+            target.setKey(trustee.getKey());
+            target.setData(new byte[0]);
+            target.setChecksum("pending");
+            target.setSanityStatus(SanityStatus.OK);
+            target.setSanityChecked(Utilities.newDate());
+            dao.saveContent(target);
+            final long targetId = target.getId();
+            final DataFormat.Context targetContext = dataContext(target);
+            final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
+            final HashAlgorithm algorithm = settings.getHashAlgorithm();
+            if (sourceLength > settings.getDataMaxInlineSize()) {
+                takeTheSecondConnection();
+            }
+            dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
+                dao.detach(target);
+                return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
+                        settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize());
+            });
         }
 
         return metadataEntity.getExternalId();
     }
 
-    private void checkData(final MetadataEntity metadata, final byte[] bytes) {
-        if (bytes != null) {
-            final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-            final DataEntity dataEntity = dao.findDataByMetadata(metadata);
-            encryptAndSaveData(trustee, metadata, dataEntity, bytes);
+    /** The content row of a Data Object, held, and the key row of the secret it is on. */
+    private record SourceContent(long id, long keyId) {
+    }
+
+    /**
+     * Holds the content row of the Data Object while it is read: the rotation of the Circle Secret replaces the
+     * content and its secret together, and without it, could do so between reading the secret and the content.
+     * A row which was replaced by an update while this waited is looked for again, so the new content of the same
+     * Data Object is copied.
+     *
+     * @param object The Data Object to copy
+     * @return The content row, or null if the Data Object has no content
+     * @throws EDSException If the content was deleted while this waited
+     */
+    private SourceContent lockSourceContent(final MetadataEntity object) {
+        Object[] info = dao.findContentInfo(object);
+        if (info == null) {
+            return null;
+        }
+        long sourceId = (Long) info[0];
+        Long sourceKeyId = dao.lockData(sourceId);
+        for (int tries = 0; (sourceKeyId == null) && (info != null) && (tries < MAX_REPLACED); tries++) {
+            info = dao.findContentInfo(object);
+            if (info != null) {
+                sourceId = (Long) info[0];
+                sourceKeyId = dao.lockData(sourceId);
+            }
+        }
+        if (sourceKeyId == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The content of " + theDataObject(object) + " was deleted meanwhile.");
+        }
+
+        return new SourceContent(sourceId, sourceKeyId);
+    }
+
+    /**
+     * A copy of large content reads its source with a connection of its own, besides the one it writes with, and
+     * takes as long as the content: so it counts two slots, and keeps them for as long as a stream may take. Over the
+     * limit, it is answered busy before the first byte is read, and the transaction is rolled back.
+     */
+    private void takeTheSecondConnection() {
+        final WriteLimit.Token slot = writeToken();
+        if (slot != null) {
+            slot.addSecond();
+            slot.extend(settings.getStreamTransactionTimeout() * 1000L);
         }
     }
 
-    private void encryptAndSaveData(final TrusteeEntity trustee, final MetadataEntity metadataEntity, final DataEntity oldDataEntity, final byte[] bytes) {
+    private void checkData(final MetadataEntity metadata, final byte[] bytes) {
+        if (bytes != null) {
+            final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
+            // The old content is replaced, without loading it; its thumbnail
+            // no longer matches.
+            dao.deleteThumbnails(metadata);
+            dao.deleteContent(metadata);
+            encryptAndSaveData(trustee, metadata, bytes);
+        }
+    }
+
+    private void checkInlineSize(final byte[] bytes) {
+        if ((bytes != null) && (bytes.length > settings.getDataMaxInlineSize())) {
+            throw new EDSException(ReturnCode.CONTENT_TOO_LARGE, "The data is larger than the " + settings.getDataMaxInlineSize()
+                    + " bytes allowed in the request; upload it with the content endpoint (PUT " + Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT + ").");
+        }
+    }
+
+    private void encryptAndSaveData(final TrusteeEntity trustee, final MetadataEntity metadataEntity, final byte[] bytes) {
         if (bytes != null) {
             final KeyEntity keyEntity = trustee.getKey();
-            final KeyAlgorithm algorithm = keyEntity.getAlgorithm();
-            final SecretEDSKey key = Crypto.extractCircleKey(algorithm, keyPair.getPrivate(), trustee.getCircleKey());
-            key.setSalt(new IVSalt());
-            final String armored = key.getSalt().getArmored();
+            final SecretEDSKey circleSecret = unwrapCircleKey(trustee);
 
-            final DataEntity toSave = (oldDataEntity != null) ? oldDataEntity : new DataEntity();
-            toSave.setMetadata(metadataEntity);
-            toSave.setKey(keyEntity);
-            toSave.setData(Crypto.encrypt(key, bytes));
-            toSave.setInitialVector(crypto.encryptWithMasterKey(armored));
-            toSave.setChecksum(crypto.generateChecksum(toSave.getData()));
-            toSave.setSanityStatus(SanityStatus.OK);
-            toSave.setSanityChecked(Utilities.newDate());
-            dao.save(toSave);
-
-            // Actively overwrite the raw Object bytes, so it no longer
-            // can be read unencrypted.
-            Arrays.fill(bytes, (byte) 0);
+            // A new object key (random HKDF salt) on every write, see
+            // DataFormat and PLAN.md, Crypto §4.
+            try {
+                final DataEntity toSave = new DataEntity();
+                toSave.setMetadata(metadataEntity);
+                toSave.setKey(keyEntity);
+                toSave.setData(DataFormat.encrypt(circleSecret, dataContext(toSave), bytes));
+                // An update has removed the old content already.
+                StorageCeiling.check(settings, dao, -1, toSave.getData().length);
+                toSave.setChecksum(crypto.generateChecksum(toSave.getData()));
+                toSave.setSanityStatus(SanityStatus.OK);
+                toSave.setSanityChecked(Utilities.newDate());
+                dao.saveContent(toSave);
+            } finally {
+                // Actively overwrite the raw Object bytes, so it no longer
+                // can be read unencrypted.
+                Arrays.fill(bytes, (byte) 0);
+            }
         }
     }
 
@@ -271,6 +504,10 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             if ((entity == null) || !Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName())) {
                 throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "Provided FolderId '" + folderId + "' is not a folder.");
             }
+            // A folder of another Circle is never a parent, as UPDATE has it
+            // (checkFolder); before, ADD, COPY and MOVE took one.
+            throwConditionalException(!Objects.equals(entity.getCircle().getExternalId(), circleId),
+                    ReturnCode.ILLEGAL_ACTION, "The folder belongs to another Circle.");
         } else {
             entity = dao.findRootByMemberCircle(member.getId(), circleId);
             // BugReport #57 states that an NPE was thrown. However, it
@@ -285,33 +522,84 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         return entity;
     }
 
-    private ProcessDataResponse createFolder(final TrusteeEntity trustee, final ProcessDataRequest request) {
+    private ProcessDataResponse createFolder(final TrusteeEntity trustee, final ProcessDataRequest request, final String name) {
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
         final DataTypeEntity folderType = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        final MetadataEntity folder = createMetadata(trustee, request.getDataName(), parent.getId(), folderType);
+        final MetadataEntity folder = createMetadata(trustee, name, request.getNameKey(), parent.getId(), folderType, null);
 
-        final ProcessDataResponse response = new ProcessDataResponse("The Folder '" + request.getDataName() + "' was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
+        final ProcessDataResponse response = new ProcessDataResponse("The Folder '" + name + "' was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         response.setDataId(folder.getExternalId());
 
         return response;
     }
 
-    private MetadataEntity createMetadata(final TrusteeEntity trustee, final String name, final Long parentId, final DataTypeEntity dataType) {
+    private MetadataEntity createMetadata(final TrusteeEntity trustee, final String name, final String nameKey, final Long parentId, final DataTypeEntity dataType, final String mediaType) {
         final MetadataEntity entity = new MetadataEntity();
+        entity.setMediaType(mediaType);
         entity.setCircle(trustee.getCircle());
         entity.setName(name);
+        entity.setNameKey(nameKey);
         entity.setParentId(parentId);
         entity.setType(dataType);
-        dao.save(entity);
+        // Written at once, so a name which another request took at the same
+        // moment, or a folder which was deleted meanwhile, is answered as the
+        // checks before answer it, and not as an error of the database.
+        dao.saveChecked(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
+                () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
 
         return entity;
     }
 
-    private void deleteMetaDataAndDataEntities(final MetadataEntity entity) {
-        final DataEntity dataEntity = dao.findDataByMetadata(entity);
-        if (dataEntity != null) {
-            dao.delete(dataEntity);
+    /**
+     * The name, trimmed and with its spaces made plain once ({@link #labelOf(String)}): what is stored is what was checked, and a
+     * name which has nothing but white space or control characters (all
+     * below U+0021 go) is no name.
+     *
+     * @param name The name of the request
+     * @return The name without what surrounds it
+     * @throws EDSException With VERIFICATION_WARNING if nothing is left
+     */
+    private static String trimmedName(final String name) {
+        final String trimmed = labelOf(name);
+        throwConditionalException(trimmed.isEmpty(),
+                ReturnCode.VERIFICATION_WARNING, "The name of the Data Object is invalid: it is empty.");
+
+        return trimmed;
+    }
+
+    /**
+     * Refuses a name which is taken in the folder, ignoring case, with the
+     * answer ADD, COPY and MOVE give, and the database's own check gives, to
+     * the request which loses a race for the name.
+     */
+    private void checkNameIsFree(final String name, final Long folderId) {
+        if (dao.checkIfNameIsUsed(null, name, folderId)) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN);
         }
+    }
+
+    private static EDSException nameUsed(final String name) {
+        return new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The name '" + name + "' provided is already being used in the given folder.");
+    }
+
+    private static EDSException notEmpty() {
+        return new EDSException(ReturnCode.INTEGRITY_WARNING, "The Folder cannot be removed as it is not empty.");
+    }
+
+    private static void refuseRoot(final MetadataEntity entity) {
+        throwConditionalException(entity.isRoot(), ReturnCode.ILLEGAL_ACTION, ROOT_FIXED);
+    }
+
+    private void deleteMetaDataAndDataEntities(final MetadataEntity entity) {
+        // The content may be large; it is deleted without loading it. A
+        // thumbnail goes with its Data Object (a moved one doesn't keep it).
+        dao.lockContentWithThumbnails(entity);
+        // Then the row of the Data Object, after the content rows (the order of
+        // the locks): where the first content is being written, it holds the row,
+        // and what is stored for the object is read once that is committed.
+        dao.lockObject(entity);
+        dao.deleteThumbnails(entity);
+        dao.deleteContent(entity);
         dao.delete(entity);
     }
 
@@ -333,6 +621,11 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final MetadataEntity folder = dao.findMetadataByMemberAndExternalId(member.getId(), folderId);
         throwConditionalNullException(folder,
                 ReturnCode.INTEGRITY_WARNING, "No existing Folder could be found.");
+        // Only a folder is a parent, as for ADD, COPY and MOVE (findParent):
+        // under a Data Object, its thumbnail or an entry, an object is in no
+        // listing, and the row it is under can't be deleted.
+        throwConditionalException(!Objects.equals(Constants.FOLDER_TYPENAME, folder.getType().getName()),
+                ReturnCode.IDENTIFICATION_WARNING, "Provided FolderId '" + folderId + "' is not a folder.");
 
         final Long currentCircleId = entity.getCircle().getId();
         final Long foundCircleId = folder.getCircle().getId();
@@ -346,13 +639,30 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     }
 
     private String checkName(final MetadataEntity entity, final String name, final Long folderId) {
-        final String theName = (name != null) ? name.trim() : entity.getName();
+        final String theName = (name != null) ? trimmedName(name) : entity.getName();
 
         if (dao.checkIfNameIsUsed(entity.getId(), theName, folderId)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The name '" + theName + "' provided is already being used in the given folder.");
+            throw nameUsed(theName);
         }
 
         return theName;
+    }
+
+    /**
+     * In a chamber (E2E.md) the name is ciphertext which differs each time, so
+     * {@link #checkName(MetadataEntity, String, Long)} can't find a repeated
+     * name; the client sends a Name Key, a keyed hash of the name, and that
+     * is kept unique within the folder instead.
+     *
+     * @param metadataId The Data Object which may keep its own Name Key, or
+     *                   null for a new one
+     * @param nameKey    The Name Key, or null if none was given
+     * @param folderId   The folder the Data Object is or goes in
+     */
+    private void checkNameKey(final Long metadataId, final String nameKey, final Long folderId) {
+        if ((nameKey != null) && dao.checkIfNameKeyIsUsed(metadataId, nameKey, folderId)) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN);
+        }
     }
 
     /**

@@ -1,0 +1,2258 @@
+#!/bin/bash
+# ==============================================================================
+# stone - runs an EDS stone on a host
+# ------------------------------------------------------------------------------
+# Sets up and controls one EDS container on the host it runs on: the stone
+# alone (only the API), or EDS with Rune (the API and the web app). It needs
+# nothing of the EDS sources, only this file and a container image, so it can
+# be copied to a directory of the PATH, e.g. ~/.local/bin/stone.
+#
+# Everything it does is done as the user who runs it, with rootless Podman: it
+# never asks for root, and never calls sudo. What must be changed in the
+# system (installing Podman or PostgreSQL, a reverse proxy, start at boot) is
+# told by 'stone help <topic>' and 'stone check', marked with [ROOT], and is
+# left to whoever has the rights. Run without arguments for the help.
+#
+# A host may run several stones, each an instance with a name: 'stone -i north
+# start'. An instance has its own settings, MasterKey, logs, container and
+# service. Without a name it is the default instance, which is all a host
+# with one stone needs.
+# ==============================================================================
+
+program="$(basename "${0}")"
+readonly program
+
+# The instance: -i <name> before the command, or STONE_INSTANCE. None is the
+# default instance.
+instance="${STONE_INSTANCE:-}"
+while true; do
+    case "${1:-}" in
+        -i | --instance)
+            if [[ $# -lt 2 ]]; then
+                echo "${1} needs the name of an instance."
+                exit 1
+            fi
+            instance="${2}"
+            shift 2
+            ;;
+        --instance=*)
+            instance="${1#*=}"
+            shift
+            ;;
+        *) break ;;
+    esac
+done
+[[ "${instance}" == default ]] && instance=""
+if [[ -n "${instance}" ]]; then
+    # It becomes part of the names of a directory, a container and a service
+    if [[ ! "${instance}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ || "${instance}" == certs || "${instance}" == logs ]]; then
+        echo "'${instance}' can't be the name of an instance: use small letters, digits and"
+        echo "'-', at most 31 characters; 'certs' and 'logs' are taken."
+        exit 1
+    fi
+fi
+readonly instance
+
+# How this instance is called, as the hints of this script tell it
+script="${program}"
+[[ -n "${instance}" ]] && script+=" -i ${instance}"
+readonly script
+
+# Where the settings and the logs are; both are only the user's own. A named
+# instance has a directory of its own below those of the default instance.
+readonly stoneBase="${STONE_HOME:-${XDG_CONFIG_HOME:-${HOME}/.config}/stone}"
+readonly stateBase="${STONE_STATE:-${XDG_STATE_HOME:-${HOME}/.local/state}/stone}"
+readonly stoneHome="${stoneBase}${instance:+/${instance}}"
+readonly stoneState="${stateBase}${instance:+/${instance}}"
+# The name of its container, unless STONE_NAME tells another, and of its service
+readonly unitName="stone${instance:+-${instance}}"
+readonly envFile="${stoneHome}/stone.env"
+readonly masterKeyFile="${stoneHome}/masterkey"
+# The MasterKey which is to replace it, and the one it replaced
+readonly masterKeyNextFile="${stoneHome}/masterkey.next"
+readonly masterKeyRetiredFile="${stoneHome}/masterkey.retired"
+readonly certsDir="${stoneHome}/certs"
+readonly logsDir="${stoneState}/logs"
+readonly masterKeyMount="/run/secrets/eds-masterkey"
+readonly masterKeyNextMount="/run/secrets/eds-masterkey-next"
+readonly unitDir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+readonly unitFile="${unitDir}/${unitName}.service"
+
+# The two images, as 'eds.sh build' names them, and the label both carry
+readonly runeImage="eds-quarkus:local"
+readonly stoneImage="eds-stone:local"
+readonly edsLabel="maintainer=EDS Project"
+
+# ==============================================================================
+# Settings
+# ------------------------------------------------------------------------------
+# The settings file is read, never executed, so a password may hold any
+# character. A variable of the environment takes precedence over the file.
+#   $1 = name, $2 = default
+# ==============================================================================
+function setting() {
+    local name="${1}" value=""
+    if [[ -n "${!name+set}" ]]; then
+        echo "${!name}"
+        return
+    fi
+    [[ -f "${envFile}" ]] && value=$(sed -n "s/^${name}=//p" "${envFile}" | tail -n 1)
+    echo "${value:-${2:-}}"
+}
+
+function kind() {
+    local value
+    value=$(setting STONE_KIND stone)
+    if [[ "${value}" == rune ]]; then echo rune; else echo stone; fi
+}
+
+# The name of this instance, for a person
+#   $1 = anything, for the start of a sentence
+function instanceName() {
+    local the="the"
+    [[ -n "${1:-}" ]] && the="The"
+    echo "${the} stone${instance:+ '${instance}'}"
+}
+
+function isEnabled() {
+    command -v systemctl > /dev/null 2>&1 && systemctl --user is-enabled "${unitName}.service" > /dev/null 2>&1
+}
+
+# The value of a setting in the settings file of any instance
+#   $1 = settings file, $2 = name, $3 = default
+function settingIn() {
+    local value=""
+    [[ -f "${1}" ]] && value=$(sed -n "s/^${2}=//p" "${1}" | tail -n 1)
+    echo "${value:-${3:-}}"
+}
+
+# The instances of this user which have settings: an empty line for the
+# default instance, and the names of the others
+function instances() {
+    [[ -f "${stoneBase}/stone.env" ]] && echo ""
+    local file
+    for file in "${stoneBase}"/*/stone.env; do
+        [[ -f "${file}" ]] && basename "$(dirname "${file}")"
+    done
+}
+
+function kindName() {
+    if [[ "${1}" == rune ]]; then echo "EDS with Rune"; else echo "the stone alone, without Rune"; fi
+}
+
+function image() {
+    local default="${stoneImage}"
+    [[ "$(kind)" == rune ]] && default="${runeImage}"
+    setting STONE_IMAGE "${default}"
+}
+
+function containerName() { setting STONE_NAME "${unitName}"; }
+function bindAddress() { setting STONE_BIND 127.0.0.1; }
+function port() { setting STONE_PORT 8080; }
+function tlsPort() { setting STONE_TLS_PORT 8443; }
+
+# The address at which this host itself reaches the stone
+function localAddress() {
+    local address
+    address=$(bindAddress)
+    case "${address}" in
+        0.0.0.0 | "") echo "127.0.0.1" ;;
+        *) echo "${address}" ;;
+    esac
+}
+
+# Whether the stone serves HTTPS itself. It then answers plain requests with 308 or
+# 426, and is reached on its TLS port.
+function tlsInUse() { [[ -n "$(setting EDS_TLS_CERT | tr -d '[:space:]')" ]]; }
+
+# Where this host itself reaches the stone
+function baseUrl() {
+    if tlsInUse; then
+        echo "https://$(localAddress):$(tlsPort)"
+    else
+        echo "http://$(localAddress):$(port)"
+    fi
+}
+
+function apiUrl() { echo "$(baseUrl)/api/v1"; }
+
+# What curl pins the key of the stone to: the SHA-256 of the public key of the
+# certificate the stone was given, which is in the certs directory of this
+# stone. The certificate is for the public name of the stone, never for the
+# address used here, so its name is not checked; the key is, so what is sent
+# does not go to whatever else listens on the address.
+function stonePin() {
+    local file pin
+    file=$(certificateFile) || return 1
+    if ! command -v openssl > /dev/null 2>&1; then
+        echo "This needs openssl, to check the key of a stone which serves HTTPS." >&2
+        return 1
+    fi
+    pin=$(set -o pipefail; openssl x509 -in "${file}" -noout -pubkey 2> /dev/null | openssl pkey -pubin -outform der 2> /dev/null \
+        | openssl dgst -sha256 -binary | openssl enc -base64 -A) || pin=""
+    if [[ -z "${pin}" ]]; then
+        echo "The key of the certificate ${file} can't be read, so the key of the stone can't be checked." >&2
+        return 1
+    fi
+    echo "sha256//${pin}"
+}
+
+# The certificate file of the stone as this host has it (in the certs directory).
+function certificateFile() {
+    local cert
+    cert="$(setting EDS_TLS_CERT)"
+    if [[ "${cert}" != /app/certs/* ]]; then
+        echo "The certificate ${cert} is not under /app/certs, so this script can't find it to check the key of the stone." >&2
+        return 1
+    fi
+    # A path through a .. segment is refused, though it may end inside the directory (no path is resolved
+    # here), so the file read is the one in the certs directory and not one beside it.
+    if [[ "/${cert}/" == */../* ]]; then
+        echo "The certificate ${cert} has a .. segment, so this script does not follow it to check the key of the stone." >&2
+        return 1
+    fi
+    echo "${certsDir}/${cert#/app/certs/}"
+}
+
+# Told when the stone gives no answer and serves HTTPS itself, which is asked from this host
+function tlsHint() {
+    tlsInUse || return 0
+    if command -v curl > /dev/null 2>&1; then
+        echo "         It serves HTTPS itself: it is asked on its TLS port, and trusted only if its key is the one of the certificate in ${certsDir}."
+        echo "         A likely cause: the certificate file was replaced and the stone has not been restarted yet: restart the stone after renewing a certificate."
+        echo "         The stone speaks TLS 1.3 only: a client without TLS 1.3 can't reach it (the TLS library behind this script's HTTP tool must be OpenSSL 1.1.1, GnuTLS 3.6.5 or newer)."
+    else
+        echo "         It serves HTTPS itself, which this script asks with curl: install curl."
+    fi
+}
+
+# Sends the JSON on the standard input to the API of the stone and prints the
+# answer. A stone which serves HTTPS itself is asked on its TLS port, and only
+# if the key it shows is the one of its certificate.
+#   $1 = the path below /api/v1
+function apiPost() {
+    local pin
+    if tlsInUse; then
+        pin=$(stonePin) || return 1
+        curl -q --noproxy '*' -s -k --tlsv1.3 --pinnedpubkey "${pin}" -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
+    else
+        curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "$(apiUrl)${1}"
+    fi
+}
+
+# ==============================================================================
+# Common helpers
+# ==============================================================================
+function usageError() {
+    echo "${1}"
+    echo "Run '${script}' without arguments for the help."
+    return 1
+}
+
+function ok() { echo "  [OK]   ${1}"; }
+function missing() { echo "  [--]   ${1}"; }
+
+# What is still to do, and who can do it: [USER] is you, [ROOT] needs root
+function todoUser() { echo "         [USER] ${1}"; }
+function todoRoot() { echo "         [ROOT] ${1}"; }
+
+function needPodman() {
+    command -v podman > /dev/null 2>&1 && return 0
+    echo "Podman is not installed. Installing it changes the system and needs root,"
+    echo "see '${script} help podman'."
+    return 1
+}
+
+function isRunning() {
+    [[ "$(podman container inspect -f '{{.State.Running}}' "$(containerName)" 2>/dev/null)" == "true" ]]
+}
+
+function containerExists() {
+    podman container exists "$(containerName)" 2>/dev/null
+}
+
+function imageExists() {
+    podman image exists "${1}" 2>/dev/null
+}
+
+# Runs wget in the container, which reaches the ports the host doesn't
+function inContainer() {
+    podman exec "$(containerName)" wget -q -T 4 -O - "$@" 2>/dev/null
+}
+
+function isReady() {
+    inContainer "http://localhost:9000/q/health/ready" | grep -qE '"status":\s*"UP"'
+}
+
+# Prints the answer of the version request, or nothing if the stone doesn't
+# answer. A stone which serves HTTPS itself has no plain port for wget in the
+# container: it is asked from the host with curl.
+function versionAnswer() {
+    if tlsInUse; then
+        command -v curl > /dev/null 2>&1 || return 0
+        printf '{}' | apiPost /version
+    else
+        inContainer --header "Content-Type: application/json" --post-data '{}' "http://localhost:8080/api/v1/version"
+    fi
+}
+
+# Prints the version of the running EDS, or nothing if it doesn't answer
+function edsVersion() {
+    versionAnswer | grep -o '"version":"[^"]*"' | cut -d'"' -f4
+}
+
+# Asks before something is removed, unless --yes was given
+#   $1 = true if --yes was given, $2 = question
+function confirmed() {
+    [[ "${1}" == true ]] && return 0
+    local answer
+    read -r -p "${2} [y/N] " answer
+    [[ "${answer}" == y || "${answer}" == Y || "${answer}" == yes ]]
+}
+
+# ==============================================================================
+# Help
+# ==============================================================================
+function showHelp() {
+    cat <<EOF
+stone - runs an EDS stone on this host
+
+  Usage: ${program} [-i <instance>] <command> [options]
+
+  Everything here runs as you, with rootless Podman. Nothing asks for root.
+  What must be changed in the system is told by the help topics and by
+  'check', marked with [ROOT], for whoever has the rights.
+
+  Several stones on this host:
+    -i <instance>                Before the command: the stone of that name,
+                                 with its own settings, MasterKey, logs,
+                                 container and service. Without it, the
+                                 default instance. See 'help instances'
+    list                         The instances, and what each is doing
+
+  Set up:
+    help [topic]                 This help, or a step by step guide:
+                                   setup       The whole way, start here
+                                   podman      Podman for your user [ROOT]
+                                   images      Getting the images to this host
+                                   settings    The settings file
+                                   postgresql  The database [ROOT]
+                                   masterkey   The MasterKey, and its three sources
+                                   tls         HTTPS by the stone itself
+                                   proxy       HTTPS by a reverse proxy [ROOT]
+                                   boot        Start with the host [ROOT, once]
+                                   instances   Several stones on one host
+                                   cors        A Rune from another address
+                                   cleanup     Removing what is no longer used
+    init [stone|rune]            Create the settings file, for the stone alone
+                                 (only the API, the default) or EDS with Rune
+    check                        What is in place, what is missing, and who
+                                 can do it: you, or root
+    load <archive>               Load a container image from an archive made
+                                 with 'podman save'
+
+  Run:
+    start                        Start the stone, and wait until it is ready
+    stop                         Stop it
+    restart                      Stop and start it, e.g. after a new image or
+                                 a change of the settings
+    status                       What runs, and how it is doing
+    logs                         Follow the log of the stone
+    enable | disable             Start the stone with the host, or no longer
+
+  MasterKey:
+    masterkey generate           Create a random MasterKey in the MasterKey
+                                 file (only readable by you); never replaces
+                                 one which exists
+    masterkey generate --next    Create the MasterKey which is to replace the
+                                 current one, in its own file, ONCE: the same
+                                 file goes to every stone of the database
+    masterkey load               Send the MasterKey file to a running, locked
+                                 stone, as the Stone Administrator. On a new
+                                 stone, the account name given becomes it, with
+                                 the claim code from the log or EDS_CLAIM_CODE.
+                                 An unlocked stone takes only its own
+                                 MasterKey, never another
+    masterkey rotate             Replace the MasterKey by the next one, as the
+                                 Stone Administrator (see 'help masterkey')
+    masterkey finish             After the replacement: the next MasterKey file
+                                 becomes the MasterKey file, the old one is
+                                 kept as masterkey.retired, to be destroyed
+
+  Clean up:
+    cleanup [--yes]              Remove EDS images which are no longer used:
+                                 those a newer one replaced
+    cleanup --images [--yes]     Stop and remove the container, and remove
+                                 all EDS images
+    cleanup --all [--yes]        The same, and the logs and the start with
+                                 the host. The settings and the MasterKey
+                                 file are never removed
+
+  Settings: ${envFile}
+  Logs:     ${logsDir}
+
+EOF
+}
+
+# Prints a help topic, with the names of this host and user filled in
+function topic() {
+    sed -e "s|@SCRIPT@|${script}|g" -e "s|@PROGRAM@|${program}|g" -e "s|@UNIT@|${unitName}|g" \
+        -e "s|@USER@|${USER:-$(id -un)}|g" \
+        -e "s|@HOME@|${stoneHome}|g" -e "s|@ENV@|${envFile}|g" \
+        -e "s|@PORT@|$(port)|g" -e "s|@LOGS@|${logsDir}|g"
+}
+
+function helpTopic() {
+    case "${1:-}" in
+        "") showHelp ;;
+        setup) helpSetup ;;
+        podman) helpPodman ;;
+        images) helpImages ;;
+        settings) helpSettings ;;
+        postgresql | postgres | database) helpPostgresql ;;
+        masterkey) helpMasterKey ;;
+        tls) helpTls ;;
+        proxy | reverse-proxy) helpProxy ;;
+        boot) helpBoot ;;
+        instances | instance) helpInstances ;;
+        cors) helpCors ;;
+        cleanup) helpCleanup ;;
+        *) usageError "Unknown help topic: ${1}" ;;
+    esac
+}
+
+function helpSetup() {
+    topic <<'EOF'
+Setting up a stone, step by step
+
+  A line with '#' is run as root and changes the system; a line with '$' is
+  run as you (@USER@). After the steps marked [ROOT], which are done once,
+  everything is done as you.
+
+  1. [ROOT] Podman, for your user                    @SCRIPT@ help podman
+  2. [ROOT] A PostgreSQL database for the stone      @SCRIPT@ help postgresql
+            Without one, the stone does not start; EDS_TEST_STONE=true in
+            the settings makes a test stone, which keeps everything in
+            memory and loses it when it stops: fine to try, never for real.
+  3.        The image, brought to this host          @SCRIPT@ help images
+              $ @SCRIPT@ load eds-stone.tar          (the stone alone)
+              $ @SCRIPT@ load eds-rune.tar           (EDS with Rune)
+  4.        The settings
+              $ @SCRIPT@ init stone                  or: @SCRIPT@ init rune
+            Then put the database into @ENV@,
+            see '@SCRIPT@ help settings'.
+  5.        The MasterKey                            @SCRIPT@ help masterkey
+              $ @SCRIPT@ masterkey generate
+  6.        Look at what is in place
+              $ @SCRIPT@ check
+  7.        Start it
+              $ @SCRIPT@ start
+              $ @SCRIPT@ status
+  8. [ROOT] HTTPS for the world outside              @SCRIPT@ help proxy
+            (or by the stone itself, without root:   @SCRIPT@ help tls)
+  9. [ROOT, once] Start with the host                @SCRIPT@ help boot
+              $ @SCRIPT@ enable
+
+  For more than one stone on this host, each is given a name, and the steps
+  3 to 9 are done for each: see '@SCRIPT@ help instances'.
+
+  The stone alone and EDS with Rune are set up the same way; only step 3 and
+  the word given to 'init' differ. The stone alone serves the API below
+  /api/v1 and nothing else: it holds no web app which could be switched on.
+  EDS with Rune also serves the web app at /.
+
+  A new stone has no account, and sets no name for one: whoever first logs
+  in with its one-time claim code becomes its Stone Administrator, under
+  the account name and with the passphrase given. The stone prints the code
+  in its log at each start while it has no accounts ('start' shows it), or
+  takes EDS_CLAIM_CODE of the settings. The code is in the log file too, so
+  keep the logs to yourself until the stone is claimed. Choose the name,
+  'admin' or any other, and claim it at once: with '@SCRIPT@ masterkey
+  load', which takes the code from the log, or with Tolk ('tolk register
+  stone <name> --claim-code-stdin'). The answer holds the account recovery
+  code of the Stone Administrator, shown once: write it down.
+EOF
+}
+
+function helpPodman() {
+    topic <<'EOF'
+Podman for your user                                                    [ROOT]
+
+  The stone runs in a rootless container: Podman is installed once, by
+  root, and from then on used by you without any rights.
+
+  AS ROOT - this changes the system:
+
+    Debian, Ubuntu:
+      # apt install podman
+    Fedora, RHEL, Rocky, Alma:
+      # dnf install podman
+
+    A rootless container needs a range of subordinate user and group ids for
+    your user. Most systems give one to every new user; if '@SCRIPT@ check'
+    says it is missing:
+      # usermod --add-subuids 100000-165535 --add-subgids 100000-165535 @USER@
+
+    Only if the stone is to listen on a port below 1024 itself, without a
+    reverse proxy in front of it (ports from 80 on, for all users):
+      # sysctl -w net.ipv4.ip_unprivileged_port_start=80
+      # echo 'net.ipv4.ip_unprivileged_port_start=80' > /etc/sysctl.d/50-stone.conf
+
+  AS YOU:
+
+      $ podman info                 It answers without an error
+      $ podman system migrate       After a change of the id ranges
+      $ @SCRIPT@ check
+EOF
+}
+
+function helpImages() {
+    topic <<'EOF'
+Getting the images to this host
+
+  There are two images, built from the EDS sources with './eds.sh build':
+
+    eds-stone:local      The stone alone: the API, and no web app
+    eds-quarkus:local    EDS with Rune: the API and the web app
+
+  Where they were built, each is written to an archive:
+
+      $ podman save -o eds-stone.tar eds-stone:local
+      $ podman save -o eds-rune.tar eds-quarkus:local
+
+  The archive is copied to this host, e.g. with scp, and loaded:
+
+      $ @SCRIPT@ load eds-stone.tar
+
+  A newer image is brought the same way, and used from the next start:
+
+      $ @SCRIPT@ load eds-stone.tar
+      $ @SCRIPT@ restart
+      $ @SCRIPT@ cleanup            Removes the image it replaced
+
+  The setting STONE_KIND tells which of the two is run (stone or rune), and
+  STONE_IMAGE names another image, e.g. one from a registry:
+
+      STONE_IMAGE=registry.example.com/eds/eds-stone:2.0
+EOF
+}
+
+function helpSettings() {
+    topic <<'EOF'
+The settings file
+
+  '@SCRIPT@ init' creates @ENV@, readable
+  only by you, as it holds the password of the database. One setting per
+  line, NAME=value, without quotes; a comment is a line of its own. A change
+  is used from the next '@SCRIPT@ restart'.
+
+  For this script:
+
+    STONE_KIND=stone         What is run: stone (only the API) or rune (the
+                             API and the web app)
+    STONE_BIND=127.0.0.1     The address of the host the stone listens on.
+                             127.0.0.1 is only this host, which is right
+                             behind a reverse proxy; 0.0.0.0 is every address
+    STONE_PORT=8080          The port of the host for HTTP
+    STONE_TLS_PORT=8443      The port of the host for HTTPS, see 'help tls'
+    STONE_MASTERKEY=file     Start with the MasterKey file: file or none,
+                             see 'help masterkey'
+    STONE_IMAGE=...          Another image than the one of STONE_KIND
+    STONE_ADMIN_ACCOUNT=...  The account name of the Stone Administrator,
+                             for 'masterkey load'; it is asked for without
+    STONE_NAME=stone         The name of the container
+
+  For the stone itself:
+
+    EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
+    EDS_DB_USERNAME=eds_user
+    EDS_DB_PASSWORD=...      See 'help postgresql'. Without EDS_DB_URL the
+                             stone does not start (EDS_TEST_STONE=true makes
+                             a test stone, in memory, which claims no code)
+    EDS_DB_RETRY_INTERVAL=10s
+    EDS_DB_POOL_SIZE=30      Connections of the database pool, see RUNNING.md
+    EDS_DB_LOCK_TIMEOUT=3000 Millis a write waits for a row another holds, see RUNNING.md
+    EDS_MASTERKEY_URL=...    Another source of the MasterKey than the file
+    EDS_MASTERKEY_NEXT_URL=  The source of the MasterKey which is to replace
+                             it, the same on every stone; 'masterkey
+                             generate --next' makes a file
+    EDS_CLAIM_CODE=...       The claim code of a new stone, see 'help setup'
+    EDS_TLS_CERT, EDS_TLS_KEY, EDS_INSECURE_REQUESTS, EDS_PUBLIC_HOST
+                             See 'help tls'
+    EDS_HTTP_IDLE_TIMEOUT=5M, EDS_HTTP_READ_TIMEOUT=60S
+                             Idle and slow connections, see RUNNING.md
+    EDS_TRUSTED_PROXIES=     The reverse proxy which tells the client's
+                             address, empty by default: nobody; see 'help
+                             proxy'. 'local' trusts every process of this
+                             host, so only where every user is trusted
+
+  A variable of the environment takes precedence over the file, for one
+  call: STONE_PORT=8090 @SCRIPT@ start. The directory of the settings is
+  STONE_HOME, by default ~/.config/stone.
+EOF
+}
+
+function helpPostgresql() {
+    topic <<'EOF'
+The database: PostgreSQL                                                [ROOT]
+
+  The stone needs an empty database and a role which owns it; it creates its
+  tables itself at the first start. It neither needs nor should have the
+  right to create databases or roles. Whoever runs the database server sets
+  this up once; after that, the stone only needs the URL and the password.
+
+  A database server which already exists elsewhere needs only step 2 there,
+  and step 4 here.
+
+  1. AS ROOT - install the server on this host:
+
+    Debian, Ubuntu:
+      # apt install postgresql
+    Fedora, RHEL, Rocky, Alma:
+      # dnf install postgresql-server
+      # postgresql-setup --initdb
+      # systemctl enable --now postgresql
+
+  2. AS ROOT - the role and the database, with a password of your own:
+
+      # sudo -u postgres psql
+      postgres=# CREATE ROLE eds_user WITH LOGIN PASSWORD 'a long password';
+      postgres=# CREATE DATABASE eds WITH OWNER = eds_user;
+
+  3. AS ROOT - let the container reach a server on this host. In the
+     container, 'localhost' is the container itself; the host is
+     'host.containers.internal', and a connection to it doesn't reach a
+     server which only listens on the loopback address. So the server must
+     also listen on an address of the host, and accept the role from it.
+
+     In postgresql.conf (its place: SHOW config_file; in psql):
+       listen_addresses = 'localhost,<address of this host>'
+
+     In pg_hba.conf (SHOW hba_file;), one line for the stone:
+       host  eds  eds_user  <address of this host>/32  scram-sha-256
+
+      # systemctl restart postgresql
+
+     The port 5432 must not be reachable from other hosts unless that is
+     wanted: keep it closed in the firewall.
+
+  4. AS YOU - tell the stone, in @ENV@:
+
+       EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
+       EDS_DB_USERNAME=eds_user
+       EDS_DB_PASSWORD=a long password
+
+      $ @SCRIPT@ restart
+      $ @SCRIPT@ status             Database: PostgreSQL
+
+  A database on another host: say in the URL that the connection is encrypted
+  and the server is the one meant. The driver's default (sslmode=prefer) uses
+  TLS only if the server offers it and doesn't check its certificate, so
+  someone on the network between could read and change what is sent:
+
+       EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
+
+  The server needs a certificate for the name in the URL, signed by an
+  authority in the Java trust store of the container (that is what the
+  sslfactory setting says). Without it the driver trusts only the root
+  certificate in a file (sslrootcert=, by default .postgresql/root.crt in
+  the user's home in the container), and the container has none. A private
+  root certificate would need a file in the container, and this script has
+  no setting for one: it mounts only the logs, the MasterKey files and, when
+  EDS_TLS_CERT is set, the directory @HOME@/certs, and EDS_TLS_CERT also
+  turns on HTTPS of the stone itself (see 'help tls').
+
+  A stone which can't reach its database doesn't fall back to memory: it
+  stays not ready and tries again, by default every ten seconds, and says so
+  in its log ('@SCRIPT@ logs'). All that is stored is in the database, so the
+  backup of the stone is the backup of this database, with the MasterKey.
+EOF
+}
+
+function helpMasterKey() {
+    topic <<'EOF'
+The MasterKey
+
+  Everything a stone stores is protected by its MasterKey, which is never
+  stored itself: the stone reads it at the start, and without it stays
+  locked. Whoever loses it loses all that is stored. There are three ways to
+  give it, and the choice is who can start the stone:
+
+  1. The MasterKey file on this host. The stone starts by itself, also with
+     the host. Whoever can read your files can read it.
+
+      $ @SCRIPT@ masterkey generate
+       STONE_MASTERKEY=file          in @ENV@ (the default)
+
+  2. A source elsewhere, which the stone reads at each start. Taking the
+     source away keeps the stone from starting again: a kill-switch.
+
+       STONE_MASTERKEY=none
+       EDS_MASTERKEY_URL=https://keys.example.com/stone-north
+
+  3. By hand, after each start. The stone starts locked, and the Stone
+     Administrator unlocks it; nothing of the MasterKey stays on the host
+     when the file is kept elsewhere.
+
+       STONE_MASTERKEY=none
+      $ @SCRIPT@ start
+      $ @SCRIPT@ masterkey load     Asks for the name and the passphrase
+                                    of the Stone Administrator
+
+  The file is @HOME@/masterkey, readable only by you.
+  Keep a copy of it in a safe place, apart from the backup of the database:
+  one is of no use without the other. 'masterkey generate' never replaces a
+  file unless --force is given, as what the old MasterKey protected can then
+  no longer be opened: --force is for a stone which has no data yet.
+
+  Replacing the MasterKey (RUNNING.md, "Replacing the MasterKey"), with the
+  file as the source. The next MasterKey is made ONCE, on one stone, and the
+  SAME file is given to every other stone of the database (copy it, byte for
+  byte, to its masterkey.next, readable only by its user): a stone which has
+  another next MasterKey than the database can't take over, and locks itself
+  when the replacement is done. The file is @HOME@/masterkey.next, and it
+  must be owned by the user of the stone it is given to, with mode 600. To
+  another host, over ssh, which keeps no copy on the way:
+
+      $ ssh host2 'umask 077; cat > ~/.config/stone/masterkey.next' \
+            < @HOME@/masterkey.next
+
+  For another instance on this host:
+
+      $ install -m 600 @HOME@/masterkey.next ~/.config/stone/<instance>/masterkey.next
+
+  Never by mail, chat or an editor: the bytes of the file are the MasterKey,
+  and a newline added on the way makes another one. Destroy every copy made
+  on the way. Every stone does steps 2 and 4:
+
+      $ @SCRIPT@ masterkey generate --next    1. once, on one stone
+      $ @SCRIPT@ restart                      2. every stone gets both files
+      $ @SCRIPT@ masterkey rotate             3. once, on one stone
+       ... until the API status (GET /status) of every stone has the new
+           masterKeyVersion, and the old one is retired (RUNNING.md)
+      $ @SCRIPT@ masterkey finish             4. on every stone: the next
+      $ @SCRIPT@ restart                         file becomes the MasterKey
+
+  Destroy masterkey.retired and its copies afterwards: with an old copy of
+  the database it still opens what that copy holds.
+EOF
+}
+
+function helpTls() {
+    topic <<'EOF'
+HTTPS by the stone itself
+
+  The stone can serve HTTPS without anything in front of it, which needs no
+  root as long as the port is 1024 or above. For the ports 80 and 443, and
+  for certificates which renew themselves, a reverse proxy is the usual way:
+  see '@SCRIPT@ help proxy'.
+
+  The stone speaks TLS 1.3 only, with AES-256-GCM and the key exchange
+  groups P-384 and, for clients which offer it, ML-KEM-1024 with P-384
+  (post-quantum). Clients without TLS 1.3 are refused (e.g. OpenSSL before
+  1.1.1, Android before 10), and so is a client which offers only X25519 or
+  P-256 groups. The baseline
+  certificate has an EC key on P-384. One with an RSA or P-256 key works,
+  and '@SCRIPT@ check' and the log of the stone say it is not the baseline.
+
+  1. Put the certificate, then its chain, in one file, and the key (PKCS#8 or
+     'EC PRIVATE KEY', unencrypted) here, readable by you:
+
+       @HOME@/certs/tls.crt
+       @HOME@/certs/tls.key
+
+     A P-384 key, and the request for a certificate authority:
+
+       $ openssl ecparam -name secp384r1 -genkey -noout -out tls.key
+       $ openssl req -new -key tls.key -subj /CN=stone.example.com -out tls.csr
+
+     certbot makes one with: --key-type ecdsa --elliptic-curve secp384r1
+
+  2. In @ENV@:
+
+       STONE_BIND=0.0.0.0
+       STONE_TLS_PORT=8443
+       EDS_TLS_CERT=/app/certs/tls.crt
+       EDS_TLS_KEY=/app/certs/tls.key
+       EDS_PUBLIC_HOST=stone.example.com:8443
+
+     The two paths are those in the container, where the directory is
+     mounted read-only. Plain HTTP is sent to HTTPS by default when a
+     certificate is set, to EDS_PUBLIC_HOST (the name of the stone as the
+     users reach it, with :port unless it is 443), never to the address the
+     request names; without EDS_PUBLIC_HOST, plain HTTP is refused (426).
+     EDS_INSECURE_REQUESTS=enabled answers plain HTTP as before, disabled
+     opens no plain port. HTTPS answers tell browsers to use HTTPS only.
+
+  3.  $ @SCRIPT@ restart
+
+  The stone is then at https://<host>:8443/. A renewed certificate is used
+  from the next restart. A client which only offers TLS 1.2 or the group
+  X25519 is refused; try it with openssl:
+
+       $ openssl s_client -connect <host>:8443 -tls1_2
+       $ openssl s_client -connect <host>:8443 -tls1_3 -groups X25519
+       $ openssl s_client -connect <host>:8443 -tls1_3 -groups secp384r1
+
+  This script asks the stone on that port, from this host (the commands
+  masterkey and status need an HTTP tool with TLS 1.3, and openssl), and only if the
+  key it shows is the one of the certificate in @HOME@/certs: the name in the
+  certificate is for the public name of the stone, and is not checked.
+EOF
+}
+
+function helpProxy() {
+    topic <<'EOF'
+HTTPS by a reverse proxy                                                [ROOT]
+
+  The usual way to the world outside: the stone listens only on this host
+  (STONE_BIND=127.0.0.1, the default), and a reverse proxy in front of it
+  holds the ports 80 and 443 and the certificate. Installing and setting it
+  up changes the system and needs root; the stone itself stays as it is.
+
+  What the proxy must do, whichever it is:
+    - pass everything on to http://127.0.0.1:@PORT@, with the Host header
+    - pass on WebSocket upgrades, for /api/v1/socket (the chat and calls)
+    - allow bodies up to the largest file of the stone (1000 MiB by default)
+      for the upload of a file (PUT /api/v1/data/<id>/content) only, in the
+      plain spelling of that path (no //, dot segments or %-escapes), and pass
+      it on while it arrives, without storing it first; for every other
+      request allow no more than 17 MiB (the stone refuses more at 16 MiB):
+      those bodies may be received whole first (nginx below), and a proxy
+      which allows a file's size for all of them stores that much on its disk
+      for each anonymous request; the stone bounds them itself as well. The
+      17 MiB is for the stone as it comes: if eds.data.max.inline.size is
+      raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB
+      (at most 64 MiB: 87 MiB)
+    - allow a request to last as long as a large file takes
+    - speak TLS 1.3 only, to AES-256-GCM where the proxy can restrict that, and
+      to the key exchange group P-384 (named secp384r1, P-384 or prime384v1 by
+      product), with ML-KEM-1024 and P-384 where it is offered: the baseline of
+      the stone, with a certificate which has an EC key on P-384. Tolk refuses
+      a stone which offers TLS 1.2 or X25519 only, so it fits this too
+    - never pass on the port 9000 (health), which the host doesn't publish
+    - write the client's address into X-Forwarded-For (Caddy does by
+      itself), and be trusted by the stone to do so (at the end)
+
+  AS ROOT - with Caddy, which gets and renews the certificate itself:
+
+      # apt install caddy             or: dnf install caddy
+
+    /etc/caddy/Caddyfile:
+      stone.example.com {
+          tls {
+              protocols tls1.3
+              curves secp384r1
+              key_type p384
+          }
+          @upload {
+              method PUT
+              expression "{http.request.orig_uri}.matches('^/api/v1/data/[0-9A-Za-z_-]+/content/?([?].*)?$')"
+          }
+          handle @upload {
+              request_body {
+                  max_size 1100MiB
+              }
+              reverse_proxy 127.0.0.1:@PORT@ {
+                  flush_interval -1
+              }
+          }
+          handle {
+              request_body {
+                  max_size 17MiB
+              }
+              reverse_proxy 127.0.0.1:@PORT@ {
+                  request_buffers 17MiB
+                  flush_interval -1
+              }
+          }
+      }
+
+      # systemctl reload caddy
+
+    request_buffers makes Caddy receive an ordinary body (17 MiB at most)
+    whole before it connects to the stone, so a client which sends a byte a
+    second does not hold a body of the stone meanwhile; Caddy keeps each such
+    body in its memory until it is complete, up to 17 MiB, with no deadline
+    of its own (the stone's times do not apply while Caddy holds a body).
+    It needs Caddy 2.6 or newer. Keep it equal to max_size. Leave it out of
+    the upload of a file, which streams to the stone's database. Another proxy
+    which passes a body on as it arrives leaves that to the stone, which bounds
+    the bytes a source holds, not the bodies (SECURITY.md).
+
+    The upload of a file is told by the URI as the client wrote it
+    ({http.request.orig_uri}), in its plain spelling only, not by the path
+    Caddy has decoded: a proxy and the stone read a path differently (the
+    stone keeps %2f and %0a encoded, a proxy may turn them into a '/' or a
+    line end), and a request which the proxy takes for the upload of a file
+    but the stone does not would stream a slow body into the small pools of
+    the stone. Where the proxy is not trusted (EDS_TRUSTED_PROXIES empty) all
+    its clients are one source and share the byte shares of those pools
+    (RUNNING.md, Behind a Reverse Proxy), so one slow body can then make the
+    others wait. Any other spelling is received whole first, as every other
+    body (nginx below: refused with 400; the stone refuses every such path with
+    400 as well, and closes the connection). Checked with Caddy 2.6.4 and the
+    current 2: the earlier block, which matched the path Caddy has decoded and
+    cleaned, passed the %2f forms on while they arrived. A template of an
+    earlier version of this script must be copied again.
+
+    Caddy is written in Go, which does not let TLS 1.3 cipher suites be
+    chosen: it offers AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in
+    TLS 1.3, whatever is set. With 'curves secp384r1' browsers get P-384 and
+    no post-quantum protection at all (the setting replaces the hybrids the
+    default offers); without it Caddy offers X25519 first, which Tolk refuses.
+    Use nginx where the baseline needs AES-256 only.
+
+  AS ROOT - with nginx, and a certificate from e.g. certbot:
+
+      # apt install nginx             or: dnf install nginx
+
+    /etc/nginx/conf.d/stone.conf:
+      map $http_upgrade $connection_upgrade {
+          default upgrade;
+          ''      close;
+      }
+      # Whether a request is the plain upload or download of a file: a PUT (any
+      # length, or chunked), or a GET or HEAD without a body, and the URI as the
+      # client wrote it ($request_uri). nginx matches a location by the $uri it
+      # has decoded (%2f is a '/' there); the stone keeps %2f encoded. The URI
+      # comes last, the fields before it hold no '|': no header can pass for it.
+      map "$request_method|$http_content_length|$http_transfer_encoding|$request_uri" $stone_plain_upload {
+          default 0;
+          "~^PUT\|[0-9]*\|((?i)chunked)?\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
+          "~^(GET|HEAD)\|0*\|\|/api/v1/data/[0-9A-Za-z_-]+/content/?(\?.*)?$" 1;
+      }
+      server {
+          listen 443 ssl;
+          server_name stone.example.com;
+          ssl_certificate     /etc/letsencrypt/live/stone.example.com/fullchain.pem;
+          ssl_certificate_key /etc/letsencrypt/live/stone.example.com/privkey.pem;
+
+          # TLS 1.3 only, AES-256-GCM, the group P-384 (nginx >= 1.19.4, OpenSSL
+          # 3). With OpenSSL 3.5 the hybrid can lead: SecP384r1MLKEM1024:secp384r1
+          # (nginx does not start with a group name its OpenSSL does not know).
+          # The certificate: --key-type ecdsa --elliptic-curve secp384r1 of certbot.
+          ssl_protocols TLSv1.3;
+          ssl_ecdh_curve secp384r1;
+          ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+
+          # Every body but a file's is received whole, and stored by nginx first:
+          # it may be no larger than the stone takes (16 MiB), not as large as a file.
+          client_max_body_size 17m;
+          proxy_buffering off;
+          proxy_read_timeout 3600s;
+          proxy_send_timeout 3600s;
+
+          # The upload of content is passed on while it arrives; every other
+          # body is received whole first, so a slow client costs nginx. Only
+          # the plain form of the path (the map above) is passed on: any other
+          # spelling of it, another method, and a GET or HEAD with a body get
+          # 400, before a body is read.
+          location ~ ^/api/v1/data/[^/]+/content/?$ {
+              if ($stone_plain_upload = 0) {
+                  return 400;
+              }
+              client_max_body_size 1100m;
+              proxy_request_buffering off;
+              proxy_pass http://127.0.0.1:@PORT@;
+              proxy_http_version 1.1;
+              proxy_set_header Host $host;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          }
+          location / {
+              proxy_pass http://127.0.0.1:@PORT@;
+              proxy_http_version 1.1;
+              proxy_set_header Host $host;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection $connection_upgrade;
+          }
+      }
+      server {
+          listen 80;
+          server_name stone.example.com;
+          return 301 https://$host$request_uri;
+      }
+
+      # nginx -t && systemctl reload nginx
+
+    On a system with SELinux (Fedora, RHEL), nginx may only connect to the
+    stone after:
+      # setsebool -P httpd_can_network_connect 1
+
+  AS ROOT - open the firewall for 80 and 443, and for nothing else:
+
+      # ufw allow 80,443/tcp                                     (Ubuntu)
+      # firewall-cmd --permanent --add-service=http --add-service=https
+      # firewall-cmd --reload                                    (Fedora, RHEL)
+
+  AS YOU - try the TLS of the proxy: a client of TLS 1.2, and one which offers
+  X25519 only, are refused (any alert, the JDK and the proxy differ in which);
+  one with P-384 is served:
+
+      $ openssl s_client -connect stone.example.com:443 -tls1_2
+      $ openssl s_client -connect stone.example.com:443 -tls1_3 -groups X25519
+      $ openssl s_client -connect stone.example.com:443 -tls1_3 -groups secp384r1
+
+  The proxy speaks plain HTTP to the stone, which is as it should be on this
+  host only (127.0.0.1). A proxy on another host, or in another container
+  network, reaches the stone over a network: give the stone its own
+  certificate (@SCRIPT@ help tls) and let the proxy speak TLS 1.3 to it and
+  check the certificate (nginx: proxy_pass https://..., proxy_ssl_protocols
+  TLSv1.3, proxy_ssl_verify on, proxy_ssl_trusted_certificate and
+  proxy_ssl_name).
+
+  AS YOU - nothing changes; the stone has no certificate and so answers plain HTTP,
+  as the proxy speaks plain HTTP to it on this host only.
+
+      $ @SCRIPT@ status
+
+  The stone alone answers only below https://stone.example.com/api/v1; with
+  Rune, the web app is at https://stone.example.com/. Tolk takes the first
+  as its stone URL.
+
+  AS YOU - trust the proxy, or not. A new stone trusts nobody, and then
+  every client of the proxy counts as the proxy: the stone shares its
+  places to check passphrases, and keeps its delay of wrong passphrases
+  for an account, by the address a request comes from, so one client which
+  floods the stone with wrong passphrases takes the places of all the
+  others, who then get busy answers; the delay never refuses a login, and
+  the right passphrase is never made to wait. Trusting the proxy fixes
+  that, at a price: the stone can't tell the proxy from any other process of this
+  host (in the container every connection from this host comes from the
+  same address), so it trusts every one of them to name the client. A user
+  or a service of this host could then pass for any address: guess at
+  passphrases as many addresses, or use up the places of a chosen client.
+  So trust it where every user and service of this host is yours to trust,
+  e.g. a host of your own which runs the stone and its proxy, by adding
+  this line to the settings file (@ENV@):
+
+      EDS_TRUSTED_PROXIES=local
+
+  and '@SCRIPT@ restart'. Where that is not so, leave it empty, or run the
+  proxy on another host (or in a container of its own, on a network with
+  the stone) and list only its address, e.g. EDS_TRUSTED_PROXIES=192.0.2.10.
+  '@SCRIPT@ check' tells which is set.
+EOF
+}
+
+function helpBoot() {
+    topic <<'EOF'
+Start with the host                                               [ROOT, once]
+
+  '@SCRIPT@ enable' makes a service of your own user which starts the stone,
+  with systemd: @UNIT@.service. That needs no root. But the services
+  of a user only run while that user is logged in, unless the user may
+  'linger', which root allows once for the user, however many stones:
+
+  AS ROOT - this changes the system:
+
+      # loginctl enable-linger @USER@
+
+  AS YOU:
+
+      $ @SCRIPT@ enable             Start with the host
+      $ @SCRIPT@ disable            No longer; the stone keeps running
+      $ systemctl --user status @UNIT@
+
+  What happens when the host starts again:
+
+    1. systemd starts the services of every user who may linger, without a
+       login. Each enabled instance has its own, so all of them start; one
+       which fails doesn't keep the others from starting.
+    2. The service waits for the network where Podman can tell, starts the
+       container and is done. If the container can't be started yet, it
+       tries again every ten seconds.
+    3. The stone itself waits for its database: one which isn't up yet is
+       tried again until it answers, so the order of the two doesn't
+       matter. PostgreSQL on this host starts with the host by itself, once
+       root has enabled it (systemctl enable postgresql).
+    4. The stone reads its MasterKey, from the file or another source (see
+       '@SCRIPT@ help masterkey'), and is unlocked. Without a source it
+       starts locked, and waits for '@SCRIPT@ masterkey load': with
+       STONE_MASTERKEY=none, a host which starts again needs you.
+
+  So for a stone to be back by itself after a start of the host, it needs:
+  linger for the user, '@SCRIPT@ enable', a database which starts by
+  itself, and a MasterKey source. '@SCRIPT@ check' tells which is missing.
+  Try it without starting the host again:
+
+      $ @SCRIPT@ stop
+      $ systemctl --user start @UNIT@
+      $ @SCRIPT@ status
+
+  The service calls this script where it is now. After moving the script,
+  run '@SCRIPT@ enable' again, for each instance.
+EOF
+}
+
+function helpInstances() {
+    topic <<'EOF'
+Several stones on one host
+
+  A host may run several stones, e.g. one for each group of people, or a
+  stone alone beside an EDS with Rune. Each is an instance with a name,
+  given before the command:
+
+      $ @PROGRAM@ -i north init stone
+      $ @PROGRAM@ -i south init rune
+      $ @PROGRAM@ list
+
+  Without -i it is the default instance, which is all a host with one
+  stone needs. STONE_INSTANCE=north names it for a whole shell.
+
+  An instance has, of its own:
+
+                     the default instance       the instance 'north'
+    Settings         ~/.config/stone/           ~/.config/stone/north/
+    MasterKey file   ~/.config/stone/masterkey  ~/.config/stone/north/masterkey
+    Logs             ~/.local/state/stone/logs  ~/.local/state/stone/north/logs
+    Container        stone                      stone-north
+    Service          stone.service              stone-north.service
+
+  What each instance must be given, as nothing can be shared:
+
+    - A port of its own on the host, STONE_PORT in its settings (and
+      STONE_TLS_PORT, if it serves HTTPS itself). 'init' proposes the next
+      one which is free, and 'check' tells if two instances have the same.
+    - A database of its own: another name in EDS_DB_URL, and best a role
+      of its own too. See '@PROGRAM@ help postgresql'; the steps 1 and 3
+      are done once for the host, step 2 for each stone:
+        postgres=# CREATE ROLE north_user WITH LOGIN PASSWORD '...';
+        postgres=# CREATE DATABASE north WITH OWNER = north_user;
+      and one more line in pg_hba.conf for it.
+    - A MasterKey of its own: '@PROGRAM@ -i north masterkey generate'.
+    - A name of its own in the reverse proxy: one site for each stone,
+      passing on to its port. See '@PROGRAM@ help proxy'.
+
+  What they share: Podman, the images (several instances run from the same
+  image), and the right to linger, which root gives once for the user.
+
+  Each instance is started with the host by itself:
+
+      $ @PROGRAM@ -i north enable
+      $ @PROGRAM@ -i south enable
+
+  Every command is for one instance: 'start', 'stop', 'status', 'logs',
+  'check', 'masterkey' and 'cleanup'. Only 'list' and 'load' are for all of
+  them, and 'cleanup' keeps an image another instance still runs from.
+EOF
+}
+
+function helpCors() {
+    topic <<'EOF'
+A Rune from another address
+
+  A browser only lets a web page call the stone it came from, unless the
+  stone allows other addresses. So a Rune which is served elsewhere, by
+  another stone or for the status of several stones, must be named by each
+  stone it is to reach. This is the case for every stone alone which is to
+  be used from a Rune, as it has no web app of its own.
+
+  The setting is eds.cors.value, a setting of the stone which the Stone
+  Administrator changes with the settings request, e.g. with Tolk; it is
+  not part of the settings file. It holds the addresses of the pages, with
+  their scheme and without a path, separated by commas:
+
+      https://rune.example.com,https://status.example.com
+
+  Each is https:// with a host and an optional port, or http:// on
+  localhost, 127.0.0.1 or [::1] for a Rune in development. '*' (every
+  address) and 'null' are refused. Tolk and other programs which are not
+  web pages are not affected, and need nothing.
+EOF
+}
+
+function helpCleanup() {
+    topic <<'EOF'
+Removing what is no longer used
+
+  Loading a newer image leaves the one it replaced on the host, without a
+  name. Nothing uses it, and it takes its space until it is removed:
+
+      $ @SCRIPT@ cleanup            Removes EDS images which a newer one
+                                    replaced. The stone keeps running
+
+  To take the stone off the host:
+
+      $ @SCRIPT@ cleanup --images   Stops and removes the container, and
+                                    removes all EDS images
+      $ @SCRIPT@ cleanup --all      The same, and the logs in
+                                    @LOGS@,
+                                    and the start with the host
+
+  Each asks before it removes anything, unless --yes is given. Only images
+  of EDS are touched, never other images or containers of yours.
+
+  None of them removes the settings or the MasterKey file in
+  @HOME@: without the MasterKey, what the
+  database holds can never be read again, so that file is only ever removed
+  by hand. The database is not touched either; it is removed by whoever
+  runs it:
+
+      # sudo -u postgres dropdb eds                               [ROOT]
+EOF
+}
+
+# ==============================================================================
+# Set up
+# ==============================================================================
+function doInit() {
+    local what="${1:-stone}"
+    case "${what}" in
+        stone | rune) ;;
+        *) usageError "Unknown option: ${what}"; return 1 ;;
+    esac
+
+    (umask 077 && mkdir -p "${stoneHome}" "${certsDir}" "${logsDir}") || return 1
+    if [[ -e "${envFile}" ]]; then
+        echo "The settings file ${envFile} already exists, it is kept."
+        echo "Change STONE_KIND in it to run another form; it is now: $(kindName "$(kind)")."
+        return 0
+    fi
+
+    # The next port no other instance has in its settings, from 8080 on
+    local free=8080 other taken=" "
+    while IFS= read -r other; do
+        taken+="$(settingIn "${stoneBase}${other:+/${other}}/stone.env" STONE_PORT 8080) "
+    done < <(instances)
+    while [[ "${taken}" == *" ${free} "* ]]; do
+        free=$((free + 1))
+    done
+
+    (umask 077 && cat > "${envFile}" <<EOF
+# Settings of $(instanceName) on this host, see '${script} help settings'.
+# One setting per line, NAME=value, without quotes; comments on their own lines.
+
+# What is run: stone (only the API) or rune (the API and the web app)
+STONE_KIND=${what}
+
+# The address and the port of the host the stone listens on. 127.0.0.1 is
+# only this host, which is right behind a reverse proxy; 0.0.0.0 is every
+# address of the host.
+STONE_BIND=127.0.0.1
+STONE_PORT=${free}
+
+# Start with the MasterKey file (${script} masterkey generate): file or none
+STONE_MASTERKEY=file
+
+# The database, see '${script} help postgresql'. Without EDS_DB_URL the stone
+# does not start.
+#EDS_DB_URL=jdbc:postgresql://host.containers.internal:5432/eds
+#EDS_DB_USERNAME=eds_user
+#EDS_DB_PASSWORD=
+
+# The one-time claim code of the new stone, at least 16 characters: whoever
+# first logs in with it becomes the Stone Administrator. Without it the stone
+# makes one at each start while it has no accounts, and prints it in its log;
+# '${script} start' shows it and 'masterkey load' takes it from there.
+#EDS_CLAIM_CODE=
+
+# HTTPS by the stone itself, see '${script} help tls'
+#STONE_TLS_PORT=8443
+#EDS_TLS_CERT=/app/certs/tls.crt
+#EDS_TLS_KEY=/app/certs/tls.key
+#EDS_PUBLIC_HOST=stone.example.com:8443
+
+# The reverse proxy which tells the stone the client's address
+# (X-Forwarded-For), see '${script} help proxy'. Empty trusts nobody. 'local'
+# trusts every process of this host, as the stone can't tell the proxy from
+# them: set it once a proxy on this host is in front of the stone, and only
+# where every user and service of this host is trusted.
+#EDS_TRUSTED_PROXIES=local
+EOF
+    ) || return 1
+    echo "Created ${envFile} for $(kindName "${what}"), on port ${free}."
+    echo "Next: the database in that file ('${script} help postgresql'), then '${script} check'."
+}
+
+function doLoad() {
+    [[ $# -eq 1 ]] || { usageError "Usage: ${script} load <archive>"; return 1; }
+    needPodman || return 1
+    if [[ ! -f "${1}" ]]; then
+        echo "${1} not found."
+        return 1
+    fi
+    podman load -q -i "${1}" || return 1
+    # A running stone keeps the image it was started from
+    if isRunning; then
+        local used present
+        used=$(podman container inspect -f '{{.Image}}' "$(containerName)" 2>/dev/null)
+        present=$(podman image inspect -f '{{.Id}}' "$(image)" 2>/dev/null)
+        if [[ "${used}" != "${present}" ]]; then
+            echo "The running stone still uses its old image, '${script} restart' replaces it."
+        fi
+    fi
+}
+
+# Tells what is in place and what is missing, and who can do what is missing
+function doCheck() {
+    echo "Stone check${instance:+ of '${instance}'}: $(kindName "$(kind)")"
+    echo
+    echo "Podman"
+    if ! command -v podman > /dev/null 2>&1; then
+        missing "Podman is not installed"
+        todoRoot "Install it, see '${script} help podman'"
+    else
+        ok "$(podman --version)"
+        local user="${USER:-$(id -un)}"
+        if grep -q "^${user}:" /etc/subuid 2>/dev/null && grep -q "^${user}:" /etc/subgid 2>/dev/null; then
+            ok "Subordinate ids for ${user}"
+        else
+            missing "No subordinate user or group ids for ${user}, rootless containers can't start"
+            todoRoot "usermod --add-subuids 100000-165535 --add-subgids 100000-165535 ${user}"
+        fi
+        if podman info > /dev/null 2>&1; then
+            ok "Podman runs as ${user}, without root"
+        else
+            missing "'podman info' fails for ${user}"
+            todoUser "See its message; after a change of the ids: podman system migrate"
+        fi
+    fi
+
+    echo
+    echo "Image"
+    local wanted
+    wanted=$(image)
+    if command -v podman > /dev/null 2>&1 && imageExists "${wanted}"; then
+        ok "${wanted}"
+    else
+        missing "${wanted} is not on this host"
+        todoUser "${script} load <archive>, see '${script} help images'"
+    fi
+
+    echo
+    echo "Settings"
+    if [[ -f "${envFile}" ]]; then
+        ok "${envFile}"
+        if [[ -n "$(find "${envFile}" -perm /077 2>/dev/null)" ]]; then
+            missing "The settings file can be read by others"
+            todoUser "chmod 600 ${envFile}"
+        fi
+    else
+        missing "No settings file, the defaults are used"
+        todoUser "${script} init stone, or: ${script} init rune"
+    fi
+
+    local address number
+    address=$(bindAddress)
+    number=$(port)
+    if [[ "${number}" -lt 1024 ]]; then
+        local first
+        first=$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null)
+        if [[ -n "${first}" && "${number}" -lt "${first}" ]]; then
+            missing "Port ${number} is below ${first}, which only root may use"
+            todoUser "Use a port from 1024 on (STONE_PORT) behind a reverse proxy, see '${script} help proxy'"
+            todoRoot "Or: sysctl -w net.ipv4.ip_unprivileged_port_start=${number}"
+        else
+            ok "Listens on ${address}:${number}"
+        fi
+    elif [[ "${address}" == 127.0.0.1 ]]; then
+        ok "Listens on ${address}:${number}, only reachable from this host"
+        todoRoot "For the world outside: a reverse proxy, see '${script} help proxy'"
+    else
+        ok "Listens on ${address}:${number}"
+    fi
+
+    checkTrustedProxies "${address}"
+    checkCertificateKey
+
+    # Two instances can't listen on the same port of the host
+    local other otherFile
+    while IFS= read -r other; do
+        [[ "${other}" == "${instance}" ]] && continue
+        otherFile="${stoneBase}${other:+/${other}}/stone.env"
+        if [[ "$(settingIn "${otherFile}" STONE_PORT 8080)" == "${number}" ]]; then
+            missing "The instance '${other:-default}' has the same port ${number}; only one of the two can run"
+            todoUser "Another STONE_PORT in ${envFile}"
+        fi
+    done < <(instances)
+
+    echo
+    echo "Database"
+    local url
+    url=$(setting EDS_DB_URL)
+    if [[ -z "${url}" ]]; then
+        missing "No database (EDS_DB_URL): the stone does not start (a test stone, EDS_TEST_STONE=true, keeps all in memory)"
+        todoRoot "A PostgreSQL database, see '${script} help postgresql'"
+        todoUser "Then EDS_DB_URL, EDS_DB_USERNAME and EDS_DB_PASSWORD in the settings file"
+    else
+        ok "${url}"
+        [[ -n "$(setting EDS_DB_PASSWORD)" ]] || missing "No password (EDS_DB_PASSWORD)"
+        checkDatabaseListens "${url}"
+    fi
+
+    echo
+    echo "MasterKey"
+    if [[ -n "$(setting EDS_MASTERKEY_URL)" ]]; then
+        ok "Read at the start from $(setting EDS_MASTERKEY_URL)"
+    elif [[ "$(setting STONE_MASTERKEY file)" == file ]]; then
+        if [[ -s "${masterKeyFile}" ]]; then
+            ok "Read at the start from ${masterKeyFile}"
+            if [[ -n "$(find "${masterKeyFile}" -perm /077 2>/dev/null)" ]]; then
+                missing "The MasterKey file can be read by others"
+                todoUser "chmod 600 ${masterKeyFile}"
+            fi
+        else
+            missing "No MasterKey file, the stone starts locked"
+            todoUser "${script} masterkey generate, see '${script} help masterkey'"
+        fi
+    else
+        ok "None at the start: the stone starts locked, until '${script} masterkey load'"
+    fi
+    if [[ -s "${masterKeyNextFile}" ]]; then
+        ok "The next MasterKey, given beside it: ${masterKeyNextFile} (see '${script} help masterkey')"
+        if [[ -n "$(find "${masterKeyNextFile}" -perm /077 2>/dev/null)" ]]; then
+            missing "The next MasterKey file can be read by others"
+            todoUser "chmod 600 ${masterKeyNextFile}"
+        fi
+    fi
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        missing "A replaced MasterKey is still kept: ${masterKeyRetiredFile}"
+        todoUser "Destroy it, and its copies, once every stone runs with the new one"
+    fi
+
+    echo
+    echo "Start with the host"
+    if ! command -v systemctl > /dev/null 2>&1; then
+        missing "No systemd on this host, start the stone your own way"
+    else
+        if isEnabled; then
+            ok "The service ${unitName}.service is enabled"
+        else
+            missing "The stone is not started with the host"
+            todoUser "${script} enable"
+        fi
+        if [[ "$(loginctl show-user "${USER:-$(id -un)}" -p Linger --value 2>/dev/null)" == yes ]]; then
+            ok "Your services run without you being logged in (linger)"
+        else
+            missing "Your services only run while you are logged in"
+            todoRoot "loginctl enable-linger ${USER:-$(id -un)}, see '${script} help boot'"
+        fi
+    fi
+    echo
+    echo "[USER] is done by you; [ROOT] changes the system and needs root."
+}
+
+# The key of the certificate the stone serves: the baseline is an EC key on P-384
+# (secp384r1). Another key (RSA, P-256) works with the TLS 1.3 settings of the
+# stone, so it is told, never failed. Needs openssl and a stone with a certificate.
+function checkCertificateKey() {
+    tlsInUse || return 0
+    command -v openssl > /dev/null 2>&1 || return 0
+    local file text curve
+    file=$(certificateFile 2> /dev/null) || return 0
+    text=$(openssl x509 -in "${file}" -noout -text 2> /dev/null) || {
+        missing "The certificate ${file} can't be read by openssl"
+        return 0
+    }
+    curve=$(sed -n 's/^ *ASN1 OID: *//p' <<< "${text}" | head -n 1)
+    if [[ "${curve}" == secp384r1 ]]; then
+        ok "The certificate has an EC key on P-384 (secp384r1), the key of the baseline"
+        return 0
+    fi
+    if [[ -n "${curve}" ]]; then
+        missing "The certificate has an EC key of $(sed -n 's/^ *Public-Key: (\([0-9]*\) bit).*/\1/p' <<< "${text}" | head -n 1) bits (${curve}), which is not the baseline: the stone serves it, TLS 1.3 all the same"
+    else
+        missing "The certificate has an $(sed -n 's/^ *Public Key Algorithm: *//p' <<< "${text}" | head -n 1) key of $(sed -n 's/^ *Public-Key: (\([0-9]*\) bit).*/\1/p' <<< "${text}" | head -n 1) bits, which is not the baseline: the stone serves it, TLS 1.3 all the same"
+    fi
+    todoUser "A key on P-384: openssl ecparam -name secp384r1 -genkey -noout -out tls.key, and the certificate requested for that key, see '${script} help tls'"
+}
+
+# Whom the stone believes the client's address (X-Forwarded-For): a proxy on
+# this host can't be told from any other process of it.
+function checkTrustedProxies() {
+    local address="${1}" proxies
+    proxies=$(setting EDS_TRUSTED_PROXIES)
+    if [[ -z "${proxies}" ]]; then
+        ok "Trusts no proxy to name the client (EDS_TRUSTED_PROXIES)"
+        if [[ "${address}" == 127.0.0.1 ]]; then
+            todoUser "Behind a reverse proxy on this host, where every user of it is trusted: EDS_TRUSTED_PROXIES=local, see '${script} help proxy'"
+        fi
+    elif trustsThisHost "${proxies}"; then
+        missing "EDS_TRUSTED_PROXIES=${proxies} trusts every process of this host to name the client of a request"
+        todoUser "Keep it only where every user and service of this host is trusted, see '${script} help proxy'"
+    else
+        ok "Trusts the proxies ${proxies} to name the client (EDS_TRUSTED_PROXIES)"
+    fi
+}
+
+# Whether the list holds 'local' or a loopback address or range.
+function trustsThisHost() {
+    local entry
+    for entry in ${1//,/ }; do
+        case "${entry,,}" in
+            local|127.*|::1|::1/*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# A PostgreSQL on this host must listen on more than the loopback address,
+# or the container can't reach it. Only a hint: it is checked where it can be.
+function checkDatabaseListens() {
+    local url="${1}" rest host number
+    rest="${url#jdbc:postgresql://}"
+    rest="${rest%%/*}"
+    host="${rest%%:*}"
+    number=5432
+    [[ "${rest}" == *:* ]] && number="${rest##*:}"
+    case "${host}" in
+        localhost | 127.0.0.1)
+            missing "In the container, ${host} is the container itself, not this host"
+            todoUser "Use host.containers.internal in EDS_DB_URL for a database on this host"
+            ;;
+        host.containers.internal)
+            command -v ss > /dev/null 2>&1 || return 0
+            local listeners
+            listeners=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ":${number}\$")
+            if [[ -z "${listeners}" ]]; then
+                missing "Nothing listens on port ${number} of this host"
+                todoRoot "Install and start PostgreSQL, see '${script} help postgresql'"
+            elif ! echo "${listeners}" | grep -qvE '^(127\.|\[::1\])'; then
+                missing "Port ${number} only listens on the loopback address, which the container can't reach"
+                todoRoot "listen_addresses and pg_hba.conf, see '${script} help postgresql' (step 3)"
+            else
+                ok "Port ${number} of this host listens for the container"
+            fi
+            ;;
+    esac
+}
+
+# ==============================================================================
+# Run
+# ==============================================================================
+function doStart() {
+    # --no-wait is for the service: it starts the container and is done, as
+    # the stone itself waits for its database.
+    local wait=true
+    for option in "$@"; do
+        case "${option}" in
+            --no-wait) wait=false ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
+    needPodman || return 1
+
+    local name what wanted
+    name=$(containerName)
+    what=$(kind)
+    wanted=$(image)
+    if isRunning; then
+        echo "$(instanceName Capital) is already running."
+        return 0
+    fi
+    if ! imageExists "${wanted}"; then
+        echo "The image ${wanted} is not on this host."
+        echo "Load it with '${script} load <archive>', see '${script} help images'."
+        return 1
+    fi
+
+    local withMasterKey=false
+    if [[ -z "$(setting EDS_MASTERKEY_URL)" && "$(setting STONE_MASTERKEY file)" == file && -s "${masterKeyFile}" ]]; then
+        withMasterKey=true
+    fi
+
+    # A stopped container is replaced, so the present image and settings are
+    # always used. Nothing is lost: all that is stored is in the database.
+    podman rm "${name}" > /dev/null 2>&1
+    (umask 077 && mkdir -p "${logsDir}") || return 1
+
+    # The "eds" user of the image (UID/GID 1001) is mapped to you, so the
+    # logs are yours. The proxy settings of the host are not passed on, as
+    # the stone only connects to its database and the MasterKey source. The
+    # :Z and :z options relabel the mounts for SELinux, and are ignored
+    # without it. The health port 9000 is not published.
+    local address
+    address=$(bindAddress)
+    # --stop-timeout is 10 s longer than quarkus.shutdown.timeout (30 s), which
+    # the stone waits for the requests under way, so the stop is not a kill.
+    local args=(run -d --name "${name}" --http-proxy=false --stop-timeout 40
+        --userns=keep-id:uid=1001,gid=1001
+        -p "${address}:$(port):8080"
+        -v "${logsDir}:/app/logs:Z"
+        -e "TZ=$(setting TZ "$(cat /etc/timezone 2>/dev/null || echo UTC)")"
+        -e QUARKUS_LOG_FILE_ENABLED=true
+        -e QUARKUS_LOG_FILE_PATH=/app/logs/eds.log
+        -e QUARKUS_LOG_FILE_ROTATION_MAX_FILE_SIZE=10M
+        -e QUARKUS_LOG_FILE_ROTATION_MAX_BACKUP_INDEX=5)
+
+    # The settings file first, so the environment takes precedence. Passed
+    # by name, so the values, like the password, are not in the process list.
+    [[ -f "${envFile}" ]] && args+=(--env-file "${envFile}")
+    local variable
+    for variable in EDS_DB_URL EDS_DB_USERNAME EDS_DB_PASSWORD EDS_DB_RETRY_INTERVAL EDS_DB_POOL_SIZE EDS_DB_LOCK_TIMEOUT \
+                    EDS_MASTERKEY_URL EDS_MASTERKEY_NEXT_URL EDS_TLS_CERT EDS_TLS_KEY EDS_INSECURE_REQUESTS \
+                    EDS_PUBLIC_HOST EDS_HTTP_IDLE_TIMEOUT EDS_HTTP_READ_TIMEOUT EDS_CLAIM_CODE EDS_TRUSTED_PROXIES; do
+        [[ -n "${!variable+set}" ]] && args+=(-e "${variable}")
+    done
+    if [[ -n "$(setting EDS_TLS_CERT)" ]]; then
+        args+=(-p "${address}:$(tlsPort):8443" -v "${certsDir}:/app/certs:ro,z")
+    fi
+    # The MasterKey which is to replace the current one ('masterkey generate
+    # --next'), given beside it, mounted read-only as the current one is.
+    if [[ -s "${masterKeyNextFile}" && -z "$(setting EDS_MASTERKEY_NEXT_URL)" ]]; then
+        args+=(-v "${masterKeyNextFile}:${masterKeyNextMount}:ro,z" -e "EDS_MASTERKEY_NEXT_URL=file://${masterKeyNextMount}")
+    fi
+    # The MasterKey file is mounted read-only and used as the MasterKey
+    # source; the secret itself is never part of the command line.
+    if [[ "${withMasterKey}" == true ]]; then
+        args+=(-v "${masterKeyFile}:${masterKeyMount}:ro,z" -e "EDS_MASTERKEY_URL=file://${masterKeyMount}")
+    fi
+
+    echo "Starting $(instanceName): $(kindName "${what}")..."
+    podman "${args[@]}" "${wanted}" > /dev/null || return 1
+    [[ "${wait}" == true ]] || return 0
+    waitForStone || return 1
+    tellClaimCode
+}
+
+# The claim code of a new stone: a stone without accounts is claimed only by
+# the request which has its one-time code. The stone prints it once in its log
+# at the start (a random code), or uses the code of EDS_CLAIM_CODE. Prints the
+# code which the log of the container has, if any.
+function claimCodeFromLog() {
+    containerExists || return 0
+    podman logs "$(containerName)" 2>&1 \
+        | grep -oE '(^|[^A-Z2-7-])[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}([^A-Z2-7-]|$)' \
+        | grep -oE '[A-Z2-7]{4}(-[A-Z2-7]{4}){5}-[A-Z2-7]{2}' | tail -n 1
+}
+
+# Whether the log of the container says that the stone waits to be claimed with
+# the code the operator gave (EDS_CLAIM_CODE).
+function claimCodeIsOperators() {
+    containerExists || return 1
+    podman logs "$(containerName)" 2>&1 | grep -q "needs the claim code the operator set as EDS_CLAIM_CODE"
+}
+
+# After a start: says how a new stone is claimed, so its owner is the first.
+function tellClaimCode() {
+    local code
+    code=$(claimCodeFromLog)
+    if [[ -n "${code}" ]]; then
+        echo
+        echo "This stone has no accounts yet: whoever claims it first becomes its Stone Administrator,"
+        echo "and the claim needs this one-time claim code (also in the log, and in ${logsDir}/eds.log):"
+        echo
+        echo "    ${code}"
+        echo
+        echo "Claim it now: '${script} masterkey load' takes the code from the log itself; Tolk:"
+        echo "'tolk register stone <name> --claim-code-stdin'. It ends at the claim, and a new one is"
+        echo "made if the stone is started again before. See RUNNING.md."
+    elif claimCodeIsOperators; then
+        echo
+        echo "This stone has no accounts yet: the claim needs the claim code set as EDS_CLAIM_CODE."
+        echo "'${script} masterkey load' and Tolk (EDS_CLAIM_CODE or --claim-code-stdin) take it. See RUNNING.md."
+    fi
+}
+
+# The account recovery code in an answer of the stone (the claim of a new
+# stone makes the Stone Administrator's): shown once, on the terminal only,
+# never written to a file or a log, as 13 groups of four of Base32, as Rune
+# and Tolk show it. Without a terminal it is not shown; a new one is made
+# with the recovery request.
+#   $1 = the answer, $2 = the account name
+function tellRecoveryCode() {
+    local code shown
+    code=$(printf '%s' "${1}" | grep -o '"recoveryKey":"[^"]*"' | cut -d'"' -f4)
+    [[ -n "${code}" ]] || return 0
+    shown=$(printf '%s' "${code}" | base64 -d 2>/dev/null | base32 -w0 2>/dev/null | tr -d '=' | sed 's/.\{4\}/&-/g; s/-$//')
+    [[ -n "${shown}" ]] || shown="${code}"
+    if ! { true > /dev/tty; } 2>/dev/null; then
+        echo "The stone made an account recovery code for ${2}; it is shown only on a terminal."
+        echo "Make a new one with the recovery request (POST /members/recovery, see RUNNING.md)."
+        return 0
+    fi
+    {
+        echo
+        echo "The stone made the account recovery code of ${2}. With it and the account name a new"
+        echo "passphrase can be chosen when this one is forgotten, also in the MasterKey request of a"
+        echo "locked stone. It is shown only now and kept nowhere: write it down, and keep it apart"
+        echo "from the passphrase and as safe, as whoever has it can take the account."
+        echo
+        echo "    ${shown}"
+        echo
+    } > /dev/tty
+    read -r -p "Press Enter when you have written it down. " _ < /dev/tty 2> /dev/tty
+}
+
+function servedAt() {
+    local base
+    base="$(baseUrl)"
+    if [[ "$(kind)" == rune ]]; then
+        echo "Rune at ${base}/, the API at ${base}/api/v1"
+    else
+        echo "the API at ${base}/api/v1 (the stone alone, without Rune)"
+    fi
+}
+
+function waitForStone() {
+    echo -n "Waiting for the stone "
+    local retries=0
+    while [[ ${retries} -lt 60 ]]; do
+        if ! isRunning; then
+            echo
+            echo "Error: the stone stopped. Its last words:"
+            podman logs --tail 15 "$(containerName)" 2>&1 | sed 's/^/  | /'
+            return 1
+        fi
+        if isReady; then
+            echo
+            local version
+            version=$(edsVersion)
+            echo "EDS${version:+ ${version}} is ready: $(servedAt)"
+            return 0
+        fi
+        echo -n "."
+        sleep 1
+        retries=$((retries + 1))
+    done
+
+    echo
+    echo "The stone runs, but is not ready after 60 seconds. It keeps trying when"
+    echo "it can't reach its database; see '${script} logs' and '${script} check'."
+    return 1
+}
+
+function doStop() {
+    [[ $# -eq 0 ]] || { usageError "Unknown option: ${1}"; return 1; }
+    needPodman || return 1
+    if isRunning; then
+        echo "Stopping the stone..."
+        podman stop "$(containerName)" > /dev/null
+    else
+        echo "The stone is not running."
+    fi
+}
+
+function doStatus() {
+    needPodman || return 1
+    echo "Stone status${instance:+ of '${instance}'}: $(kindName "$(kind)")"
+    echo
+    local wanted
+    wanted=$(image)
+    if imageExists "${wanted}"; then
+        ok "Image: ${wanted}, created $(podman image inspect -f '{{.Created.Format "2006-01-02 15:04"}}' "${wanted}" 2>/dev/null)"
+    else
+        missing "Image ${wanted} is not on this host, see '${script} help images'"
+    fi
+
+    if isRunning; then
+        local used
+        used=$(podman container inspect -f '{{.ImageName}}' "$(containerName)" 2>/dev/null)
+        ok "Container: running, from ${used#localhost/}"
+        if isReady; then
+            ok "Health: UP"
+        else
+            echo "  [FAIL] Health: not ready, see '${script} logs'"
+        fi
+        local answer
+        answer=$(versionAnswer)
+        if [[ -n "${answer}" ]]; then
+            ok "EDS $(echo "${answer}" | grep -o '"version":"[^"]*"' | cut -d'"' -f4): $(servedAt)"
+            # The anonymous answer has "persistent" (INPUT-10), not the product of the database,
+            # which needs a Session. Only what the answer says is reported, so a stone is no
+            # test system for the lack of the field (it is absent until the database was reached).
+            local database
+            database=$(echo "${answer}" | grep -o '"database":"[^"]*"' | cut -d'"' -f4)
+            if echo "${answer}" | grep -q '"persistent":true'; then
+                ok "Database: ${database:-persistent}"
+            elif echo "${answer}" | grep -q '"persistent":false'; then
+                missing "Database: ${database:+${database}, }in memory: everything is lost when the stone stops"
+            fi
+        else
+            echo "  [FAIL] The API doesn't answer"
+            tlsHint
+        fi
+    elif containerExists; then
+        missing "Container: stopped, start it with '${script} start'"
+    else
+        missing "Container: not created, start it with '${script} start'"
+    fi
+
+    if isEnabled; then
+        ok "Starts with the host (${unitName}.service)"
+    else
+        missing "Not started with the host, see '${script} help boot'"
+    fi
+    echo
+}
+
+function doLogs() {
+    needPodman || return 1
+    if ! containerExists; then
+        echo "The stone was not started yet, start it with '${script} start'."
+        return 1
+    fi
+    echo "Following the log of the stone (Ctrl+C to exit)..."
+    podman logs -f --tail 100 "$(containerName)"
+}
+
+# ==============================================================================
+# Start with the host: a systemd service of the user, which needs no root.
+# That it also runs without a login (linger) is allowed by root, once.
+# ==============================================================================
+function doEnable() {
+    command -v systemctl > /dev/null 2>&1 || { echo "This host has no systemd."; return 1; }
+    local self
+    self=$(readlink -f "${0}")
+    mkdir -p "${unitDir}" || return 1
+    # The network of the system is not known to the services of a user;
+    # Podman has a service which waits for it, where it is new enough. Where
+    # it isn't, or the container can't be started yet, the start is tried
+    # again. The stone itself waits for its database.
+    cat > "${unitFile}" <<EOF
+# Written by '${script} enable', removed by '${script} disable'
+[Unit]
+Description=EDS stone${instance:+ (${instance})}
+Wants=podman-user-wait-network-online.service
+After=podman-user-wait-network-online.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=STONE_HOME=${stoneBase}
+Environment=STONE_STATE=${stateBase}
+ExecStart=${self}${instance:+ -i ${instance}} start --no-wait
+ExecStop=${self}${instance:+ -i ${instance}} stop
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target
+EOF
+    systemctl --user daemon-reload || return 1
+    systemctl --user enable "${unitName}.service" > /dev/null 2>&1 || return 1
+    echo "$(instanceName Capital) is started with the host, by ${unitFile}."
+    if ! isRunning; then
+        echo "It is not running now: '${script} start', or 'systemctl --user start ${unitName}'."
+    fi
+    if [[ "$(loginctl show-user "${USER:-$(id -un)}" -p Linger --value 2>/dev/null)" != yes ]]; then
+        echo
+        echo "[ROOT] Your services only run while you are logged in. For the stone to"
+        echo "       start with the host, root allows it once (this changes the system):"
+        echo "         # loginctl enable-linger ${USER:-$(id -un)}"
+    fi
+}
+
+function doDisable() {
+    command -v systemctl > /dev/null 2>&1 || { echo "This host has no systemd."; return 1; }
+    systemctl --user disable "${unitName}.service" > /dev/null 2>&1
+    rm -f "${unitFile}"
+    systemctl --user daemon-reload
+    echo "$(instanceName Capital) is no longer started with the host."
+}
+
+# ==============================================================================
+# The instances of this user, and what each is doing
+# ==============================================================================
+function doList() {
+    local names=() name
+    mapfile -t names < <(instances)
+    if [[ ${#names[@]} -eq 0 ]]; then
+        echo "No stone is set up yet: '${program} init', or '${program} -i <name> init'."
+        return 0
+    fi
+    printf '  %-12s %-6s %-22s %-10s %s\n' "INSTANCE" "KIND" "LISTENS ON" "STATE" "WITH THE HOST"
+    local file container state boot
+    for name in "${names[@]}"; do
+        file="${stoneBase}${name:+/${name}}/stone.env"
+        container=$(settingIn "${file}" STONE_NAME "stone${name:+-${name}}")
+        state="stopped"
+        if command -v podman > /dev/null 2>&1 \
+                && [[ "$(podman container inspect -f '{{.State.Running}}' "${container}" 2>/dev/null)" == "true" ]]; then
+            state="running"
+        fi
+        boot="no"
+        if command -v systemctl > /dev/null 2>&1 \
+                && systemctl --user is-enabled "stone${name:+-${name}}.service" > /dev/null 2>&1; then
+            boot="yes"
+        fi
+        printf '  %-12s %-6s %-22s %-10s %s\n' "${name:-(default)}" "$(settingIn "${file}" STONE_KIND stone)" \
+            "$(settingIn "${file}" STONE_BIND 127.0.0.1):$(settingIn "${file}" STONE_PORT 8080)" "${state}" "${boot}"
+    done
+}
+
+# ==============================================================================
+# MasterKey
+# ==============================================================================
+
+# Creates a random MasterKey secret: 48 random bytes, Base64 encoded (64
+# characters, 384 bits), well above the entropy EDS requires. EDS uses the
+# bytes of the file as they are, so no newline is written. With --next it is
+# the MasterKey which is to replace the current one, in a file of its own:
+# the current one is never touched by it.
+function generateMasterKey() {
+    local force=false next=false
+    for option in "$@"; do
+        case "${option}" in
+            --force) force=true ;;
+            --next) next=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
+
+    local file="${masterKeyFile}"
+    [[ "${next}" == true ]] && file="${masterKeyNextFile}"
+    if [[ -e "${file}" && "${force}" != true ]]; then
+        echo "The MasterKey file ${file} already exists, it is kept."
+        if [[ "${next}" == true ]]; then
+            echo "It is the next MasterKey, made before. --force makes another: only if it was not copied to another stone and"
+            echo "no stone was started with it; otherwise give the new file to every stone again."
+        else
+            echo "To replace the MasterKey of a stone with data, make the next one: '${script} masterkey generate --next'"
+            echo "(see '${script} help masterkey'). --force replaces this file, and what it protects can't be read"
+            echo "any more: only for a stone which has no data yet."
+        fi
+        return 1
+    fi
+
+    local secret
+    secret=$(head -c 48 /dev/urandom | base64 -w0) || return 1
+    (umask 077 && mkdir -p "${stoneHome}" && printf '%s' "${secret}" > "${file}") || return 1
+    chmod 600 "${file}"
+    echo "Created the MasterKey file ${file} (readable only by you)."
+    echo "Keep a copy of it in a safe place: without it, what is stored can't be read."
+    if [[ "${next}" == true ]]; then
+        echo "'${script} restart' gives it to the stone beside the current one. Make it once: give the SAME"
+        echo "file (copy it, byte for byte) to every other stone of the database as its masterkey.next before"
+        echo "'${script} masterkey rotate'; a stone with another next MasterKey locks itself at the take-over."
+        echo "How to copy it, with the owner and the mode it needs: '${script} help masterkey'."
+    else
+        echo "The stone reads it at the next '${script} start' (STONE_MASTERKEY=file)."
+    fi
+}
+
+# Asks for the Stone Administrator's account name and passphrase, unless
+# STONE_ADMIN_ACCOUNT (or EDS_ADMIN_ACCOUNT) and EDS_ADMIN_PASSPHRASE give
+# them. Sets adminAccount and adminPassphrase.
+function askAdministrator() {
+    # A stone sets no name for its Stone Administrator: on a new stone the
+    # name given here becomes it, later it is the name it has.
+    adminAccount="$(setting STONE_ADMIN_ACCOUNT "${EDS_ADMIN_ACCOUNT:-}")"
+    if [[ -z "${adminAccount}" ]]; then
+        read -r -p "Account name of the Stone Administrator (a new stone gives it this name) [admin]: " adminAccount
+        adminAccount="${adminAccount:-admin}"
+    fi
+    if [[ "${adminAccount}" == *'"'* || "${adminAccount}" == *'\'* ]]; then
+        echo "The account name can't hold a quote or a backslash here."
+        return 1
+    fi
+    adminPassphrase="${EDS_ADMIN_PASSPHRASE:-}"
+    if [[ -z "${adminPassphrase}" ]]; then
+        read -r -s -p "Passphrase of ${adminAccount}: " adminPassphrase
+        echo
+    fi
+    if [[ -z "${adminPassphrase}" ]]; then
+        echo "No passphrase given."
+        return 1
+    fi
+}
+
+# Sends the MasterKey file to a running stone with the MasterKey request. On
+# a new stone, it becomes the first MasterKey, and the admin account is
+# created with the given passphrase and the claim code; later, it unlocks a
+# stone which started without a source. An unlocked stone takes only its own
+# MasterKey again: this request never changes the MasterKey, so another file
+# is refused (405); 'masterkey rotate' replaces it. The secret, the passphrase
+# and the claim code are sent via stdin, so they don't show in the process
+# list.
+function loadMasterKey() {
+    command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
+    if [[ ! -s "${masterKeyFile}" ]]; then
+        echo "The MasterKey file ${masterKeyFile} doesn't exist."
+        echo "Create one with '${script} masterkey generate'."
+        return 1
+    fi
+    if ! isRunning; then
+        echo "The stone is not running, start it first."
+        return 1
+    fi
+    tlsInUse && { stonePin > /dev/null || return 1; }
+    local adminAccount adminPassphrase
+    askAdministrator || return 1
+
+    # A new stone is claimed with its one-time claim code: EDS_CLAIM_CODE (the
+    # environment or the settings), else the one in the log of the container.
+    # A stone which has accounts ignores it.
+    local claimCode
+    claimCode="$(setting EDS_CLAIM_CODE)"
+    [[ -z "${claimCode}" ]] && claimCode=$(claimCodeFromLog)
+    claimCode="${claimCode//[[:space:]]/}"
+    if [[ "${claimCode}" == *'"'* || "${claimCode}" == *'\'* ]]; then
+        echo "The claim code can't hold a quote or a backslash here."
+        return 1
+    fi
+    local claim=""
+    [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
+
+    local response returnCode message
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" \
+            "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
+        | apiPost /masterKey)
+    returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
+    message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
+
+    if [[ "${returnCode}" == "200" ]]; then
+        echo "${message:-MasterKey loaded.}"
+        tellRecoveryCode "${response}" "${adminAccount}"
+        return 0
+    fi
+    echo "The MasterKey was not loaded: ${message:-no answer from the stone} (${returnCode:-?})"
+    [[ -z "${returnCode}" ]] && tlsHint
+    if [[ "${returnCode}" == "405" ]]; then
+        echo "The stone is unlocked, and this file is not its MasterKey. This request never changes the"
+        echo "MasterKey: the file to use is the one the stone was set up with, kept as it was. To replace"
+        echo "it, see '${script} help masterkey'."
+    elif [[ "${returnCode}" == "401" && -z "${claimCode}" ]]; then
+        echo "A new stone, which has no accounts yet, also needs its claim code: the stone prints it in"
+        echo "its log at each start ('${script} logs'), or set it as EDS_CLAIM_CODE."
+    fi
+    return 1
+}
+
+# Asks the stone to replace the MasterKey by the next one, which every stone
+# of the database was started with beside the current one. The passphrase is
+# sent via stdin.
+function rotateMasterKey() {
+    command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
+    if [[ ! -s "${masterKeyNextFile}" && -z "$(setting EDS_MASTERKEY_NEXT_URL)" ]]; then
+        echo "This stone has no next MasterKey (masterkey.next). If another stone of the database has one, copy that"
+        echo "file here (see '${script} help masterkey') and restart; make one with '${script} masterkey generate --next'"
+        echo "only if no stone has one: every stone must have the same."
+        return 1
+    fi
+    if ! isRunning; then
+        echo "The stone is not running, start it first."
+        return 1
+    fi
+    tlsInUse && { stonePin > /dev/null || return 1; }
+    local adminAccount adminPassphrase
+    askAdministrator || return 1
+    local response returnCode message
+    response=$(printf '{"accountName":"%s","credential":"%s"}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" \
+        | apiPost /masterKey/rotation)
+    returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
+    message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
+    if [[ "${returnCode}" == "200" ]]; then
+        echo "${message:-The replacement of the MasterKey runs.}"
+        echo "When the status of every stone has the new masterKeyVersion and the old one is retired,"
+        echo "run '${script} masterkey finish' and '${script} restart' on every stone (RUNNING.md)."
+        return 0
+    fi
+    echo "The replacement was not started: ${message:-no answer from the stone} (${returnCode:-?})"
+    [[ -z "${returnCode}" ]] && tlsHint
+    return 1
+}
+
+# After a replacement: the next MasterKey file becomes the MasterKey file,
+# and the replaced one is kept as masterkey.retired, to be destroyed with its
+# copies. Only when the replacement is done on every stone of the database.
+function finishMasterKey() {
+    local yes=false
+    for option in "$@"; do
+        case "${option}" in
+            --yes) yes=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
+    if [[ ! -s "${masterKeyNextFile}" ]]; then
+        echo "There is no next MasterKey file ${masterKeyNextFile}: nothing to finish."
+        return 1
+    fi
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        echo "${masterKeyRetiredFile} is still there, from a replacement before: destroy it first."
+        return 1
+    fi
+    echo "Only when the replacement is done: the status of every stone of the database has the new"
+    echo "masterKeyVersion, and the old one is retired (RUNNING.md, 'Replacing the MasterKey')."
+    echo "A stone restarted with the new MasterKey alone before that does not unlock."
+    confirmed "${yes}" "Make the next MasterKey the MasterKey of $(instanceName)?" || return 1
+    if [[ -e "${masterKeyFile}" ]]; then
+        mv "${masterKeyFile}" "${masterKeyRetiredFile}" || return 1
+    fi
+    mv "${masterKeyNextFile}" "${masterKeyFile}" || return 1
+    echo "The next MasterKey is the MasterKey file now; '${script} restart' starts the stone with it alone."
+    if [[ -e "${masterKeyRetiredFile}" ]]; then
+        echo "The replaced one is ${masterKeyRetiredFile}: destroy it, and its copies, once every stone"
+        echo "runs with the new one."
+    fi
+}
+
+# ==============================================================================
+# Clean up
+# ------------------------------------------------------------------------------
+# Only what is of EDS is touched: its images carry a label. The settings and
+# the MasterKey file are never removed.
+# ==============================================================================
+
+# The EDS images which no longer have a name, as a newer one replaced them
+function replacedImages() {
+    podman images -q --filter "dangling=true" --filter "label=${edsLabel}" 2>/dev/null | sort -u
+}
+
+# All EDS images, with or without a name
+function allImages() {
+    {
+        podman images -q --filter "label=${edsLabel}" 2>/dev/null
+        local custom
+        custom=$(setting STONE_IMAGE)
+        [[ -n "${custom}" ]] && podman images -q "${custom}" 2>/dev/null
+    } | sort -u
+}
+
+function listImages() {
+    local id line tags
+    for id in "$@"; do
+        line=$(podman image inspect -f '{{.RepoTags}}|{{.Created.Format "2006-01-02 15:04"}}' "${id}" 2>/dev/null) || continue
+        tags="${line%%|*}"
+        tags="${tags#[}"
+        tags="${tags%]}"
+        echo "    ${id:0:12}  ${line##*|}  ${tags:-(replaced by a newer one)}"
+    done
+}
+
+function doCleanup() {
+    local mode=unused yes=false
+    for option in "$@"; do
+        case "${option}" in
+            --images) mode=images ;;
+            --all) mode=all ;;
+            --yes) yes=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
+    needPodman || return 1
+
+    local ids=()
+    if [[ "${mode}" == unused ]]; then
+        mapfile -t ids < <(replacedImages)
+        if [[ ${#ids[@]} -eq 0 ]]; then
+            echo "No EDS images which are no longer used."
+            return 0
+        fi
+        echo "EDS images which a newer one replaced:"
+        listImages "${ids[@]}"
+        confirmed "${yes}" "Remove them?" || { echo "Nothing removed."; return 0; }
+        # An image which a container still uses is kept by Podman
+        podman rmi "${ids[@]}" > /dev/null 2>&1
+        mapfile -t ids < <(replacedImages)
+        if [[ ${#ids[@]} -gt 0 ]]; then
+            echo "Kept, as the stone still runs from it ('${script} restart' uses the new one):"
+            listImages "${ids[@]}"
+        else
+            echo "Removed."
+        fi
+        return 0
+    fi
+
+    mapfile -t ids < <(allImages)
+    echo "This takes $(instanceName) off this host:"
+    containerExists && echo "  the container '$(containerName)'$(isRunning && echo ", which is running")"
+    if [[ ${#ids[@]} -gt 0 ]]; then
+        echo "  the EDS images, unless another stone has a container from them:"
+        listImages "${ids[@]}"
+    fi
+    if [[ "${mode}" == all ]]; then
+        echo "  the logs in ${logsDir}"
+        [[ -e "${unitFile}" ]] && echo "  the start with the host (${unitFile})"
+    fi
+    echo "Kept: the settings and the MasterKey file in ${stoneHome}, and the database."
+    confirmed "${yes}" "Go on?" || { echo "Nothing removed."; return 0; }
+
+    if [[ "${mode}" == all && -e "${unitFile}" ]]; then
+        doDisable > /dev/null
+    fi
+    podman rm -f "$(containerName)" > /dev/null 2>&1
+    # Without force: an image the container of another instance runs from
+    # is kept by Podman.
+    local id
+    for id in "${ids[@]}"; do
+        podman rmi "${id}" > /dev/null 2>&1
+    done
+    if [[ "${mode}" == all ]]; then
+        rm -rf "${logsDir}"
+    fi
+    echo "Removed."
+    mapfile -t ids < <(allImages)
+    if [[ ${#ids[@]} -gt 0 ]]; then
+        echo "Kept, as another stone on this host has a container from it:"
+        listImages "${ids[@]}"
+    fi
+}
+
+# ==============================================================================
+# Main
+# ==============================================================================
+if [[ "$(id -u)" -eq 0 ]]; then
+    echo "Don't run '${script}' as root: the stone runs as a normal user, with rootless"
+    echo "Podman. Only the steps marked [ROOT] in '${script} help setup' need root."
+    exit 1
+fi
+
+command="${1:-}"
+[[ $# -gt 0 ]] && shift
+
+function noOptions() {
+    [[ $# -eq 0 ]] || usageError "Unknown option: ${1}"
+}
+
+case "${command}" in
+    "" | -h | --help)
+        showHelp
+        ;;
+    help)
+        helpTopic "$@"
+        ;;
+    init)
+        doInit "$@"
+        ;;
+    check)
+        noOptions "$@" && doCheck
+        ;;
+    list)
+        noOptions "$@" && doList
+        ;;
+    load)
+        doLoad "$@"
+        ;;
+    start)
+        doStart "$@"
+        ;;
+    stop)
+        doStop "$@"
+        ;;
+    restart)
+        doStop && doStart "$@"
+        ;;
+    status)
+        noOptions "$@" && doStatus
+        ;;
+    logs)
+        noOptions "$@" && doLogs
+        ;;
+    enable)
+        noOptions "$@" && doEnable
+        ;;
+    disable)
+        noOptions "$@" && doDisable
+        ;;
+    masterkey)
+        action="${1:-}"
+        [[ $# -gt 0 ]] && shift
+        case "${action}" in
+            generate) generateMasterKey "$@" ;;
+            load) noOptions "$@" && loadMasterKey ;;
+            rotate) noOptions "$@" && rotateMasterKey ;;
+            finish) finishMasterKey "$@" ;;
+            *) usageError "Unknown command: masterkey ${action}" ;;
+        esac
+        ;;
+    cleanup)
+        doCleanup "$@"
+        ;;
+    *)
+        usageError "Unknown command: ${command}"
+        ;;
+esac

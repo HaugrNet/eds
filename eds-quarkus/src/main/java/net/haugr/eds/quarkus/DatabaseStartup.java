@@ -21,8 +21,10 @@ import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
+import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.StartupBean;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.quarkus.DatabaseSelection.Database;
@@ -72,30 +74,35 @@ public class DatabaseStartup {
     }
 
     private final StartupBean startupBean;
+    private final ManagementBean managementBean;
     private final Settings settings;
     private final Database database;
-    private State state = State.PENDING;
+    // Volatile, as other threads read it without waiting for an attempt.
+    private volatile State state = State.PENDING;
     private int attempts = 0;
 
     /**
      * CDI Constructor.
      *
-     * @param startupBean The EDS StartupBean
+     * @param startupBean    The EDS StartupBean
+     * @param managementBean The EDS ManagementBean, loads the MasterKey
      */
     @Inject
-    public DatabaseStartup(final StartupBean startupBean) {
-        this(startupBean, Settings.getInstance(), DatabaseSelection.selected());
+    public DatabaseStartup(final StartupBean startupBean, final ManagementBean managementBean) {
+        this(startupBean, managementBean, Settings.getInstance(), DatabaseSelection.selected());
     }
 
     /**
      * Constructor with all dependencies, for testing.
      *
-     * @param startupBean The EDS StartupBean
-     * @param settings    The EDS Settings
-     * @param database    The selected database
+     * @param startupBean    The EDS StartupBean
+     * @param managementBean The EDS ManagementBean, or null to skip loading the MasterKey
+     * @param settings       The EDS Settings
+     * @param database       The selected database
      */
-    DatabaseStartup(final StartupBean startupBean, final Settings settings, final Database database) {
+    DatabaseStartup(final StartupBean startupBean, final ManagementBean managementBean, final Settings settings, final Database database) {
         this.startupBean = startupBean;
+        this.managementBean = managementBean;
         this.settings = settings;
         this.database = database;
     }
@@ -106,10 +113,18 @@ public class DatabaseStartup {
      * @param event Quarkus Startup Event
      */
     void onStart(@Observes final StartupEvent event) {
+        if (database != Database.H2) {
+            // A claim code which is too short stops the stone, before anything is done.
+            ClaimCode.validate(ClaimCode.configuredCode());
+        }
         if (database == Database.POSTGRESQL) {
-            LOGGER.infof("Using the PostgreSQL database at %s", withoutParameters(DatabaseSelection.configuredUrl().orElse("")));
+            if (DatabaseSelection.isTestFlagIgnored()) {
+                LOGGER.warnf("%s=true is IGNORED, as %s is set: this is no test stone, and its claim needs the claim code.",
+                        DatabaseSelection.TEST_VARIABLE, DatabaseSelection.URL_VARIABLE);
+            }
+            LOGGER.infof("Using the PostgreSQL database at %s", loggable(DatabaseSelection.configuredUrl()));
         } else {
-            LOGGER.warnf("No database configured (%s), using the in-memory H2 database. All data is lost when EDS stops!", DatabaseSelection.URL_VARIABLE);
+            LOGGER.warnf("THIS IS A TEST STONE (%s=true): it uses the in-memory H2 database, and all data is lost when it stops!", DatabaseSelection.TEST_VARIABLE);
         }
 
         attempt();
@@ -153,7 +168,13 @@ public class DatabaseStartup {
                 if (attempts > 1) {
                     LOGGER.infof("The database is reachable, after %d attempts.", attempts);
                 }
+                // The database chosen says whether this is a test stone: one with a database URL never is.
+                startupBean.armClaim(database == Database.H2);
                 state = State.STARTED;
+                if (managementBean != null) {
+                    // Without a valid MasterKey source, EDS stays locked.
+                    managementBean.loadMasterKey();
+                }
             }
         }
     }
@@ -172,11 +193,11 @@ public class DatabaseStartup {
     }
 
     /**
-     * Returns the current state.
+     * Returns the current state, without waiting for an attempt in progress.
      *
      * @return The state
      */
-    public synchronized State getState() {
+    public State getState() {
         return state;
     }
 
@@ -190,11 +211,23 @@ public class DatabaseStartup {
     }
 
     /**
-     * JDBC URLs may hold credentials as parameters, so only the part before
-     * the parameters is logged.
+     * Returns the part of a JDBC URL which is safe to log. The URL itself may
+     * be logged, but never a user name or a password: the parameters (after
+     * the first {@code ?}) are removed, as they may hold {@code user=} and
+     * {@code password=}, and so is the user information, everything before
+     * the last {@code @} in front of the parameters.
+     *
+     * @param url The JDBC URL
+     * @return The URL without user information and parameters
      */
-    private static String withoutParameters(final String url) {
+    static String loggable(final String url) {
         final int parameters = url.indexOf('?');
-        return (parameters < 0) ? url : url.substring(0, parameters);
+        final String withoutParameters = (parameters < 0) ? url : url.substring(0, parameters);
+
+        final int scheme = withoutParameters.indexOf("://");
+        final int authority = (scheme < 0) ? 0 : (scheme + "://".length());
+        final int userInfo = withoutParameters.lastIndexOf('@');
+
+        return (userInfo < authority) ? withoutParameters : (withoutParameters.substring(0, authority) + withoutParameters.substring(userInfo + 1));
     }
 }

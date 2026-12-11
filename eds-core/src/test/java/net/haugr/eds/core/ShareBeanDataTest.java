@@ -33,8 +33,10 @@ import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +62,24 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testANullPageSizeOrNumberIsAnInvalidRequestNotAnError() {
+        final ShareBean bean = prepareShareBean();
+        for (final boolean size : new boolean[] { true, false }) {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setCircleId(CIRCLE_1_ID);
+            if (size) {
+                request.setPageSize(null);
+            } else {
+                request.setPageNumber(null);
+            }
+
+            final FetchDataResponse response = bean.fetchData(request);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
+            assertTrue(response.getReturnMessage().contains(size ? "The Page Size must be" : "The Page Number must be"), response.getReturnMessage());
+        }
+    }
+
+    @Test
     void testEmptyFetchRequest() {
         final ShareBean bean = prepareShareBean();
         final FetchDataRequest request = new FetchDataRequest();
@@ -73,6 +93,318 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testAPageNumberBeyondWhatAnIntCanOffsetIsAnEmptyPage() {
+        // The offset of a page is page number and size in int, which
+        // overflowed: to a negative offset (an error with a stack trace),
+        // or to the first page again, silently.
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest add = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        add.setAction(Action.ADD);
+        add.setCircleId(CIRCLE_1_ID);
+        add.setDataName("a page of the root");
+        add.setTypeName(Constants.DATA_TYPENAME);
+        add.setData(generateData(10));
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(add).getReturnCode());
+        final FetchDataRequest first = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        first.setCircleId(CIRCLE_1_ID);
+        final FetchDataResponse firstPage = bean.fetchData(first);
+        assertTrue(firstPage.isOk());
+        assertTrue(firstPage.getRecords() > 0);
+
+        // Offset 2147483646 * 100: negative in int; and 2^30 * 4 is 2^32, 0 in int.
+        for (final boolean hidden : new boolean[] { false, true }) {
+            for (final int[] page : new int[][] { { Integer.MAX_VALUE, 100 }, { 1_073_741_825, 4 } }) {
+                final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+                request.setCircleId(CIRCLE_1_ID);
+                request.setPageNumber(page[0]);
+                request.setPageSize(page[1]);
+                request.setIncludeHidden(hidden);
+                final FetchDataResponse response = bean.fetchData(request);
+                assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+                assertTrue(response.getMetadata().isEmpty());
+                assertEquals(firstPage.getRecords(), response.getRecords());
+            }
+        }
+    }
+
+    private ProcessDataResponse add(final ShareBean bean, final String name, final String typeName) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setDataName(name);
+        request.setTypeName(typeName);
+        if (Constants.DATA_TYPENAME.equals(typeName)) {
+            request.setData(generateData(10));
+        }
+
+        return bean.processData(request);
+    }
+
+    @Test
+    void testAddedNameIsTrimmedWhereItIsCheckedStoredAndAnswered() {
+        // The request is verified by the trimmed length, so 500 characters
+        // and 100 spaces are accepted, and the 500 are what is stored (the
+        // spaces were beyond the 512 of the column).
+        final ShareBean bean = prepareShareBean();
+        final String name = "T".repeat(500);
+
+        final ProcessDataResponse stored = add(bean, name + " ".repeat(100), Constants.DATA_TYPENAME);
+        assertEquals(ReturnCode.SUCCESS.getCode(), stored.getReturnCode(), stored.getReturnMessage());
+        assertTrue(stored.getReturnMessage().startsWith("The Data Object '" + name + "' was"), stored.getReturnMessage());
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(stored.getDataId());
+        assertEquals(name, bean.fetchData(fetch).getMetadata().getFirst().getDataName());
+
+        final ProcessDataResponse folder = add(bean, "  a folder  ", Constants.FOLDER_TYPENAME);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folder.getReturnCode(), folder.getReturnMessage());
+        assertTrue(folder.getReturnMessage().startsWith("The Folder 'a folder' was"), folder.getReturnMessage());
+        // Fetching a folder lists it, so it is found in the root folder.
+        final FetchDataRequest root = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        root.setCircleId(CIRCLE_1_ID);
+        assertEquals("a folder", bean.fetchData(root).getMetadata().stream()
+                .filter(metadata -> metadata.getDataId().equals(folder.getDataId())).findFirst().orElseThrow().getDataName());
+    }
+
+    @Test
+    void testAddedNamesWhichDifferOnlyInSpacesCollide() {
+        final ShareBean bean = prepareShareBean();
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), add(bean, "report", Constants.DATA_TYPENAME).getReturnCode());
+        final ProcessDataResponse trailing = add(bean, "report ", Constants.DATA_TYPENAME);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), trailing.getReturnCode());
+        assertEquals("Another record with the same name already exists.", trailing.getReturnMessage());
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), add(bean, " notes", Constants.DATA_TYPENAME).getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(bean, "notes", Constants.DATA_TYPENAME).getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(bean, "notes", Constants.FOLDER_TYPENAME).getReturnCode());
+    }
+
+    @Test
+    void testStoredNameMayHoldAnEncryptedName() {
+        // A client of a chamber (E2E.md) stores the file name encrypted, so
+        // the stored name is longer than the 75 a person may type: up to
+        // MAX_DATA_NAME_LENGTH. The stone only stores it, and gives it back.
+        final ShareBean bean = prepareShareBean();
+        final String longName = "E".repeat(Constants.MAX_DATA_NAME_LENGTH);
+
+        final ProcessDataRequest add = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        add.setAction(Action.ADD);
+        add.setCircleId(CIRCLE_1_ID);
+        add.setDataName(longName);
+        add.setTypeName(Constants.DATA_TYPENAME);
+        add.setData(generateData(100));
+        final ProcessDataResponse stored = bean.processData(add);
+        assertEquals(ReturnCode.SUCCESS.getCode(), stored.getReturnCode(), stored.getReturnMessage());
+
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(stored.getDataId());
+        assertEquals(longName, bean.fetchData(fetch).getMetadata().getFirst().getDataName());
+
+        // One character more is refused.
+        final ProcessDataRequest tooLong = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        tooLong.setAction(Action.ADD);
+        tooLong.setCircleId(CIRCLE_1_ID);
+        tooLong.setDataName(longName + "E");
+        tooLong.setTypeName(Constants.DATA_TYPENAME);
+        tooLong.setData(generateData(10));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processData(tooLong).getReturnCode());
+    }
+
+    @Test
+    void testNameKeyKeepsAnEncryptedNameUnique() {
+        // In a chamber (E2E.md) the stored name is ciphertext which differs
+        // each time, so the client sends a Name Key, a keyed hash of the
+        // name, and the stone keeps that unique within the folder.
+        final ShareBean bean = prepareShareBean();
+        final String key = nameKey();
+
+        final ProcessDataResponse first = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, key, Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), first.getReturnCode(), first.getReturnMessage());
+        assertEquals(key, fetchNameKey(bean, first.getDataId()));
+
+        // The same name, encrypted again: a different stored name, the same Name Key.
+        final ProcessDataResponse again = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, key, Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), again.getReturnCode());
+        assertEquals("Another record with the same name already exists.", again.getReturnMessage());
+        final ProcessDataResponse folder = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, key, Constants.FOLDER_TYPENAME));
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), folder.getReturnCode());
+
+        // Another name, or the same Name Key in another folder or Circle, is fine.
+        final ProcessDataResponse other = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), other.getReturnCode(), other.getReturnMessage());
+        final ProcessDataResponse subFolder = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), subFolder.getReturnCode(), subFolder.getReturnMessage());
+        final ProcessDataResponse inFolder = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, subFolder.getDataId(), key, Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), inFolder.getReturnCode(), inFolder.getReturnMessage());
+        final ProcessDataResponse inCircle2 = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_2_ID, null, key, Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), inCircle2.getReturnCode(), inCircle2.getReturnMessage());
+
+        // Without a Name Key, nothing changes for a client which doesn't know chambers.
+        final ProcessDataResponse plain = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, null, Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), plain.getReturnCode(), plain.getReturnMessage());
+        assertNull(fetchNameKey(bean, plain.getDataId()));
+    }
+
+    @Test
+    void testNameKeyOnUpdate() {
+        final ShareBean bean = prepareShareBean();
+        final String taken = nameKey();
+        final String own = nameKey();
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, taken, Constants.DATA_TYPENAME)).getReturnCode());
+        final String dataId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, own, Constants.DATA_TYPENAME)).getDataId();
+
+        // A rename to a name which is used is refused.
+        final ProcessDataRequest toTaken = updateWithNameKey(dataId, "renamed-" + UUID.randomUUID(), taken);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(toTaken).getReturnCode());
+        assertEquals(own, fetchNameKey(bean, dataId));
+
+        // Keeping its own Name Key, e.g. when only the content changes, is fine.
+        final ProcessDataRequest content = updateWithNameKey(dataId, null, null);
+        content.setData(generateData(64));
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(content).getReturnCode());
+        assertEquals(own, fetchNameKey(bean, dataId));
+
+        // A new name without a Name Key drops the old one, which was made from the old name.
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(updateWithNameKey(dataId, "renamed-" + UUID.randomUUID(), null)).getReturnCode());
+        assertNull(fetchNameKey(bean, dataId));
+
+        // A Name Key alone is added to the present name, if it isn't used.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(updateWithNameKey(dataId, null, taken)).getReturnCode());
+        final String added = nameKey();
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(updateWithNameKey(dataId, null, added)).getReturnCode());
+        assertEquals(added, fetchNameKey(bean, dataId));
+
+        // A move to a folder where the Name Key is used is refused.
+        final String folderId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, folderId, added, Constants.DATA_TYPENAME)).getReturnCode());
+        final ProcessDataRequest move = updateWithNameKey(dataId, null, null);
+        move.setFolderId(folderId);
+        final ProcessDataResponse moved = bean.processData(move);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), moved.getReturnCode());
+        assertEquals("Another record with the same name already exists.", moved.getReturnMessage());
+    }
+
+    @Test
+    void testIdsInUpperCaseAreTheSameIds() {
+        final String upperCircle1 = CIRCLE_1_ID.toUpperCase(Locale.ROOT);
+        final String upperCircle2 = CIRCLE_2_ID.toUpperCase(Locale.ROOT);
+        // NEW-2: an id in upper or mixed case is the id, in every request (it was 'not found').
+        final ShareBean bean = prepareShareBean();
+        final String folderId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
+
+        final ProcessDataRequest add = addWithNameKey(MEMBER_1, upperCircle1, folderId.toUpperCase(Locale.ROOT), nameKey(), Constants.DATA_TYPENAME);
+        final ProcessDataResponse added = bean.processData(add);
+        assertEquals(ReturnCode.SUCCESS.getCode(), added.getReturnCode(), added.getReturnMessage());
+        assertEquals(added.getDataId(), added.getDataId().toLowerCase());
+
+        final ProcessDataRequest update = updateWithNameKey(added.getDataId().toUpperCase(Locale.ROOT), null, nameKey());
+        update.setFolderId(folderId.toUpperCase(Locale.ROOT));
+        final ProcessDataResponse updated = bean.processData(update);
+        assertEquals(ReturnCode.SUCCESS.getCode(), updated.getReturnCode(), updated.getReturnMessage());
+
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        copy.setAction(Action.COPY);
+        copy.setDataId(added.getDataId().toUpperCase(Locale.ROOT));
+        copy.setTargetCircleId(upperCircle2);
+        final ProcessDataResponse copied = bean.processData(copy);
+        assertEquals(ReturnCode.SUCCESS.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(copied.getDataId().toUpperCase(Locale.ROOT));
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.fetchData(fetch).getReturnCode());
+    }
+
+    @Test
+    void testNameKeyOnCopyToAnotherCircle() {
+        // The Name Key is made with a key of the Circle, so a copy or a move
+        // only has the one the request gives for the target Circle.
+        final ShareBean bean = prepareShareBean();
+        final String key = nameKey();
+        final String dataId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, key, Constants.DATA_TYPENAME)).getDataId();
+
+        final ProcessDataRequest withoutKey = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        withoutKey.setAction(Action.COPY);
+        withoutKey.setDataId(dataId);
+        withoutKey.setTargetCircleId(CIRCLE_2_ID);
+        final ProcessDataResponse copied = bean.processData(withoutKey);
+        assertEquals(ReturnCode.SUCCESS.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+        assertNull(fetchNameKey(bean, copied.getDataId()));
+
+        final String targetKey = nameKey();
+        final ProcessDataRequest withKey = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        withKey.setAction(Action.COPY);
+        withKey.setDataId(dataId);
+        withKey.setTargetCircleId(CIRCLE_2_ID);
+        // Into a folder of its own: the name is taken in the root of the Circle by the copy before.
+        final String target = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_2_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
+        withKey.setTargetFolderId(target);
+        withKey.setNameKey(targetKey);
+        final ProcessDataResponse keyed = bean.processData(withKey);
+        assertEquals(ReturnCode.SUCCESS.getCode(), keyed.getReturnCode(), keyed.getReturnMessage());
+        assertEquals(targetKey, fetchNameKey(bean, keyed.getDataId()));
+
+        // Another object, of another name, cannot take the Name Key which is used in the target folder.
+        final String otherKey = nameKey();
+        final String otherId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, otherKey, Constants.DATA_TYPENAME)).getDataId();
+        final ProcessDataRequest moveSame = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        moveSame.setAction(Action.MOVE);
+        moveSame.setDataId(otherId);
+        moveSame.setTargetCircleId(CIRCLE_2_ID);
+        moveSame.setTargetFolderId(target);
+        moveSame.setNameKey(targetKey);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean.processData(moveSame).getReturnCode());
+        assertEquals(otherKey, fetchNameKey(bean, otherId));
+    }
+
+    @Test
+    void testInvalidNameKey() {
+        final ShareBean bean = prepareShareBean();
+        for (final String invalid : new String[] { "", "with=padding", "with space", "K".repeat(Constants.MAX_NAME_KEY_LENGTH + 1) }) {
+            final ProcessDataResponse response = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, invalid, Constants.DATA_TYPENAME));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), invalid);
+        }
+        final ProcessDataResponse longest = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, "K".repeat(Constants.MAX_NAME_KEY_LENGTH), Constants.DATA_TYPENAME));
+        assertEquals(ReturnCode.SUCCESS.getCode(), longest.getReturnCode(), longest.getReturnMessage());
+    }
+
+    /** A Name Key as a client would send it: Base64url, here random. */
+    private static String nameKey() {
+        return (UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", "_").substring(0, 43);
+    }
+
+    /** An encrypted name differs each time, so a random stored name stands in for it. */
+    private static ProcessDataRequest addWithNameKey(final String account, final String circleId, final String folderId, final String nameKey, final String typeName) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, account);
+        request.setAction(Action.ADD);
+        request.setCircleId(circleId);
+        request.setFolderId(folderId);
+        request.setDataName("ciphertext-" + UUID.randomUUID());
+        request.setNameKey(nameKey);
+        request.setTypeName(typeName);
+        if (Constants.DATA_TYPENAME.equals(typeName)) {
+            request.setData(generateData(32));
+        }
+        return request;
+    }
+
+    private static ProcessDataRequest updateWithNameKey(final String dataId, final String dataName, final String nameKey) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.UPDATE);
+        request.setDataId(dataId);
+        request.setDataName(dataName);
+        request.setNameKey(nameKey);
+        return request;
+    }
+
+    private static String fetchNameKey(final ShareBean bean, final String dataId) {
+        final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        fetch.setDataId(dataId);
+        final FetchDataResponse response = bean.fetchData(fetch);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+        return response.getMetadata().getFirst().getNameKey();
+    }
+
+    @Test
     void testSavingAndReadingData() {
         final ShareBean bean = prepareShareBean();
 
@@ -81,7 +413,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         // it means that the bytes from the request will be overwritten by
         // zeroes. To ensure that the check works, a String representing the
         // byte array is stored prior.
-        final String toSave = crypto.bytesToString(saveRequest.getData());
+        final String toSave = Crypto.bytesToString(saveRequest.getData());
         final ProcessDataResponse saveResponse = bean.processData(saveRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), saveResponse.getReturnCode());
 
@@ -89,7 +421,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         fetchRequest.setDataId(saveResponse.getDataId());
         final FetchDataResponse fetchResponse = bean.fetchData(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(toSave, crypto.bytesToString(fetchResponse.getData()));
+        assertEquals(toSave, Crypto.bytesToString(fetchResponse.getData()));
     }
 
     @Test
@@ -98,7 +430,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         final String name = "My Data";
 
         final ProcessDataRequest saveRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, LARGE_SIZE_BYTES);
-        final String toSave = crypto.bytesToString(saveRequest.getData());
+        final String toSave = Crypto.bytesToString(saveRequest.getData());
         final ProcessDataResponse saveResponse = bean.processData(saveRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), saveResponse.getReturnCode());
 
@@ -106,7 +438,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
         fetchRequest.setDataName(name);
         final FetchDataResponse fetchResponse = bean.fetchData(fetchRequest);
         assertEquals(ReturnCode.SUCCESS.getCode(), fetchResponse.getReturnCode());
-        assertEquals(toSave, crypto.bytesToString(fetchResponse.getData()));
+        assertEquals(toSave, Crypto.bytesToString(fetchResponse.getData()));
     }
 
     @Test
@@ -221,6 +553,24 @@ final class ShareBeanDataTest extends DatabaseSetup {
         final FetchDataResponse readResponse = bean.fetchData(readRequest);
         assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), readResponse.getReturnCode());
         assertEquals("The Encrypted Data Checksum is invalid, the data appears to have been corrupted.", readResponse.getReturnMessage());
+    }
+
+    @Test
+    void testTheMarkOfAnInlineFetchIsNotWrittenForReplacedContent() {
+        final ProcessDataResponse response = prepareShareBean().processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "The Data", 524288));
+        assertTrue(response.isOk());
+        falsifyChecksum(response, Utilities.newDate(), SanityStatus.OK);
+        final long id = entityManager.createQuery("select d.id from DataEntity d where d.metadata.externalId = :id", Long.class)
+                .setParameter("id", response.getDataId()).getSingleResult();
+        // An upload which replaces the content, after the fetch has read it, gives it a checksum of its own and the status OK.
+        final ShareBean bean = prepareShareBean(acting("SKIP LOCKED", false, () -> entityManager.createQuery(
+                        "update DataEntity d set d.checksum = :checksum, d.sanityStatus = :status where d.id = :id")
+                .setParameter("checksum", UUID.randomUUID().toString()).setParameter("status", SanityStatus.OK).setParameter("id", id).executeUpdate()), settings);
+
+        final FetchDataResponse fetched = bean.fetchData(prepareReadRequest(MEMBER_1, CIRCLE_1_ID, response.getDataId()));
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetched.getReturnCode(), "the content which was read is judged as it was");
+        assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
+                .setParameter("id", id).getSingleResult(), "the replacement is not marked for the damage of the content before");
     }
 
     @Test
@@ -444,6 +794,44 @@ final class ShareBeanDataTest extends DatabaseSetup {
     }
 
     @Test
+    void testAFolderHasNoContent() {
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest add = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "no content", 0);
+        add.setTypeName(Constants.FOLDER_TYPENAME);
+        final ProcessDataResponse folder = bean.processData(add);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folder.getReturnCode());
+
+        for (final byte[] content : new byte[][] { generateData(10), new byte[0] }) {
+            final ProcessDataRequest update = prepareUpdateRequest(MEMBER_1, folder.getDataId());
+            update.setData(content);
+            final ProcessDataResponse response = bean.processData(update);
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+            assertEquals("Folders have no content.", response.getReturnMessage());
+        }
+        assertEquals(0, contentRows(folder.getDataId()));
+
+        // Without content a folder is still renamed.
+        final ProcessDataRequest rename = prepareUpdateRequest(MEMBER_1, folder.getDataId());
+        rename.setDataName("renamed");
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(rename).getReturnCode());
+    }
+
+    @Test
+    void testTheRootFolderHasNoContent() {
+        final ShareBean bean = prepareShareBean();
+        final String rootId = entityManager.createQuery("select m.externalId from MetadataEntity m where m.circle.externalId = :circle and m.name = '/' and m.parentId = m.id", String.class)
+                .setParameter("circle", CIRCLE_1_ID)
+                .getSingleResult();
+
+        final ProcessDataRequest update = prepareUpdateRequest(MEMBER_1, rootId);
+        update.setData(generateData(10));
+        final ProcessDataResponse response = bean.processData(update);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals("Folders have no content.", response.getReturnMessage());
+        assertEquals(0, contentRows(rootId));
+    }
+
+    @Test
     void testAddSameFolder() {
         final ShareBean bean = prepareShareBean();
         final String folderName = "folder1";
@@ -647,6 +1035,76 @@ final class ShareBeanDataTest extends DatabaseSetup {
         final ProcessDataResponse response = bean.processData(copyRequest);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Member is not permitted to perform this action for the target Circle.", response.getReturnMessage());
+    }
+
+    @Test
+    void testAReadTrusteeCannotMoveOrCopyAnObjectWithoutContent() {
+        // The WRITE check of the source ran only for content, so a
+        // READ Trustee could move an object without it out of the Circle.
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest addRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "metadataOnly", 0);
+        addRequest.setData(null);
+        final ProcessDataResponse addResponse = bean.processData(addRequest);
+        assertEquals(ReturnCode.SUCCESS.getCode(), addResponse.getReturnCode());
+
+        // member3 can READ in circle1, and WRITE in circle3.
+        final ProcessDataRequest moveRequest = prepareRequest(ProcessDataRequest.class, MEMBER_3);
+        moveRequest.setAction(Action.MOVE);
+        moveRequest.setDataId(addResponse.getDataId());
+        moveRequest.setTargetCircleId(CIRCLE_3_ID);
+        final ProcessDataResponse moveResponse = bean.processData(moveRequest);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), moveResponse.getReturnCode());
+        assertEquals("The current Account is not allowed to perform the given action.", moveResponse.getReturnMessage());
+
+        final ProcessDataResponse copyResponse = bean.processData(prepareCopyDataRequest(MEMBER_3, addResponse.getDataId(), CIRCLE_3_ID, null));
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), copyResponse.getReturnCode());
+        assertEquals("The current Account is not allowed to perform the given action.", copyResponse.getReturnMessage());
+
+        final FetchDataResponse stillThere = bean.fetchData(prepareReadRequest(MEMBER_1, null, addResponse.getDataId()));
+        assertEquals(ReturnCode.SUCCESS.getCode(), stillThere.getReturnCode());
+        assertEquals(CIRCLE_1_ID, stillThere.getMetadata().getFirst().getCircleId());
+    }
+
+    @Test
+    void testAFolderOfAnotherCircleIsNeverAParent() {
+        // ADD, COPY and MOVE took a folder of another Circle as the
+        // parent; UPDATE already refused one.
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataRequest folderRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_2_ID, "foreignFolder", 0);
+        folderRequest.setTypeName(Constants.FOLDER_TYPENAME);
+        final ProcessDataResponse folderResponse = bean.processData(folderRequest);
+        assertEquals(ReturnCode.SUCCESS.getCode(), folderResponse.getReturnCode());
+        final String foreignFolder = folderResponse.getDataId();
+
+        final ProcessDataRequest addRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "planted", 512);
+        addRequest.setFolderId(foreignFolder);
+        final ProcessDataResponse addResponse = bean.processData(addRequest);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), addResponse.getReturnCode());
+        assertEquals("The folder belongs to another Circle.", addResponse.getReturnMessage());
+
+        final ProcessDataRequest folderAddRequest = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "plantedFolder", 0);
+        folderAddRequest.setTypeName(Constants.FOLDER_TYPENAME);
+        folderAddRequest.setFolderId(foreignFolder);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.processData(folderAddRequest).getReturnCode());
+
+        final ProcessDataResponse sourceResponse = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "source", 512));
+        assertEquals(ReturnCode.SUCCESS.getCode(), sourceResponse.getReturnCode());
+        final ProcessDataResponse copyResponse = bean.processData(prepareCopyDataRequest(MEMBER_1, sourceResponse.getDataId(), CIRCLE_1_ID, foreignFolder));
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), copyResponse.getReturnCode());
+        assertEquals("The folder belongs to another Circle.", copyResponse.getReturnMessage());
+
+        final ProcessDataRequest moveRequest = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        moveRequest.setAction(Action.MOVE);
+        moveRequest.setDataId(sourceResponse.getDataId());
+        moveRequest.setTargetCircleId(CIRCLE_1_ID);
+        moveRequest.setTargetFolderId(foreignFolder);
+        final ProcessDataResponse moveResponse = bean.processData(moveRequest);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), moveResponse.getReturnCode());
+        assertEquals("The folder belongs to another Circle.", moveResponse.getReturnMessage());
+
+        // Nothing went into the folder, so it can still be deleted.
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.fetchData(prepareReadRequest(MEMBER_1, null, sourceResponse.getDataId())).getReturnCode());
+        assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(prepareDeleteRequest(MEMBER_1, foreignFolder)).getReturnCode());
     }
 
     @Test
@@ -868,9 +1326,31 @@ final class ShareBeanDataTest extends DatabaseSetup {
         assertTrue(response.getReturnMessage().contains("No Parent could be found for the Circle"));
     }
 
+    @Test
+    void testTheStoneAdministratorWithoutTheTrusteeRightGetsTheAuthorizationAnswer() {
+        final ShareBean bean = prepareShareBean();
+
+        // An unknown Circle, a root add: the Trustee is checked before the
+        // parent is looked for.
+        final ProcessDataRequest unknown = prepareAddDataRequest(Constants.ADMIN_ACCOUNT, UUID.randomUUID().toString(), "Not Allowed", 16);
+        final ProcessDataResponse unknownResponse = bean.processData(unknown);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), unknownResponse.getReturnCode(), unknownResponse.getReturnMessage());
+
+        // A Circle which exists, and the Stone Administrator is no Trustee of.
+        final ProcessDataRequest known = prepareAddDataRequest(Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, "Not Allowed", 16);
+        final ProcessDataResponse knownResponse = bean.processData(known);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), knownResponse.getReturnCode(), knownResponse.getReturnMessage());
+    }
+
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
+
+    private long contentRows(final String dataId) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.metadata.externalId = :id", Long.class)
+                .setParameter("id", dataId)
+                .getSingleResult();
+    }
 
     private static FetchDataRequest prepareReadRequest(final String account, final String circleId, final String dataId) {
         final FetchDataRequest dataRequest = prepareRequest(FetchDataRequest.class, account);

@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import java.util.List;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -36,12 +37,43 @@ public final class MemberDao extends CommonDao {
         super(entityManager);
     }
 
+    /**
+     * The Circles which the Member is the last Trustee of: without the
+     * Member, nobody could unwrap their Circle Secrets.
+     *
+     * @param member The Member
+     * @return Names of the Circles
+     */
+    public List<String> findCircleNamesOfLastTrustee(final MemberEntity member) {
+        return entityManager
+                .createNamedQuery("trustee.findCircleNamesOfLastTrustee", String.class)
+                .setParameter(MEMBER, member)
+                .getResultList();
+    }
+
+    /**
+     * The Circles which the Member is the last Administrator (trust level
+     * ADMIN or above) of: without the Member nobody could manage them.
+     *
+     * @param member The Member
+     * @return Names of the Circles
+     */
+    public List<String> findCircleNamesOfLastAdministrator(final MemberEntity member) {
+        return entityManager
+                .createNamedQuery("trustee.findCircleNamesOfLastAdministrator", String.class)
+                .setParameter(MEMBER, member)
+                .setParameter("levels", TrustLevel.getLevels(TrustLevel.ADMIN))
+                .getResultList();
+    }
+
     public List<CircleEntity> findCirclesForMember(final MemberEntity member) {
         final Query query = entityManager
                 .createNamedQuery("trustee.findCirclesByMember")
                 .setParameter(MEMBER, member);
+        // The Trustee rows are what is read, so their seals are checked.
+        final List<TrusteeEntity> trustees = findList(query);
 
-        return findList(query);
+        return trustees.stream().map(TrusteeEntity::getCircle).toList();
     }
 
     public List<TrusteeEntity> findCirclesBothBelongTo(final MemberEntity member, final MemberEntity requested) {
@@ -49,7 +81,24 @@ public final class MemberDao extends CommonDao {
                 .createNamedQuery("trustee.findSharedCircles")
                 .setParameter(MEMBER, member)
                 .setParameter("requested", requested);
+        final List<TrusteeEntity> found = findList(query);
+        if (!found.isEmpty()) {
+            // The Trustee rows of the other Member only say that the Circle is shared: they are checked.
+            verifyMemberships(requested.getId());
+        }
 
-        return findList(query);
+        return found;
+    }
+
+    /**
+     * Reads the room access of a Member's pending invitation.
+     *
+     * @param member The invited Member
+     * @return The Circles to join when the invitation is accepted
+     */
+    public List<net.haugr.eds.core.model.entities.InvitationEntity> findInvitations(final MemberEntity member) {
+        return entityManager.createNamedQuery("invitation.findByMember", net.haugr.eds.core.model.entities.InvitationEntity.class)
+                .setParameter("member", member)
+                .getResultList();
     }
 }

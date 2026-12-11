@@ -23,9 +23,12 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.managers.ClaimCode;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
+import net.haugr.eds.core.model.SchemaMigrations;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.entities.VersionEntity;
@@ -56,7 +59,8 @@ import org.slf4j.LoggerFactory;
 public class StartupBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StartupBean.class);
-    private static final int DB_VERSION = 4;
+    /** The schema version this EDS needs, see {@link SchemaMigrations}. */
+    private static final int DB_VERSION = SchemaMigrations.CURRENT_VERSION;
 
     private final EntityManager entityManager;
     private final SanitizerBean sanitizerBean;
@@ -143,6 +147,20 @@ public class StartupBean {
     }
 
     /**
+     * Sets the claim code of a stone without accounts, once the database is
+     * ready (see {@link ClaimCode}): a random code is printed in the log, or
+     * the operator's code is used. The start of a test stone, and nothing else,
+     * opens the claim: until this is called, nothing claims the stone.
+     *
+     * @param testStone True for a test stone
+     * @throws IllegalStateException if the operator's code is too short
+     */
+    public void armClaim(final boolean testStone) {
+        final boolean hasAccounts = !testStone && (new CommonDao(entityManager).countMembers() != 0);
+        ClaimCode.getInstance().start(testStone, hasAccounts, ClaimCode.configuredCode());
+    }
+
+    /**
      * Returns the message of the last failed connection attempt, if the
      * database could not be reached.
      *
@@ -164,6 +182,10 @@ public class StartupBean {
             // result in an error while reading.
             if (!result.isEmpty() && (result.getFirst().getSchemaVersion() == DB_VERSION)) {
                 ready = true;
+            } else if (!result.isEmpty()) {
+                LOGGER.error("The database has the schema version {}, but this EDS needs the version {}. "
+                        + "The schema is upgraded at startup from version {} on; an older database "
+                        + "(a development build before EDS 2.0) must be created anew.", result.getFirst().getSchemaVersion(), DB_VERSION, SchemaMigrations.FIRST_VERSION);
             }
         } catch (EDSException e) {
             LOGGER.error("Problem with DB: {}", e.getMessage(), e);
@@ -178,7 +200,10 @@ public class StartupBean {
         final List<SettingEntity> found = dao.findAllAscending(SettingEntity.class, "id");
 
         for (final SettingEntity entity : found) {
-            settings.set(entity.getName(), entity.getSetting());
+            // Read before the MasterKey is there, so not checked yet: it is, once the key is loaded.
+            if (!SettingsSeal.isManifest(entity.getName())) {
+                settings.set(entity.getName(), entity.getSetting());
+            }
         }
     }
 

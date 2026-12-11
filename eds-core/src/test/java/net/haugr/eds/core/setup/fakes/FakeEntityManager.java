@@ -43,7 +43,6 @@ import java.util.Map;
  * @author Kim Jensen
  * @since EDS 1.2
  */
-@SuppressWarnings("SqlSourceToSinkFlow")
 public final class FakeEntityManager implements EntityManager {
 
     private static final String PERSISTENCE_NAME = "net.haugr.jpa";

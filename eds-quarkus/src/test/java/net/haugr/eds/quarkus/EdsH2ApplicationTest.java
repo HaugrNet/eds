@@ -21,15 +21,20 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.model.SchemaMigrations;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -59,10 +64,18 @@ final class EdsH2ApplicationTest {
     @ConfigProperty(name = "quarkus.datasource.pg.active")
     boolean postgresqlActive;
 
+    @BeforeEach
+    void apiRoot() {
+        // The REST API is below Constants.REST_API; Quarkus only knows the root
+        // of the application.
+        RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
+    }
+
     @Test
     void testH2IsSelected() {
         assertTrue(h2Active);
-        assertTrue(!postgresqlActive);
+        assertFalse(postgresqlActive);
         assertEquals(DatabaseSelection.Database.H2, DatabaseSelection.selected());
     }
 
@@ -82,7 +95,7 @@ final class EdsH2ApplicationTest {
 
         // The schema was created by the SchemaBootstrap, with the 2.0 version
         final Object schemaVersion = entityManager.createNativeQuery("SELECT schema_version FROM eds_versions").getSingleResult();
-        assertEquals(4, ((Number) schemaVersion).intValue());
+        assertEquals(SchemaMigrations.CURRENT_VERSION, ((Number) schemaVersion).intValue());
     }
 
     @Test
@@ -99,11 +112,12 @@ final class EdsH2ApplicationTest {
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""
                         {"accountName": "admin", "credential": "%s", "newAccountName": "h2-member", "newCredential": "%s"}
-                        """.formatted(ADMIN_CREDENTIAL, MEMBER_CREDENTIAL))
+                        """.formatted(ADMIN_CREDENTIAL, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200)
                 .body("returnCode", equalTo(200))
                 .extract().path("memberId");
+        MadeMembers.choose("h2-member", MEMBER_CREDENTIAL);
 
         given().contentType(ContentType.JSON)
                 .body("""

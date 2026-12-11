@@ -18,21 +18,28 @@ package net.haugr.eds.core.jce;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.security.KeyPair;
+import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.util.UUID;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -46,45 +53,202 @@ import org.junit.jupiter.api.Test;
 final class CryptoTest extends DatabaseSetup {
 
     @Test
-    void testGCM128Encryption() {
+    void testGCM256Encryption() {
         final String clearText = "This is just an example";
 
-        final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_128;
+        final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
         final SecretEDSKey key = Crypto.generateSymmetricKey(algorithm);
-        final IVSalt ivSalt = new IVSalt();
-        key.setSalt(ivSalt);
+        final Nonce nonce = Nonce.random();
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
-        final byte[] clearTextBytes = crypto.stringToBytes(clearText);
-        final byte[] encryptedBytes = Crypto.encrypt(key, clearTextBytes);
-        final byte[] decryptedBytes = Crypto.decrypt(key, encryptedBytes);
-        final String decrypted = crypto.bytesToString(decryptedBytes);
+        final byte[] clearTextBytes = Crypto.stringToBytes(clearText);
+        final byte[] encryptedBytes = Crypto.seal(key, nonce, aad, clearTextBytes);
+        final byte[] decryptedBytes = Crypto.open(key, nonce, aad, encryptedBytes);
+        final String decrypted = Crypto.bytesToString(decryptedBytes);
 
         assertEquals(clearText, decrypted);
     }
 
+    /**
+     * A value which doesn't open fails with the fixed text of EDS, which is what the client is told; the text of the
+     * JCE ("Tag mismatch") stays with the cause, for the log. Fails without the change, as the text of the JCE was the
+     * message.
+     */
     @Test
-    void testShaEncryption() {
-        final KeyAlgorithm algorithm = KeyAlgorithm.SHA_256;
-        final PublicEDSKey key = Crypto.generateAsymmetricKey(KeyAlgorithm.RSA_2048).getPublic();
-        final PublicEDSKey fakeKey = new PublicEDSKey(algorithm, key.getKey());
-        final byte[] toEncrypt = { (byte) 1, (byte) 2, (byte) 3, (byte) 4 };
+    void testAFailureOfTheJceIsToldWithTheTextOfEds() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final SecretEDSKey other = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final Nonce nonce = Nonce.random();
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] sealed = Crypto.seal(key, nonce, aad, Crypto.stringToBytes("sealed"));
 
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.encrypt(fakeKey, toEncrypt));
+        final EDSException failed = assertThrows(EDSException.class, () -> Crypto.open(other, nonce, aad, sealed));
+        assertEquals(ReturnCode.CRYPTO_ERROR, failed.getReturnCode());
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, failed.getMessage());
+        assertInstanceOf(javax.crypto.AEADBadTagException.class, failed.getCause());
+    }
+
+    @Test
+    void testSealingTwiceGivesDifferentResults() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] plain = Crypto.stringToBytes("The same value");
+
+        final byte[] first = Crypto.seal(key, aad, plain);
+        final byte[] second = Crypto.seal(key, aad, plain);
+        assertFalse(Arrays.equals(first, second));
+        assertArrayEquals(plain, Crypto.open(key, aad, first));
+        assertArrayEquals(plain, Crypto.open(key, aad, second));
+    }
+
+    @Test
+    void testOpenWithWrongAadFails() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final byte[] sealed = Crypto.seal(key, Crypto.stringToBytes("member|1"), Crypto.stringToBytes("secret"));
+        final byte[] otherAad = Crypto.stringToBytes("member|2");
+
+        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, otherAad, sealed));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("Cannot prepare Cipher for this Algorithm Type SIGNATURE.", cause.getMessage());
+    }
+
+    @Test
+    void testOpenWithTamperedCiphertextFails() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+        final byte[] sealed = Crypto.seal(key, aad, Crypto.stringToBytes("secret"));
+        sealed[sealed.length - 1] ^= 1;
+
+        assertThrows(EDSException.class, () -> Crypto.open(key, aad, sealed));
+    }
+
+    @Test
+    void testOpenTooShortValueFails() {
+        final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+
+        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, aad, new byte[5]));
+        assertEquals("The sealed value is too short.", cause.getMessage());
+        final EDSException missing = assertThrows(EDSException.class, () -> Crypto.open(key, aad, null));
+        assertEquals("The sealed value is too short.", missing.getMessage());
+    }
+
+    @Test
+    void testOpenWithMasterKeyRefusesWhatIsntBase64() {
+        final EDSException cause = assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test", "not base64 !"));
+        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
+    }
+
+    @Test
+    void testNonceLength() {
+        assertEquals(12, Nonce.random().getBytes().length);
+        assertThrows(EDSException.class, () -> Nonce.of(new byte[16]));
+        assertThrows(EDSException.class, () -> Nonce.of(null));
+    }
+
+    /**
+     * Every MasterKey encryption uses a random nonce (fixes the fixed-IV
+     * nonce reuse found 2026-10-22), so two encryptions of the same value
+     * differ.
+     */
+    @Test
+    void testMasterKeyEncryptionsDiffer() {
+        final byte[] value = Crypto.stringToBytes("member salt");
+
+        final String first = crypto.sealWithMasterKey("eds/test", value);
+        final String second = crypto.sealWithMasterKey("eds/test", value);
+        assertNotEquals(first, second);
+        assertArrayEquals(value, crypto.openWithMasterKey("eds/test", first));
+        assertArrayEquals(value, crypto.openWithMasterKey("eds/test", second));
+    }
+
+    @Test
+    void testMasterKeyEncryptionIsBoundToAadAndVersion() {
+        final byte[] value = Crypto.stringToBytes("member salt");
+        final String sealed = crypto.sealWithMasterKey("eds/test|1", value);
+
+        assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|2", sealed));
+
+        // The same MasterKey, but another version, can't open it either.
+        MasterKey.getInstance().install(deriveTestKey(Crypto.stringToBytes(TEST_MASTERKEY_SECRET)), 2);
+        assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test|1", sealed));
+    }
+
+    @Test
+    void testMasterKeyEncryptionDuringRotationCanBeOpened() throws InterruptedException {
+        // Values are sealed while the MasterKey is replaced again and again,
+        // as in a rotation under load. Each value must be sealed with the
+        // key and the version of one and the same MasterKey, else it can
+        // never be opened again.
+        final MasterKey masterKey = MasterKey.getInstance();
+        final MasterKey.Material first = deriveTestKey(Crypto.stringToBytes(TEST_MASTERKEY_SECRET));
+        final MasterKey.Material second = deriveTestKey(Crypto.stringToBytes(NEW_MASTERKEY_SECRET));
+        final byte[] value = Crypto.stringToBytes("member salt");
+        final Queue<String> sealed = new ConcurrentLinkedQueue<>();
+        final AtomicBoolean running = new AtomicBoolean(true);
+
+        final Thread[] sealers = new Thread[4];
+        for (int i = 0; i < sealers.length; i++) {
+            sealers[i] = Thread.ofPlatform().start(() -> {
+                while (running.get()) {
+                    sealed.add(crypto.sealWithMasterKey("eds/test", value));
+                }
+            });
+        }
+        boolean toSecond = true;
+        while (sealed.size() < 50_000) {
+            if (toSecond) {
+                masterKey.install(second, 2);
+            } else {
+                masterKey.install(first, 1);
+            }
+            toSecond = !toSecond;
+        }
+        running.set(false);
+        for (final Thread sealer : sealers) {
+            sealer.join();
+        }
+
+        assertFalse(sealed.isEmpty());
+        int unreadable = 0;
+        for (final String one : sealed) {
+            if (!opens(masterKey, first, 1, one, value) && !opens(masterKey, second, 2, one, value)) {
+                unreadable++;
+            }
+        }
+        assertEquals(0, unreadable, "of " + sealed.size() + " values");
+    }
+
+    private boolean opens(final MasterKey masterKey, final MasterKey.Material material, final int version, final String sealed, final byte[] value) {
+        masterKey.install(material, version);
+        try {
+            return Arrays.equals(value, crypto.openWithMasterKey("eds/test", sealed));
+        } catch (EDSException _) {
+            return false;
+        }
+    }
+
+    @Test
+    void testMasterKeyEncryptionWithOtherMasterKeyFails() {
+        final String sealed = crypto.sealWithMasterKey("eds/test", Crypto.stringToBytes("member salt"));
+
+        MasterKey.getInstance().install(deriveTestKey(Crypto.stringToBytes(NEW_MASTERKEY_SECRET)), 1);
+        assertThrows(EDSException.class, () -> crypto.openWithMasterKey("eds/test", sealed));
     }
 
     @Test
     void testGeneratingPasswordKeyWithInvalidAlgorithm() {
         final Settings mySettings = newSettings();
-        mySettings.set(StandardSetting.PBE_ALGORITHM.getKey(), "RSA_2048");
+        mySettings.set(StandardSetting.PBE_ALGORITHM.getKey(), "MLKEM1024_P384");
         final Crypto myCrypto = new Crypto(mySettings);
-        final String salt = UUID.randomUUID().toString();
-        final byte[] bytes = crypto.stringToBytes("my secret");
+        final byte[] salt = generateData(16);
+        final byte[] bytes = Crypto.stringToBytes("my secret");
+        final int iterations = settings.getPasswordIterations();
 
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generatePasswordKey(KeyAlgorithm.AES_CBC_128, bytes, salt));
+        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generatePasswordKey(KeyAlgorithm.AES_GCM_256, bytes, salt, iterations));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES/CBC/PKCS5Padding SecretKeyFactory not available", cause.getMessage());
+        // The text of the JCE stays with the cause, for the log.
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertEquals("AES_256/GCM/NoPadding SecretKeyFactory not available", cause.getCause().getMessage());
     }
 
     @Test
@@ -93,24 +257,83 @@ final class CryptoTest extends DatabaseSetup {
         for (int i = 0; i < 256; i++) {
             secret[i] = (byte) i;
         }
-        final KeyAlgorithm algorithm = KeyAlgorithm.PBE_CBC_128;
-        final String salt = UUID.randomUUID().toString();
-        final SecretEDSKey key = crypto.generatePasswordKey(algorithm, secret, salt);
+        final KeyAlgorithm algorithm = KeyAlgorithm.PBE_GCM_256;
+        final byte[] salt = generateData(16);
+        final SecretEDSKey key = crypto.generatePasswordKey(algorithm, secret, salt, settings.getPasswordIterations());
         assertNotNull(key);
+    }
+
+    /** What any implementation of PBKDF2-HMAC-SHA512 gives for the text, which the stone must match (CRYPTO-7). */
+    private static byte[] reference(final String text, final byte[] salt, final int iterations) throws Exception {
+        final javax.crypto.SecretKeyFactory factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512");
+
+        return factory.generateSecret(new javax.crypto.spec.PBEKeySpec(text.toCharArray(), salt, iterations, KeyAlgorithm.PBE_GCM_256.getLength())).getEncoded();
+    }
+
+    private byte[] derived(final String passphrase, final byte[] salt) {
+        return crypto.generatePasswordKey(KeyAlgorithm.PBE_GCM_256, passphrase.getBytes(StandardCharsets.UTF_8), salt, 1000).getKey().getEncoded();
+    }
+
+    @Test
+    void testPassphraseIsTheStandardPbkdf2InputOfItsNfkcText() throws Exception {
+        final byte[] salt = generateData(16);
+
+        // ASCII: the passphrase itself, as before.
+        assertArrayEquals(reference("Correct-Horse-Battery-Staple-42", salt, 1000), derived("Correct-Horse-Battery-Staple-42", salt));
+        // Non-ASCII: the NFKC text, in UTF-8, which another implementation reproduces.
+        assertArrayEquals(reference("caf\u00e9 au lait \u2013 \u00fcber", salt, 1000), derived("caf\u00e9 au lait \u2013 \u00fcber", salt));
+        assertArrayEquals(reference("\u65e5\u672c\u8a9e\u306e\u30d1\u30b9\u30d5\u30ec\u30fc\u30ba", salt, 1000), derived("\u65e5\u672c\u8a9e\u306e\u30d1\u30b9\u30d5\u30ec\u30fc\u30ba", salt));
+        assertArrayEquals(reference("", salt, 1000), crypto.generatePasswordKey(KeyAlgorithm.PBE_GCM_256, new byte[0], salt, 1000).getKey().getEncoded());
+    }
+
+    @Test
+    void testTheSamePassphraseInAnotherFormOpensTheSameKey() {
+        final byte[] salt = generateData(16);
+        final byte[] composed = derived("caf\u00e9 au lait, bitte", salt);
+
+        // NFD: the accent as a combining mark (another system's keyboard).
+        assertArrayEquals(composed, derived("cafe\u0301 au lait, bitte", salt));
+        // NFKC: full width letters, a ligature and a non-breaking space.
+        assertArrayEquals(derived("ab\ufb01x 12 Abc", salt), derived("\uff41\uff42\ufb01x\u00a012 \uff21bc", salt));
+        // Another passphrase is another key.
+        assertNotEquals(Arrays.toString(composed), Arrays.toString(derived("cafe au lait, bitte", salt)));
+    }
+
+    @Test
+    void testBinarySecretIsTakenAsItIs() {
+        // Not UTF-8: one char per byte, as before (the strength check allows binary secrets).
+        final byte[] binary = { (byte) 0xff, (byte) 0xfe, 0x41, (byte) 0x80 };
+        assertArrayEquals(new char[] { '\uffff', '\ufffe', 'A', '\uff80' }, Crypto.generateSecretChars(binary));
+        // UTF-8 which is normalised already keeps its chars.
+        assertArrayEquals("Aa1-\u00e9".toCharArray(), Crypto.generateSecretChars("Aa1-\u00e9".getBytes(StandardCharsets.UTF_8)));
+        // UTF-8 which NFKC changes.
+        assertArrayEquals("fi A".toCharArray(), Crypto.generateSecretChars("\ufb01\u00a0\uff21".getBytes(StandardCharsets.UTF_8)));
     }
 
     @Test
     void testGeneratingSymmetricKeyWithInvalidAlgorithm() {
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateSymmetricKey(KeyAlgorithm.RSA_2048));
+        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateSymmetricKey(KeyAlgorithm.MLKEM1024_P384));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("no such algorithm: RSA for provider SunJCE", cause.getMessage());
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertEquals("no such algorithm: ML-KEM-1024+P-384 for provider SunJCE", cause.getCause().getMessage());
     }
 
     @Test
-    void testGeneratingAsymmetricKeyWithInvalidAlgorithm() {
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateAsymmetricKey(KeyAlgorithm.AES_CBC_128));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES KeyPairGenerator not available", cause.getMessage());
+    void testChecksumIsTaggedWithItsAlgorithm() throws Exception {
+        final byte[] bytes = "Bla bla bla".getBytes(Settings.getCharset());
+        for (final HashAlgorithm algorithm : HashAlgorithm.values()) {
+            final String expected = Checksum.format(algorithm, java.security.MessageDigest.getInstance(algorithm.getAlgorithm()).digest(bytes));
+            final Settings mySettings = newSettings();
+            mySettings.set(StandardSetting.HASH_ALGORITHM.getKey(), algorithm.name());
+            final Crypto myCrypto = new Crypto(mySettings);
+
+            assertEquals(expected, myCrypto.generateChecksum(bytes));
+            assertTrue(expected.startsWith(algorithm.getAlgorithm() + ':'));
+            // The algorithm asked for decides, not the setting.
+            for (final HashAlgorithm asked : HashAlgorithm.values()) {
+                assertEquals(Checksum.format(asked, java.security.MessageDigest.getInstance(asked.getAlgorithm()).digest(bytes)), Crypto.generateChecksum(bytes, asked));
+            }
+        }
     }
 
     @Test
@@ -118,86 +341,26 @@ final class CryptoTest extends DatabaseSetup {
         final Settings mySettings = newSettings();
         mySettings.set(StandardSetting.HASH_ALGORITHM.getKey(), "AES_128");
         final Crypto myCrypto = new Crypto(mySettings);
-        final byte[] bytes = "Bla bla bla".getBytes(settings.getCharset());
+        final byte[] bytes = "Bla bla bla".getBytes(Settings.getCharset());
 
         final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.generateChecksum(bytes));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertTrue(cause.getMessage().contains("HashAlgorithm.AES_128"));
+        assertEquals(net.haugr.eds.core.exceptions.CryptoException.FAILED, cause.getMessage());
+        assertTrue(cause.getCause().getMessage().contains("HashAlgorithm.AES_128"));
     }
 
     @Test
-    void testSigningWithInvalidAlgorithm() {
-        final Settings mySettings = newSettings();
-        mySettings.set(StandardSetting.SIGNATURE_ALGORITHM.getKey(), "AES_CBC_256");
-        final Crypto myCrypto = new Crypto(mySettings);
-        final EDSKeyPair key = Crypto.generateAsymmetricKey(KeyAlgorithm.RSA_2048);
-        final PrivateKey privateKey = key.getPrivate().getKey();
-        final byte[] bytes = "bla bla bla".getBytes(mySettings.getCharset());
+    void testHmacWithMasterKey() {
+        final byte[] value = "invitation token".getBytes(Settings.getCharset());
+        final byte[] other = "another token".getBytes(Settings.getCharset());
 
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.sign(privateKey, bytes));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES/CBC/PKCS5Padding Signature not available", cause.getMessage());
-    }
-
-    @Test
-    void testSignature() {
-        final EDSKeyPair keyPair = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-        final byte[] message = "Message to Sign".getBytes(settings.getCharset());
-        final byte[] signature = crypto.sign(keyPair.getPrivate().getKey(), message);
-        final boolean verified = crypto.verify(keyPair.getPublic().getKey(), message, signature);
-
-        assertTrue(verified);
-    }
-
-    /**
-     * The Public Key is stored armored in the database, meaning converted into
-     * a Base64 encoded String, which can easily be read out again.
-     */
-    @Test
-    void testArmoringPublicKey() {
-        final EDSKeyPair key = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-
-        final String armoredKey = Crypto.armoringPublicKey(key.getPublic().getKey());
-        final PublicKey dearmoredKey = crypto.dearmoringPublicKey(armoredKey);
-
-        assertEquals(key.getPublic().getKey(), dearmoredKey);
-    }
-
-    /**
-     * The Private Key of a Member is stored encrypted using a Member-provided
-     * passphrase which is turned into a Key. The PBE-based Key is generated
-     * using both a Member Salt and System Salt.
-     */
-    @Test
-    void testArmoringPrivateKey() {
-        final String password = "MySuperSecretPassword";
-        final String salt = UUID.randomUUID().toString();
-        final SecretEDSKey cryptoKeys = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes(password), salt);
-        cryptoKeys.setSalt(new IVSalt(UUID.randomUUID().toString()));
-        final EDSKeyPair keyPair = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-
-        final String armoredKey = Crypto.encryptAndArmorPrivateKey(cryptoKeys, keyPair.getPrivate().getKey());
-        final PrivateKey dearmoredKey = crypto.dearmoringPrivateKey(cryptoKeys, armoredKey);
-
-        assertEquals(dearmoredKey, keyPair.getPrivate().getKey());
-    }
-
-    @Test
-    void testArmoringAsymmetricKey() {
-        final String secret = "MySuperSecretPassword";
-        final String salt = UUID.randomUUID().toString();
-        final SecretEDSKey secretKey = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes(secret), salt);
-        secretKey.setSalt(new IVSalt(salt));
-        final EDSKeyPair pair = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-
-        final String armoredPublicKey = Crypto.armoringPublicKey(pair.getPublic().getKey());
-        final String armoredPrivateKey = Crypto.encryptAndArmorPrivateKey(secretKey, pair.getPrivate().getKey());
-
-        final EDSKeyPair dearmoredPair = crypto.extractAsymmetricKey(pair.getAlgorithm(), secretKey, salt, armoredPublicKey, armoredPrivateKey);
-        assertEquals(pair.getAlgorithm(), dearmoredPair.getAlgorithm());
-        assertEquals(pair.getPublic().getKey(), dearmoredPair.getPublic().getKey());
-        assertEquals(pair.getPrivate().getKey(), dearmoredPair.getPrivate().getKey());
-        assertEquals(pair.getPublic().getKey().hashCode(), dearmoredPair.getPublic().getKey().hashCode());
+        final String hmac = crypto.hmacWithMasterKey("eds/test", value);
+        assertEquals(hmac, crypto.hmacWithMasterKey("eds/test", value));
+        assertNotEquals(hmac, crypto.hmacWithMasterKey("eds/test", other));
+        // The label separates the purposes.
+        assertNotEquals(hmac, crypto.hmacWithMasterKey("eds/other", value));
+        // HMAC-SHA512 gives 64 bytes.
+        assertEquals(64, Base64.getDecoder().decode(hmac).length);
     }
 
     /**
@@ -208,38 +371,16 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testObjectEncryption() {
         final SecretEDSKey key = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
-        key.setSalt(new IVSalt(UUID.randomUUID().toString()));
+        final byte[] aad = Crypto.stringToBytes("eds/data");
 
         // Now, we're going to encrypt some data
         final String clearText = "This is just an example";
-        final byte[] toEncrypt = crypto.stringToBytes(clearText);
-        final byte[] encrypted = Crypto.encrypt(key, toEncrypt);
+        final byte[] toEncrypt = Crypto.stringToBytes(clearText);
+        final byte[] encrypted = Crypto.seal(key, aad, toEncrypt);
 
         // And decrypt it so we can verify it
-        final byte[] decrypted = Crypto.decrypt(key, encrypted);
-        final String result = crypto.bytesToString(decrypted);
-
-        assertEquals(clearText, result);
-    }
-
-    /**
-     * For the Group Members, we're storing the Symmetric Key per Member using
-     * Asymmetric Encryption - this will allow that Group Members can be changed
-     * independently of the Group Data. The Member's Public Key is stored with
-     * the Member, encrypted using the Member's Public Key. The Private Key,
-     * which may be stored elsewhere or additionally encrypted, can then be used
-     * by the Member to access the data.
-     */
-    @Test
-    void testMemberEncryption() {
-        final EDSKeyPair key = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-
-        final String clearText = "This is just an example";
-        final byte[] toEncrypt = crypto.stringToBytes(clearText);
-        final byte[] encrypted = Crypto.encrypt(key.getPublic(), toEncrypt);
-
-        final byte[] decrypted = Crypto.decrypt(key.getPrivate(), encrypted);
-        final String result = crypto.bytesToString(decrypted);
+        final byte[] decrypted = Crypto.open(key, aad, encrypted);
+        final String result = Crypto.bytesToString(decrypted);
 
         assertEquals(clearText, result);
     }
@@ -263,70 +404,32 @@ final class CryptoTest extends DatabaseSetup {
     @Test
     void testPasswordToKey() {
         final String password = "MySuperSecretPassword";
-        final String salt = "SystemSpecificSalt";
-        final SecretEDSKey key = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), crypto.stringToBytes(password), salt);
+        final byte[] salt = Crypto.stringToBytes("MemberSpecificSalt");
+        final SecretEDSKey key = crypto.generatePasswordKey(settings.getPasswordAlgorithm(), Crypto.stringToBytes(password), salt, settings.getPasswordIterations());
+        final byte[] aad = Crypto.stringToBytes("test/aad");
 
         // Now, we're going to encrypt some data
-        key.setSalt(new IVSalt(UUID.randomUUID().toString()));
         final String clearText = "This is just an example";
-        final byte[] encrypted = Crypto.encrypt(key, crypto.stringToBytes(clearText));
+        final byte[] encrypted = Crypto.seal(key, aad, Crypto.stringToBytes(clearText));
 
         // And decrypt it so we can verify it
-        final byte[] decrypted = Crypto.decrypt(key, encrypted);
-        final String result = crypto.bytesToString(decrypted);
+        final byte[] decrypted = Crypto.open(key, aad, encrypted);
+        final String result = Crypto.bytesToString(decrypted);
 
         assertEquals(clearText, result);
     }
 
-    /**
-     * <p>Circles have a Key generated, which is stored encrypted per Trustee.
-     * I.e., Member with access to the Circle. The Circle Key is encrypted using
-     * the Member's Public Key and can be decrypted using the Member's Private
-     * Key, which again is unlocked during the Authentication Process.</p>
-     */
     @Test
-    void testMemberAccessCircleKey() {
-        final String dataSalt = UUID.randomUUID().toString();
-        final SecretEDSKey key = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
-        key.setSalt(new IVSalt(dataSalt));
-        final byte[] rawData = generateData(1048576);
-        final byte[] encryptedData = Crypto.encrypt(key, rawData);
-
-        final EDSKeyPair keyPair = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-        final String armoredCircleKey = Crypto.encryptAndArmorCircleKey(keyPair.getPublic(), key);
-        final SecretEDSKey circleKey = Crypto.extractCircleKey(key.getAlgorithm(), keyPair.getPrivate(), armoredCircleKey);
-        circleKey.setSalt(new IVSalt(dataSalt));
-        final byte[] decryptedData = Crypto.decrypt(circleKey, encryptedData);
-
-        assertArrayEquals(rawData, decryptedData);
-    }
-
-    @Test
-    void testStringToBytesConversion() {
+    void testTextIsAlwaysUtf8() {
+        // The character set was a setting, and another one made
+        // every stored key unreadable.
         final Settings mySettings = newSettings();
-        final Crypto myCrypto = new Crypto(mySettings);
         final String str = "Alpha Beta æøåßöäÿ";
+        mySettings.set("eds.system.charset", "UTF-16");
 
-        final String garbage = "INVALID_ENCODING";
-        mySettings.set(StandardSetting.EDS_CHARSET.getKey(), garbage);
-
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.stringToBytes(str));
-        assertTrue(cause.getMessage().contains("java.nio.charset.UnsupportedCharsetException: " + garbage));
-        assertEquals(ReturnCode.SETTING_ERROR, cause.getReturnCode());
-    }
-
-    @Test
-    void testBytesToStringConversion() {
-        final Settings mySettings = newSettings();
-        final Crypto myCrypto = new Crypto(mySettings);
-        final String str = "Alpha Beta æøåßöäÿ";
-        final byte[] bytes = str.getBytes(mySettings.getCharset());
-        final String garbage = "INVALID_ENCODING";
-        mySettings.set(StandardSetting.EDS_CHARSET.getKey(), garbage);
-
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.bytesToString(bytes));
-        assertEquals(ReturnCode.SETTING_ERROR, cause.getReturnCode());
-        assertTrue(cause.getMessage().contains("UnsupportedCharsetException: " + garbage));
+        final byte[] bytes = Crypto.stringToBytes(str);
+        assertArrayEquals(str.getBytes(StandardCharsets.UTF_8), bytes);
+        assertEquals(str, Crypto.bytesToString(bytes));
     }
 
     @Test
@@ -334,9 +437,12 @@ final class CryptoTest extends DatabaseSetup {
         final SecretEDSKey key = prepareSecretEDSKey();
         final byte[] data = generateData(524288);
 
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.encrypt(key, data));
+        final Nonce nonce = Nonce.random();
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+
+        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.seal(key, nonce, aad, data));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("No installed provider supports this key: javax.crypto.spec.SecretKeySpec", cause.getMessage());
+        assertEquals("Cannot prepare Cipher for this Algorithm Type ASYMMETRIC.", cause.getMessage());
     }
 
     @Test
@@ -344,61 +450,12 @@ final class CryptoTest extends DatabaseSetup {
         final SecretEDSKey key = prepareSecretEDSKey();
         final byte[] data = generateData(524288);
 
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.decrypt(key, data));
+        final Nonce nonce = Nonce.random();
+        final byte[] aad = Crypto.stringToBytes("test/aad");
+
+        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.open(key, nonce, aad, data));
         assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("No installed provider supports this key: javax.crypto.spec.SecretKeySpec", cause.getMessage());
-    }
-
-    @Test
-    void testInvalidAsymmetricKeyEncryption() {
-        final EDSKeyPair keyPair = generateKeyPair();
-        final byte[] data = generateData(524288);
-        final PublicEDSKey publicKey = keyPair.getPublic();
-
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.encrypt(publicKey, data));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertTrue(cause.getMessage().contains("PublicEDSKey"));
-    }
-
-    @Test
-    void testInvalidAsymmetricKeyDecryption() {
-        final EDSKeyPair keyPair = generateKeyPair();
-        final byte[] data = generateData(524288);
-        final PrivateEDSKey privateKey = keyPair.getPrivate();
-
-        final EDSException cause = assertThrows(EDSException.class, () -> Crypto.decrypt(privateKey, data));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertTrue(cause.getMessage().contains("PrivateEDSKey"));
-    }
-
-    @Test
-    void testInvalidDearmoringPublicKey() {
-        final Settings mySettings = newSettings();
-        final Crypto myCrypto = new Crypto(mySettings);
-        final EDSKeyPair keyPair = Crypto.generateAsymmetricKey(mySettings.getAsymmetricAlgorithm());
-        final String armoredPublicKey = Crypto.armoringPublicKey(keyPair.getPublic().getKey());
-
-        mySettings.set(StandardSetting.ASYMMETRIC_ALGORITHM.getKey(), KeyAlgorithm.AES_CBC_128.name());
-
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.dearmoringPublicKey(armoredPublicKey));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES KeyFactory not available", cause.getMessage());
-    }
-
-    @Test
-    void testInvalidDearmoringPrivateKey() {
-        final Settings mySettings = newSettings();
-        final Crypto myCrypto = new Crypto(mySettings);
-        final EDSKeyPair keyPair = Crypto.generateAsymmetricKey(mySettings.getAsymmetricAlgorithm());
-        final SecretEDSKey secretKey = Crypto.generateSymmetricKey(mySettings.getSymmetricAlgorithm());
-        secretKey.setSalt(new IVSalt(UUID.randomUUID().toString()));
-
-        final String armoredPrivateKey = Crypto.encryptAndArmorPrivateKey(secretKey, keyPair.getPrivate().getKey());
-        mySettings.set(StandardSetting.ASYMMETRIC_ALGORITHM.getKey(), KeyAlgorithm.AES_CBC_128.name());
-
-        final EDSException cause = assertThrows(EDSException.class, () -> myCrypto.dearmoringPrivateKey(secretKey, armoredPrivateKey));
-        assertEquals(ReturnCode.CRYPTO_ERROR, cause.getReturnCode());
-        assertEquals("AES KeyFactory not available", cause.getMessage());
+        assertEquals("Cannot prepare Cipher for this Algorithm Type ASYMMETRIC.", cause.getMessage());
     }
 
     // =========================================================================
@@ -411,16 +468,6 @@ final class CryptoTest extends DatabaseSetup {
         generator.init(algorithm.getLength());
 
         final SecretKey secretKey = generator.generateKey();
-        final SecretEDSKey key = new SecretEDSKey(settings.getAsymmetricAlgorithm(), secretKey);
-        key.setSalt(new IVSalt(UUID.randomUUID().toString()));
-
-        return key;
-    }
-
-    private EDSKeyPair generateKeyPair() {
-        final EDSKeyPair generated = Crypto.generateAsymmetricKey(settings.getAsymmetricAlgorithm());
-        final KeyPair keys = new KeyPair(generated.getPublic().getKey(), generated.getPrivate().getKey());
-
-        return new EDSKeyPair(settings.getSymmetricAlgorithm(), keys);
+        return new SecretEDSKey(settings.getAsymmetricAlgorithm(), secretKey);
     }
 }

@@ -1,0 +1,1241 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.api.requests.EntryRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.EntryResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
+import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.enums.Status;
+import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.managers.AbstractManager;
+import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.FeatureDao;
+import net.haugr.eds.core.model.RotationDao;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>What a request was authorized by is checked again where it counts: under
+ * the lock of the Circle, for a request which takes it, and just before the
+ * commit, for a write which doesn't (an upload may stream for long). A Member
+ * who was removed from a Circle, or given a lower level, while the request
+ * waited, is refused as a request a moment later would be. And the storage
+ * ceiling is checked again before the commit of every write which adds
+ * content, one after the other.</p>
+ *
+ * <p>The tests run on a database of their own, as they commit: a holder,
+ * with a transaction of its own, changes what the request depends on and
+ * holds it, while the request runs in a thread of its own; once the request
+ * waits, the holder commits.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
+
+    private static final int WAIT_SECONDS = 30;
+    private static final String FEATURE_DECLARATION = "{\"feature\": \"%s\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"size\": 100}}}";
+    private static LockDatabase database;
+    private static EntityManagerFactory own;
+
+    /**
+     * Opens the database the tests run on.
+     *
+     * @param lockDatabase The database
+     */
+    protected static void use(final LockDatabase lockDatabase) {
+        database = lockDatabase;
+        own = lockDatabase.factory();
+    }
+
+    @AfterEach
+    void settingsAgain() {
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, "0");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "10");
+    }
+
+    // =========================================================================
+    // The Trustees of a Circle
+    // =========================================================================
+
+    @Test
+    void testTwoAdministratorsWhoDemoteEachOtherAtTheSameMomentLeaveOne() throws Exception {
+        final String circleId = circleWithAdministrators("demote each other");
+
+        final ProcessTrusteeResponse[] answers;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(circleId));
+            final Future<ProcessTrusteeResponse> byOne = executor.submit(() -> inOwnTransaction(em -> alter(em, MEMBER_1, circleId, MEMBER_2_ID, TrustLevel.WRITE)));
+            awaitBlocked(1, byOne);
+            final Future<ProcessTrusteeResponse> byTwo = executor.submit(() -> inOwnTransaction(em -> alter(em, MEMBER_2, circleId, MEMBER_1_ID, TrustLevel.WRITE)));
+            awaitBlocked(2, byOne, byTwo);
+            holder.commit();
+            answers = new ProcessTrusteeResponse[] { byOne.get(WAIT_SECONDS, TimeUnit.SECONDS), byTwo.get(WAIT_SECONDS, TimeUnit.SECONDS) };
+        }
+
+        assertNotEquals(answers[0].isOk(), answers[1].isOk(), answers[0].getReturnMessage() + " | " + answers[1].getReturnMessage());
+        final ProcessTrusteeResponse refused = refusedOf(answers[0], answers[1]);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(1L, count(LockSql.COUNT_ADMINISTRATORS_OF_CIRCLE, circleId));
+    }
+
+    @Test
+    void testAnAdministratorDemotedWhileWaitingForTheCircleAddsNobody() throws Exception {
+        final String circleId = circleWithAdministrators("demoted while adding");
+
+        final ProcessTrusteeResponse added = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID),
+                em -> add(em, MEMBER_2, circleId, MEMBER_3_ID, TrustLevel.ADMIN));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), added.getReturnCode(), added.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, added.getReturnMessage());
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, MEMBER_3_ID));
+    }
+
+    @Test
+    void testAnAdministratorRemovedWhileWaitingForTheCircleRemovesNobody() throws Exception {
+        final String circleId = circleWithAdministrators("removed while removing");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, MEMBER_3_ID, TrustLevel.WRITE)).isOk());
+
+        final ProcessTrusteeResponse removed = whileTheHolderChanges(circleId, remove(circleId, MEMBER_2_ID),
+                em -> trustee(em, MEMBER_2, circleId, MEMBER_3_ID, Action.REMOVE, null));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), removed.getReturnCode(), removed.getReturnMessage());
+        assertEquals(1L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, MEMBER_3_ID));
+    }
+
+    @Test
+    void testATrusteeRemovedWhileARemovalWaitedIsAnsweredAsGone() throws Exception {
+        final String circleId = circleWithAdministrators("removed twice");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, MEMBER_3_ID, TrustLevel.WRITE)).isOk());
+
+        final ProcessTrusteeResponse removed = whileTheHolderChanges(circleId, remove(circleId, MEMBER_3_ID),
+                em -> trustee(em, MEMBER_2, circleId, MEMBER_3_ID, Action.REMOVE, null));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), removed.getReturnCode(), removed.getReturnMessage());
+    }
+
+    @Test
+    void testAnAdministratorDemotedWhileWaitingChangesNeitherTheCircleNorInvites() throws Exception {
+        final String circleId = circleWithAdministrators("demoted while changing");
+
+        final ProcessCircleResponse renamed = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID), em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_2);
+            request.setAction(Action.UPDATE);
+            request.setCircleId(circleId);
+            request.setCircleName("renamed " + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, renamed.getReturnMessage());
+
+        final String other = circleWithAdministrators("demoted while inviting");
+        final ProcessMemberResponse invited = whileTheHolderChanges(other, demote(other, MEMBER_2_ID), em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+            request.setAction(Action.INVITE);
+            request.setCircleId(other);
+            request.setNewAccountName("invited " + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processMember(request);
+        });
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, invited.getReturnMessage());
+    }
+
+    @Test
+    void testAnAdministratorDemotedWhileWaitingForTheCircleDeletesNothing() throws Exception {
+        final String circleId = circleWithAdministrators("demoted while deleting");
+
+        final ProcessCircleResponse deleted = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID), em -> deleteCircle(em, MEMBER_2, circleId));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode(), deleted.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, deleted.getReturnMessage());
+        assertEquals(1L, count(LockSql.COUNT_CIRCLE_BY_ID, circleIdOf(circleId)));
+    }
+
+    // =========================================================================
+    // The role ADMIN, taken back while a request waits
+    // =========================================================================
+
+    /**
+     * The role ADMIN no longer lets an account delete a Circle: it needs the trust level ADMIN in it (or the mark), which is
+     * read anew under the lock of the Circle, and the role doesn't save an administrator who was demoted meanwhile.
+     */
+    @Test
+    void testAnAdministratorDemotedInTheCircleWhileWaitingForItDeletesNothingAlthoughItsRoleIsAdmin() throws Exception {
+        final String circleId = circleWithAdministrators("administrator by role and by level");
+        final long internalId = circleIdOf(circleId);
+        assertTrue(inOwnTransaction(em -> role(em, MEMBER_2_ID, MemberRole.ADMIN)).isOk());
+
+        final ProcessCircleResponse deleted;
+        try {
+            deleted = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID), em -> deleteCircle(em, MEMBER_2, circleId));
+        } finally {
+            // The database is shared by the tests of the class: the other tests use this Member as a user.
+            assertTrue(inOwnTransaction(em -> role(em, MEMBER_2_ID, MemberRole.STANDARD)).isOk());
+        }
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode(), deleted.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, deleted.getReturnMessage());
+        assertEquals(1L, count(LockSql.COUNT_CIRCLE_BY_ID, internalId));
+    }
+
+    /** The role ADMIN still allows to create a Member, and is checked again once the own row is held. */
+    @Test
+    void testAnAdministratorWhoseRoleIsTakenBackWhileWaitingCreatesNoAccount() throws Exception {
+        final String name = "made by a demoted administrator";
+        assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.ADMIN)).isOk());
+
+        try {
+            final ProcessMemberResponse created = whileTheRoleChanges(em -> assertTrue(role(em, MEMBER_5_ID, MemberRole.STANDARD).isOk()), em -> {
+                final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_5);
+                request.setAction(Action.CREATE);
+                request.setNewAccountName(name);
+                request.setNewCredential(credentialOf(name));
+                return prepareManagementBean(em, settings).processMember(request);
+            });
+
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), created.getReturnCode(), created.getReturnMessage());
+            assertEquals(AbstractManager.NO_LONGER_ADMINISTRATOR, created.getReturnMessage());
+        } finally {
+            // The database is shared by the tests of the class.
+            assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.STANDARD)).isOk());
+        }
+        assertNull(inOwnTransaction(em -> new CommonDao(em).findMemberByName(name)));
+    }
+
+    // =========================================================================
+    // Features
+    // =========================================================================
+
+    @Test
+    void testATrusteeGivenReadWhileWaitingChangesNotEvenItsOwnEntry() throws Exception {
+        final String circleId = circleWithAdministrators("own entry of a Member given READ");
+        final String feature = featureOf(circleId);
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+        final EntryResponse added = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(token, circleId, feature, note("the first")));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final String entryId = added.getEntries().getFirst().getEntryId();
+
+        final EntryResponse changed = whileTheHolderChanges(circleId, demote(circleId, MEMBER_2_ID),
+                em -> new FeatureBean(em, settings).changeEntry(token, circleId, feature, entryId, note("changed by one who may only read")));
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), changed.getReturnCode(), changed.getReturnMessage());
+
+        // And later, as the change is made.
+        final EntryResponse later = inOwnTransaction(em -> new FeatureBean(em, settings).changeEntry(token, circleId, feature, entryId, note("again")));
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), later.getReturnCode(), later.getReturnMessage());
+    }
+
+    @Test
+    void testAMemberRemovedWhileWaitingForTheCircleAddsNoEntry() throws Exception {
+        final String circleId = circleWithAdministrators("entry of a removed Member");
+        final String feature = featureOf(circleId);
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+
+        final EntryResponse added = whileTheHolderChanges(circleId, remove(circleId, MEMBER_2_ID),
+                em -> new FeatureBean(em, settings).addEntry(token, circleId, feature, note("written by one who was removed")));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), added.getReturnCode(), added.getReturnMessage());
+    }
+
+    @Test
+    void testAFeatureMadeReadOnlyWhileWaitingForTheCircleTakesNoChange() throws Exception {
+        final String circleId = circleWithAdministrators("feature made read-only");
+        final String feature = featureOf(circleId);
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+        final EntryResponse added = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(token, circleId, feature, note("the first")));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final String entryId = added.getEntries().getFirst().getEntryId();
+
+        final EntryResponse changed = whileTheHolderChanges(circleId, readOnly(circleId, feature),
+                em -> new FeatureBean(em, settings).changeEntry(token, circleId, feature, entryId, note("changed after it was made read-only")));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), changed.getReturnCode(), changed.getReturnMessage());
+    }
+
+    // =========================================================================
+    // Writes which don't lock the Circle
+    // =========================================================================
+
+    @Test
+    void testAnUploadOfAMemberRemovedWhileItStreamedIsRolledBack() throws Exception {
+        final String circleId = circleWithAdministrators("upload of a removed Member");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, circleId, "the object", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+        final byte[] content = "uploaded by one who was removed meanwhile".getBytes(StandardCharsets.UTF_8);
+
+        final ProcessDataResponse uploaded;
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            uploaded = uploadWhileTheMemberIsBeingRemoved(holder, executor, circleId, token, object.getDataId(), content);
+        }
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), uploaded.getReturnCode(), uploaded.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, uploaded.getReturnMessage());
+    }
+
+    @Test
+    void testACopyOfAMemberRemovedFromTheTargetMeanwhileIsRefused() throws Exception {
+        // The copy writes with the Circle Secret of the target, taken from the
+        // Trustee row there: that row is confirmed before the commit, as the source's.
+        final String source = circleWithAdministrators("copied from");
+        final String target = circleWithAdministrators("copied to, by a removed Member");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "copied", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_2);
+        copy.setAction(Action.COPY);
+        copy.setDataId(object.getDataId());
+        copy.setTargetCircleId(target);
+
+        final ProcessDataResponse copied;
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                remove(target, MEMBER_2_ID).accept(holder);
+                final Future<ProcessDataResponse> copying = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(copy)));
+                awaitBlocked(1, copying);
+                holder.getTransaction().commit();
+                copied = copying.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception | Error e) {
+                rollBackIfActive(holder);
+                throw e;
+            }
+        }
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.getReturnMessage());
+    }
+
+    @Test
+    void testACopyWhoseSourceTrusteeRowIsRemovedWhileWaitingForTheContentIsRefused() throws Exception {
+        final String source = circleWithAdministrators("copied from, Trustee removed meanwhile");
+        final String target = circleWithAdministrators("copied to");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "copied", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final ProcessDataResponse copied = copyOrMoveWhileTheSourceTrusteeIsRemoved(Action.COPY, source, target, object.getDataId());
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), copied.getReturnCode(), copied.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, copied.getReturnMessage());
+        // The Data Object made in the target by the request which was refused went with its rollback.
+        assertEquals(0L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, target), "copied"));
+        assertEquals(1L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, source), "copied"));
+    }
+
+    @Test
+    void testAMoveWhoseSourceTrusteeRowIsRemovedWhileWaitingForTheContentIsRefused() throws Exception {
+        final String source = circleWithAdministrators("moved from, Trustee removed meanwhile");
+        final String target = circleWithAdministrators("moved to");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, source, "moved", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final ProcessDataResponse moved = copyOrMoveWhileTheSourceTrusteeIsRemoved(Action.MOVE, source, target, object.getDataId());
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), moved.getReturnCode(), moved.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, moved.getReturnMessage());
+        // The Data Object made in the target by the request which was refused went with its rollback.
+        assertEquals(0L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, target), "moved"));
+        assertEquals(1L, count(LockSql.COUNT_METADATA_NAMED, count(LockSql.ROOT_OF_CIRCLE, source), "moved"));
+    }
+
+    // The content row is held while the Trustee row of the source is removed, as the rotation holds it while it seals the object anew
+    // and a removal of the Member commits in that time. The copy waits for the content, and finds its row gone when it reads it again.
+    private ProcessDataResponse copyOrMoveWhileTheSourceTrusteeIsRemoved(final Action action, final String source, final String target,
+            final String dataId) throws Exception {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_2);
+        request.setAction(action);
+        request.setDataId(dataId);
+        request.setTargetCircleId(target);
+        final long content = count(LockSql.DATA_ID_OF_METADATA, count(LockSql.METADATA_ID, dataId));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                lock(holder, LockSql.LOCK_DATA, content);
+                final Future<ProcessDataResponse> waiting = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(request)));
+                awaitBlocked(1, waiting);
+                deleteTrustee(holder, circleIdOf(source), MEMBER_2);
+                holder.commit();
+                return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception | Error e) {
+                holder.rollback();
+                throw e;
+            }
+        }
+    }
+
+    private static void deleteTrustee(final Connection connection, final long circleId, final String memberName) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED.text(database.dialect()))) {
+            prepared.setLong(1, circleId);
+            prepared.setString(2, memberName);
+            assertEquals(1, prepared.executeUpdate());
+        }
+    }
+
+    // The removal holds the lock of the Circle while the upload waits for it; if anything fails, the holder is rolled back, so the
+    // failure can't leave the upload waiting.
+    private ProcessDataResponse uploadWhileTheMemberIsBeingRemoved(final EntityManager holder, final ExecutorService executor,
+            final String circleId, final byte[] token, final String dataId, final byte[] content) throws Exception {
+        try {
+            holder.getTransaction().begin();
+            remove(circleId, MEMBER_2_ID).accept(holder);
+            final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
+                    prepareShareBean(em, settings).uploadContent(token, dataId, new ByteArrayInputStream(content), content.length, null)));
+            awaitBlocked(1, upload);
+            holder.getTransaction().commit();
+            return upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (Exception | Error e) {
+            rollBackIfActive(holder);
+            throw e;
+        }
+    }
+
+    @Test
+    void testTheDeletionOfACircleWaitsForAnUploadWhichStreamsAndBothSucceed() throws Exception {
+        final String circleId = circleWithAdministrators("deleted while an upload streams");
+        final long internalId = circleIdOf(circleId);
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, circleId, "the object", 10)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final EDSResponse[] answers = deleteWhileUploading(circleId, object.getDataId());
+
+        assertTrue(answers[0].isOk(), answers[0].getReturnMessage());
+        assertTrue(answers[1].isOk(), answers[1].getReturnMessage());
+        assertEquals(0L, count(LockSql.COUNT_CIRCLE_BY_ID, internalId));
+    }
+
+    @Test
+    void testTheDeletionOfACircleWaitsForTheFirstUploadOfAnObjectAndBothSucceed() throws Exception {
+        final String circleId = circleWithAdministrators("deleted while a first upload streams");
+        // Without content: the upload holds the row of the Data Object.
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, circleId, "the empty object", 0)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+
+        final EDSResponse[] answers = deleteWhileUploading(circleId, object.getDataId());
+
+        assertTrue(answers[0].isOk(), answers[0].getReturnMessage());
+        assertTrue(answers[1].isOk(), answers[1].getReturnMessage());
+    }
+
+    /**
+     * Uploads content of member2, which holds its rows and streams, until the
+     * deletion of the Circle by member1 waits; then the stream ends. The
+     * answers of the upload and of the deletion.
+     */
+    private EDSResponse[] deleteWhileUploading(final String circleId, final String dataId) throws Exception {
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+        final byte[] content = "streamed while the Circle is deleted".getBytes(StandardCharsets.UTF_8);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings)
+                    .uploadContent(token, dataId, new HeldInput(content, reading, release), content.length, null)));
+            assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The upload didn't start to stream.");
+            final Future<ProcessCircleResponse> deletion = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, MEMBER_1, circleId)));
+            try {
+                awaitBlocked(1, deletion);
+            } finally {
+                release.countDown();
+            }
+            return new EDSResponse[] { upload.get(WAIT_SECONDS, TimeUnit.SECONDS), deletion.get(WAIT_SECONDS, TimeUnit.SECONDS) };
+        }
+    }
+
+    /** A body which streams once the test releases it, and tells when it is first read. */
+    private static final class HeldInput extends InputStream {
+
+        private final ByteArrayInputStream bytes;
+        private final CountDownLatch reading;
+        private final CountDownLatch release;
+
+        private HeldInput(final byte[] content, final CountDownLatch reading, final CountDownLatch release) {
+            this.bytes = new ByteArrayInputStream(content);
+            this.reading = reading;
+            this.release = release;
+        }
+
+        @Override
+        public int read() throws IOException {
+            hold();
+            return bytes.read();
+        }
+
+        @Override
+        public int read(final byte[] buffer, final int offset, final int length) throws IOException {
+            hold();
+            return bytes.read(buffer, offset, length);
+        }
+
+        private void hold() throws IOException {
+            reading.countDown();
+            try {
+                if (!release.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new IOException("The test didn't release the body.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+        }
+    }
+
+    @Test
+    void testParallelWritesWhichEachFitButNotTogetherLeaveTheCeilingKept() throws Exception {
+        final String circleId = circleWithAdministrators("parallel writes");
+        final long before = count(LockSql.SUM_OF_STORED_BYTES, 0L);
+        assertTrue(inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "measured", 1000))).isOk());
+        final long one = count(LockSql.SUM_OF_STORED_BYTES, 0L) - before;
+        // Room for one more write, not for two.
+        final long ceiling = before + one + one + (one / 2);
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
+
+        final ProcessDataResponse[] answers;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            // The total of the Circle is held, so both writes check the ceiling before either is committed.
+            lock(holder, LockSql.LOCK_STORAGE, circleIdOf(circleId));
+            final Future<ProcessDataResponse> first = executor.submit(() -> inOwnTransaction(em ->
+                    prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "first", 1000))));
+            final Future<ProcessDataResponse> second = executor.submit(() -> inOwnTransaction(em ->
+                    prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, circleId, "second", 1000))));
+            awaitBlocked(2, first, second);
+            holder.commit();
+            answers = new ProcessDataResponse[] { first.get(WAIT_SECONDS, TimeUnit.SECONDS), second.get(WAIT_SECONDS, TimeUnit.SECONDS) };
+        }
+
+        assertNotEquals(answers[0].isOk(), answers[1].isOk(), answers[0].getReturnMessage() + " | " + answers[1].getReturnMessage());
+        final ProcessDataResponse refused = refusedOf(answers[0], answers[1]);
+        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertTrue(count(LockSql.SUM_OF_STORED_BYTES, 0L) <= ceiling);
+    }
+
+    @Test
+    void testAWriteWhichRemovesMoreThanItAddsIsNeverRefusedByTheCeiling() {
+        final String circleId = circleWithAdministrators("over the ceiling");
+        final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "large", 1000)));
+        assertTrue(object.isOk(), object.getReturnMessage());
+        // A ceiling below what is stored, as after the setting was lowered.
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(count(LockSql.SUM_OF_STORED_BYTES, 0L) - 1));
+
+        final ProcessDataResponse smaller = inOwnTransaction(em -> {
+            final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            request.setAction(Action.UPDATE);
+            request.setDataId(object.getDataId());
+            request.setData(generateData(10));
+            return prepareShareBean(em, settings).processData(request);
+        });
+        assertTrue(smaller.isOk(), smaller.getReturnMessage());
+    }
+
+    // =========================================================================
+    // A Circle Secret wrapped to a Member whose keys are rotated meanwhile
+    // =========================================================================
+
+    @Test
+    void testATrusteeAddedWhileItsKeysRotateGetsTheNewKeys() throws Exception {
+        final Account account = ownAccount("added while its keys rotate");
+        final String circleId = circleWithAdministrators("joined while the keys rotate");
+
+        whileTheKeysRotate(account, em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
+    }
+
+    @Test
+    void testAnAccountInvitedWhileItsKeysRotateGetsTheNewKeys() throws Exception {
+        final Account account = ownAccount("invited while its keys rotate");
+        final String circleId = circleWithAdministrators("invited into while the keys rotate");
+
+        whileTheKeysRotate(account, em -> invite(em, circleId, account.name()));
+    }
+
+    @Test
+    void testACircleMadeForAnOwnerWhoseKeysRotateHasTheNewKeys() throws Exception {
+        final Account account = ownAccount("owner while its keys rotate");
+
+        whileTheKeysRotate(account, em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setAction(Action.CREATE);
+            request.setCircleName("made for an owner " + UUID.randomUUID());
+            request.setMemberId(account.id());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+    }
+
+    @Test
+    void testAnOwnCircleMadeWhileTheKeysRotateHasTheNewKeys() throws Exception {
+        final Account account = ownAccount("own Circle while its keys rotate");
+
+        whileTheKeysRotate(account, em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, account.name());
+            request.setAction(Action.CREATE);
+            request.setCircleName("own " + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processCircle(request);
+        });
+    }
+
+    @Test
+    void testTheCheckForAnAccountWhichHasNotChosenReadsTheFlagAfterTheHold() throws Exception {
+        final Account account = unchosenAccount("added while the first choice");
+        final String circleId = circleWithAdministrators("joined while the first choice");
+
+        // The first choice holds the row of the account and commits meanwhile. The add has read the account with
+        // the flag still set and waits for the hold, so it is only not refused if it reads the account anew
+        // after the hold: it then wraps the Circle Secret to the new keys, which a second rotation of the keys
+        // opens. This is a proof of the place of the check; the base has no refusal, so it passes there as well.
+        final ProcessTrusteeResponse added = whileTheRoleChanges(em -> firstChoice(em, account), em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    @Test
+    void testAnAccountWhoseFirstChoiceIsRolledBackIsRefusedWhenTheAddHasWaited() throws Exception {
+        final Account account = unchosenAccount("refused after the first choice failed");
+        final String circleId = circleWithAdministrators("refused after the first choice failed");
+
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                // The first choice is under way and holds the row of the account; the add meets it and waits.
+                holder.getTransaction().begin();
+                firstChoice(holder, account);
+                holder.flush();
+                final Future<ProcessTrusteeResponse> adding = executor.submit(() -> inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)));
+                awaitBlocked(1, adding);
+                // The choice does not commit, so the account has still not chosen, and the add is refused.
+                holder.getTransaction().rollback();
+
+                final ProcessTrusteeResponse refused = adding.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            } finally {
+                rollBackIfActive(holder);
+            }
+        }
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, account.id()));
+    }
+
+    @Test
+    void testAnAccountMadeWhileItsNameIsInvitedIntoACircleIsAskedAgain() throws Exception {
+        final String circleId = circleWithAdministrators("invited while the account is made");
+        final String name = "made meanwhile " + UUID.randomUUID();
+
+        // The name has no account when the request looks, and has one once the request has the Circle.
+        final ProcessMemberResponse invited = whileTheHolderChanges(circleId, em -> {
+            final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            create.setAction(Action.CREATE);
+            create.setNewAccountName(name);
+            create.setNewCredential(credentialOf(name));
+            assertTrue(prepareManagementBean(em, settings).processMember(create).isOk());
+            em.flush();
+        }, em -> invite(em, circleId, name));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, circleId, idOfAccountNamed(name)));
+    }
+
+    @Test
+    void testAnInvitationAcceptedWhileItsNameIsInvitedIntoACircleIsAskedAgain() throws Exception {
+        final String circleId = circleWithAdministrators("invited while accepted");
+        final String other = circleWithAdministrators("the invitation accepted meanwhile");
+        final String name = "accepted meanwhile " + UUID.randomUUID();
+        final ProcessMemberResponse pending = inOwnTransaction(em -> invite(em, other, name));
+        assertTrue(pending.isOk(), pending.getReturnMessage());
+
+        // The name is a pending invitation when the request looks, and an account once it has the Circle.
+        final ProcessMemberResponse invited;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(circleId));
+            final Future<ProcessMemberResponse> inviting = executor.submit(() -> inOwnTransaction(em -> invite(em, circleId, name)));
+            awaitBlocked(1, inviting);
+            final ProcessMemberResponse accepted = inOwnTransaction(em -> {
+                final ProcessMemberRequest accept = new ProcessMemberRequest();
+                accept.setAccountName(name);
+                accept.setAction(Action.UPDATE);
+                accept.setCredentialType(CredentialType.INVITATION);
+                accept.setCredential(pending.getInvitation());
+                accept.setNewCredential(credentialOf(name));
+                return prepareManagementBean(em, settings).processMember(accept);
+            });
+            assertTrue(accepted.isOk(), accepted.getReturnMessage());
+            holder.commit();
+            invited = inviting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        // Asked again, the account is added.
+        assertTrue(inOwnTransaction(em -> invite(em, circleId, name)).isOk());
+    }
+
+    @Test
+    void testACircleSecretRotationWhichStartsWhileTheKeysRotateIsWrappedAnew() throws Exception {
+        final Account account = ownAccount("rotation while its keys rotate");
+        final String circleId = circleWithAdministrators("rotated while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)).isOk());
+        final long internalId = circleIdOf(circleId);
+        final long keyId = inOwnTransaction(em -> {
+            final RotationDao dao = new RotationDao(em);
+            final CircleEntity circle = dao.find(CircleEntity.class, circleId);
+            circle.setRotateCircleKeyDue(Utilities.newDate().minusDays(1));
+            dao.save(circle);
+            return dao.findKey(circle, Status.ACTIVE).getId();
+        });
+
+        // The job starts the rotation, wraps the new Circle Secret to the old keys and holds the Circle; the
+        // rotation of the keys waits for it, and then wraps the Trustee row anew.
+        try (EntityManager job = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                job.getTransaction().begin();
+                final SecretEDSKey secret = Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm());
+                assertNotNull(new RotationManager(settings, job, null).begin(new CircleRotations.Handoff(internalId, circleId, keyId, secret, null, null)));
+                job.flush();
+                final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
+                awaitBlocked(1, rotation);
+                job.getTransaction().commit();
+                final ProcessMemberResponse first = rotation.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                assertTrue(first.isOk(), first.getReturnMessage());
+            } finally {
+                rollBackIfActive(job);
+            }
+        }
+
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    @Test
+    void testARekeyWhoseTrusteeRowIsRemovedWhileWaitingForTheCircleIsAnswered() throws Exception {
+        final Account account = ownAccount("rekey while a row is removed");
+        final String removedFrom = circleWithAdministrators("removed while the keys rotate");
+        final String keptIn = circleWithAdministrators("kept while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, removedFrom, account.id(), TrustLevel.WRITE)).isOk());
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, keptIn, account.id(), TrustLevel.WRITE)).isOk());
+
+        // The row of the first Circle goes while the rekey waits for that Circle: nothing is left to wrap there.
+        final ProcessMemberResponse rekeyed = whileTheHolderChanges(removedFrom, remove(removedFrom, account.id()), em -> rekey(em, account.name()));
+
+        assertTrue(rekeyed.isOk(), rekeyed.getReturnMessage());
+        assertEquals(0L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, removedFrom, account.id()));
+        assertEquals(1L, count(LockSql.TRUST_LEVEL_OF_MEMBER_IN_CIRCLE, keptIn, account.id()));
+        // The Circle Secret of the other Circle was wrapped anew: a second rekey opens it.
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    @Test
+    void testTheStoneAdministratorWhoseRowIsRemovedWhileAskingForARotationIsAnswered() throws Exception {
+        final String circleId = circleWithRowOfTheStoneAdministrator("rotation asked for by a removed row");
+        final long internalId = circleIdOf(circleId);
+        CircleRotations.forget(internalId);
+
+        final ProcessCircleResponse rotated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
+                em -> circleRequest(em, Action.ROTATE, circleId));
+
+        assertTrue(rotated.isOk(), rotated.getReturnMessage());
+        final boolean due = inOwnTransaction(em -> new CommonDao(em).find(CircleEntity.class, circleId).isRotationDue(Utilities.newDate()));
+        assertTrue(due);
+        assertNull(CircleRotations.pending(internalId), "Nothing is handed over: the Stone Administrator has no row to unwrap the secret from.");
+    }
+
+    /** A Circle of member1, in which the Stone Administrator has a row at the lowest level, committed. */
+    private String circleWithRowOfTheStoneAdministrator(final String name) {
+        final String circleId = circleWithAdministrators(name);
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT), TrustLevel.READ)).isOk());
+
+        return circleId;
+    }
+
+    private ProcessCircleResponse circleRequest(final EntityManager em, final Action action, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(action);
+        request.setCircleId(circleId);
+
+        return prepareManagementBean(em, settings).processCircle(request);
+    }
+
+    // =========================================================================
+    // The Sessions of an account
+    // =========================================================================
+
+    @Test
+    void testTwoLoginsAtTheSessionLimitAreBothAnswered() throws Exception {
+        final Account account = ownAccount("two logins at the limit");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "2");
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        final long oldest = count(LockSql.OLDEST_SESSION_OF_MEMBER, account.id());
+
+        // Another login has ended the oldest Session, and has not yet committed: this one has read it, and ends it as well.
+        final ProcessMemberResponse login;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            update(holder, LockSql.DELETE_SESSION, oldest);
+            final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
+            awaitBlocked(1, waiting);
+            assertFalse(waiting.isDone(), "The login waits for the Session row which the holder has ended.");
+            holder.commit();
+            login = waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertTrue(login.isOk(), login.getReturnMessage());
+        assertEquals(2L, count(LockSql.COUNT_SESSIONS_OF_MEMBER, account.id()));
+    }
+
+    @Test
+    void testALoginAtTheSessionLimitDoesNotDeadlockWithTheEndOfItsAccountsSessions() throws Exception {
+        final Account account = ownAccount("login at the limit and a delete");
+        settings.set(StandardSetting.SESSION_MAX_PER_MEMBER, "2");
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        inOwnTransaction(em -> sessionIn(em, account.name()));
+        final long memberRow = count(LockSql.MEMBER_ID, account.id());
+
+        // The holder has the row of the account as a delete of the account has it, and then ends its Sessions, as the
+        // delete does by the cascade. The new Session row of the login waits for the row of the account (PostgreSQL):
+        // the login must not hold a Session row meanwhile, which the holder then waits for.
+        final ProcessMemberResponse login;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_MEMBER_AGAINST_ITS_SESSIONS, memberRow);
+            final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
+            awaitBlocked(1, waiting);
+            // H2 does not lock the parent row of a foreign key, so the login need not wait there.
+            if (database.locksTheParentOfAForeignKey()) {
+                assertFalse(waiting.isDone(), "The login waits for the row of its account.");
+            }
+            update(holder, LockSql.DELETE_SESSIONS_OF_MEMBER, memberRow);
+            holder.commit();
+            login = waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertTrue(login.isOk(), login.getReturnMessage());
+    }
+
+    private ProcessMemberResponse login(final EntityManager em, final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.LOGIN);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    private ProcessMemberResponse invite(final EntityManager em, final String circleId, final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        request.setAction(Action.INVITE);
+        request.setCircleId(circleId);
+        request.setNewAccountName(name);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    /**
+     * The account rotates its keys: it locks its row, makes the new keys and
+     * reads its Trustee rows, then waits for the lock of a Circle of its own,
+     * which the holder has. Meanwhile the request wraps a Circle Secret to the
+     * account. Both succeed, and the account can open every Circle Secret it
+     * has afterwards: a second rotation unwraps them all.
+     */
+    private void whileTheKeysRotate(final Account account, final Function<EntityManager, ? extends EDSResponse> request) throws Exception {
+        final String heldId = circleWithAdministrators("held while the keys rotate");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, heldId, account.id(), TrustLevel.WRITE)).isOk());
+
+        final EDSResponse[] answers;
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(heldId));
+            final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
+            awaitBlocked(1, rotation);
+            final Future<? extends EDSResponse> wrapping = executor.submit(() -> inOwnTransaction(request));
+            awaitBlocked(2, rotation, wrapping);
+            holder.commit();
+            answers = new EDSResponse[] { rotation.get(WAIT_SECONDS, TimeUnit.SECONDS), wrapping.get(WAIT_SECONDS, TimeUnit.SECONDS) };
+        }
+
+        assertTrue(answers[0].isOk(), answers[0].getReturnMessage());
+        assertTrue(answers[1].isOk(), answers[1].getReturnMessage());
+        final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
+        assertTrue(again.isOk(), again.getReturnMessage());
+    }
+
+    private ProcessMemberResponse rekey(final EntityManager em, final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.REKEY);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    /** The name and ID of an account. */
+    private record Account(String name, String id) {}
+
+    /**
+     * A new account of the Stone Administrator's making, whose own passphrase
+     * (the one of {@link #credentialOf}) is chosen, committed.
+     */
+    private Account ownAccount(final String name) {
+        final Account account = unchosenAccount(name);
+        inOwnTransaction(em -> firstChoice(em, account));
+
+        return account;
+    }
+
+    /** A new account of the Stone Administrator's making, which has not chosen its own passphrase (the first one is {@link #firstOf}), committed. */
+    private Account unchosenAccount(final String name) {
+        final String accountName = name + ' ' + UUID.randomUUID();
+        final ProcessMemberResponse created = inOwnTransaction(em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setAction(Action.CREATE);
+            request.setNewAccountName(accountName);
+            request.setNewCredential(credentialOf(firstOf(accountName)));
+            return prepareManagementBean(em, settings).processMember(request);
+        });
+        assertTrue(created.isOk(), created.getReturnMessage());
+
+        return new Account(accountName, created.getMemberId());
+    }
+
+    private static String firstOf(final String accountName) {
+        return "first of " + accountName;
+    }
+
+    /** The Member chooses the passphrase of their own, the one of {@link #credentialOf} for the name. */
+    private ProcessMemberResponse firstChoice(final EntityManager em, final Account account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+        request.setCredential(credentialOf(firstOf(account.name())));
+        request.setAction(Action.UPDATE);
+        request.setNewCredential(credentialOf(account.name()));
+        final ProcessMemberResponse response = prepareManagementBean(em, settings).processMember(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response;
+    }
+
+    // =========================================================================
+    // Internal helpers
+    // =========================================================================
+
+    /**
+     * Runs the request while the holder has the Circle locked and has made
+     * its change, which it commits once the request waits for the Circle.
+     */
+    private <T extends EDSResponse> T whileTheHolderChanges(final String circleId, final Consumer<EntityManager> change, final Function<EntityManager, T> request) throws Exception {
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                final CommonDao dao = new CommonDao(holder);
+                dao.lockCircle(dao.find(CircleEntity.class, circleId));
+                change.accept(holder);
+                final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
+                awaitBlocked(1, waiting);
+                holder.getTransaction().commit();
+
+                return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                rollBackIfActive(holder);
+            }
+        }
+    }
+
+    /**
+     * Runs the request while the holder has made its change of a role (and
+     * holds what it locked), which it commits once the request waits.
+     */
+    private <T extends EDSResponse> T whileTheRoleChanges(final Consumer<EntityManager> change, final Function<EntityManager, T> request) throws Exception {
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            try {
+                holder.getTransaction().begin();
+                change.accept(holder);
+                holder.flush();
+                final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
+                awaitBlocked(1, waiting);
+                holder.getTransaction().commit();
+
+                return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                rollBackIfActive(holder);
+            }
+        }
+    }
+
+    /** The Stone Administrator gives the Member the role. */
+    private ProcessMemberResponse role(final EntityManager em, final String memberId, final MemberRole role) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.ALTER);
+        request.setMemberId(memberId);
+        request.setMemberRole(role);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    private ProcessCircleResponse deleteCircle(final EntityManager em, final String by, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, by);
+        request.setAction(Action.DELETE);
+        request.setCircleId(circleId);
+
+        return prepareManagementBean(em, settings).processCircle(request);
+    }
+
+    private static String idOfAccountNamed(final String name) {
+        return inOwnTransaction(em -> new CommonDao(em).findMemberByName(name).getExternalId());
+    }
+
+    private static void rollBackIfActive(final EntityManager holder) {
+        if (holder.getTransaction().isActive()) {
+            holder.getTransaction().rollback();
+        }
+    }
+
+    private static <T extends EDSResponse> T refusedOf(final T first, final T second) {
+        if (first.isOk()) {
+            return second;
+        }
+        return first;
+    }
+
+    private static Consumer<EntityManager> demote(final String circleId, final String memberId) {
+        return em -> {
+            final CommonDao dao = new CommonDao(em);
+            final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(circleId, memberId);
+            trustee.setTrustLevel(TrustLevel.READ);
+            dao.save(trustee);
+            em.flush();
+        };
+    }
+
+    private static Consumer<EntityManager> remove(final String circleId, final String memberId) {
+        return em -> {
+            final CommonDao dao = new CommonDao(em);
+            dao.delete(dao.findTrusteeByCircleAndMember(circleId, memberId));
+            em.flush();
+        };
+    }
+
+    private static Consumer<EntityManager> readOnly(final String circleId, final String feature) {
+        return em -> {
+            final FeatureDao dao = new FeatureDao(em);
+            final CircleFeatureEntity entity = dao.findCircleFeature(dao.find(CircleEntity.class, circleId), feature);
+            entity.setState(FeatureState.READONLY);
+            dao.save(entity);
+            em.flush();
+        };
+    }
+
+    /** A Circle of member1, with member2 as a second Administrator, committed. */
+    private String circleWithAdministrators(final String name) {
+        final String circleId = inOwnTransaction(em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.CREATE);
+            request.setCircleName(name + ' ' + UUID.randomUUID());
+            final ProcessCircleResponse response = prepareManagementBean(em, settings).processCircle(request);
+            assertTrue(response.isOk(), response.getReturnMessage());
+            return response.getCircleId();
+        });
+        final ProcessTrusteeResponse added = inOwnTransaction(em -> add(em, MEMBER_1, circleId, MEMBER_2_ID, TrustLevel.ADMIN));
+        assertTrue(added.isOk(), added.getReturnMessage());
+
+        return circleId;
+    }
+
+    /** A feature of its own, declared and switched on in the Circle. */
+    private String featureOf(final String circleId) {
+        final String feature = "race" + Math.abs(UUID.randomUUID().getLeastSignificantBits() % 100_000);
+        final String declaration = String.format(FEATURE_DECLARATION, feature);
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(sessionIn(em, Constants.ADMIN_ACCOUNT), feature, declaration)).isOk());
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).setCircleFeature(sessionIn(em, MEMBER_1), circleId, feature, FeatureState.ON)).isOk());
+
+        return feature;
+    }
+
+    private ProcessTrusteeResponse add(final EntityManager em, final String by, final String circleId, final String memberId, final TrustLevel level) {
+        return trustee(em, by, circleId, memberId, Action.ADD, level);
+    }
+
+    private ProcessTrusteeResponse alter(final EntityManager em, final String by, final String circleId, final String memberId, final TrustLevel level) {
+        return trustee(em, by, circleId, memberId, Action.ALTER, level);
+    }
+
+    private ProcessTrusteeResponse trustee(final EntityManager em, final String by, final String circleId, final String memberId, final Action action, final TrustLevel level) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, by);
+        request.setAction(action);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        request.setTrustLevel(level);
+
+        return prepareManagementBean(em, settings).processTrustee(request);
+    }
+
+    private byte[] sessionIn(final EntityManager em, final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.LOGIN);
+        final ProcessMemberResponse response = prepareManagementBean(em, settings).processMember(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getSession();
+    }
+
+    private static EntryRequest note(final String text) {
+        final EntryRequest body = new EntryRequest();
+        body.setKind("note");
+        body.setContent(Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)));
+
+        return body;
+    }
+
+    private long circleIdOf(final String externalId) {
+        return inOwnTransaction(em -> new CommonDao(em).find(CircleEntity.class, externalId).getId());
+    }
+
+    private static <T> T inOwnTransaction(final Function<EntityManager, T> work) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final T result = work.apply(em);
+                // A request which fails is rolled back, as the stone's own transaction is.
+                if (!(result instanceof EDSResponse response) || response.isOk()) {
+                    em.getTransaction().commit();
+                }
+                return result;
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    /** A connection of its own, which gives up on a lock soon. */
+    private static Connection holder() throws SQLException {
+        final Connection connection = database.dataSource().getConnection();
+        database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_3S);
+        connection.setAutoCommit(false);
+        return connection;
+    }
+
+    private static void update(final Connection connection, final LockSql statement, final long id) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            prepared.setLong(1, id);
+            prepared.executeUpdate();
+        }
+    }
+
+    private static void lock(final Connection connection, final LockSql statement, final long id) throws SQLException {
+        try (PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            prepared.setLong(1, id);
+            try (ResultSet result = prepared.executeQuery()) {
+                if (!result.next()) {
+                    fail("Nothing to lock.");
+                }
+            }
+        }
+    }
+
+    /** The number a statement answers, 0 for no row. */
+    private static long count(final LockSql statement, final Object... parameters) {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement prepared = connection.prepareStatement(statement.text(database.dialect()))) {
+            for (int i = 0; i < parameters.length; i++) {
+                prepared.setObject(i + 1, parameters[i]);
+            }
+            try (ResultSet result = prepared.executeQuery()) {
+                return result.next() ? countOf(result.getObject(1)) : 0L;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static long countOf(final Object value) {
+        return (value instanceof Number number) ? number.longValue() : 1L;
+    }
+
+    /**
+     * Waits until as many sessions wait for a lock, or one of the steps has
+     * ended (e.g. it didn't come to wait, as it was not to).
+     */
+    private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
+        final long until = System.currentTimeMillis() + 20_000;
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
+            statement.setString(1, database.sessionName());
+            while (System.currentTimeMillis() < until) {
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next() && (result.getLong(1) >= sessions)) {
+                        return;
+                    }
+                }
+                if (ended(steps)) {
+                    return;
+                }
+            }
+        }
+        fail("The steps didn't come to wait for the lock.");
+    }
+
+    /** Whether a step has ended; waits a moment for the first one. */
+    private static boolean ended(final Future<?>... steps) {
+        try {
+            steps[0].get(20, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException _) {
+            return Arrays.stream(steps).anyMatch(Future::isDone);
+        } catch (ExecutionException _) {
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+    }
+}

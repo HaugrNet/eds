@@ -18,6 +18,7 @@ package net.haugr.eds.api.requests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.TestUtilities;
@@ -38,7 +39,7 @@ final class AuthenticationTest {
     void testClassFlow() {
         final String name = "Authentication Name";
         final String credentials = "Member Passphrase";
-        final CredentialType type = CredentialType.SIGNATURE;
+        final CredentialType type = CredentialType.INVITATION;
 
         final Authentication authentication = new Authentication();
         assertNotEquals(name, authentication.getAccountName());
@@ -54,6 +55,27 @@ final class AuthenticationTest {
 
         final Map<String, String> errors = authentication.validate();
         assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void testClaimCode() {
+        final Authentication authentication = new Authentication();
+        authentication.setAccountName("claimer");
+        authentication.setCredential(TestUtilities.convert("Member Passphrase"));
+        assertNull(authentication.getClaimCode());
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ");
+        assertEquals("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ", authentication.getClaimCode());
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("x".repeat(Constants.MAX_CLAIM_CODE_LENGTH));
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setClaimCode("x".repeat(Constants.MAX_CLAIM_CODE_LENGTH + 1));
+        final Map<String, String> errors = authentication.validate();
+        assertEquals(1, errors.size());
+        assertEquals("The ClaimCode is too long.", errors.get(Constants.FIELD_CLAIM_CODE));
     }
 
     @Test
@@ -110,5 +132,23 @@ final class AuthenticationTest {
         assertEquals(1, errors.size());
         assertEquals("The Session (Credential) is missing.", errors.get(Constants.FIELD_CREDENTIAL));
         assertEquals(CredentialType.SESSION, authentication.getCredentialType());
+    }
+
+    @Test
+    void testCredentialIsBounded() {
+        final Authentication authentication = new Authentication();
+        authentication.setAccountName("alice");
+        authentication.setCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH]);
+        assertTrue(authentication.validate().isEmpty());
+
+        authentication.setCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        assertEquals("The Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.", authentication.validate().get(Constants.FIELD_CREDENTIAL));
+
+        // Also a session and an invitation, and the huge one of an attack.
+        authentication.setCredentialType(CredentialType.SESSION);
+        assertEquals(1, authentication.validate().size());
+        authentication.setCredentialType(CredentialType.INVITATION);
+        authentication.setCredential(new byte[8 * 1024 * 1024]);
+        assertEquals(1, authentication.validate().size());
     }
 }

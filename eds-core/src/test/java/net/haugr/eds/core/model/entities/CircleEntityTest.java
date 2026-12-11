@@ -18,8 +18,12 @@ package net.haugr.eds.core.model.entities;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import java.util.UUID;
 
@@ -49,5 +53,57 @@ final class CircleEntityTest extends DatabaseSetup {
         final CircleEntity updated = find(CircleEntity.class, entity.getId());
         assertNotNull(updated);
         assertNotEquals(entity.getName(), updated.getName());
+    }
+
+    /** The kind is written once, with the insert: a second set after it changes nothing in the row (updatable = false). */
+    @Test
+    void testTheChamberFlagIsWrittenOnceAndNeverUpdated() {
+        final CircleEntity chamber = new CircleEntity();
+        chamber.setExternalId(UUID.randomUUID().toString());
+        chamber.setName("Chamber 1");
+        chamber.setChamber(true);
+        save(chamber);
+        entityManager.flush();
+        entityManager.clear();
+        assertTrue(find(CircleEntity.class, chamber.getId()).isChamber());
+
+        final CircleEntity found = find(CircleEntity.class, chamber.getId());
+        found.setChamber(false);
+        found.setName("Chamber 2");
+        save(found);
+        entityManager.flush();
+        entityManager.clear();
+
+        // The column was not written: it is still 1. The seal of the write holds the flag as the entity had it, so the
+        // row no longer verifies, which is the safe end: nothing reads a chamber as a room.
+        assertEquals(1, ((Number) entityManager.createNativeQuery("SELECT chamber FROM eds_circles WHERE id = ?").setParameter(1, chamber.getId())
+                .getSingleResult()).intValue());
+        assertThrows(RecordIntegrityException.class, () -> find(CircleEntity.class, chamber.getId()));
+        entityManager.clear();
+
+        final CircleEntity room = prepareCircle(UUID.randomUUID().toString(), "Room 1");
+        entityManager.flush();
+        entityManager.clear();
+        assertFalse(find(CircleEntity.class, room.getId()).isChamber());
+    }
+
+    /** The flag and the external key are in the seal: a change by SQL fails the next load (criterion 13). */
+    @Test
+    void testAChangeOfTheFlagOrOfTheKeyBySqlFailsTheSeal() {
+        final CircleEntity first = prepareCircle(UUID.randomUUID().toString(), "Circle sealed 1");
+        final CircleEntity second = prepareCircle(UUID.randomUUID().toString(), "Circle sealed 2");
+        second.setCircleKey(new byte[] { 1, 2, 3 });
+        entityManager.flush();
+        final long firstId = first.getId();
+        final long secondId = second.getId();
+        entityManager.clear();
+
+        entityManager.createNativeQuery("UPDATE eds_circles SET chamber = 1 WHERE id = ?").setParameter(1, firstId).executeUpdate();
+        entityManager.createNativeQuery("UPDATE eds_circles SET external_key = ? WHERE id = ?").setParameter(1, new byte[] { 9, 9 }).setParameter(2, secondId).executeUpdate();
+        entityManager.clear();
+
+        assertThrows(RecordIntegrityException.class, () -> find(CircleEntity.class, firstId));
+        entityManager.clear();
+        assertThrows(RecordIntegrityException.class, () -> find(CircleEntity.class, secondId));
     }
 }

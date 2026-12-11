@@ -56,15 +56,18 @@ public class SecureTransport {
      * CDI Constructor.
      *
      * @param config The configuration: {@code eds.insecure.requests} ({@code EDS_INSECURE_REQUESTS}),
-     *               {@code eds.public.host} ({@code EDS_PUBLIC_HOST}) and the key store of the TLS bucket of the stone, if any
-     *               ({@code EDS_TLS_CERT} and {@code EDS_TLS_KEY}, see {@link TlsKeySelection})
-     * @throws IllegalStateException If a key of the HTTP layer sets the certificate ({@code quarkus.http.ssl.certificate.*}, which the
-     *                               TLS bucket ignores: the stone would have no HTTPS port); if only one of the two variables is set;
-     *                               if {@code EDS_INSECURE_REQUESTS=disabled} and the HTTP layer would still open the plain port
-     *                               ({@code quarkus.http.insecure-requests} is not {@code disabled}: the value is in a file of
-     *                               {@code quarkus.config.locations}, or {@code QUARKUS_HTTP_INSECURE_REQUESTS} contradicts it); if both
-     *                               variables are set and the TLS configuration of the stone has no key store (the same file); or if
-     *                               {@code EDS_INSECURE_REQUESTS=disabled} and there is no certificate, which leaves nothing to serve
+     *               {@code eds.public.host} ({@code EDS_PUBLIC_HOST}) and the key store of the TLS bucket
+     *               of the stone, if any ({@code EDS_TLS_CERT} and {@code EDS_TLS_KEY}, see {@link TlsKeySelection})
+     * @throws IllegalStateException If a key of the HTTP layer sets the certificate
+     *                               ({@code quarkus.http.ssl.certificate.*}, which the TLS bucket ignores: the stone
+     *                               would have no HTTPS port); if only one of the two variables is set; if
+     *                               {@code EDS_INSECURE_REQUESTS=disabled} and the HTTP layer would still open the
+     *                               plain port ({@code quarkus.http.insecure-requests} is not {@code disabled}: the
+     *                               value is in a file of {@code quarkus.config.locations}, or
+     *                               {@code QUARKUS_HTTP_INSECURE_REQUESTS} contradicts it); if both variables are set
+     *                               and the TLS configuration of the stone has no key store (the same file); or if
+     *                               {@code EDS_INSECURE_REQUESTS=disabled} and there is no certificate, which leaves
+     *                               nothing to serve
      */
     @Inject
     public SecureTransport(final Config config) {
@@ -80,25 +83,30 @@ public class SecureTransport {
         }
         final boolean certificate = certificateOf(config);
         if (disabled && !certificate) {
-            throw new IllegalStateException(PlainHttpSelection.VARIABLE + "=disabled needs a TLS certificate (" + TlsKeySelection.CERT_VARIABLE + " and "
-                    + TlsKeySelection.KEY_VARIABLE + "): without one the stone would serve nothing.");
+            throw new IllegalStateException(PlainHttpSelection.VARIABLE + "=disabled needs a TLS certificate ("
+                    + TlsKeySelection.CERT_VARIABLE + " and " + TlsKeySelection.KEY_VARIABLE
+                    + "): without one the stone would serve nothing.");
         }
 
         return TransportPolicy.of(choice, certificate, valueOf(config, "eds.public.host"));
     }
 
     /**
-     * The policy was told no plain HTTP: the HTTP layer must say the same. A file of quarkus.config.locations is seen by this
-     * configuration and not by the factory which tells the HTTP layer, so without this the plain port would be open.
+     * The policy was told no plain HTTP: the HTTP layer must say the same. A file of quarkus.config.locations is
+     * seen by this configuration and not by the factory which tells the HTTP layer, so without this the plain
+     * port would be open.
      */
     private static void checkThePlainPortCloses(final Config config) {
         final String found = valueOf(config, PlainHttpSelection.HTTP_LAYER);
         if (!"disabled".equals(PlainHttpSelection.forHttpLayer(found))) {
-            throw new IllegalStateException(PlainHttpSelection.VARIABLE + "=disabled would not close the plain port: the HTTP layer has "
-                    + PlainHttpSelection.HTTP_LAYER + "=" + ((found == null) ? "(not set)" : found) + ". Set " + PlainHttpSelection.VARIABLE
-                    + " in the environment, in a .env file in the working directory of the process (that is where it is read from, not beside the JAR),"
-                    + " in config/application.properties there or in application.properties; a file given by quarkus.config.locations is not read"
-                    + " in time for it. If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled.");
+            throw new IllegalStateException(PlainHttpSelection.VARIABLE
+                    + "=disabled would not close the plain port: the HTTP layer has "
+                    + PlainHttpSelection.HTTP_LAYER + "=" + ((found == null) ? "(not set)" : found) + ". Set "
+                    + PlainHttpSelection.VARIABLE + " in the environment, in a .env file in the working directory"
+                    + " of the process (that is where it is read from, not beside the JAR),"
+                    + " in config/application.properties there or in application.properties;"
+                    + " a file given by quarkus.config.locations is not read in time for it."
+                    + " If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled.");
         }
     }
 
@@ -110,12 +118,16 @@ public class SecureTransport {
     private static void checkCertificateSettings(final Config config) {
         for (final String name : LEGACY) {
             if (valueOf(config, name) != null) {
-                throw new IllegalStateException("The setting " + name + " is not used: the certificate of the stone is the files of " + TlsKeySelection.CERT_VARIABLE + " and "
-                        + TlsKeySelection.KEY_VARIABLE + " (the TLS configuration 'stone' reads them).");
+                throw new IllegalStateException("The setting " + name
+                        + " is not used: the certificate of the stone is the files of "
+                        + TlsKeySelection.CERT_VARIABLE + " and " + TlsKeySelection.KEY_VARIABLE
+                        + " (the TLS configuration 'stone' reads them).");
             }
         }
-        if ((valueOf(config, TlsKeySelection.CERT_VARIABLE) == null) != (valueOf(config, TlsKeySelection.KEY_VARIABLE) == null)) {
-            throw new IllegalStateException(TlsKeySelection.CERT_VARIABLE + " and " + TlsKeySelection.KEY_VARIABLE + " go together: set both for HTTPS, or none for plain HTTP.");
+        if ((valueOf(config, TlsKeySelection.CERT_VARIABLE) == null)
+                != (valueOf(config, TlsKeySelection.KEY_VARIABLE) == null)) {
+            throw new IllegalStateException(TlsKeySelection.CERT_VARIABLE + " and " + TlsKeySelection.KEY_VARIABLE
+                    + " go together: set both for HTTPS, or none for plain HTTP.");
         }
     }
 
@@ -133,8 +145,9 @@ public class SecureTransport {
         }
         if (valueOf(config, TlsKeySelection.CERT_VARIABLE) != null) {
             throw new IllegalStateException(TlsKeySelection.CERT_VARIABLE + " and " + TlsKeySelection.KEY_VARIABLE
-                    + " are set but the TLS configuration 'stone' has no key store: set them in the environment, in a .env file in the working directory"
-                    + " of the process, in config/application.properties or in application.properties; a file given by quarkus.config.locations"
+                    + " are set but the TLS configuration 'stone' has no key store: set them in the environment,"
+                    + " in a .env file in the working directory of the process, in config/application.properties"
+                    + " or in application.properties; a file given by quarkus.config.locations"
                     + " is not read in time for them.");
         }
 

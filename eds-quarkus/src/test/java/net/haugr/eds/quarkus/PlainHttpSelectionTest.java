@@ -67,7 +67,8 @@ final class PlainHttpSelectionTest {
 
     private static List<String> lines(final String service) throws IOException {
         final List<String> lines = new ArrayList<>();
-        for (final URL url : Collections.list(PlainHttpSelectionTest.class.getClassLoader().getResources("META-INF/services/" + service))) {
+        final ClassLoader loader = PlainHttpSelectionTest.class.getClassLoader();
+        for (final URL url : Collections.list(loader.getResources("META-INF/services/" + service))) {
             try (InputStream in = url.openStream()) {
                 lines.addAll(List.of(new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")));
             }
@@ -132,7 +133,9 @@ final class PlainHttpSelectionTest {
     @Test
     void testAnyOtherValueLeavesThePlainPortOpenAndTheCaseAndSpacesDoNotMatter() {
         for (final String value : new String[] { ENABLED, "redirect", "", " ", "sometimes" }) {
-            assertEquals(ENABLED, httpLayer(config(source(Map.of(SELECTION, value), EXTERNAL_FILE))), "[" + value + "]");
+            final SmallRyeConfig config = config(source(Map.of(SELECTION, value), EXTERNAL_FILE));
+
+            assertEquals(ENABLED, httpLayer(config), "[" + value + "]");
         }
         assertEquals(ENABLED, httpLayer(config()));
         assertEquals(DISABLED, httpLayer(config(source(Map.of(SELECTION, " Disabled "), EXTERNAL_FILE))));
@@ -168,14 +171,21 @@ final class PlainHttpSelectionTest {
     // Criterion 4 (a), the selection from a plain source of 260.
     @Test
     void testAnExplicitValueAboveTheSelectionWinsOverAPlainSource() {
-        assertEquals(ENABLED, httpLayer(config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE), env(Map.of(EXPLICIT, ENABLED), ENVIRONMENT))));
+        final SmallRyeConfig config = config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE),
+                env(Map.of(EXPLICIT, ENABLED), ENVIRONMENT));
+
+        assertEquals(ENABLED, httpLayer(config));
     }
 
     // Criterion 4 (b): an explicit value below 275 is overridden by the selection.
     @Test
     void testAnExplicitValueBelowTheSelectionIsOverridden() {
-        assertEquals(DISABLED, httpLayer(config(source(Map.of(SELECTION, DISABLED, HTTP_LAYER, ENABLED), EXTERNAL_FILE))));
-        assertEquals(DISABLED, httpLayer(config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE), source(Map.of(HTTP_LAYER, ENABLED), 100))));
+        final SmallRyeConfig same = config(source(Map.of(SELECTION, DISABLED, HTTP_LAYER, ENABLED), EXTERNAL_FILE));
+        final SmallRyeConfig lower = config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE),
+                source(Map.of(HTTP_LAYER, ENABLED), 100));
+
+        assertEquals(DISABLED, httpLayer(same));
+        assertEquals(DISABLED, httpLayer(lower));
     }
 
     // Criterion 10: registered as a factory, no longer as a source.

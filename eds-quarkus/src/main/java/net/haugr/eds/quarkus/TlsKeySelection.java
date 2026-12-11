@@ -60,8 +60,9 @@ public final class TlsKeySelection implements ConfigSourceFactory {
     public static final String KEY_KEY = "quarkus.tls.stone.key-store.pem.0.key";
 
     private static final int ORDINAL = 275;
-    // The factory is given the plain sources and the profile sources of the build, not the sources made by other factories (a file of
-    // quarkus.config.locations), whatever the priority: SecureTransport refuses to start for the files it can not see.
+    // The factory is given the plain sources and the profile sources of the build, not the sources made by other
+    // factories (a file of quarkus.config.locations), whatever the priority: SecureTransport refuses to start
+    // for the files it can not see.
     private static final int PRIORITY = 10_000;
 
     /**

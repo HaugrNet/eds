@@ -39,6 +39,7 @@ import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,8 @@ final class KeySealTest extends RotationFixture {
     private static final String CHANGE_ALGORITHM = "UPDATE eds_keys SET algorithm = 'PBE_GCM_256' WHERE id = ?";
     private static final String CHANGE_STATUS = "UPDATE eds_keys SET status = 'RETIRING' WHERE id = ?";
     private static final String MOVE_ROW = "UPDATE eds_keys SET circle_id = ? WHERE id = ?";
+    private static final String DELETE_ROW = "DELETE FROM eds_keys WHERE id = ?";
+    private static final String REPLAY_ROW = "INSERT INTO eds_keys (id, circle_id, algorithm, status, row_mac) VALUES (?, ?, ?, ?, ?)";
     private static final String BOARD = "board";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
@@ -68,7 +71,8 @@ final class KeySealTest extends RotationFixture {
     void testAKeyRowPutInBySqlFailsTheBeginAndIsCounted(final String status) {
         final String room = room("testAKeyRowPutInBySqlFailsTheBeginAndIsCounted " + status);
         final CircleRotations.Handoff handoff = due(room);
-        final List<Long> before = keys(room).stream().map(KeyEntity::getId).toList();
+        final long before = activeKey(room).getId();
+        final long rows = keyRows(internalId(room));
         insertKeyRow(internalId(room), Status.valueOf(status));
         final long failures = RowSealAlarm.failures();
         final RotationManager manager = new RotationManager(mine, entityManager, null);
@@ -78,9 +82,9 @@ final class KeySealTest extends RotationFixture {
         assertEquals(failures + 1, RowSealAlarm.failures());
         CircleRotations.finished(handoff);
         entityManager.clear();
-        assertEquals(before.size() + 1, keys(room).size(), "No rotation started: only the forged row was added.");
+        assertEquals(rows + 1, keyRows(internalId(room)), "No rotation started: only the forged row was added.");
         for (final TrusteeEntity trustee : trustees(room)) {
-            assertEquals(before.getFirst(), trustee.getKey().getId());
+            assertEquals(before, trustee.getKey().getId());
             assertNull(trustee.getPreviousKey());
         }
     }
@@ -192,6 +196,56 @@ final class KeySealTest extends RotationFixture {
         assertThrows(RecordIntegrityException.class, () -> job.rounds(rotation, System.currentTimeMillis(), new TreeSet<>()));
 
         assertTrue(RowSealAlarm.failures() > failures);
+    }
+
+    /** Criterion 5: creation seals the first row, the start seals the new one and the old one as RETIRING, the end deletes it; twice in a row. */
+    @Test
+    void testTheRotationKeepsEveryKeyRowSealed() {
+        final String room = room("testTheRotationKeepsEveryKeyRowSealed");
+        assertEveryKeyRowIsSealed(room, 1);
+
+        final RotationManager.Rotation rotation = begin(room);
+        assertEveryKeyRowIsSealed(room, 2);
+        new RotationBean(entityManager, mine, null).rotate(handoff(rotation));
+        entityManager.flush();
+        assertEveryKeyRowIsSealed(room, 1);
+
+        final RotationManager.Rotation second = begin(room);
+        assertEveryKeyRowIsSealed(room, 2);
+        new RotationBean(entityManager, mine, null).rotate(handoff(second));
+        entityManager.flush();
+        assertEveryKeyRowIsSealed(room, 1);
+        assertTrue(second.keyId() > rotation.keyId());
+    }
+
+    /** Criterion 9: a whole old row put back with its old seal verifies; the limit is accepted (R5-CRYPTO-1), and this documents it. */
+    @Test
+    void testAReplayedKeyRowVerifiesAsAccepted() {
+        final String room = room("testAReplayedKeyRowVerifiesAsAccepted");
+        final KeyEntity key = new KeyEntity();
+        key.setCircle(circle(room));
+        key.setAlgorithm(mine.getSymmetricAlgorithm());
+        key.setStatus(Status.RETIRING);
+        persistAndDetach(key);
+        final long id = key.getId();
+        final String seal = Seals.seal(entityManager, KeyEntity.TABLE, id);
+        sql(DELETE_ROW, id);
+
+        sql(REPLAY_ROW, id, internalId(room), "AES_GCM_256", "RETIRING", seal);
+
+        final KeyEntity back = find(KeyEntity.class, id);
+        assertTrue(back.isSealed());
+        assertEquals(Status.RETIRING, back.getStatus());
+    }
+
+    private void assertEveryKeyRowIsSealed(final String room, final int rows) {
+        entityManager.flush();
+        entityManager.clear();
+        final List<KeyEntity> found = keys(room);
+        assertEquals(rows, found.size());
+        for (final KeyEntity key : found) {
+            assertTrue(key.isSealed(), "Key row " + key.getId());
+        }
     }
 
     private byte[] sessionOf(final String account) {

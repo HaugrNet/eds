@@ -150,6 +150,12 @@ abstract class RotationFixture extends DatabaseSetup {
                 .setParameter("circle", circleId).getResultList();
     }
 
+    /** How many key rows the Circle has, counted by SQL: a row which fails its seal is not loaded. */
+    protected long keyRows(final long circle) {
+        return ((Number) entityManager.createNativeQuery("SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?")
+                .setParameter(1, circle).getSingleResult()).longValue();
+    }
+
     protected KeyEntity activeKey(final String circleId) {
         return keys(circleId).stream().filter(k -> k.getStatus() == Status.ACTIVE).findFirst().orElseThrow();
     }

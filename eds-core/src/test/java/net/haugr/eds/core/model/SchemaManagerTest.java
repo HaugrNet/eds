@@ -92,7 +92,29 @@ final class SchemaManagerTest {
 
         try (LogCapture log = LogCapture.of(SchemaManager.class)) {
             assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
-            assertTrue(log.errors().stream().anyMatch(message -> message.contains("create it anew")), log.errors().toString());
+            assertTrue(log.errors().stream().anyMatch(message -> message.contains("before the chamber flag of eds_circles: create it anew")), log.errors().toString());
+        }
+    }
+
+    /**
+     * A database made from the script as it was before the key rows were sealed (R9-CRYPTO-1, criterion 13): the script of today with the
+     * column {@code row_mac} of {@code eds_keys} cut out. The start stops, and the log says to create the database anew.
+     */
+    @Test
+    void testDatabaseMadeBeforeTheSealOfTheKeysIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader().getResourceAsStream("META-INF/eds-schema.sql").readAllBytes(), StandardCharsets.UTF_8);
+        final int table = script.indexOf("CREATE TABLE eds_keys");
+        final int column = script.indexOf("  row_mac ", table);
+        final int end = script.indexOf('\n', column) + 1;
+        assertTrue((table > 0) && (column > table) && (column < script.indexOf(");", table)), "The column is in the table of the key rows.");
+        try (Connection connection = dataSource.getConnection()) {
+            RunScript.execute(connection, new StringReader(script.substring(0, column) + script.substring(end)));
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(message -> message.contains("before the seal of eds_keys: create it anew")), log.errors().toString());
         }
     }
 

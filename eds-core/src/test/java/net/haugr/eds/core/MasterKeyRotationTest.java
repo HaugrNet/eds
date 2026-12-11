@@ -69,6 +69,7 @@ import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.MediaManager;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
@@ -335,6 +336,25 @@ final class MasterKeyRotationTest extends DatabaseSetup {
                 .filter(circle -> CHAMBER.equals(circle.getCircleName())).findFirst().orElseThrow();
         assertTrue(read.isChamber());
         assertEquals(CHAMBER_VALUE, read.getCircleKey());
+    }
+
+    /** R9-CRYPTO-1, criterion 11: the key rows are sealed anew with the rest: every one carries the new version and verifies. */
+    @Test
+    void testKeyRowsAreSealedAnewWithTheNewVersion() {
+        populate();
+        final long keys = count("SELECT COUNT(*) FROM eds_keys");
+        assertTrue(keys >= 4, "The Circles of the test data and the chamber: " + keys);
+        assertEquals(keys, count("SELECT COUNT(*) FROM eds_keys WHERE row_mac LIKE '1.1.%'"));
+        assertTrue(stale(2) >= keys, "The status counts the key rows.");
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
+        assertEquals(keys, count("SELECT COUNT(*) FROM eds_keys WHERE row_mac LIKE '1.2.%'"));
+        entityManager.clear();
+        final List<KeyEntity> rows = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class).getResultList();
+        assertEquals(keys, rows.size());
+        assertTrue(rows.stream().allMatch(KeyEntity::isSealed));
     }
 
     /**

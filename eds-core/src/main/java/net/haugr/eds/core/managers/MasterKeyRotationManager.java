@@ -81,6 +81,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         TRUSTEES("TrusteeEntity"),
         INVITATIONS("InvitationEntity"),
         CIRCLES("CircleEntity"),
+        KEYS("KeyEntity"),
         FEATURES("FeatureEntity"),
         CIRCLE_FEATURES("CircleFeatureEntity"),
         METADATA("MetadataEntity"),

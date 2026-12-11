@@ -26,6 +26,7 @@ import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -80,13 +81,34 @@ final class RowResealerTest extends DatabaseSetup {
         }
 
         assertEquals(List.of(new RowResealer.Count("eds_members", 6, 1), new RowResealer.Count("eds_trustees", 11, 1),
-                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1), new RowResealer.Count("eds_features", 0, 0),
+                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1), new RowResealer.Count("eds_keys", 3, 0),
+                new RowResealer.Count("eds_features", 0, 0),
                 new RowResealer.Count("eds_circle_features", 0, 0), new RowResealer.Count("eds_metadata", 3, 0), new RowResealer.Count("eds_entries", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
         entityManager.clear();
         assertEquals(MemberRole.ADMIN, entityManager.createQuery("select m from MemberEntity m where m.nameLower = :n", MemberEntity.class)
                 .setParameter("n", MEMBER_1).getSingleResult().getMemberRole());
         assertEquals(11, entityManager.createQuery("select t from TrusteeEntity t", TrusteeEntity.class).getResultList().size());
         assertEquals("owl", entityManager.find(CircleEntity.class, 3L).getAvatar());
+    }
+
+    /** Criterion 10 (R9-CRYPTO-1): a key row which was changed with SQL is sealed anew, and the log names the table and the row. */
+    @Test
+    void testAForgedKeyRowIsSealedAnewAndSaidInTheLog() {
+        entityManager.createNativeQuery("UPDATE eds_keys SET status = 'RETIRING' WHERE id = 3").executeUpdate();
+        entityManager.clear();
+        final jakarta.persistence.TypedQuery<KeyEntity> everyKey = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class);
+        assertThrows(RecordIntegrityException.class, everyKey::getResultList);
+        entityManager.clear();
+
+        final List<RowResealer.Count> counts;
+        try (LogCapture log = LogCapture.of(RowResealer.class)) {
+            counts = RowResealer.reseal(entityManager);
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_keys") && line.contains("key=3")).count(), log.warnings().toString());
+        }
+
+        assertTrue(counts.contains(new RowResealer.Count("eds_keys", 3, 1)), counts.toString());
+        entityManager.clear();
+        assertEquals(3, entityManager.createQuery("select k from KeyEntity k", KeyEntity.class).getResultList().size());
     }
 
     @Test

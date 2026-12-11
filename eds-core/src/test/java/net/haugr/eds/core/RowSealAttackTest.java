@@ -167,6 +167,24 @@ final class RowSealAttackTest extends DatabaseSetup {
     // The attack: raise a trust level, a role
     // -------------------------------------------------------------------------
 
+    /**
+     * R9-CRYPTO-1, criterion 3: a key row which a writer put in or changed fails the list of the Circles of every Member of the Circle,
+     * which reads the ACTIVE and the RETIRING rows, as it would fail for any sealed row.
+     */
+    @Test
+    void testAKeyRowPutInOrChangedWithSqlFailsTheListOfCircles() {
+        assertTrue(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)).isOk());
+
+        sql("INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (3, 'AES_GCM_256', 'RETIRING')");
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)));
+
+        sql("DELETE FROM eds_keys WHERE status = 'RETIRING'");
+        assertTrue(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)).isOk());
+
+        sql("UPDATE eds_keys SET status = 'RETIRING' WHERE circle_id = 2");
+        assertIntegrity(prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)));
+    }
+
     @Test
     void testATrustLevelWhichWasRaisedWithSqlGivesNothing() {
         final ManagementBean bean = prepareManagementBean();

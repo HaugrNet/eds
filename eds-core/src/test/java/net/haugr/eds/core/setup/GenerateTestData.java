@@ -107,10 +107,11 @@ public final class GenerateTestData {
         append(builder, "INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);");
         append(builder, "");
         append(builder, "-- For each Circle, we need to have a unique Key, but with the same settings.");
-        append(builder, "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES");
-        append(builder, "    (1, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "'),");
-        append(builder, "    (2, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "'),");
-        append(builder, "    (3, '" + settings.getSymmetricAlgorithm() + "', '" + Status.ACTIVE + "');");
+        // The rows get the IDs 1 to 3 in the order of the statement, and the seal covers the ID.
+        append(builder, "INSERT INTO eds_keys (circle_id, algorithm, status, row_mac) VALUES");
+        append(builder, "    " + keyRow(1) + ",");
+        append(builder, "    " + keyRow(2) + ",");
+        append(builder, "    " + keyRow(3) + ";");
         append(builder, "");
         append(builder, "-- For each Circle, we need to have root folder for all data. A root is its own parent.");
         append(builder, "INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower, row_mac) VALUES");
@@ -167,7 +168,7 @@ public final class GenerateTestData {
         final String encryptedSalt = crypto.sealWithMasterKey("eds/member/salt|" + externalId, salt);
 
         // The seal of what grants authority, made with the fields of the entity
-        // so the data can't drift from the code (TestDataSealTest checks it).
+        // so the data can't drift from the code (SealedEntitiesTest loads every row of data.sql and checks it).
         // The rows get their IDs from the database in the order of the statement, starting at 1; the first is the
         // Stone Administrator, as the claim of the stone marks it.
         final int id = java.util.Arrays.asList(MEMBER_IDS).indexOf(externalId) + 1;
@@ -223,6 +224,16 @@ public final class GenerateTestData {
         entity.reseal();
 
         return "('" + externalId + "', '" + name + "', '" + CaseFolding.of(name) + "', '" + NameForms.skeleton(name) + "', '" + entity.getRowMac() + "')";
+    }
+
+    private String keyRow(final int id) {
+        final KeyEntity entity = withId(new KeyEntity(), id);
+        entity.setCircle(withId(new CircleEntity(), id));
+        entity.setAlgorithm(settings.getSymmetricAlgorithm());
+        entity.setStatus(Status.ACTIVE);
+        entity.reseal();
+
+        return "(" + id + ", '" + entity.getAlgorithm() + "', '" + entity.getStatus() + "', '" + entity.getRowMac() + "')";
     }
 
     private static String rootRow(final int id) {

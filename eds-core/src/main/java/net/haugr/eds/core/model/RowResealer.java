@@ -21,6 +21,7 @@ import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
@@ -61,6 +62,7 @@ public final class RowResealer {
     private static final String MEMBERS = "select e from MemberEntity e where e.id > :last order by e.id asc";
     private static final String TRUSTEES = "select e from TrusteeEntity e where e.id > :last order by e.id asc";
     private static final String CIRCLES = "select e from CircleEntity e where e.id > :last order by e.id asc";
+    private static final String KEYS = "select e from KeyEntity e where e.id > :last order by e.id asc";
     private static final String FEATURES = "select e from FeatureEntity e where e.id > :last order by e.id asc";
     private static final String CIRCLE_FEATURES = "select e from CircleFeatureEntity e where e.id > :last order by e.id asc";
     private static final String METADATA = "select e from MetadataEntity e where e.id > :last order by e.id asc";
@@ -104,6 +106,7 @@ public final class RowResealer {
             counts.add(table(entityManager, TrusteeEntity.TABLE, TRUSTEES, TrusteeEntity.class));
             counts.add(table(entityManager, InvitationEntity.TABLE, INVITATIONS, InvitationEntity.class));
             counts.add(table(entityManager, CircleEntity.TABLE, CIRCLES, CircleEntity.class));
+            counts.add(table(entityManager, KeyEntity.TABLE, KEYS, KeyEntity.class));
             counts.add(table(entityManager, FeatureEntity.TABLE, FEATURES, FeatureEntity.class));
             counts.add(table(entityManager, CircleFeatureEntity.TABLE, CIRCLE_FEATURES, CircleFeatureEntity.class));
             counts.add(table(entityManager, MetadataEntity.TABLE, METADATA, MetadataEntity.class));

@@ -52,13 +52,14 @@ import org.junit.jupiter.api.Test;
  */
 final class SealedEntitiesTest extends DatabaseSetup {
 
-    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_features|eds_circle_features|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
+    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_keys|eds_features|eds_circle_features|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|KeyEntity|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
     private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "name_skeleton", "nameSkeleton", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "chamber", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
             "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version", "parent_id", "datatype_id", "parentId", "datatype",
-            "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations");
+            "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations",
+            "algorithm", "status");
 
     private static byte[] field(final int tag, final byte[] payload) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -445,6 +446,17 @@ final class SealedEntitiesTest extends DatabaseSetup {
         assertEquals(3, metadata.size());
         assertTrue(metadata.stream().allMatch(MetadataEntity::isSealed));
         assertTrue(metadata.stream().allMatch(MetadataEntity::isRoot));
+    }
+
+    /** R9-CRYPTO-1, criterion 14: the three key rows of the test data are sealed, with the IDs 1 to 3 which the statement gives them. */
+    @Test
+    void testTheKeyRowsOfTheTestDataAreSealed() {
+        entityManager.clear();
+        final List<KeyEntity> keys = entityManager.createQuery("select k from KeyEntity k order by k.id", KeyEntity.class).getResultList();
+
+        assertEquals(List.of(1L, 2L, 3L), keys.stream().map(KeyEntity::getId).toList());
+        assertTrue(keys.stream().allMatch(KeyEntity::isSealed));
+        assertTrue(keys.stream().allMatch(key -> key.getRowMac().startsWith("1.")));
     }
 
     @Test

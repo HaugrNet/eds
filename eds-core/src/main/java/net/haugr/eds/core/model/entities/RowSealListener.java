@@ -75,6 +75,18 @@ public final class RowSealListener {
         }
     }
 
+    /**
+     * A row which should be there and is not (a Circle without an ACTIVE key row): fails as a row which fails its
+     * seal does, unless the rows are being sealed anew. A query which finds no row loads nothing, so no check of a
+     * row runs for it.
+     *
+     * @param table The table of the row which is missing
+     * @param key   What names it in the log, which holds no secret
+     */
+    public static void missing(final String table, final String key) {
+        checkFixed(table, key, false);
+    }
+
     static void check(final Sealed entity) {
         if (!entity.checkedOnLoad() || (SEALING.get() != null)) {
             return;

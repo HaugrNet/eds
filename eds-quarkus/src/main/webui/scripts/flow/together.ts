@@ -68,6 +68,18 @@ function tolkUnknown(what: string, args: string[]): void {
   throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
 }
 
+/** Runs Tolk expecting it to fail (any non-zero exit code) with a text which holds `text`. */
+function tolkRefused(what: string, args: string[], text: string): void {
+  try {
+    execFileSync(binary, args, { env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    const failed = error as { stderr?: string; status?: number };
+    same(what, [(failed.status ?? 0) !== 0, (failed.stderr ?? '').includes(text)], [true, true]);
+    return;
+  }
+  throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
+}
+
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 const admin = new User('admin');
@@ -142,6 +154,21 @@ try {
   tolk(['get', 'both:Yard/tolk.bin', '-o', copied]);
   same('a file in a room goes in and comes back as it is', sha(readFileSync(copied)), sha(tolkBytes));
   tolkUnknown('features is no command of Tolk', ['features', 'on', 'nothing', '--room', 'both:Yard']);
+
+  // Last, so that nothing above depends on it: the settings are the stone's, and the name is put back at the end (T8).
+  step('the Stone Administrator registers the stone as root: Tolk lists and changes its settings, and refuses what the stone refuses');
+  tolk(['register', 'stone', 'root', '--url', base, '--account', 'admin', '--passphrase-stdin', '--output', 'json'], `${ADMIN}\n`);
+  const listed = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
+  same('the settings list the stream limit and not the stone\'s own readiness', ['eds.stream.max.downloads' in listed, 'eds.is.ready' in listed], [true, false]);
+  tolk(['stone', 'set', 'eds.stone.name', 'flow-stone', '--stone', 'root']);
+  same('the name is the one set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
+  const before = listed['eds.stream.max.downloads'];
+  tolkRefused('a value out of range is refused with the range', ['stone', 'set', 'eds.stream.max.downloads', '5000', '--stone', 'root'], 'from 0 to 1000');
+  const after = JSON.parse(tolk(['stone', 'settings', '--stone', 'root', '--output', 'json'])).settings as Record<string, string>;
+  same('the refused value was not stored', after['eds.stream.max.downloads'], before);
+  tolkRefused('a Member may not change a setting', ['stone', 'set', 'eds.stone.name', 'x', '--stone', 'both'], '');
+  same('the name is still the one the administrator set', JSON.parse(tolk(['status', 'root', '--output', 'json'])).stones[0].name, 'flow-stone');
+  tolk(['stone', 'set', 'eds.stone.name', '', '--stone', 'root']);
 
   console.log(`together: ${checks()} checks passed.`);
 } catch (error) {

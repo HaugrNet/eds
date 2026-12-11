@@ -275,28 +275,33 @@ func (st *Stone) ForgetRooms() {
 	st.roomsMu.Unlock()
 }
 
-// Room finds a room by its name, or by its ID.
+// Room finds a room by its name, or by its ID. Both are tried; when the name is that of one room
+// and the string is also the ID of another, the lookup is refused (R9-TOLK-1): a name is never
+// silently another object. The comparison is exact.
 func (st *Stone) Room(ctx context.Context, nameOrID string) (*Room, error) {
 	rooms, err := st.Rooms(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var found *Room
+	var byName, byID *Room
 	for i := range rooms {
 		if rooms[i].Name == nameOrID {
-			if found != nil {
+			if byName != nil {
 				return nil, exit.New(exit.Usage, "%s", i18n.T("Several rooms on %q are named %q. Use the room's ID.", st.Name, nameOrID))
 			}
-			found = &rooms[i]
+			byName = &rooms[i]
 		}
-	}
-	if found != nil {
-		return found, nil
-	}
-	for i := range rooms {
 		if rooms[i].ID == nameOrID {
-			return &rooms[i], nil
+			byID = &rooms[i]
 		}
+	}
+	switch {
+	case byName != nil && byID != nil && byName != byID:
+		return nil, exit.New(exit.Usage, "%s", i18n.T("%q on the stone %q is the name of the room with the ID %q and also the ID of the room named %q. Write the ID of the first, or the name of the second.", nameOrID, st.Name, byName.ID, byID.Name))
+	case byName != nil:
+		return byName, nil
+	case byID != nil:
+		return byID, nil
 	}
 	return nil, exit.New(exit.NotFound, "%s", i18n.T("No room named %q on the stone %q.", nameOrID, st.Name))
 }

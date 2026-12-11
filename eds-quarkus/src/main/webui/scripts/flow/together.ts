@@ -3,7 +3,7 @@
 // does not work with them: it registers the stone with the account the stone
 // made, lists the rooms, and refuses a chamber's files with exit code 7. Tolk has no
 // chat, calendar, plans or location, and no rooms administration: those commands
-// are unknown to it. The commands it uses here are init, register, rooms, get,
+// are unknown to it. The commands it uses here are init, register, rooms, ls, get,
 // send and cp; in a room which is no chamber its files go in and come back as
 // they are.
 //
@@ -75,6 +75,18 @@ function tolkRefused(what: string, args: string[], text: string): void {
   } catch (error) {
     const failed = error as { stderr?: string; status?: number };
     same(what, [(failed.status ?? 0) !== 0, (failed.stderr ?? '').includes(text)], [true, true]);
+    return;
+  }
+  throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
+}
+
+/** Runs Tolk expecting exactly the exit code `code` and a text on standard error which holds `text`. */
+function tolkExit(what: string, args: string[], code: number, text: string): void {
+  try {
+    execFileSync(binary, args, { env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+  } catch (error) {
+    const failed = error as { stderr?: string; status?: number };
+    same(what, [failed.status, (failed.stderr ?? '').includes(text)], [code, true]);
     return;
   }
   throw new Error(`${what}: tolk ${args.join(' ')} was not refused`);
@@ -154,6 +166,15 @@ try {
   tolk(['get', 'both:Yard/tolk.bin', '-o', copied]);
   same('a file in a room goes in and comes back as it is', sha(readFileSync(copied)), sha(tolkBytes));
   tolkUnknown('features is no command of Tolk', ['features', 'on', 'nothing', '--room', 'both:Yard']);
+
+  step('a room named like the ID of another room: Tolk refuses the string with exit code 2 and says to write the ID or the name (T6a)');
+  // The stone takes any name of the right length, also one which looks like an ID (identityNameOf checks the length only).
+  const lookalike = (await anna.do('createRoom', yard, false, ['chat'])).circleId as string;
+  await anna.do('invite', lookalike, 'both-tom', 'WRITE');
+  tolkExit('the name of one room is the ID of another', ['ls', `both:${yard}`], 2, 'ID');
+  yes('the room which is called Yard is still listed by its name', tolk(['ls', 'both:Yard']).includes('tolk.bin'));
+  const byOwnID = JSON.parse(tolk(['ls', `both:${lookalike}`, '--output', 'json'])).results;
+  same('the room named like the ID is reached by its own ID, and it is not Yard', [byOwnID.length, byOwnID[0].ok, JSON.stringify(byOwnID[0].result).includes('tolk.bin')], [1, true, false]);
 
   // Last, so that nothing above depends on it: the settings are the stone's, and the name is put back at the end (T8).
   step('the Stone Administrator registers the stone as root: Tolk lists and changes its settings, and refuses what the stone refuses');

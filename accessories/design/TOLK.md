@@ -58,10 +58,11 @@ Rules which hold for all three:
   list of the rooms the account is in (name, access, whether it is in it), because a file is named by its room;
   the groups of rooms (`tolk group`, `tolk groups`, `@name`). Found sound in
   TLS, in the handling of names from the stone and in the cleaning of text for the terminal.
-- Known rows which are open: R9-TOLK-1 (a name which is the id of another room, user or file wins),
+- R9-TOLK-1 is fixed (T6a): a name which is also the id of another room or file is refused with exit code 2,
+  see "How a file is named". Known rows which are open:
   R9-TOLK-3 (a download is continued into any file named `<name>.eds-part`), R9-TOLK-4, R9-TOLK-6, CLI-2, T2-1,
   AUTHZ4-9; they are worked in T6 and are not fixed today.
-- Planned (T6): the name of a file by the room it lies in, see "How a file is named".
+- Built (T6a): the name of a file by the room it lies in, see "How a file is named".
 
 ### Task 2: monitoring
 
@@ -119,11 +120,30 @@ Rules which hold for all three:
 
 ## How a file is named
 
-Planned (T6); not built. A file is named by the room it lies in, as a read-only path prefix:
-`stone:room/folder/file`. Tolk may read the names of the rooms the account is in and nothing else about
-rooms; it makes, changes and deletes no room. Open question of T6, not decided here: when two rooms have the
-same name, how a path says which (the id as a fallback is assumed). Until T6 the commands name a file as the
-old text below says (Behaviour, the paragraph **Files**).
+A file is named by the room it lies in, as a read-only path prefix: `[stone:]room[/folder…/file]`.
+
+- **Grammar.** The stone ends at the first unescaped colon; a second unescaped colon is an error. `\:`, `\/` and `\\`
+  write a colon, a slash and a backslash inside a name; **any other backslash is a usage error** (exit code 2, before any
+  stone is asked), so `work\dir` is not the room "workdir" and a Windows path such as `C:\dir` is no address. A slash at
+  the end means a folder (`a\\/` is the name `a\` and then that slash). `stone:*` is every room the account is in;
+  `@group` expands to addresses of the container. Local paths stand only where an address never does: the first argument of
+  `send` and the value of `-o` of `get`.
+- **Lookup.** The room is `parts[0]`; each further name is looked up among the entries of the folder before it. A name is
+  tried as a name and as an ID. If it is the name of one room (entry) and the ID of another, the lookup is refused with
+  exit code 2 and a text which names both; nothing is written (`send --replace`, `cp` and `mv` destinations included).
+  The one hidden by the name is reached by its ID, the other by its name. If both point at one object, or only one
+  matches, nothing changes. Two rooms of one name stay an error (exit code 2, "use the ID"); the stone does not allow
+  them (a Circle name is unique over the stone, by its case-folded form), so the branch is a defence. The last name of a
+  destination which matches only an ID is that folder.
+- **Read-only.** Tolk looks the room up in the list of the rooms the account may see and makes, renames and deletes none:
+  an unknown room is exit code 4 for every verb, `send`, `cp` and `mkdir -p` included. Tolk reads of a room its id, name,
+  avatar, access and whether it is a chamber (a chamber is refused with exit code 7 whatever the form of the address). The
+  list includes rooms the Stone Administrator sees without being in (`member: false`).
+- **Exact comparison.** Names are compared byte for byte: "Work" is not "work", a name written with another Unicode
+  normal form is another name (exit code 4), and the stone collapses inner spaces of a file name, so `a b` is not found
+  by `a  b`: write names as the listing shows them. The room named `*` cannot be written as a name (`*` is every room and
+  `\*` is refused): use its ID.
+
 
 ## End-to-end
 

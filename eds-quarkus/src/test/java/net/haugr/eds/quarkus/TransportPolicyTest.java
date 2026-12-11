@@ -108,11 +108,6 @@ final class TransportPolicyTest {
             // The redirect is the stone's own, so the port is open for it.
             assertEquals("enabled", PlainHttpSelection.forHttpLayer(choice), choice);
         }
-        final PlainHttpSelection source = new PlainHttpSelection();
-        assertEquals(java.util.Set.of("quarkus.http.insecure-requests"), source.getPropertyNames());
-        assertNull(source.getValue("quarkus.http.port"));
-        assertEquals(source.getProperties().get("quarkus.http.insecure-requests"), source.getValue("quarkus.http.insecure-requests"));
-        assertEquals(275, source.getOrdinal());
     }
 
     @Test

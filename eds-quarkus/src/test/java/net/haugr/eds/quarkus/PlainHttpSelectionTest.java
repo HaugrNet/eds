@@ -27,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.smallrye.config.ConfigSourceContext;
+import io.smallrye.config.ConfigValue;
 import io.smallrye.config.SmallRyeConfig;
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,8 +36,11 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.eclipse.microprofile.config.spi.ConfigSource;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -69,6 +74,37 @@ final class PlainHttpSelectionTest {
         }
 
         return lines;
+    }
+
+    private static ConfigSource sourceFor(final String choice) {
+        final ConfigSourceContext context = new ConfigSourceContext() {
+            @Override
+            public ConfigValue getValue(final String name) {
+                return ConfigValue.builder().withName(name).withValue(SELECTION.equals(name) ? choice : null).build();
+            }
+
+            @Override
+            public Iterator<String> iterateNames() {
+                return List.of(SELECTION).iterator();
+            }
+        };
+
+        return new PlainHttpSelection().getConfigSources(context).iterator().next();
+    }
+
+    // The source the factory makes: one key, the ordinal between application.properties and the environment.
+    @Test
+    void testTheFactoryMakesOneSourceOfTheHttpLayerKeyAtOrdinal275() {
+        final ConfigSource source = sourceFor(" Disabled ");
+
+        assertEquals(Set.of(HTTP_LAYER), source.getPropertyNames());
+        assertEquals(DISABLED, source.getValue(HTTP_LAYER));
+        assertEquals(Map.of(HTTP_LAYER, DISABLED), source.getProperties());
+        assertNull(source.getValue("quarkus.http.port"));
+        assertEquals(275, source.getOrdinal());
+        for (final String choice : new String[] { null, "", "enabled", "redirect", "nonsense" }) {
+            assertEquals(ENABLED, sourceFor(choice).getValue(HTTP_LAYER), choice);
+        }
     }
 
     // Criterion 1 (i): config/application.properties, the name eds.insecure.requests.

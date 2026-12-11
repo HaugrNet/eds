@@ -16,9 +16,13 @@
  */
 package net.haugr.eds.quarkus;
 
+import io.smallrye.config.ConfigSourceContext;
+import io.smallrye.config.ConfigSourceFactory;
+import io.smallrye.config.ConfigValue;
+import io.smallrye.config.PropertiesConfigSource;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
 /**
@@ -29,20 +33,30 @@ import org.eclipse.microprofile.config.spi.ConfigSource;
  * {@code EDS_INSECURE_REQUESTS=disabled}, and the redirect is the
  * {@link SecureTransport}'s, to the configured public host name.</p>
  *
- * <p>The ordinal is above application.properties and below the environment,
- * so {@code QUARKUS_HTTP_INSECURE_REQUESTS} still overrides it explicitly.</p>
+ * <p>The choice is read as {@link SecureTransport} reads it, through the
+ * configuration: {@code eds.insecure.requests}, which application.properties
+ * takes from {@code ${EDS_INSECURE_REQUESTS:}}. So the environment, a system
+ * property, the {@code .env} file, application.properties and the profile
+ * values are all seen. A file given by {@code quarkus.config.locations} is
+ * not: a factory is given the plain and the profile sources only, and
+ * {@link SecureTransport} refuses to start for what the factory can not see.</p>
+ *
+ * <p>The ordinal of the source made is above application.properties and below
+ * the environment, so {@code QUARKUS_HTTP_INSECURE_REQUESTS} still overrides
+ * it explicitly.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
  */
-public final class PlainHttpSelection implements ConfigSource {
+public final class PlainHttpSelection implements ConfigSourceFactory {
 
-    /** System property of the choice, as {@code EDS_INSECURE_REQUESTS} is the variable. */
+    /** The key of the choice, as {@code EDS_INSECURE_REQUESTS} is the variable. */
     public static final String PROPERTY = "eds.insecure.requests";
     /** The variable of the choice. */
     public static final String VARIABLE = "EDS_INSECURE_REQUESTS";
+    /** The key of the HTTP layer which says whether the plain port is opened. */
+    public static final String HTTP_LAYER = "quarkus.http.insecure-requests";
 
-    private static final String KEY = "quarkus.http.insecure-requests";
     private static final int ORDINAL = 275;
 
     /**
@@ -55,49 +69,14 @@ public final class PlainHttpSelection implements ConfigSource {
         return ((choice != null) && "disabled".equals(choice.trim().toLowerCase(Locale.ROOT))) ? "disabled" : "enabled";
     }
 
-    private static String choice() {
-        final String property = System.getProperty(PROPERTY);
-
-        return ((property != null) && !property.isBlank()) ? property : System.getenv(VARIABLE);
-    }
-
     /**
      * {@inheritDoc}
      */
     @Override
-    public Map<String, String> getProperties() {
-        return Map.of(KEY, forHttpLayer(choice()));
-    }
+    public Iterable<ConfigSource> getConfigSources(final ConfigSourceContext context) {
+        final ConfigValue choice = context.getValue(PROPERTY);
+        final String told = forHttpLayer((choice == null) ? null : choice.getValue());
 
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Set<String> getPropertyNames() {
-        return Set.of(KEY);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public String getValue(final String propertyName) {
-        return KEY.equals(propertyName) ? forHttpLayer(choice()) : null;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public String getName() {
-        return "EDS plain HTTP selection";
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public int getOrdinal() {
-        return ORDINAL;
+        return List.of(new PropertiesConfigSource(Map.of(HTTP_LAYER, told), "EDS plain HTTP selection", ORDINAL));
     }
 }

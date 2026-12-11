@@ -1,1 +1,2 @@
 net.haugr.eds.quarkus.TlsKeySelection
+net.haugr.eds.quarkus.PlainHttpSelection

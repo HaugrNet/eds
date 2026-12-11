@@ -103,3 +103,5 @@ not touched in T0 and changes with the ticket named.
 **Decided 2026-12-11 (owner): scope is Linux and Podman only.** Stone testing and usage for 2.0 are narrowed to Linux and Podman (no Docker); Mac and Windows come later and are not promised. The MasterKey is not kept on the server: it lives in Tolk's local encrypted container and is given to a locked stone over HTTPS (T10 revised accordingly).
 
 **Decided 2026-12-11 (owner): no smartcard or token support yet** (an idea for a later extension). For 2.0 the key sources are the container and `--secret-stdin`; the token paragraphs of T10 4.6 are background, not scope.
+
+**Decided 2026-12-11 (owner): T10 answers as recommended (Q4-Q18), and the 2.0 scope is the simplest setup: one administrator responsible for one or more stones.** Multiple administrators, the mTLS key server, Shamir, per-administrator envelopes and the unlock watcher are Tolk 2.1 or later, if requested. Ordered: the stone ticket S1 (a `nextSecret` field, so a rotation needs no key file on the server), before go-live. T10 is sliced as T10a-T10n in `tickets/tolk/T10.md`; it waits behind the Stone Mediums and needs an independent R2 first.

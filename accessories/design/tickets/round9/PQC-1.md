@@ -1,4 +1,4 @@
-Status:     L0 to L2 draft (designer), 2026-12-11. Not yet through R2. Owner questions at the end.
+Status:     G2 pending R2 (designer draft 2026-12-11; owner decisions recorded below; split into PQC-1a to PQC-1e).
 Ticket:     PQC-1: the stone as post-quantum ready as it can be before the freeze, and one E2E suite 2 for Rune and Tolk
 Why:        Owner direction 2026-12-11: "make the Stone as PQC ready as possible. The main focus for the E2E is an added layer of
             security, meaning that both Rune and Tolk must share the same base algorithms, preferably PQC, but if not, fall back
@@ -240,3 +240,63 @@ No schema change, no new column, no new limit in PQC-1 as planned. One candidate
 4. **Confirm the rule of 3.2:** one suite per chamber, fixed at creation as the highest the creating client implements, clients (not the stone) refuse a lower one, upgrade only as a key change, a client without suite 2 refuses a suite 2 chamber and never falls back inside one. Recommend yes. (The "lowest common" alternative was considered and rejected: it would hold every chamber at suite 1 as long as one old client exists, and it needs the stone to know all clients, which it does not.)
 5. **Keep all E2E limits as they are** (`publicKey` 32768, `secret` and `vault` 65536, `circleKey` 32768, no schema change)? Recommend yes: the margins are 14 times and more; the one tight value is the history of key versions in `circleKey` (about 360), a limit of 360 key changes per chamber that most never reach. Raising `MAX_CIRCLE_KEY_LENGTH` makes every Circle list bigger (it comes with each).
 6. **ML-DSA out of 2.0 entirely** (no signature in the stone, none in suite 2; the administrator signature of R9-E2E-3 stays rejected for now and can use ML-DSA-87 later with no stone change)? Recommend yes.
+
+# 5. Decisions of the owner, 2026-12-11
+
+All six questions of 4.6 were answered as recommended, with one change to question 4.
+
+1. Suite 2 is the hybrid ML-KEM-1024 + P-384 (not pure).
+2. Rune vendors one pinned ML-KEM library (hash, licence note, size budget; native path via `SubtleCrypto.supports` later).
+3. The stone's TLS groups get `X25519MLKEM768` besides `SecP384r1MLKEM1024` and `secp384r1`.
+4. The suite rule of 3.2, **changed in one point**: one suite per Circle, fixed at creation; a change only as a key change; no fallback inside a Circle (a client refuses, never falls back); **the fallback exists only when the suite of a NEW Circle is chosen: the lowest suite common to the creating client and the members it invites** (read from their `publicKey` lists, which the stone serves), so a chamber with one member who has only a suite 1 key is made as suite 1, and the creating client says so. This replaces rule 2 of 3.2 ("the highest suite the creating client implements") and reverses the rejection of "lowest common" in question 4 of 4.6. Consequences to write into E2E.md: (a) a Circle made with one old-client member stays at suite 1 until an administrator upgrades it by a key change (3.2 rule 5), so the upgrade path becomes the main path and must be good; (b) a Circle without invitees at creation (the solo chamber) gets the highest suite the client has; (c) the stone still knows nothing of it; (d) the downgrade attack is unchanged: the "common" suite is computed by the creating client from the lists the stone serves, and a lying stone that strips suite 2 entries can make a NEW chamber suite 1. Mitigation: the client shows the chosen suite at creation and asks for confirmation when any invitee's list had no suite 2 entry while the creating client has it (the person decides, the stone cannot).
+5. All limits stay (`publicKey` 32768, `secret` and `vault` 65536, `circleKey` 32768).
+6. ML-DSA is out of 2.0.
+
+# 6. The sub-tickets
+
+Order (anything that could change the schema goes first): **PQC-1a step 0 (the decision on `public_key`), then PQC-1a tests, then PQC-1b and PQC-1c in parallel (disjoint files), then PQC-1d and PQC-1e later.** Only PQC-1a step 0 can touch the schema; if the owner leaves the column as it is, nothing in PQC-1 changes the schema or the contract.
+
+## PQC-1a: the stone holds the real sizes (tests; one possible schema change)
+
+Step 0, decide now and settle before the freeze: `eds_members.public_key VARCHAR(4096)` (golden schema:39; MemberEntity.java:117) holds the stone's own hybrid public key in 2292 characters, margin 1.8 times. It is enough for the one algorithm that exists. It is too small the moment the stone's own key gains a second part: an ML-DSA-87 public key adds 3456 characters (5748 in all) and a second post-quantum KEM would too. **Decision proposed: widen to `VARCHAR(16384)`, the size of `private_key` beside it** (a PostgreSQL VARCHAR widening is cheap now; after go-live it is a migration, and the project's clean break is only before it). Cost: eds-schema.sql, the golden file `eds-schema-v4.golden.sql`, `MemberEntity` length, `PostgresSchemaTest`, no change in the seal if the column is not in it (to verify in the code: the row seal fields were not read), 4 hours. Alternative: leave it and accept that a second part for the stone's own key needs a migration; I recommend widening because it is the only schema item and the owner's aim is "as PQC ready as possible". The owner confirms or leaves it (one line); the rest of PQC-1 does not depend on it.
+
+Work: `PqcSizesTest` (S1 to S3 of 4.1): a real suite 2 `publicKey` (2232 characters) alone and beside a suite 1 key (with the `.` separator), a real suite 2 `secret`, a `circleKey` with 300 earlier keys (400 refused), a vault of seeds and of expanded keys, 500 secrets in one `setSecrets` (both forms) and `fetchTrustees` of it, the stone stores an unknown `suite` untouched; the stone's own hybrid key round trip against the (possibly widened) column; the FitNesse fixture for a suite 2 key set. Values made with the JDK in the test only; no production code.
+Hours: 4 (step 0) + 13 = **17**.
+Criteria: 4.4 numbers 1 to 6 and 11, plus 12: the stone's own `public_key` of the real hybrid size (and, if widened, one of 5748 characters) is stored and read by the stone, proven by the core suite on PostgreSQL and H2, `PostgresSchemaTest` green on the golden file.
+
+## PQC-1b: the Java side and the transport (code, configuration, documents)
+
+- Add `X25519MLKEM768` to `quarkus.tls.stone.key-exchange-groups` after `SecP384r1MLKEM1024` and before `secp384r1`; change `TlsListenerTest.java:173` (it asserts the group is refused) and add the cases: a client offering only `X25519MLKEM768` completes; one offering both gets `SecP384r1MLKEM1024`; X25519 alone and P-256 are still refused.
+- **Verify `pqc-enforcement-policy`.** The Quarkus TLS registry reference (quarkus.io/guides/tls-registry-reference, "main" guide, read 2026-12-11, the last 70,000 characters of the page not read; no "added in" version on the page) says: values `relaxed` (default), `client-negotiated`, `strict`; `client-negotiated` prefers post-quantum groups and falls back to classical, and needs at least one post-quantum group in `key-exchange-groups`; **with `client-negotiated` or `strict` the JDK engine is used only if it supports post-quantum key exchange ("JDK 27+"), otherwise Quarkus falls back to the native OpenSSL 3.5+ engine**; with `relaxed` the JDK engine ignores post-quantum groups before JDK 27 and a startup warning is logged; not available in native mode. This differs from the tree's reading that JDK 25.0.5 serves the hybrid group (RUNNING.md:1739). Both can be true (the JDK 25 CPU has the group and Quarkus' check may or may not use its version number), but **it is unconfirmed which engine serves the stone on JDK 25.0.5.1 with Quarkus 3.40.1.1 (pom.xml:111)**; the guide may describe a newer Quarkus. The step must establish it from the Quarkus 3.40.1.1 source (the `quarkus-tls-registry` sources jar is in the build's Maven repository, or the Quarkus repository) and from `TlsListenerTest` and note the result in RUNNING.md and SECURITY.md: which engine, whether a JDK engine needs the JDK 25 update, what happens when no engine can honour the policy (start fails? falls back?), and whether `strict` is ever safe. Honest where unconfirmed.
+- The start-up line (S4): the stone logs once whether the hybrid groups are really offered (a loopback handshake of the listener, or the engine name and the groups the bucket settled on), a warning (never a failure) when not; the check is a class of its own with a unit test for "offered" (this build) and "not offered" (a fake).
+- J2: a CI check that the container's JDK has the group (the floating tag, RUNNING.md:1739).
+- Documents: SECURITY.md:466 (the group list, the exception for `X25519MLKEM768` written down as a 256-bit-class group outside the 384 baseline; the harvest-now exposure of browsers closed), RUNNING.md (the proxy table of 1.2, the engine finding), TLS texts of `application.properties`.
+- Load gate: the 15-minute run with a matched pool after the TLS change (memory: load test is a gate for transport changes), including a TLS-1.3 handshake mix.
+
+Hours: verify Quarkus 3 + groups and tests 3 + start-up check 3 + J2 2 + documents 3 = **14**, 1 elapsed hour for the load gate.
+Criteria: 4.4 numbers 7 and 8; 13: the engine and policy semantics are written down with the source (file and line of the Quarkus source, or "unconfirmed" with the reason); 14: the 15-minute load run shows no degradation against the last run.
+
+## PQC-1c: the E2E suite 2 convention text and vectors (documents, one test resource)
+
+E2E.md: the formats of suite 2 (3.1), the multi-key `publicKey` syntax with `.` (3.2 rule 4, within the alphabet of Constants.java:171), the rule of the suite of a Circle with the owner's change (section 5, point 4), the numbers of section 2 in place of "the sizes leave room" (:69, :120), the correction of "neither client needs a library" (:171 region) to suite 1 only, the Open decisions entry, what an upgrade does not do, the demand on R9-E2E-3 (suite and version travel with the chamber fact); a note to the designer of R9-E2E-6 that the stone reads only `e2e` and `version`. The vectors (J1): a JDK-generated file in `eds-core/src/test/resources/test-vectors/` with the keys, the wrap, the vault and the combiner of suite 2, which Rune's and Tolk's tests must reproduce (the combiner equals HybridKem's, HybridKem.java:154-185). Hours: documents 6 + vectors 6 = **12**. Criteria: 4.4 numbers 9 and 10, and 15: a reader of E2E.md alone can implement suite 2 and reproduce the vectors in Go (stdlib) and with the chosen Rune library, checked by the clients' later tests (until then: a Go test in a scratch directory by the implementer of PQC-1c, not committed).
+
+## PQC-1d: Rune (later, not in this run)
+
+R1 to R4 of 4.3: the vendored library (under 30 KB gzipped, pinned by hash, a licence note), suite 2 in `convention.ts`, the suite rule including "needs a newer client", the lowest common suite at creation with the confirmation of section 5 point 4, the upgrade by key change, the remembered highest suite, texts in both languages, `vectors.json` reproducing the JDK vectors. **42 hours** (8 + 14 + 14 + 6). Order after PQC-1c; needs the owner's go.
+
+## PQC-1e: Tolk (later, not in this run)
+
+Suite 1 and 2 on the standard library (`crypto/mlkem`, `crypto/ecdh`, `crypto/hkdf`, in Go 1.26.8 [local]) as part of T9, the same suite rule and vectors; no ML-DSA. **10 hours beyond T9**. Order after PQC-1c and T9's design.
+
+## Summary of order and hours
+
+| Order | Ticket | Hours | Can change the schema |
+|---|---|---|---|
+| 1 | PQC-1a step 0: `public_key` decision | 4 | yes (the only one) |
+| 2 | PQC-1a tests | 13 | no |
+| 3 (parallel with 4) | PQC-1b | 14 (+1 elapsed) | no |
+| 4 (parallel with 3) | PQC-1c | 12 | no |
+| 5, later | PQC-1d Rune | 42 | no |
+| 6, later | PQC-1e Tolk | 10 beyond T9 | no |
+
+Stone and Java sides before the freeze: about 43 hours. Each sub-ticket is its own loop (one loop per correction); this file is the design for all of them and goes through R2 once.

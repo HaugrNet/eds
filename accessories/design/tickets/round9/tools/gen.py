@@ -47,6 +47,7 @@ NOTES = {
  'ACCESS-2': 'it is what makes R9-TOLK-1 reachable',
 }
 STATUS_SET = {
+ 'NAMES-CHAMBER-1': 'Accepted (owner, 2026-12-07). Closed 2026-12-11 (T2): Tolk no longer works with chambers or their names, so its dot rule in a chamber is no longer an issue; what remains of the name rule is Rune and the stone',
  'CRYPTO-2 / R6-BBOX-16': 'Accepted (owner, 2026-12-11: what is left is BLACKBOX4-3; a refusal of the starting source can break Kubernetes secrets, so no code; written in SECURITY.md, "The MasterKey source")',
  'BLACKBOX3-7': 'Accepted (owner, 2026-12-11: with CRYPTO-2; the claim refuses a source which group or others may read, 69da6e0b; the rest is BLACKBOX4-3)',
 }

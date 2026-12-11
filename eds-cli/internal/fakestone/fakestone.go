@@ -75,6 +75,7 @@ type room struct {
 	members          map[string]string // account name to trust level
 	// For chambers: the shared value, and the secrets by account name.
 	circleKey string
+	chamber   bool // the kind the stone keeps from the creation
 	secrets   map[string]string
 }
 
@@ -348,7 +349,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		list := []response{}
 		for _, room := range s.rooms {
 			if _, in := room.members[me.name]; (in || me.admin) && !s.hidden[room.id] {
-				list = append(list, response{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey})
+				list = append(list, response{"circleId": room.id, "circleName": room.name, "avatar": room.avatar, "circleKey": room.circleKey, "chamber": room.chamber})
 			}
 		}
 		out["circles"] = list

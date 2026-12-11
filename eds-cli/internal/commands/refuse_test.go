@@ -418,3 +418,37 @@ func TestOrdinaryRoomLsAddsNoRequest(t *testing.T) {
 		t.Errorf("criterion 10: ls asked %d requests, want 5", got)
 	}
 }
+
+// Criterion 23 (R9-E2E-6): the stone's flag makes a chamber, with or without
+// a shared value; a room with a value and a false flag is refused too.
+func TestFlagIsAChamberWithOrWithoutValue(t *testing.T) {
+	cases := map[string]struct {
+		chamber bool
+		value   string
+	}{"flag, no value": {true, ""}, "flag and value": {true, `{"e2e":1}`}, "value, no flag": {false, `{"e2e":1}`}}
+	for name, c := range cases {
+		work, vaultID := vaultWorld(t)
+		work.SetChamber("Vault", c.chamber)
+		work.SetCircleKey("Vault", c.value)
+		before := len(work.Requests())
+		code, out, _ := run("", "ls", "work:Vault", "--output", "json")
+		if code != exit.Refused || !strings.Contains(out, `"reason": "chamber"`) {
+			t.Errorf("criterion 23, %s: code %d, %s", name, code, out)
+		}
+		code, _, errOut := run("", "send", localFile(t, "f.pdf", "x"), "work:Vault/"+taxReturn)
+		if code != exit.Refused {
+			t.Errorf("criterion 23, send, %s: code %d, %s", name, code, errOut)
+		}
+		untouched(t, work.Requests()[before:], vaultID, taxReturn)
+	}
+}
+
+// Criterion 23: a plain room (flag false, no value) still gets its files.
+func TestPlainFlagFalseRoomGoes(t *testing.T) {
+	work, _ := world(t)
+	work.SetChamber("Projects", false)
+	code, out, errOut := run("", "ls", "work:Projects", "--output", "json")
+	if code != 0 {
+		t.Errorf("criterion 23, plain room: code %d, %s, %s", code, out, errOut)
+	}
+}

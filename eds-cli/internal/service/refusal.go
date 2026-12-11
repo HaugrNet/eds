@@ -20,13 +20,15 @@ type roomMark int
 
 const (
 	markUnknown roomMark = iota // no row of the stone for it, or no mark at all
-	markPlain                   // a row with an empty shared value
-	markChamber                 // a row with any shared value: not only a parsable one
+	markPlain                   // a row with the flag false and an empty shared value
+	markChamber                 // a row with the flag true, or with any shared value: not only a parsable one
 )
 
-// markOf is the mark of a room from its row in the stone's list of rooms.
+// markOf is the mark of a room from its row in the stone's list of rooms:
+// the stone's flag or a shared value makes a chamber, whichever is present
+// (a false flag with a value is refused too).
 func markOf(row client.Circle) roomMark {
-	if row.CircleKey == "" {
+	if !row.Chamber && row.CircleKey == "" {
 		return markPlain
 	}
 	return markChamber

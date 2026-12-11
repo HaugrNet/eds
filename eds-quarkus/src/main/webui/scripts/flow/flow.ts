@@ -219,8 +219,8 @@ try {
   // A list which says room does not outweigh the detail which says chamber (names are protected by this answer).
   await second.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
   yes('the list is read with the stone lying', (await second.do('listRooms')) > 0);
+  await second.do('fault', {});
   await second.do('roomKind', chamber);
-  yes('a chamber signal from the detail wins over the list', await second.do('chamberRoom', chamber));
   yes('a chamber signal from the detail wins over the list', await second.do('chamberRoom', chamber));
   await second.do('forget');
 

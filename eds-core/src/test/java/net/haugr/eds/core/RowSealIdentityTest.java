@@ -91,9 +91,10 @@ final class RowSealIdentityTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 4 (R9-CRYPTO-1): a key row moved to another Circle, a seal copied from one key row to another, and two key rows which
-     * exchanged their IDs fail their seal. The key rows which a Trustee or a content row names can't be moved or deleted with SQL (the
-     * foreign keys have no cascade), so these are rows of their own which nothing references.
+     * Criterion 4 (R9-CRYPTO-1): a key row moved to another Circle, a seal copied from one key row to another, and
+     * two key rows which exchanged their IDs fail their seal. The key rows which a Trustee or a content row names
+     * can't be moved or deleted with SQL (the foreign keys have no cascade), so these are rows of their own which
+     * nothing references.
      */
     @Test
     void testKeyRowsCannotBeMovedOrExchanged() {
@@ -110,7 +111,8 @@ final class RowSealIdentityTest extends DatabaseSetup {
         assertEquals(first, find(KeyEntity.class, first).getId(), "Put back, it is the row which was sealed.");
         entityManager.clear();
 
-        // The seal of one row, copied to the other: the rows have the same Circle, algorithm and status, but not the ID.
+        // The seal of one row, copied to the other: the rows have the same Circle, algorithm and status, but not
+        // the ID.
         final String firstSeal = Seals.seal(entityManager, KeyEntity.TABLE, first);
         final String secondSeal = Seals.seal(entityManager, KeyEntity.TABLE, second);
         assertEquals(1, sql("UPDATE eds_keys SET row_mac = ? WHERE id = ?", secondSeal, first));

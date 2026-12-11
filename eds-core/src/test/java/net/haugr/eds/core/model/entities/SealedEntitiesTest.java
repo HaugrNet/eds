@@ -52,13 +52,17 @@ import org.junit.jupiter.api.Test;
  */
 final class SealedEntitiesTest extends DatabaseSetup {
 
-    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+(eds_members|eds_trustees|eds_invitations|eds_circles|eds_keys|eds_features|eds_circle_features|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|KeyEntity|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
+    private static final Pattern STATEMENT = Pattern.compile("(?is)\\b(update|insert\\s+into|delete\\s+from)\\s+"
+            + "(eds_members|eds_trustees|eds_invitations|eds_circles|eds_keys|eds_features|eds_circle_features"
+            + "|eds_entries|eds_metadata|MemberEntity|TrusteeEntity|InvitationEntity|CircleEntity|KeyEntity"
+            + "|FeatureEntity|CircleFeatureEntity|EntryEntity|MetadataEntity)\\b(.*?)(\"|;)");
     private static final List<String> COVERED_COLUMNS = List.of("external_id", "name_lower", "name_skeleton", "nameSkeleton", "member_role", "key_algorithm", "public_key", "recovery_key", "external_key", "salt",
             "invitation_expire", "must_change_passphrase", "member_id", "circle_id", "key_id", "trust_level", "row_mac",
             "memberRole", "publicKey", "recoveryKey", "memberKey", "invitationExpire", "mustChangePassphrase", "trustLevel", "nameLower", "keyAlgorithm",
             "rotate_circle_key_due", "chamber", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
             "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version", "parent_id", "datatype_id", "parentId", "datatype",
-            "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations",
+            "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations",
+            "pbeAlgorithm", "pbeIterations",
             "algorithm", "status", "previous_key_id", "previous_circle_key", "previousKey", "previousCircleKey");
 
     private static byte[] field(final int tag, final byte[] payload) {
@@ -184,14 +188,16 @@ final class SealedEntitiesTest extends DatabaseSetup {
         trustee.setCircle(withId(new CircleEntity(), 8));
         trustee.setKey(withId(new KeyEntity(), 9));
         trustee.setTrustLevel(TrustLevel.WRITE);
-        // Not covered: the wrapped secret of the current key (bound to its key row by its own AAD) and the secret of the Member.
+        // Not covered: the wrapped secret of the current key (bound to its key row by its own AAD) and the secret
+        // of the Member.
         trustee.setCircleKey("wrapped");
         trustee.setExternalKey(new byte[] { 1 });
         // Covered (R9-CRYPTO-1, the extension): the rotation which is under way.
         trustee.setPreviousKey(withId(new KeyEntity(), 3));
         trustee.setPreviousCircleKey("previous wrapped");
 
-        assertEquals(input("eds_trustees", number(22), number(7), number(8), number(9), text("WRITE"), number(3), text("previous wrapped")),
+        assertEquals(input("eds_trustees", number(22), number(7), number(8), number(9), text("WRITE"), number(3),
+                text("previous wrapped")),
                 HexFormat.of().formatHex(trustee.sealFields().input()));
         assertEquals("eds_trustees", trustee.sealTable());
         assertEquals("7/8", trustee.sealKey());
@@ -397,7 +403,8 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final TrusteeEntity trustee = new TrusteeEntity();
         trustee.setTrustLevel(TrustLevel.READ);
         assertEquals("null/null", trustee.sealKey());
-        assertNotEquals(input("eds_trustees", number(0), number(0), number(0), text("READ"), absent(), absent()), HexFormat.of().formatHex(trustee.sealFields().input()));
+        assertNotEquals(input("eds_trustees", number(0), number(0), number(0), text("READ"), absent(), absent()),
+                HexFormat.of().formatHex(trustee.sealFields().input()));
     }
 
     @Test
@@ -451,11 +458,15 @@ final class SealedEntitiesTest extends DatabaseSetup {
         assertTrue(metadata.stream().allMatch(MetadataEntity::isRoot));
     }
 
-    /** R9-CRYPTO-1, criterion 14: the three key rows of the test data are sealed, with the IDs 1 to 3 which the statement gives them. */
+    /**
+     * R9-CRYPTO-1, criterion 14: the three key rows of the test data are sealed, with the IDs 1 to 3 which the
+     * statement gives them.
+     */
     @Test
     void testTheKeyRowsOfTheTestDataAreSealed() {
         entityManager.clear();
-        final List<KeyEntity> keys = entityManager.createQuery("select k from KeyEntity k order by k.id", KeyEntity.class).getResultList();
+        final List<KeyEntity> keys = entityManager
+                .createQuery("select k from KeyEntity k order by k.id", KeyEntity.class).getResultList();
 
         assertEquals(List.of(1L, 2L, 3L), keys.stream().map(KeyEntity::getId).toList());
         assertTrue(keys.stream().allMatch(KeyEntity::isSealed));

@@ -58,7 +58,8 @@ final class KeySealTest extends RotationFixture {
     private static final String CHANGE_STATUS = "UPDATE eds_keys SET status = 'RETIRING' WHERE id = ?";
     private static final String MOVE_ROW = "UPDATE eds_keys SET circle_id = ? WHERE id = ?";
     private static final String DELETE_ROW = "DELETE FROM eds_keys WHERE id = ?";
-    private static final String REPLAY_ROW = "INSERT INTO eds_keys (id, circle_id, algorithm, status, row_mac) VALUES (?, ?, ?, ?, ?)";
+    private static final String REPLAY_ROW =
+            "INSERT INTO eds_keys (id, circle_id, algorithm, status, row_mac) VALUES (?, ?, ?, ?, ?)";
     private static final String BOARD = "board";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
@@ -138,8 +139,8 @@ final class KeySealTest extends RotationFixture {
         final long failures = RowSealAlarm.failures();
 
         // Rotated meanwhile by another stone: the ACTIVE row is another one than the request read.
-        final CircleRotations.Handoff stale = new CircleRotations.Handoff(handoff.circleId(), handoff.externalId(), handoff.keyId() + 1000,
-                handoff.current(), null, null);
+        final CircleRotations.Handoff stale = new CircleRotations.Handoff(handoff.circleId(),
+                handoff.externalId(), handoff.keyId() + 1000, handoff.current(), null, null);
         assertNull(manager.begin(stale));
         assertEquals(failures, RowSealAlarm.failures());
 
@@ -171,7 +172,8 @@ final class KeySealTest extends RotationFixture {
         entityManager.clear();
         assertTrue(read(MEMBER_2, dataId).isOk());
         assertFalse(offered(room), "A second offer within the hour starts no job.");
-        assertEquals(failures + 1, RowSealAlarm.failures(), "Nothing was loaded and nothing counted by the second request.");
+        assertEquals(failures + 1, RowSealAlarm.failures(),
+                "Nothing was loaded and nothing counted by the second request.");
     }
 
     /**
@@ -193,12 +195,18 @@ final class KeySealTest extends RotationFixture {
         final long failures = RowSealAlarm.failures();
         final RotationBean job = new RotationBean(entityManager, mine, null);
 
-        assertThrows(RecordIntegrityException.class, () -> job.rounds(rotation, System.currentTimeMillis(), new TreeSet<>()));
+        final long now = System.currentTimeMillis();
+        final TreeSet<String> done = new TreeSet<>();
+
+        assertThrows(RecordIntegrityException.class, () -> job.rounds(rotation, now, done));
 
         assertTrue(RowSealAlarm.failures() > failures);
     }
 
-    /** Criterion 5: creation seals the first row, the start seals the new one and the old one as RETIRING, the end deletes it; twice in a row. */
+    /**
+     * Criterion 5: creation seals the first row, the start seals the new one and the old one as RETIRING, the end
+     * deletes it; twice in a row.
+     */
     @Test
     void testTheRotationKeepsEveryKeyRowSealed() {
         final String room = room("testTheRotationKeepsEveryKeyRowSealed");
@@ -218,7 +226,10 @@ final class KeySealTest extends RotationFixture {
         assertTrue(second.keyId() > rotation.keyId());
     }
 
-    /** Criterion 9: a whole old row put back with its old seal verifies; the limit is accepted (R5-CRYPTO-1), and this documents it. */
+    /**
+     * Criterion 9: a whole old row put back with its old seal verifies; the limit is accepted (R5-CRYPTO-1), and this
+     * documents it.
+     */
     @Test
     void testAReplayedKeyRowVerifiesAsAccepted() {
         final String room = room("testAReplayedKeyRowVerifiesAsAccepted");

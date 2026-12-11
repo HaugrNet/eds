@@ -70,7 +70,8 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
         database = lockDatabase;
         own = lockDatabase.factory();
         try (Connection connection = lockDatabase.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.RESTART_CIRCLE_IDS_ROTATION.text(lockDatabase.dialect()))) {
+             PreparedStatement statement = connection.prepareStatement(
+                     LockSql.RESTART_CIRCLE_IDS_ROTATION.text(lockDatabase.dialect()))) {
             statement.execute();
         } catch (SQLException e) {
             throw new IllegalStateException(e);
@@ -84,7 +85,10 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 2: a row which a database writer put in, ACTIVE or RETIRING, fails the begin of a rotation which is due. */
+    /**
+     * Criterion 2: a row which a database writer put in, ACTIVE or RETIRING, fails the begin of a rotation which is
+     * due.
+     */
     @ParameterizedTest
     @ValueSource(strings = { "ACTIVE", "RETIRING" })
     void testAKeyRowPutInBySqlFailsTheBeginAndIsCounted(final String status) throws SQLException {
@@ -95,10 +99,11 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
             update(LockSql.INSERT_KEY_ROW, circle, status);
             final long failures = RowSealAlarm.failures();
 
-            assertThrows(RecordIntegrityException.class, () -> inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff)));
+            assertThrows(RecordIntegrityException.class, () -> beginInOwnTransaction(handoff));
 
             assertEquals(failures + 1, RowSealAlarm.failures());
-            assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle), "No rotation started: only the key and the forged row are there.");
+            assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle),
+                    "No rotation started: only the key and the forged row are there.");
         } finally {
             CircleRotations.finished(handoff);
         }
@@ -117,16 +122,18 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
             stale.getTransaction().begin();
             try {
                 assertEquals(Status.ACTIVE, stale.find(KeyEntity.class, handoff.keyId()).getStatus());
-                assertNotNull(inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff)), "The other stone rotated it.");
+                assertNotNull(beginInOwnTransaction(handoff), "The other stone rotated it.");
 
-                assertNull(new RotationManager(settings, stale, null).begin(handoff), "Rotated since: nothing to do.");
+                final RotationManager manager = new RotationManager(settings, stale, null);
+                assertNull(manager.begin(handoff), "Rotated since: nothing to do.");
             } finally {
                 stale.getTransaction().rollback();
             }
         } finally {
             CircleRotations.finished(handoff);
         }
-        assertEquals(Status.RETIRING, inOwnTransaction(em -> em.find(KeyEntity.class, handoff.keyId()).getStatus()), "The row still verifies.");
+        assertEquals(Status.RETIRING, inOwnTransaction(em -> em.find(KeyEntity.class, handoff.keyId()).getStatus()),
+                "The row still verifies.");
         assertEquals(2L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle));
     }
 
@@ -146,7 +153,9 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
                 update(LockSql.CHANGE_ALGORITHM_OF_KEY, handoff.keyId());
                 final long failures = RowSealAlarm.failures();
 
-                assertThrows(RecordIntegrityException.class, () -> new RotationManager(settings, stale, null).begin(handoff));
+                final RotationManager manager = new RotationManager(settings, stale, null);
+
+                assertThrows(RecordIntegrityException.class, () -> manager.begin(handoff));
 
                 assertEquals(failures + 1, RowSealAlarm.failures());
             } finally {
@@ -156,6 +165,11 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
             CircleRotations.finished(handoff);
         }
         assertEquals(1L, single(LockSql.COUNT_KEYS_OF_CIRCLE, circle), "No rotation started.");
+    }
+
+    /** The begin of the rotation, in a transaction of its own. */
+    private RotationManager.Rotation beginInOwnTransaction(final CircleRotations.Handoff handoff) {
+        return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
     }
 
     /** The rotation of the Circle is asked for, which offers the secrets of its administrator at once. */
@@ -182,7 +196,8 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
 
     private long circleIdOf(final String externalId) {
         final Long id = inOwnTransaction(em -> {
-            final CircleEntity circle = em.createQuery("select c from CircleEntity c where c.externalId = :id", CircleEntity.class)
+            final CircleEntity circle = em
+                    .createQuery("select c from CircleEntity c where c.externalId = :id", CircleEntity.class)
                     .setParameter("id", externalId).getSingleResult();
             return circle.getId();
         });

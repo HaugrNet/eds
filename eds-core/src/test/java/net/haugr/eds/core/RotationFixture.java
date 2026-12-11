@@ -52,7 +52,8 @@ import org.junit.jupiter.api.BeforeEach;
  */
 abstract class RotationFixture extends DatabaseSetup {
 
-    private static final String INSERT_KEY = "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', ?)";
+    private static final String INSERT_KEY =
+            "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', ?)";
     private static final String LAST_KEY = "SELECT MAX(id) FROM eds_keys WHERE circle_id = ?";
 
     /** Settings of this test's own, as other tests in the same JVM may change the shared ones. */
@@ -133,8 +134,8 @@ abstract class RotationFixture extends DatabaseSetup {
     }
 
     protected static CircleRotations.Handoff handoff(final RotationManager.Rotation rotation) {
-        return new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(), rotation.keyId(), rotation.current(),
-                rotation.previousKeyId(), rotation.previous());
+        return new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(), rotation.keyId(),
+                rotation.current(), rotation.previousKeyId(), rotation.previous());
     }
 
     protected boolean offered(final String circleId) {
@@ -146,7 +147,9 @@ abstract class RotationFixture extends DatabaseSetup {
     }
 
     protected List<KeyEntity> keys(final String circleId) {
-        return entityManager.createQuery("select k from KeyEntity k where k.circle.externalId = :circle order by k.id", KeyEntity.class)
+        return entityManager
+                .createQuery("select k from KeyEntity k where k.circle.externalId = :circle order by k.id",
+                        KeyEntity.class)
                 .setParameter("circle", circleId).getResultList();
     }
 
@@ -161,7 +164,9 @@ abstract class RotationFixture extends DatabaseSetup {
     }
 
     protected List<TrusteeEntity> trustees(final String circleId) {
-        return entityManager.createQuery("select t from TrusteeEntity t where t.circle.externalId = :circle order by t.id", TrusteeEntity.class)
+        return entityManager
+                .createQuery("select t from TrusteeEntity t where t.circle.externalId = :circle order by t.id",
+                        TrusteeEntity.class)
                 .setParameter("circle", circleId).getResultList();
     }
 
@@ -172,13 +177,18 @@ abstract class RotationFixture extends DatabaseSetup {
     /** What a database writer does: a row which no entity wrote, with an empty seal. */
     protected long insertKeyRow(final long circle, final Status status) {
         entityManager.flush();
-        entityManager.createNativeQuery(INSERT_KEY).setParameter(1, circle).setParameter(2, status.name()).executeUpdate();
-        final long id = ((Number) entityManager.createNativeQuery(LAST_KEY).setParameter(1, circle).getSingleResult()).longValue();
+        entityManager.createNativeQuery(INSERT_KEY).setParameter(1, circle).setParameter(2, status.name())
+                .executeUpdate();
+        final long id = ((Number) entityManager.createNativeQuery(LAST_KEY).setParameter(1, circle)
+                .getSingleResult()).longValue();
         entityManager.clear();
         return id;
     }
 
-    /** A statement of a database writer, which changes one row; the persistence context is let go of, as it holds the old row. */
+    /**
+     * A statement of a database writer, which changes one row; the persistence context is let go of, as it holds the
+     * old row.
+     */
     protected void sql(final String statement, final Object... parameters) {
         entityManager.flush();
         final Query query = entityManager.createNativeQuery(statement);

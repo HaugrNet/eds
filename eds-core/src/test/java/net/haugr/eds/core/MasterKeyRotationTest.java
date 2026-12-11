@@ -94,6 +94,9 @@ import org.junit.jupiter.api.Test;
 final class MasterKeyRotationTest extends DatabaseSetup {
 
     private static final String BOARD = "board";
+    private static final String UNDER_WAY =
+            "SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND previous_circle_key IS NOT NULL";
+    private static final String TRUSTEES_OF_CIRCLE_1 = "select t from TrusteeEntity t where t.circle.id = 1";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
               "note": {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "close": ["administrators"], "size": 100}
@@ -341,7 +344,10 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(CHAMBER_VALUE, read.getCircleKey());
     }
 
-    /** R9-CRYPTO-1, criterion 11: the key rows are sealed anew with the rest: every one carries the new version and verifies. */
+    /**
+     * R9-CRYPTO-1, criterion 11: the key rows are sealed anew with the rest: every one carries the new version and
+     * verifies.
+     */
     @Test
     void testKeyRowsAreSealedAnewWithTheNewVersion() {
         populate();
@@ -355,14 +361,16 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
         assertEquals(keys, count("SELECT COUNT(*) FROM eds_keys WHERE row_mac LIKE '1.2.%'"));
         entityManager.clear();
-        final List<KeyEntity> rows = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class).getResultList();
+        final List<KeyEntity> rows = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class)
+                .getResultList();
         assertEquals(keys, rows.size());
         assertTrue(rows.stream().allMatch(KeyEntity::isSealed));
     }
 
     /**
-     * R9-CRYPTO-1, criterion 20 (the extension): the replacement of the MasterKey during a rotation of a Circle Secret wraps the previous secret
-     * of the Trustees anew and seals the rows again, with the previous key and its wrap in the seal; the rotation then ends.
+     * R9-CRYPTO-1, criterion 20 (the extension): the replacement of the MasterKey during a rotation of a Circle
+     * Secret wraps the previous secret of the Trustees anew and seals the rows again, with the previous key and its
+     * wrap in the seal; the rotation then ends.
      */
     @Test
     void testATrusteeRowWithARotationUnderWayIsSealedAnewWithTheNewVersion() {
@@ -377,25 +385,28 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertNotNull(rotation);
         CircleRotations.finished(handoff);
         entityManager.flush();
-        assertEquals(3L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND previous_circle_key IS NOT NULL"));
+        assertEquals(3L, count(UNDER_WAY));
         start();
 
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
 
-        assertEquals(3L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND previous_circle_key IS NOT NULL AND row_mac LIKE '1.2.%'"));
+        assertEquals(3L, count(UNDER_WAY + " AND row_mac LIKE '1.2.%'"));
         entityManager.clear();
-        final List<TrusteeEntity> trustees = entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class).getResultList();
+        final List<TrusteeEntity> trustees = entityManager.createQuery(TRUSTEES_OF_CIRCLE_1, TrusteeEntity.class)
+                .getResultList();
         assertEquals(3, trustees.size());
         assertTrue(trustees.stream().allMatch(TrusteeEntity::isSealed));
 
         // The rotation of the Circle Secret goes on and ends, with the secrets the Trustees' rows were rewrapped with.
-        new RotationBean(entityManager, settings, null).rotate(new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(), rotation.keyId(),
-                rotation.current(), rotation.previousKeyId(), rotation.previous()));
+        new RotationBean(entityManager, settings, null).rotate(new CircleRotations.Handoff(rotation.circleId(),
+                rotation.externalId(), rotation.keyId(), rotation.current(), rotation.previousKeyId(),
+                rotation.previous()));
         entityManager.flush();
         entityManager.clear();
-        assertEquals(0L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND (previous_key_id IS NOT NULL OR previous_circle_key IS NOT NULL)"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 "
+                + "AND (previous_key_id IS NOT NULL OR previous_circle_key IS NOT NULL)"));
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_keys WHERE circle_id = 1"));
-        assertTrue(entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class).getResultList().stream()
+        assertTrue(entityManager.createQuery(TRUSTEES_OF_CIRCLE_1, TrusteeEntity.class).getResultList().stream()
                 .allMatch(TrusteeEntity::isSealed));
     }
 

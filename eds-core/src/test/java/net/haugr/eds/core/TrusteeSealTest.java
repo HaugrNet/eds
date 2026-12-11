@@ -47,7 +47,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 final class TrusteeSealTest extends RotationFixture {
 
     private static final String NULL_THE_PREVIOUS_KEY = "UPDATE eds_trustees SET previous_key_id = NULL WHERE id = ?";
-    private static final String CHANGE_THE_PREVIOUS_WRAP = "UPDATE eds_trustees SET previous_circle_key = 'not the wrap which was sealed' WHERE id = ?";
+    private static final String CHANGE_THE_PREVIOUS_WRAP =
+            "UPDATE eds_trustees SET previous_circle_key = 'not the wrap which was sealed' WHERE id = ?";
     private static final String BOARD = "board";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
@@ -91,8 +92,8 @@ final class TrusteeSealTest extends RotationFixture {
     }
 
     /**
-     * Criterion 20: the honest writers of the previous key keep every Trustee row sealed: a Trustee added while a rotation
-     * is under way, a Member who changes their keys during it, and the end of the rotation.
+     * Criterion 20: the honest writers of the previous key keep every Trustee row sealed: a Trustee added while a
+     * rotation is under way, a Member who changes their keys during it, and the end of the rotation.
      */
     @Test
     void testEveryHonestWriterOfThePreviousKeyKeepsTheSeal() {

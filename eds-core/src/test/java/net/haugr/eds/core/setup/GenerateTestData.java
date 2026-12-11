@@ -233,7 +233,8 @@ public final class GenerateTestData {
         entity.setStatus(Status.ACTIVE);
         entity.reseal();
 
-        return "(" + id + ", '" + entity.getAlgorithm() + "', '" + entity.getStatus() + "', '" + entity.getRowMac() + "')";
+        return "(" + id + ", '" + entity.getAlgorithm() + "', '" + entity.getStatus() + "', '"
+                + entity.getRowMac() + "')";
     }
 
     private static String rootRow(final int id) {

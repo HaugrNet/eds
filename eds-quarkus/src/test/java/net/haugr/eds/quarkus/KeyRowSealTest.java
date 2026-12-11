@@ -39,8 +39,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The seal of a key row (R9-CRYPTO-1, criteria 4 and 16) in the stone as it runs, with the enhanced entities of Quarkus:
- * the check of the seal reads the ID of the Circle from the lazy association and does not load the row of the Circle. Every
+ * <p>The seal of a key row (R9-CRYPTO-1, criteria 4 and 16) in the stone as it runs, with the enhanced entities of
+ * Quarkus: the check of the seal reads the ID of the Circle from the lazy association and does not load the row of
+ * the Circle. Every
  * request which loads a Trustee or a content row loads its key row, so this is on the path of every request.</p>
  *
  * @author Kim Jensen
@@ -65,7 +66,8 @@ final class KeyRowSealTest {
     void testTheSealCheckDoesNotLoadTheCircle() {
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "admin", "credential": "%s", "newAccountName": "seal-member", "newCredential": "%s"}
+                        {"accountName": "admin", "credential": "%s",
+                         "newAccountName": "seal-member", "newCredential": "%s"}
                         """.formatted(ADMIN_CREDENTIAL, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
                 .when().post("/members/createMember")
                 .then().statusCode(200)
@@ -80,19 +82,23 @@ final class KeyRowSealTest {
                 .then().statusCode(200)
                 .body("returnCode", equalTo(200));
         final Long keyId = QuarkusTransaction.requiringNew().call(() ->
-                ((Number) entityManager.createNativeQuery("SELECT MIN(id) FROM eds_keys").getSingleResult()).longValue());
+                ((Number) entityManager.createNativeQuery("SELECT MIN(id) FROM eds_keys")
+                        .getSingleResult()).longValue());
         assertNotNull(keyId);
-        final Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        final Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class)
+                .getStatistics();
 
         statistics.clear();
         statistics.setStatisticsEnabled(true);
         try {
-            final KeyEntity key = QuarkusTransaction.requiringNew().call(() -> entityManager.find(KeyEntity.class, keyId));
+            final KeyEntity key = QuarkusTransaction.requiringNew()
+                    .call(() -> entityManager.find(KeyEntity.class, keyId));
 
             assertNotNull(key);
             assertTrue(key.isSealed());
             assertEquals(1L, statistics.getPrepareStatementCount(), "One statement, on eds_keys.");
-            assertEquals(0L, statistics.getEntityStatistics(CircleEntity.class.getName()).getLoadCount(), "The Circle was not loaded.");
+            assertEquals(0L, statistics.getEntityStatistics(CircleEntity.class.getName()).getLoadCount(),
+                    "The Circle was not loaded.");
             assertEquals(1L, statistics.getEntityStatistics(KeyEntity.class.getName()).getLoadCount());
         } finally {
             statistics.setStatisticsEnabled(false);

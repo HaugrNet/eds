@@ -143,11 +143,11 @@ public class RotationBean {
             // next job continues from it (CircleRotations).
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} was interrupted, as the stone stops. It continues from what is stored.", handoff.externalId());
         } catch (RecordIntegrityException _) {
-            // The listener counted it. One line and no stack, and the Circle is held back for an hour (as for a rotation
-            // which can't end): the next request of a Trustee would offer the secrets again and start a job which fails
-            // the same way.
-            LOGGER.error("The rotation of the Circle Secret of the Circle {} stops: a row of eds_keys or eds_trustees failed its seal. "
-                    + "It is tried again in an hour.", handoff.externalId());
+            // The listener counted it. One line and no stack, and the Circle is held back for an hour
+            // (as for a rotation which can't end): the next request of a Trustee would offer the secrets
+            // again and start a job which fails the same way.
+            LOGGER.error("The rotation of the Circle Secret of the Circle {} stops: a row of eds_keys "
+                    + "or eds_trustees failed its seal. It is tried again in an hour.", handoff.externalId());
             CircleRotations.retryLater(handoff.circleId());
         } catch (RuntimeException e) {
             LOGGER.error("The rotation of the Circle Secret of the Circle {} stopped: {}", handoff.externalId(), e.getMessage(), e);

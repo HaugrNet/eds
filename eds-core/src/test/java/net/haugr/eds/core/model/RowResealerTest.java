@@ -81,7 +81,8 @@ final class RowResealerTest extends DatabaseSetup {
         }
 
         assertEquals(List.of(new RowResealer.Count("eds_members", 6, 1), new RowResealer.Count("eds_trustees", 11, 1),
-                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1), new RowResealer.Count("eds_keys", 3, 0),
+                new RowResealer.Count("eds_invitations", 0, 0), new RowResealer.Count("eds_circles", 3, 1),
+                new RowResealer.Count("eds_keys", 3, 0),
                 new RowResealer.Count("eds_features", 0, 0),
                 new RowResealer.Count("eds_circle_features", 0, 0), new RowResealer.Count("eds_metadata", 3, 0), new RowResealer.Count("eds_entries", 0, 0), new RowResealer.Count("eds_settings", StandardSetting.values().length + 1, 0)), counts);
         entityManager.clear();
@@ -91,19 +92,25 @@ final class RowResealerTest extends DatabaseSetup {
         assertEquals("owl", entityManager.find(CircleEntity.class, 3L).getAvatar());
     }
 
-    /** Criterion 10 (R9-CRYPTO-1): a key row which was changed with SQL is sealed anew, and the log names the table and the row. */
+    /**
+     * Criterion 10 (R9-CRYPTO-1): a key row which was changed with SQL is sealed anew, and the log names the table and
+     * the row.
+     */
     @Test
     void testAForgedKeyRowIsSealedAnewAndSaidInTheLog() {
         entityManager.createNativeQuery("UPDATE eds_keys SET status = 'RETIRING' WHERE id = 3").executeUpdate();
         entityManager.clear();
-        final jakarta.persistence.TypedQuery<KeyEntity> everyKey = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class);
+        final jakarta.persistence.TypedQuery<KeyEntity> everyKey =
+                entityManager.createQuery("select k from KeyEntity k", KeyEntity.class);
         assertThrows(RecordIntegrityException.class, everyKey::getResultList);
         entityManager.clear();
 
         final List<RowResealer.Count> counts;
         try (LogCapture log = LogCapture.of(RowResealer.class)) {
             counts = RowResealer.reseal(entityManager);
-            assertEquals(1, log.warnings().stream().filter(line -> line.contains("table=eds_keys") && line.contains("key=3")).count(), log.warnings().toString());
+            assertEquals(1, log.warnings().stream()
+                    .filter(line -> line.contains("table=eds_keys") && line.contains("key=3")).count(),
+                    log.warnings().toString());
         }
 
         assertTrue(counts.contains(new RowResealer.Count("eds_keys", 3, 1)), counts.toString());

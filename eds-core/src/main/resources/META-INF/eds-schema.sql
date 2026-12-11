@@ -408,7 +408,7 @@ CREATE TABLE eds_trustees (
   external_key     BYTEA,          -- The Member's secret in the Circle, text of a client (E2E.md), sealed
   previous_key_id  BIGINT,         -- The retiring Circle Secret, while it is rotated
   previous_circle_key VARCHAR(8192),
-  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the Member, Circle, key and trust level, made with a key of the MasterKey
+  row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the Member, Circle, key, trust level, and the retiring secret with its wrap, made with a key of the MasterKey
   altered          TIMESTAMP     DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP     DEFAULT CURRENT_TIMESTAMP NOT NULL,
 

@@ -68,11 +68,14 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.MediaManager;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -355,6 +358,45 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         final List<KeyEntity> rows = entityManager.createQuery("select k from KeyEntity k", KeyEntity.class).getResultList();
         assertEquals(keys, rows.size());
         assertTrue(rows.stream().allMatch(KeyEntity::isSealed));
+    }
+
+    /**
+     * R9-CRYPTO-1, criterion 20 (the extension): the replacement of the MasterKey during a rotation of a Circle Secret wraps the previous secret
+     * of the Trustees anew and seals the rows again, with the previous key and its wrap in the seal; the rotation then ends.
+     */
+    @Test
+    void testATrusteeRowWithARotationUnderWayIsSealedAnewWithTheNewVersion() {
+        CircleRotations.install(null);
+        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        rotate.setAction(Action.ROTATE);
+        rotate.setCircleId(CIRCLE_1_ID);
+        assertTrue(prepareManagementBean().processCircle(rotate).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(1L);
+        assertNotNull(handoff);
+        final RotationManager.Rotation rotation = new RotationManager(settings, entityManager, null).begin(handoff);
+        assertNotNull(rotation);
+        CircleRotations.finished(handoff);
+        entityManager.flush();
+        assertEquals(3L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND previous_circle_key IS NOT NULL"));
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
+        assertEquals(3L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND previous_circle_key IS NOT NULL AND row_mac LIKE '1.2.%'"));
+        entityManager.clear();
+        final List<TrusteeEntity> trustees = entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class).getResultList();
+        assertEquals(3, trustees.size());
+        assertTrue(trustees.stream().allMatch(TrusteeEntity::isSealed));
+
+        // The rotation of the Circle Secret goes on and ends, with the secrets the Trustees' rows were rewrapped with.
+        new RotationBean(entityManager, settings, null).rotate(new CircleRotations.Handoff(rotation.circleId(), rotation.externalId(), rotation.keyId(),
+                rotation.current(), rotation.previousKeyId(), rotation.previous()));
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(0L, count("SELECT COUNT(*) FROM eds_trustees WHERE circle_id = 1 AND (previous_key_id IS NOT NULL OR previous_circle_key IS NOT NULL)"));
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_keys WHERE circle_id = 1"));
+        assertTrue(entityManager.createQuery("select t from TrusteeEntity t where t.circle.id = 1", TrusteeEntity.class).getResultList().stream()
+                .allMatch(TrusteeEntity::isSealed));
     }
 
     /**

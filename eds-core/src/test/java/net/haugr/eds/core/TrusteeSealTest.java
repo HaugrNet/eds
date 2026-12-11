@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
@@ -31,6 +32,8 @@ import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -85,6 +88,46 @@ final class TrusteeSealTest extends RotationFixture {
         assertEquals(failures + 2, RowSealAlarm.failures());
         assertTrue(CircleRotations.isWaiting(handoff.circleId()));
         assertFalse(CircleRotations.isRunning(handoff.circleId()));
+    }
+
+    /**
+     * Criterion 20: the honest writers of the previous key keep every Trustee row sealed: a Trustee added while a rotation
+     * is under way, a Member who changes their keys during it, and the end of the rotation.
+     */
+    @Test
+    void testEveryHonestWriterOfThePreviousKeyKeepsTheSeal() {
+        final String room = room("testEveryHonestWriterOfThePreviousKeyKeepsTheSeal");
+        final String dataId = add(MEMBER_1, room, "object");
+        final RotationManager.Rotation rotation = begin(room);
+        assertEveryTrusteeIsSealed(room, 3, true);
+
+        addTrustee(room, MEMBER_4_ID, TrustLevel.WRITE);
+        assertEveryTrusteeIsSealed(room, 4, true);
+
+        final ProcessMemberRequest rekey = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        rekey.setAction(Action.REKEY);
+        final ProcessMemberResponse rekeyed = bean().processMember(rekey);
+        assertTrue(rekeyed.isOk(), rekeyed.getReturnMessage());
+        assertEveryTrusteeIsSealed(room, 4, true);
+        assertTrue(read(MEMBER_2, dataId).isOk());
+        assertTrue(read(MEMBER_4, dataId).isOk());
+
+        new RotationBean(entityManager, mine, null).rotate(handoff(rotation));
+        entityManager.flush();
+        assertEveryTrusteeIsSealed(room, 4, false);
+        assertTrue(read(MEMBER_4, dataId).isOk());
+    }
+
+    private void assertEveryTrusteeIsSealed(final String room, final int rows, final boolean underWay) {
+        entityManager.flush();
+        entityManager.clear();
+        final List<TrusteeEntity> found = trustees(room);
+        assertEquals(rows, found.size());
+        for (final TrusteeEntity trustee : found) {
+            assertTrue(trustee.isSealed(), "Trustee row " + trustee.getId());
+            assertEquals(underWay, trustee.getPreviousKey() != null, "Trustee row " + trustee.getId());
+            assertEquals(underWay, trustee.getPreviousCircleKey() != null, "Trustee row " + trustee.getId());
+        }
     }
 
     private byte[] sessionOf(final String account) {

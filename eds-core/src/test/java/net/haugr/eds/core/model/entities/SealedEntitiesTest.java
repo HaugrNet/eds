@@ -59,7 +59,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
             "rotate_circle_key_due", "chamber", "declaration", "feature_id", "folder_id", "state", "metadata_id", "circle_feature_id", "kind", "position", "about_id", "owner_tag",
             "author", "closed", "rotateCircleKeyDue", "folderId", "ownerTag", "aboutId", "version", "parent_id", "datatype_id", "parentId", "datatype",
             "avatar", "display_name", "displayName", " name ", ".name ", "pbe_algorithm", "pbe_iterations", "pbeAlgorithm", "pbeIterations",
-            "algorithm", "status");
+            "algorithm", "status", "previous_key_id", "previous_circle_key", "previousKey", "previousCircleKey");
 
     private static byte[] field(final int tag, final byte[] payload) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -184,12 +184,15 @@ final class SealedEntitiesTest extends DatabaseSetup {
         trustee.setCircle(withId(new CircleEntity(), 8));
         trustee.setKey(withId(new KeyEntity(), 9));
         trustee.setTrustLevel(TrustLevel.WRITE);
-        // Not covered.
+        // Not covered: the wrapped secret of the current key (bound to its key row by its own AAD) and the secret of the Member.
         trustee.setCircleKey("wrapped");
         trustee.setExternalKey(new byte[] { 1 });
+        // Covered (R9-CRYPTO-1, the extension): the rotation which is under way.
         trustee.setPreviousKey(withId(new KeyEntity(), 3));
+        trustee.setPreviousCircleKey("previous wrapped");
 
-        assertEquals(input("eds_trustees", number(22), number(7), number(8), number(9), text("WRITE")), HexFormat.of().formatHex(trustee.sealFields().input()));
+        assertEquals(input("eds_trustees", number(22), number(7), number(8), number(9), text("WRITE"), number(3), text("previous wrapped")),
+                HexFormat.of().formatHex(trustee.sealFields().input()));
         assertEquals("eds_trustees", trustee.sealTable());
         assertEquals("7/8", trustee.sealKey());
 
@@ -394,7 +397,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         final TrusteeEntity trustee = new TrusteeEntity();
         trustee.setTrustLevel(TrustLevel.READ);
         assertEquals("null/null", trustee.sealKey());
-        assertNotEquals(input("eds_trustees", number(0), number(0), number(0), text("READ")), HexFormat.of().formatHex(trustee.sealFields().input()));
+        assertNotEquals(input("eds_trustees", number(0), number(0), number(0), text("READ"), absent(), absent()), HexFormat.of().formatHex(trustee.sealFields().input()));
     }
 
     @Test

@@ -4,9 +4,10 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 Status: Tolk has three tasks, files, monitoring and configuring (owner, 2026-12-10; `TOLK-NEXT.md`, R9-TOLK-9).
 Built and tried against a stone, on Linux only: the file commands, `tolk status` with `--watch`, the status keys,
-and settings which can be read and changed. Never tried: the TUI on a real screen, a run against two real stones,
+and settings which can be read and changed. Never tried: a run against two real stones,
 Windows and macOS. Open: the path prefix for files (T6), the monitoring screen (T7), the hints and the check of
-configuration (T8), and all that is listed under "What is being removed", which the code still holds today.
+configuration (T8), and the rows of "What is being removed" which are not done yet (T4); chat, features, presence, the socket
+client and the terminal screens of the old model are gone (T3), so bare `tolk` prints the help until T7.
 No binary is released. This binding part was written on 2026-12-11 (ticket T0); everything below the heading
 History is the old text of 2026-11-17 and is not a promise.
 
@@ -28,8 +29,9 @@ Tolk has three tasks and no others:
 
 Rules which hold for all three:
 
-- A cross-platform Go program, usable in scripts (non-interactive); the TUI will be narrowed to the view of the stones
-  (T3, T7); T3 deletes the old panes and the chat model, so until T7 bare `tolk` prints the help.
+- A cross-platform Go program, usable in scripts (non-interactive). It has no terminal screen since T3 (the old panes
+  and the chat model are deleted; `internal/tui` keeps only the drawing helpers in `ui.go`), so bare `tolk` prints the
+  help; T7 adds the view of the stones.
 - Independent of any one stone: several stones in one command, and transfers between them.
 - Pipes work: data on standard output, everything else on standard error.
 - The credentials of the stones are kept in an encrypted container on the computer.
@@ -60,7 +62,7 @@ Rules which hold for all three:
 
 - Exists: `tolk status` (a table of the stones, or JSON), `tolk status --watch` (a live view in the terminal),
   `tolk list stones`, status keys per stone (`tolk stone key`), the shared view of `internal/status` with bars,
-  curves and levels, and a status page in the TUI. It was not reviewed in round 9 and never ran against two
+  curves and levels. It was not reviewed in round 9 and never ran against two
   real stones.
 - Planned (T7): `tolk monitor`, a full-screen view in the style of btop++ of all stones of the container, with
   a level mark each and panels with live graphs of the selected stone; a review of `tolk status` and
@@ -86,7 +88,7 @@ old text below says (Behaviour, the paragraph **Files**).
 ## End-to-end
 
 - **Tolk refuses the files of a chamber (T1, R9-E2E-1).** A file command (`send`, `get`, `ls`, `mkdir`, `mv`, `cp`,
-  `rm`, and the files pane of the TUI) on a chamber, or with a chamber as source or destination, is refused with
+  `rm`) on a chamber, or with a chamber as source or destination, is refused with
   exit code 7 and a message which says it is a chamber and to use Rune; nothing is written. With `--output json`
   the error carries a `reason`: `chamber`, or `unknown` when the stone gives no answer Tolk can use. Tolk
   recognises a chamber by a non-empty `circleKey` of its row, joined to the Trustees by the Circle ID; if the row
@@ -99,18 +101,18 @@ old text below says (Behaviour, the paragraph **Files**).
   `room new --chamber`, the account key in the container and the sealing of content, chat and entries are deleted.
   Tolk does not make, join, key or read a chamber. What it still does with one: it lists it, names it, shows its
   members (no keys, no fingerprints; the JSON has `"chamber": true`), and renames it, leaves it and changes a member's
-  access as it does for a room; it refuses every command which would read or change what is in it (files, chat,
-  calendar, plans, location, entries) and `add`, `remove` and `invite`, which would need a key change or a key for the
+  access as it does for a room; it refuses every command which would read or change what is in it (its files; Tolk has no chat, calendar,
+  plans, location or entries since T3) and `add`, `remove` and `invite`, which would need a key change or a key for the
   newcomer which Tolk can not give
   with exit code 7, reason `chamber`, as T1 does; a room with no row of the stone is refused with reason `unknown`.
   `leave` and `access` change no one's key and are not refused. `tolk accept` of a link which carries an invite
   secret registers the account, keeps no key and shows no recovery key, ignores the secret and says that the link is
-  for a chamber. The chat and the features still compile for plain rooms until T3 deletes them; they hand their
-  content to a small seam (`service/sealer.go`) which passes the bytes of a plain room and refuses any other room.
+  for a chamber. The chat and the features, which handed their content to a small seam (`service/sealer.go`), were
+  deleted with the seam in T3: no code is left which could write feature content to a room or a chamber.
 - **A limit which T2 adds (accepted, input to T9).** Tolk keeps no memory of which rooms it saw as chambers (the
   device files are no longer read). A chamber which the stone presents with no `circleKey` is therefore not
-  recognised by `send` and `cp` either, as it never was by `mkdir`, `rename` and `mv`. What stays: `send`, `cp`
-  and the TUI upload read the destination room's own row once before a name is sent, so a room which became a
+  recognised by `send` and `cp` either, as it never was by `mkdir`, `rename` and `mv`. What stays: `send` and `cp`
+  read the destination room's own row once before a name is sent, so a room which became a
   chamber after the list was read is still refused.
 - There is no design for end-to-end encryption in Tolk. A design is made later (T9, documents only). Where a
   client of 2.0 keeps keys on a computer without a browser is open (T9).
@@ -125,10 +127,8 @@ section); it is never a promise.
 - Invitations and their QR code (`tolk invite`, `tolk accept`; `tolk accept` also registers the stone of a link, which `tolk register` does without an invitation and which stays).
 - Chambers and key handling (the old `tolk key`, `room new --chamber` and the device memory, removed in T2; not to be confused with `tolk stone key`, the status keys of a stone, which stay); end-to-end encryption in
   general, until it is designed (T9).
-- Chat (`tolk chat`).
-- Features: the calendar, plans and location.
-- Calls and presence.
-- The panes of the TUI for rooms, files and chat.
+- Chat (`tolk chat`), features (the calendar, plans and location), calls and presence, and the panes of the
+  TUI for rooms, files and chat: all of this went with T3; Tolk has none of it.
 - The account acts which belong to these: users, roles, avatars, groups, the recovery code of an account and
   the change of passphrase in the TUI. What a stone needs of an account to log in stays (see "Kept as it is").
 - Only in the browser, as before: download tokens, pasting images, browser notifications, dragging panes (the
@@ -136,16 +136,16 @@ section); it is never a promise.
 
 ## What is being removed
 
-The first row is done (T2); of the others the code still holds what they name. "Section in History" names where the old text lies; an old
+The rows marked removed are done (T2, T3); of the others the code still holds what they name. "Section in History" names where the old text lies; an old
 phase is written "(old)" and is not a ticket.
 
 | Area | Code (today) | Ticket | Section in History |
 |---|---|---|---|
 | Chambers, key handling, device memory | `e2e`, `service/chamber.go`, `device.go`, `key create/accept/unlock`, `room new --chamber` | removed (T2; T1 refuses) | the old sections (`## Rooms and chambers`, Phase E5, Phase E6, the Behaviour paragraph **Chambers**) were deleted with T2 |
-| Chat, socket client, calls, presence | `chat`, `socket`, `tolk chat`, the chat pane | T3 | Behaviour paragraph **Chat**; `## Presence and calls`; Phase T9 (old): Tolk |
-| Features: calendar, plans, location | `features`, `featureuse.go`, `plan.go` | T3 | `## Features`; Phase T5 (old): Tolk; Phase T6 (old): together |
+| Chat, socket client, calls, presence | `chat`, `socket`, `ws`, `tolk chat` | removed (T3) | the old sections (the Behaviour paragraph **Chat**, `## Presence and calls`, Phase T9) were deleted with T3 |
+| Features: calendar, plans, location | `features` (but for the four functions of `tolk stone features`), `featureuse.go`, `plan.go` | removed (T3) | the old sections (`## Features`, Phase T5, Phase T6) were deleted with T3 |
 | Rooms administration, members, trust levels, invitations, QR, the account acts which belong to them | `rooms.go`, `qr`, parts of `account.go`, `recovery.go` | T4 | Behaviour paragraphs **Rooms and users** and **Read-only rooms**, and the rows of **Account** for these acts; `## Tolk and Rune` (partly) |
-| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | T3 (T7 adds the stones view) | `## The TUI` |
+| Panes of the TUI (rooms, files, chat), the old chat model | `internal/tui` except `ui.go` | removed (T3); T7 adds the stones view | the old section `## The TUI` was deleted with T3 |
 | Files by room name (new, not removed) | `service/stone.go`, `files.go` | T6 | Behaviour paragraph **Files** |
 
 T5 cuts the flow step and the tests back to files and status. Each deleting ticket removes its own marked
@@ -172,7 +172,7 @@ line above a bold paragraph opener.
 
 Everything below is the old text unless a marker says otherwise; it is not a promise.
 
-**Partly being removed (T3, T4): the status and the pointer paragraphs of this file as they were until 2026-12-11. The status is superseded by the binding part above; what they say of chat, features, chambers and the TUI for people is not a promise.**
+**Partly being removed (T4; T3 is done): the status and the pointer paragraphs of this file as they were until 2026-12-11. The status is superseded by the binding part above; what they say of chat, features, chambers and the TUI for people is not a promise.**
 
 Status: done (Phase L6, 2026-11-11: L6a–L6e, the non-interactive CLI and the TUI),
 with what followed Rune until 2026-11-17 (see "After L6"). The TUI hasn't been
@@ -202,7 +202,7 @@ what was built, what differs and what wasn't checked.
 The definition of done in `PLAN.md` ("Rules", "Definition of done") applies here
 as well. The tests of Tolk: `go vet` and `go test ./...`, and the runs with Rune.
 ## Goals
-**Partly being removed (T3, T4): the goals of a client usable for people at a terminal, of chat and of the TUI are superseded by 'Goals of the three tasks' above, and 'Keys stay server-side: Tolk needs no crypto' is true again since T2 deleted `internal/e2e`; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T3 is done): the goals of a client usable for people at a terminal, of chat and of the TUI are superseded by 'Goals of the three tasks' above, and 'Keys stay server-side: Tolk needs no crypto' is true again since T2 deleted `internal/e2e`; see TOLK-NEXT.md; not a promise.**
 
 - A cross-platform Go CLI, usable in scripts (non-interactive) and at a terminal
   (the TUI).
@@ -214,7 +214,7 @@ as well. The tests of Tolk: `go vet` and `go test ./...`, and the runs with Rune
 - Go's standard library wherever it can do the job.
 
 ## Module
-**Partly being removed (T2, T3, T4): the directories chat, features, e2e, socket and qr and the TUI of the layout, and the library notes for them; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T2 and T3 are done): the directories chat, features, e2e, socket, ws and qr and the TUI of the layout, and the library notes for them; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
 
 Directory `eds-cli`, module `github.com/HaugrNet/eds/eds-cli`, `go 1.26`; built by
 Maven with the profile `cli`, or by `./eds.sh build tolk`.
@@ -286,7 +286,7 @@ Maven with the profile `cli`, or by `./eds.sh build tolk`.
   binaries. Tolk isn't part of the container image.
 
 ## Behaviour
-**Partly being removed (T3, T4; T1 and T2 are done): the passages on rooms, chambers, chat and `tolk chat`, and the sentences on sending chat messages; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T1, T2 and T3 are done): the passages on rooms, chambers, chat and `tolk chat`, and the sentences on sending chat messages; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
 
 Several stones (requirement, 2026-11-10, the user): the CLI is independent of any one
 server. In scripting mode one call can address several stones, to send data or chat
@@ -405,6 +405,7 @@ Non-interactive (default for every subcommand):
   unreachable), 6 not permitted (EDS `AUTHORIZATION_WARNING`, 403), 1 other (also: EDS
   locked or not ready).
 
+**Deleted in T3; old text, not a promise.**
 Interactive:
 - `tolk chat` opens the TUI (see "The TUI" below). `tolk` without arguments shows
   the help (changed 2026-11-11; it opened the TUI before).
@@ -421,7 +422,7 @@ Scriptable chat:
 Commands and TUI both call `internal/service`; they differ only in presentation.
 
 ## Tolk and Rune
-**Partly being removed (T4): the paragraphs below which are marked (Account for the acts of rooms, Rooms and users, Chambers, Read-only rooms, Chat), and Rune and Tolk as two clients of one account's rooms; the rule 'it follows Rune in words, rules and what it can do' holds for files, settings, texts and exit codes only (see 'Tolk and Rune, now'); see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4): the paragraphs below which are marked (Account for the acts of rooms, Rooms and users, Chambers, Read-only rooms), and Rune and Tolk as two clients of one account's rooms; the rule 'it follows Rune in words, rules and what it can do' holds for files, settings, texts and exit codes only (see 'Tolk and Rune, now'); see TOLK-NEXT.md; not a promise.**
 
 Review of 2026-11-10, which replaced that of 2026-11-08. Rune got a rooms-and-users pane, read-only rooms,
 languages, a clock setting, its own pane layout and themes since then. The rule for
@@ -503,17 +504,6 @@ clients' alone: the stone accepts such a change.
 
 Names starting with a dot are refused, as hidden, also behind spaces (`" .env"`, a no-break space, a tab: the stone trims a name before it tests it). The stone refuses them too (406) in a room; in a chamber it sees only ciphertext, so Rune is the one which refuses them there (Tolk does not work with chambers), and an empty name. Folders can't be moved.
 
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-**Chat**
-
-| Rune | TUI | Commands |
-|---|---|---|
-| Messages, earlier messages | yes | `--plain` |
-| Replies, reactions (the six), edit and delete own | keys on the selected message; reactions as emoji, or their names where the terminal lacks emoji | `--plain` reads them |
-| Receipts: checkmarks on the own messages (one sent, two received by everyone, two blue read by everyone; who in the tooltip) | send `RECEIVED` after a `MESSAGE` and after `JOINED` with unread messages; mark read while the newest messages are in view; ✓, ✓✓ and coloured ✓✓ | no |
-| Typing indicator | send while typing (at most every 3 s), show "… is typing" | no |
-| Unread counts, notifications | counts in the rooms pane and the terminal title; the terminal bell, off by default | no |
-
 **Settings** (as in Rune's account menu. Rune stores language, clock, theme and pane
 layout with the account, as the JSON object `Member.settings`, which only the Member
 gets; the CLI keeps its own in `config.json` under `ui`, per machine, and may read
@@ -523,11 +513,8 @@ the language and clock of the account as defaults)
 |---|---|---|
 | `language` | `auto`, `en`, `de` | `auto`: `LC_ALL`, `LC_MESSAGES`, then `LANG`; English if none matches |
 | `clock` | `24`, `12`, `auto` | `24`; `auto`: 12 hours for the locales that use them (`en_US`, …), else 24 |
-| `appearance` | `auto`, `light`, `dark` | `auto`: the terminal's background, detected by the TUI |
+| `appearance` | `auto`, `light`, `dark` | `auto`: the terminal's background |
 | `theme` | `rune`, `fjord`, `moss`, `contrast` | `rune` |
-| `layout` | a preset: `three-columns`, `chat-on-top`, `rooms-beside`, `chat-and-files`, `chat-only`. The TUI also keeps a changed layout as Rune's tree, in `layoutTree` | `three-columns` |
-| `bell` | `true`, `false` | `false` |
-| `present` | `true`, `false` | `true`: the interactive mode shows the person as online |
 
 - `--lang` overrides the language for one call; there is a `tolk settings` command
   to show and set them.
@@ -543,40 +530,6 @@ the language and clock of the account as defaults)
   the colours can't drift. `NO_COLOR` turns colour off; "High contrast" uses bold
   and underline as well as colour.
 
-## The TUI
-**Being removed (T4), see TOLK-NEXT.md; not a promise.**
-
-- Panes as in Rune: **Rooms and users** (rooms over users), **Chat** and **Files**;
-  the stone settings of the Stone Administrator are a window over them.
-  Enter on a room opens it and shows its members; → only shows them; Enter on a user
-  shows their rooms.
-- Layout: Rune's presets (three columns, chat on top, rooms beside chat over files,
-  chat and files, chat only), panes hidden and shown with keys, the focused divider
-  moved with Ctrl+arrows, and the focused pane swapped with a neighbour. The tree is
-  the same as Rune's (`layout.ts`), so a layout can be copied between them; free
-  dragging isn't offered in a terminal.
-- With the rooms pane hidden, Ctrl+R (or `/room <name>`) chooses the room, as Rune's
-  header picker does. Without rooms it says Rune's text, which names Rune's "New
-  room" button since 2026-11-17 (before, a "+" neither has); in the TUI a room is
-  made with `n` in the rooms pane.
-- Not taken over from Rune (2026-11-17): the shaded rooms pane and the tint and mark
-  of a chamber's content, the rooms pane minimized to a strip (the TUI hides and
-  shows panes with Alt+1, 2, 3), and the lists of rooms and users following the
-  stone by themselves: the TUI reads them again after its own actions and when the
-  stone announces a change in a room or that a room was left, so a room one was
-  added to shows only then.
-- Narrow terminals (under about 100 columns) show one pane at a time with tabs, as
-  Rune does on phones. `Tab` moves between panes.
-- A test system is marked as in Rune: "Test system" in the last line and on the start
-  screen, emphasised with the accent colour and bold, never as a blocking notice.
-- Keys that work everywhere: Tab and Shift+Tab (next and previous pane), F1 (the
-  keys; also `?` in the rooms and files panes), F2 (account menu), F3 (next preset),
-  F4 (swap the pane with the next), Alt+1, 2, 3 (hide or show a pane), Ctrl+arrows
-  (move the divider), Ctrl+R (choose the room), Ctrl+C or Ctrl+Q (quit). The panes
-  have single-letter keys for their actions and `h`, `j`, `k`, `l` beside the
-  arrows; the input line has the readline keys (Ctrl+A, E, U, K, W). The window of
-  F1 is the reference for them, in the language chosen.
-
 ## Not in Tolk
 
 Only in the browser: download tokens (Tolk sends the Authorization header), pasting
@@ -585,7 +538,7 @@ browser notifications, the plaited knot of the login and maintenance pages, and
 dragging panes.
 
 ## Reference
-**Partly being removed (T3, T4; T2 is done): the help topics, completion, environment variables, container and exit codes which name chambers, chat, features and rooms; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T2 and T3 are done): the help topics, completion, environment variables, container and exit codes which name chambers, chat, features and rooms; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
 
 What exists beyond the sections above; `tolk help` is the full list.
 
@@ -616,14 +569,14 @@ container or asks a stone. `eds.sh install` puts it, with Tolk, in place.
 | `CI`, `NO_COLOR`, `TERM`, `COLORTERM` | no prompts; no colour; the colours a terminal has |
 | `LC_ALL`, `LC_MESSAGES`, `LANG`, `LC_TIME` | language; the region for dates |
 | `TZ` | the time zone of the calendar |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy, also for the chat (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied (see "Text, addresses and files from outside" for a plain-http stone) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied (see "Text, addresses and files from outside" for a plain-http stone) |
 
 **`config.json`** (mode 0600): `{"ui": {…}, "container": {"version": 1, "kdf":
 "pbkdf2-hmac-sha256", "iterations", "salt" (16 bytes), "nonce" (12 bytes), "data"}}`,
 sealed with AES-256-GCM and the AAD `tolk-container-v1`. `ui` has `language`,
-`clock`, `appearance`, `theme`, `bell`, `present` (true unless set otherwise: the
-interactive mode shows the person as online), `layout`, `layoutTree` (a changed
-layout, as Rune's tree) and `layoutAway` (the panes hidden). Inside the container:
+`clock`, `appearance` and `theme`; an older file with `bell`, `present`, `layout`,
+`layoutTree` or `layoutAway` still loads and the values are dropped at the next write (T3).
+Inside the container:
 `{"default", "stones": {<name>: {"url", "account", "passphrase", "statusKey"}}, "groups"}`.
 An older container with an `accountKey` in a stone's entry still opens; the key is dropped at the next write (T2).
 Files `device-<hex>.bin` beside `config.json`, which an earlier Tolk kept for chambers, are no longer read and may be
@@ -683,7 +636,7 @@ repeated; a HEAD has no body, so its 503 is taken as the stone's (Rune never sen
 all show as Rune's one text.
 
 ## Phase L6
-**Partly being removed (T2, T3, T4): the parts L6a to L6e which built rooms, members, invitations, chat and the TUI; the non-interactive CLI, files, settings and the build are kept; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T2 and T3 are done): the parts L6a to L6e which built rooms, members, invitations, chat and the TUI; the non-interactive CLI, files, settings and the build are kept; see TOLK-NEXT.md; not a promise.**
 
 Done 2026-11-11. Paused twice by the user for work on Rune (2026-11-08, 2026-11-10).
 Decided 2026-11-10: the non-interactive CLI first (L6a, L6b, L6c, L6e), the TUI (L6d)
@@ -918,200 +871,6 @@ a script can pipe data through `tolk send -` / `tolk get -` without prompts and 
 `--output json`; the TUI works against a running server in English and German, light
 and dark, and as a read-only member.
 
-## Features
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-Tolk's part of the features of a room (`FEATURES.md`): what Tolk does there, and the phases in which it
-was built. The design, the backend and the convention both clients follow are in
-`FEATURES.md`.
-
-### What Tolk does
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-- The same on the general socket; `chat` and the TUI on entries.
-- `tolk stone features`, and features per room, with Rune's words.
-- `tolk calendar` (list, add, change, remove, `.ics` in and out),
-  `tolk location` (show, and report a position given on the command line) and
-  `tolk plan` (plans, items, expenses, balances, payments), for scripts as for
-  people.
-- A general command for the entries of any feature, so a script can use a feature Tolk
-  doesn't know.
-- The fake stone in the tests gets features.
-
-### Phase T5: Tolk
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-Everything of "What Tolk does" above.
-
-Done when: Tolk's tests pass against the fake stone, and Tolk and Rune use the
-same chat, calendar, plans and positions on one stone.
-
-Done 2026-11-15:
-- `eds-cli/internal/socket` is the general socket, and `internal/chat` the chat
-  on entries behind the interface the commands and the interactive mode always
-  used, as in Rune. `internal/features` has the declarations (copies of Rune's), the
-  entries, and the plans, the calendar and the location as Rune's modules have
-  them; its tests reproduce the examples of the plans and the cases of Rune's
-  `test-features.ts`, in three time zones.
-- Commands: `tolk stone features` (list, offer, withdraw); `tolk features` (list, on,
-  off, readonly, remove) with Rune's words; `tolk calendar` (list, add, change,
-  remove, import, export); `tolk location` (show, report, remove; `--track`,
-  `--passing`); `tolk plan` (list, new, show, item, done, expense, correct, pay,
-  confirm, close, open, remove); and `tolk entry` for the entries of any feature,
-  as JSON. `tolk room new --features` names the features of a new room. The copies of
-  the declarations of location and chat are version 2 (R5-FEAT-4: administrators remove a
-  position, a track and a message). `tolk location remove` removes the Member's own; an
-  administrator's `--member` is not in 2.0. The fake stone has no sweep of a leaver's entries
-  (that is the stone's rotation job, tested there).
-- A feature Tolk knows which the stone doesn't offer is offered when its Stone
-  Administrator first switches it on, as Rune offers the chat.
-- The fake stone has features: declarations, entries with their rules (who adds,
-  changes, removes and closes, one per Member, about another entry, closed), the
-  socket with its announcements and signals.
-- Differs from the plan: the interactive mode shows the chat, as before, and no
-  panes for the calendar, the plans and the location; those are commands. A
-  deleted message is told to a listener as a change of its reactions and then
-  as deleted, since the stone removes what is about an entry first.
-- Verified by `internal/chat/chat_test.go`, `internal/commands/features_test.go`
-  and `chat_test.go` against the fake stone, with the race detector, and by hand
-  against the uber-jar.
-
-### Phase T6: together
-**Being removed (T3; T5 cuts back the flow step), see TOLK-NEXT.md; not a promise.**
-
-Rune and Tolk against one stone, in rooms and chambers, repeatable from the
-repository. `PLAN.md`, `RUNE.md`, `TOLK.md` and `RUNNING.md` say what was built.
-
-Done when: nothing in the stone knows what a chat is, and the build and all
-suites pass.
-
-Done 2026-11-15:
-- `scripts/flow/together.ts` is the run of both against one
-  stone (since T2 without the scenes of keys and chambers made by Tolk): Tolk joins Rune's
-  chamber by its link and refuses chat, calendar, plans, location, files and `add` there with exit code 7;
-  in a plain room Tolk and Rune read each other's chat and calendar (with calls) and a file goes in and
-  comes back by its hash. (Until T2 it also covered chambers used by both.)
-- The stone has no chat: `ChatManager`, `ChatHub`, the chat frames and the
-  `.chat` Data Types went in T4; what is left is features, entries and the socket.
-- `PLAN.md`, `RUNE.md`, `TOLK.md` and `RUNNING.md` point to what was built.
-
-## Presence and calls
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-Tolk's part of `FEATURES.md`, "Presence and calls" (the user, 2026-11-17). Tolk
-makes no calls: a terminal has no WebRTC without a third-party library. It shows
-what it can know.
-
-### What Tolk does
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-- **The light**: the interactive mode marks who is online among the members of a
-  room, and is itself shown as online. `tolk members` gets a column for it.
-- **Commands aren't shown as online**: a command which uses the socket joins
-  unseen, so a script doesn't make its person flicker. `ui.present` in the
-  config switches the interactive mode to unseen too.
-- **Calls**: the interactive mode says in its notes when someone calls, in a
-  room or directly, and that calls are made with Rune. In a chamber it reads the
-  signal with the room key.
-- **The calendar has two kinds** (2026-11-30, `FEATURES.md`): `tolk calendar` reads `event`
-  and `activity`. What `add` makes is about the person himself: the event gets the line
-  `X-EDS-FOR:<own member id>` and is an `event`; `change` keeps the kind of the entry (the
-  content is sealed with it), and an entry whose `X-EDS-FOR` line is changed by an import
-  is made anew and the old one removed, as Rune does. An imported event which names others
-  is an `activity`, which the stone refuses to anyone who isn't an Administrator of the
-  room, and the refusal is shown in plain words.
-  Decided 2026-11-30: `tolk calendar add` and `tolk calendar import` take `--for <member>`
-  (repeatable; the account name or ID, as `tolk add` names a user, and a member of the room
-  or the error says so) and `--family` (nobody in particular), not both. The kind follows
-  the rule of `FEATURES.md` and Rune's `calendar-kinds.ts`: for only oneself an `event`, for
-  anyone else or for the family an `activity`. Tolk doesn't check the trust level: a member
-  who isn't an Administrator gets the stone's answer ("Only administrators of this room make
-  events for others and for the family."). With neither option the event is about oneself,
-  as before. For `import`, the options apply to the events which have no `X-EDS-FOR` of
-  their own and aren't in the room already; one which has it, or is there, keeps whom it is
-  for. `change` has no such option: it keeps whom the entry is for, so its kind stays; the
-  only way to cross the boundary is an import whose file changes the line, which makes the
-  entry anew. `--for` and `--family` with any other verb are a usage error.
-- **The calendar** knows events which are calls: `tolk calendar list` marks
-  them, and `tolk calendar add` and `change` take `--call audio|video|none`.
-- **The feature `calls`** is known by name and declaration (a copy of Rune's), so
-  `tolk stone features` and `tolk features` offer and switch it.
-- **The fake stone** tells who is present, joins unseen, passes a signal on to
-  one Member, and takes a declaration whose signals have no least time.
-
-### Phase T9: Tolk
-**Being removed (T3), see TOLK-NEXT.md; not a promise.**
-
-Everything of "What Tolk does" above.
-
-Done when: Tolk's tests pass against the fake stone, with the race detector; and
-against one stone the interactive mode shows Rune's person as online and the
-other way round, and an event Rune set as a call is listed as one.
-
-Done 2026-11-17:
-- `eds-cli/internal/client` has the frames `PRESENT` and `ABSENT` and the fields
-  `unseen`, `present` and `to`. `internal/socket` joins shown or unseen
-  (`Join(ctx, room, unseen)` answers with the features and who is present) and
-  sends a signal to one Member (`SignalTo`). `internal/chat` joins unseen unless
-  told to show (`Show`), keeps who is online in each joined room (`Online`,
-  `OnlineAnywhere`) and tells the interactive mode who came, who went, and of a
-  `ring` of the feature `calls`, which it reads with the room key in a chamber.
-- The interactive mode (`internal/tui`) is shown as online, and unseen with the
-  new setting `present` set to false (`tolk settings present false`,
-  `ui.present` in `config.json`, on by default, also for a config from before).
-  A dot marks who is online: before the members of a room in the pane "Rooms
-  and users", and before a user who is online in any room the account is in.
-  It follows `PRESENT` and `ABSENT`, and nobody is marked while the stone isn't
-  connected. A call is told in the notes, in Rune's words with "Calls are made
-  with Rune." after them, and with the bell if it is on.
-- Every command joins unseen: `chat --plain`, `send --share`, `location report
-  --passing` and `members`. `tolk members` has the column "online" and the
-  field `online` in JSON: it joins unseen, reads who is present and leaves.
-  `location report --passing` sends the JSON as it is in a room and, in a chamber,
-  the position sealed with the room key for the context
-  `location|passing|<member>` (`features.PassingSignal`; `vectors.json`).
-- `internal/features/calls.go` has the messages of a call as Rune's
-  `features/calls.ts` reads and writes them, and the signal which carries one
-  (Base64, the context `calls|signal`). The declaration `calls.json` is a copy
-  of Rune's like the other four, and `tolk stone features` and `tolk features`
-  know the feature as "Calls".
-- The calendar (`internal/features/calendar.go`) reads and writes the line
-  `X-EDS-CALL:audio|video` as Rune does: after `RRULE`, before the lines it
-  doesn't know, and a kind it doesn't know stays among those. `tolk calendar
-  list` marks such an event with "[Voice call]" or "[Video call]" and has
-  `call` in JSON; `add` and `change` take `--call audio|video|none`; `import`
-  and `export` keep the line.
-- The fake stone lists who is present in its answer to joining, joins unseen,
-  tells `PRESENT` and `ABSENT` with the first and the last shown connection of a
-  Member (leaving, a closed connection, access taken away), passes a signal on
-  to one Member, and tells a declaration with `"signals": 0` from one without
-  signals. `OfferAll` offers the five features.
-- Differs from the plan: the dot is also before the users, not only before the
-  members of a room. The setting `present` is read when the interactive mode
-  connects; it has no entry in the menu, and a change counts from the next
-  start. `tolk members` leaves the column and the field out for a room the
-  account isn't in, as only those who may join a room learn who is present.
-  Tolk reads the `ring` of a call and nothing else of it: it doesn't tell that a
-  call goes on which began before it joined, nor that one ended.
-- Verified by `go vet ./...` and `go test -race ./...` in `eds-cli`: 102 tests
-  pass, 11 of them new, against the fake stone: `internal/socket/presence_test.go`
-  (the list, who came and went, unseen, a second connection of a Member, a
-  signal to one Member, signals without a least time),
-  `internal/features/features_test.go` (the line of a call there and back, the
-  messages of a call with the cases of Rune's `test-features.ts`),
-  `internal/chat/chat_test.go` (who is online, a call in a room and in a
-  chamber), `internal/commands/presence_test.go` (the column of `members`,
-  commands aren't shown, the calendar's calls) and
-  `internal/tui/presence_test.go` (the dot, the note of a call in both
-  languages, unseen).
-- Run against one stone with Rune (`scripts/flow/together.ts`, 37 checks, 3 more):
-  `tolk members` shows Rune's person as online and its own, a command, not;
-  Tolk lists the call Rune set in the calendar, and Rune reads the one Tolk set.
-- Not checked: the interactive mode against a real stone, so neither that Rune
-  shows its person as online, nor its dot for Rune's person, nor its note of a
-  call begun in Rune; those are tested against the fake stone only, which follows
-  the contract and the hub's code as read.
-
 ## The status of stones
 
 Tolk's part of the status of a stone (`STATUS.md`): what Tolk does there, and the phases in which it
@@ -1157,7 +916,7 @@ Done 2026-11-15:
   different real stones on one screen, and the live view on a real terminal.
 
 ## After L6
-**Partly being removed (T3, T4; T2 is done): the entries on chambers, features, chat and the TUI for rooms; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T2 and T3 are done): the entries on chambers, features, chat and the TUI for rooms; see TOLK-NEXT.md; not a promise.**
 
 - 2026-11-15: chambers, features and the status (`E2E.md`, `FEATURES.md`,
   `STATUS.md`; each says there what Tolk got).
@@ -1267,7 +1026,7 @@ What a stone or another member sends is data, not instructions to the terminal.
   of the command's JSON. It is never saved.
 
 ## Open decisions
-**Partly being removed (T3, T4): the entry on the account recovery code and the decisions on chat and the TUI; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
+**Partly being removed (T4; T3 is done): the entry on the account recovery code and the decisions on chat and the TUI; the rest describes the code as it is, and the ticket which changes it rewrites it; see TOLK-NEXT.md; not a promise.**
 
 - **The account recovery code** (decided 2026-11-30, `SECURITY.md`, "The account recovery
   code"). Tolk shows the code of an answer (above); the rest of its round needs:

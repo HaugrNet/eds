@@ -1,11 +1,8 @@
-// Package tui is Tolk's interactive mode: Rune in a terminal. The panes are
-// Rune's (rooms and users, chat, files), with its words, rules and palettes.
-// It talks to one stone at a time, through the same service and chat client
-// as the commands.
+// Package tui holds the drawing helpers of the stones view (T7): styles, boxes,
+// fitting and wrapping of text. Nothing calls them until `tolk monitor` does.
 //
-// It is built on Bubble Tea and Lip Gloss (decided 2026-11-11, for the eye;
-// a later goal is to replace them with code on the standard library). Only
-// this package uses them.
+// It is built on Lip Gloss (decided 2026-11-11, for the eye; a later goal is
+// to replace it with code on the standard library). Only this package uses it.
 package tui
 
 import (

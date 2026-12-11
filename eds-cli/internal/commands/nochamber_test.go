@@ -39,40 +39,6 @@ func asksNothingOf(t *testing.T, work *fakestone.Stone, before int, roomID, what
 	}
 }
 
-// P1: the chat of a chamber is refused (exit code 7), and the stone is asked
-// nothing of its entries. Before T2 the chat sealed and sent.
-func TestChatInAChamberRefused(t *testing.T) {
-	work, vaultID := vaultWorld(t)
-	before := len(work.Requests())
-	code, _, errOut := run("", "chat", "--plain", "-m", "hello", "--room", "work:Vault")
-	refusedWith(t, "chat", code, errOut, "is a chamber")
-	asksNothingOf(t, work, before, vaultID, "chat")
-	if got := len(work.Stored("Vault", "chat", "message")); got != 0 {
-		t.Errorf("%d messages were stored in the chamber", got)
-	}
-}
-
-// P2: the calendar, the plans, the location and 'tolk entry' refuse a
-// chamber, and the stone is asked nothing of it.
-func TestFeaturesInAChamberRefused(t *testing.T) {
-	work, vaultID := vaultWorld(t)
-	for name, args := range map[string][]string{
-		"calendar add":    {"calendar", "add", "Dinner", "--room", "work:Vault", "--start", "2026-12-04 19:00", "--zone", "Europe/Berlin"},
-		"calendar":        {"calendar", "--room", "work:Vault", "--from", "2026-12-01", "--to", "2026-12-07"},
-		"plan new":        {"plan", "new", "Weekend", "--room", "work:Vault", "--from", "2026-12-04", "--to", "2026-12-06", "--people", "admin"},
-		"plan list":       {"plan", "list", "--room", "work:Vault"},
-		"location report": {"location", "report", "52.52", "13.405", "--room", "work:Vault"},
-		"location":        {"location", "--room", "work:Vault"},
-		"entry add":       {"entry", "add", "calendar", "event", "--room", "work:Vault", "--content", `{"v":1}`},
-		"entry list":      {"entry", "list", "calendar", "--room", "work:Vault"},
-	} {
-		before := len(work.Requests())
-		code, _, errOut := run("", args...)
-		refusedWith(t, name, code, errOut, "is a chamber")
-		asksNothingOf(t, work, before, vaultID, name)
-	}
-}
-
 // P3: nobody is added to, removed from or invited into a chamber: Tolk can
 // neither give a newcomer a key nor change the key after a removal.
 func TestAddRemoveInviteInAChamberRefused(t *testing.T) {

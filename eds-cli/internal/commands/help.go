@@ -63,13 +63,12 @@ func example(lines ...string) helpItem { return helpItem{kind: helpExample, line
 // helpIntro is what Tolk is, in one line and in a paragraph.
 func helpIntro() (line, paragraph string) {
 	return i18n.T("the command line of Rune and Haugr EDS"),
-		i18n.T("Tolk works with the rooms, users, files and chat of Haugr EDS from the command line. It has a command for each task, made for scripts as much as for people, and an interactive mode, which is Rune in the terminal.")
+		i18n.T("Tolk works with the files, the status and the settings of Haugr EDS stones from the command line. It has a command for each task, made for scripts as much as for people. People use Rune for the chat and the features of a room.")
 }
 
 func helpUsage() helpSection {
 	return helpSection{i18n.T("Usage"), []helpItem{
 		cmd("tolk <command> [<arguments>] [<flags>]", i18n.T("Run one command. Flags may stand anywhere on the line.")),
-		cmd("tolk chat", i18n.T("Open the interactive mode: Rune in the terminal.")),
 		cmd("tolk help [<topic>|<command>]", i18n.T("Explain a topic, or the topic a command belongs to.")),
 	}}
 }
@@ -94,8 +93,6 @@ func helpTopics() []helpTopic {
 					"tolk ls family",
 					"tolk send photo.jpg family",
 					"tolk get family/photo.jpg"),
-				step(i18n.T("Or open the interactive mode, with rooms, chat and files on one screen."),
-					"tolk chat"),
 				text(i18n.T("When you are done, 'tolk logout' locks the container again.")),
 			}}},
 		},
@@ -124,6 +121,8 @@ func helpTopics() []helpTopic {
 						i18n.T("List the stones, never their passphrases.")),
 					cmd("tolk stone info [<name>]",
 						i18n.T("The version and kind of system of a stone.")),
+					cmd("tolk stone features [list] [--stone <name>]\ntolk stone features offer <feature>|all\ntolk stone features withdraw <feature>",
+						i18n.T("The features a stone offers; offering and withdrawing is for its Stone Administrator.")),
 					cmd("tolk accept [<invitation link>] [--link-stdin] [--stone <name>] [--default] [--insecure-http]",
 						i18n.T("Join with an invitation: you choose your passphrase, and the stone of the invitation is added.")),
 					text(i18n.T("The invitation link holds a token which works once. A link into a chamber also holds a secret which Tolk does not use: it joins the account, says that the link is for a chamber, and leaves the chamber to Rune. Give the link on standard input (--link-stdin; with --passphrase-stdin it is the first line and the passphrase the second) or in TOLK_INVITE_LINK, not as an argument: other users of this computer can read an argument in the process list, and the shell keeps it in its history. Without any of them Tolk asks.")),
@@ -167,8 +166,8 @@ func helpTopics() []helpTopic {
 				{i18n.T("Rooms"), []helpItem{
 					cmd("tolk rooms [--stone <name>]",
 						i18n.T("The rooms on a stone, and your access to each.")),
-					cmd("tolk room new <room> [--features chat,calendar,plans,location,calls]",
-						i18n.T("Make a room; you administer it. --features names the features of the room; without it, the room has the chat.")),
+					cmd("tolk room new <room>",
+						i18n.T("Make a room; you administer it.")),
 					cmd("tolk room rename <room> <name>",
 						i18n.T("Rename a room.")),
 					cmd("tolk room avatar <picture>|none --room <room>",
@@ -178,7 +177,7 @@ func helpTopics() []helpTopic {
 				}},
 				{i18n.T("Members"), []helpItem{
 					cmd("tolk members --room <room>",
-						i18n.T("Who is in a room, their access, and who of them is online: with Rune, or Tolk's interactive mode, open and connected.")),
+						i18n.T("Who is in a room, and their access.")),
 					cmd("tolk add <user> --room <room> [--access read|write|admin]",
 						i18n.T("Add a user of the stone to a room.")),
 					cmd("tolk access <user> read|write|admin --room <room>",
@@ -223,57 +222,7 @@ func helpTopics() []helpTopic {
 			words:   []string{"chamber"},
 			sections: []helpSection{
 				{i18n.T("Chambers"), []helpItem{
-					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, shows its members, and still renames it, leaves it or changes a member's access as it does for a room, but it refuses what would read or change its files, chat, calendar, plans, location or entries, and adding, removing or inviting members, with exit code 7; the interactive mode shows the refusal. Use Rune for a chamber.")),
-				}},
-			},
-		},
-		{
-			name:    "features",
-			summary: i18n.T("What a room has beside its files: features, calendar, plan, location, entry"),
-			words:   []string{"feature", "calendar", "cal", "plan", "plans", "location", "entry", "entries", "ics"},
-			sections: []helpSection{
-				{i18n.T("Features"), []helpItem{
-					text(i18n.T("A room can have features beside its files: the chat, a calendar, plans with shared costs, and where its people are. The stone offers features, and the administrators of a room switch them on there. The stone stores what a feature keeps and enforces its rules, without knowing what it is.")),
-					cmd("tolk stone features [--stone <name>]\ntolk stone features offer <feature>|all\ntolk stone features withdraw <feature>",
-						i18n.T("The features a stone offers; offering and withdrawing is for its Stone Administrator.")),
-					cmd("tolk features --room <room>\ntolk features on|off|readonly <feature> --room <room>\ntolk features remove <feature> --room <room> [--yes]",
-						i18n.T("The features of a room, and switching one. A feature which is off keeps what it has and hides it; read-only shows it and takes nothing new; removing deletes what it has in the room.")),
-				}},
-				{i18n.T("Calendar"), []helpItem{
-					cmd("tolk calendar --room <room> [--from <day>] [--to <day>]",
-						i18n.T("What takes place, in the next 30 days unless told otherwise.")),
-					cmd("tolk calendar add <title> --room <room> --start <time> [--end <time>] [--all-day] [--place <place>] [--note <text>] [--repeat daily|weekly|monthly|yearly] [--every <n>] [--until <day>] [--zone <time zone>] [--call audio|video] [--for <member>]… [--family]",
-						i18n.T("Add an event. A time is written as 2026-12-04, or \"2026-12-04 19:00\"; a day alone makes an event of whole days. --call makes it a call of the room, with voice or with video too; calls are made with Rune. Without --for and --family the event is about yourself. --for <member> (more than once for more people; the account name) makes an activity for them, --family one for the family, nobody in particular; only administrators of the room make activities.")),
-					cmd("tolk calendar change <id> --room <room> [--title <title>] [--start <time>] [--call audio|video|none] …\ntolk calendar remove <id> --room <room>",
-						i18n.T("Change or remove an event; everyone who may write in the room may.")),
-					cmd("tolk calendar import <file.ics|-> --room <room> [--for <member>]… [--family]\ntolk calendar export --room <room> [-o <file>]",
-						i18n.T("Bring events in from an .ics file of another calendar, or take all events of the room out as one. An event which names no one is about yourself, unless --for or --family says whom it is for, as with add; an event which is in the room already keeps whom it is for.")),
-				}},
-				{i18n.T("Plans"), []helpItem{
-					text(i18n.T("A plan is a trip or an event: what is to do, what was spent, who owes whom. A person is a member of the room by name, or anyone else as a guest.")),
-					cmd("tolk plan --room <room>\ntolk plan new <title> --room <room> [--from <day>] [--to <day>] [--place <place>] [--currency EUR] [--people anna,bo,Dana]\ntolk plan show <plan> --room <room>",
-						i18n.T("The plans of a room, a new one, and everything of one: its items, its expenses, what everyone owes or is owed, and the payments.")),
-					cmd("tolk plan item <plan> <text> --room <room> [--who <name>]\ntolk plan done <plan> <item> --room <room> [--undo]",
-						i18n.T("Something to do, to book or to bring, and marking it done.")),
-					cmd("tolk plan expense <plan> <amount> <text> --room <room> [--paid-by <name>] [--split anna,bo:2] [--at <day>]\ntolk plan correct <plan> <expense> --room <room> [--amount <amount>] [--text <text>] [--paid-by <name>] [--split …]",
-						i18n.T("An expense: who paid, how much, and who shares it; bo:2 gives bo two shares. Without --split everyone of the plan shares evenly. Its author corrects it.")),
-					cmd("tolk plan pay <plan> <amount> <to> --room <room> [--paid-by <name>]\ntolk plan confirm <plan> <payment> --room <room>",
-						i18n.T("A payment made to settle, and its confirmation by who got the money.")),
-					cmd("tolk plan close <plan> --room <room>\ntolk plan open <plan> --room <room>\ntolk plan remove <plan> [<entry>] --room <room>",
-						i18n.T("Close a plan which is settled, so its records stay as they are; open it again; remove a plan, or one entry of it.")),
-				}},
-				{i18n.T("Location"), []helpItem{
-					cmd("tolk location --room <room>",
-						i18n.T("Where the people of a room were last seen: the place as numbers, the distance from your own position, and an address for a map app.")),
-					cmd("tolk location report <latitude> <longitude> --room <room> [--accuracy <metres>] [--note <text>] [--track] [--passing]",
-						i18n.T("Report where you are; a script can do this from a device which knows. --track also keeps it as a point of your track of the last day, --passing passes it on to who is there now and keeps nothing.")),
-					cmd("tolk location remove --room <room>",
-						i18n.T("Remove what is kept of where you were.")),
-					text(i18n.T("The stone can read the positions while it handles them.")),
-				}},
-				{i18n.T("Entries of any feature"), []helpItem{
-					cmd("tolk entry list <feature> --room <room> [--kind <kind>] [--about <id>] [--name <prefix>]\ntolk entry add <feature> <kind> --room <room> [--content <json>] [--about <id>] [--name <name>]\ntolk entry change <feature> <id> --room <room> [--content <json>] [--name <name>]\ntolk entry remove|close|open <feature> <id> --room <room>",
-						i18n.T("The entries of a feature as JSON, also of a feature Tolk doesn't know. The content is read from standard input if --content isn't given.")),
+					text(i18n.T("A chamber is a room whose content Rune encrypts on the device of each member, so the stone can't read it. Tolk does not work with chambers: it lists one, shows its members, and still renames it, leaves it or changes a member's access as it does for a room, but it refuses what would read or change its files, and adding, removing or inviting members, with exit code 7. Use Rune for a chamber.")),
 				}},
 			},
 		},
@@ -287,7 +236,7 @@ func helpTopics() []helpTopic {
 					cmd("tolk status [<stone> …]",
 						i18n.T("A table of your stones, the busiest first; with --output json, the latest numbers for scripts.")),
 					cmd("tolk status [<stone> …] --watch [--interval <seconds>]",
-						i18n.T("The live view, with bars and small curves, until Ctrl-C. In the interactive mode, \"Stones…\" in the menu shows the same.")),
+						i18n.T("The live view, with bars and small curves, until Ctrl-C.")),
 					cmd("tolk stone key [--stone <name>]\ntolk stone key create <label> [--keep]\ntolk stone key withdraw <label>",
 						i18n.T("The status keys of a stone. A status key reads the status and nothing else, also while the stone waits for its MasterKey, so who looks after a stone needs no account there. A new key is shown once; --keep also keeps it with the stone's entry, and 'tolk status' then asks with it.")),
 					cmd("tolk update stone <name> --status-key\ntolk update stone <name> --no-status-key",
@@ -305,8 +254,8 @@ func helpTopics() []helpTopic {
 				{i18n.T("Files"), []helpItem{
 					cmd("tolk ls <address> …",
 						i18n.T("List a room or folder.")),
-					cmd("tolk send <file|-> <address> … [--name <name>] [--type <media type>] [--replace] [-p] [--share] [-m <text>]",
-						i18n.T("Upload a file, or standard input when \"-\" is given; the input gets its name from --name or from the end of the address. --replace replaces the content of a file that is there already, -p makes the folders that are missing, --share posts the file in the room's chat, and -m adds a text to that.")),
+					cmd("tolk send <file|-> <address> … [--name <name>] [--type <media type>] [--replace] [-p]",
+						i18n.T("Upload a file, or standard input when \"-\" is given; the input gets its name from --name or from the end of the address. --replace replaces the content of a file that is there already, and -p makes the folders that are missing.")),
 					cmd("tolk get <address> [-o <file|folder|->] [--force] [--max-size <size>]",
 						i18n.T("Download a file; \"-o -\" writes it to standard output. A download that was interrupted is continued by running the command again. --force replaces a local file without asking.")),
 					text(i18n.T("A download is stopped at the size which the stone announced, and is refused above 8 GiB: --max-size or TOLK_MAX_DOWNLOAD sets another limit (bytes, or a number with KB, MB, GB, KiB, MiB or GiB; 0 is no limit). The name of the file is made safe for this computer (no directories, control characters or Windows device names, no leading dot), and a file or link which is there is never written through.")),
@@ -324,30 +273,9 @@ func helpTopics() []helpTopic {
 				{i18n.T("Examples with files"), []helpItem{
 					example(
 						"tolk send report.pdf work:plans/2026/",
-						"tolk send notes.txt family --share -m \"The notes from today\"",
 						"pg_dump shop | tolk send - backup:db/shop.sql",
 						"tolk get work:plans/2026/report.pdf -o ~/Downloads/",
 						"tolk cp home:photos/cat.jpg work:general/"),
-				}},
-			},
-		},
-		{
-			name:    "chat",
-			summary: i18n.T("The interactive mode, and the chat for scripts"),
-			words:   []string{"interactive", "tui", "plain"},
-			sections: []helpSection{
-				{i18n.T("Interactive mode"), []helpItem{
-					cmd("tolk chat [--stone <name>]",
-						i18n.T("Rune in the terminal: the rooms and users, the chat and the files of one stone. F1 lists the keys.")),
-					text(i18n.T("While it is open you are shown as online to the people you share a room with, and a dot marks who of them is online. It says when someone starts a call; calls are made with Rune.")),
-					text(i18n.T("'tolk' alone shows the overview of this help.")),
-				}},
-				{i18n.T("Chat for scripts"), []helpItem{
-					cmd("tolk chat --plain --room <room> … [-m <text>] [--history <n>] [--listen]",
-						i18n.T("Lines of standard input are sent as messages to the rooms, and what happens in the rooms is written to standard output as JSON lines. -m sends one message, --history first writes the last messages of each room, and --listen goes on after the input has ended.")),
-					example(
-						"tolk chat --plain --room family -m \"Dinner is ready\"",
-						"tolk chat --plain --room work:alerts --history 20 --listen"),
 				}},
 			},
 		},
@@ -357,7 +285,7 @@ func helpTopics() []helpTopic {
 			words:   []string{"setting", "about", "version", "help", "man", "completion", "other"},
 			sections: []helpSection{{i18n.T("Settings and the rest"), []helpItem{
 				cmd("tolk settings [<key> [<value>]]",
-					i18n.T("Show or change Tolk's own settings: language, clock, appearance, theme, bell, layout and present. With present false, the interactive mode doesn't show you as online.")),
+					i18n.T("Show or change Tolk's own settings: language, clock, appearance and theme.")),
 				cmd("tolk stone settings [<name>]",
 					i18n.T("The settings of a stone. Only the Stone Administrator may see them.")),
 				cmd("tolk stone set <key> <value> [--stone <name>]",

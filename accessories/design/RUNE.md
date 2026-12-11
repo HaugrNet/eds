@@ -233,7 +233,7 @@ As of 2026-11-17.
   encryption on top. The dialog also says what a chamber asks of its members: a key
   pair each, what an invitation link does, that a member added from an existing
   account makes their keys first, which apps read chambers, and that the choice is
-  final. Tolk prints the same texts.
+  final.
 - **The key of a chamber reaches its members by itself** (2026-11-17; `E2E.md`,
   "Repair", and `RUNNING.md`, "Chambers: Who Gets the Key, and How"). Nobody reads,
   types or pastes a key, and there is no field for one. A member without keys makes
@@ -617,7 +617,7 @@ use; Tolk keeps copies, and its tests fail when they differ:
 | `messages.json` | the table that turns EDS's messages into Rune's texts | copy, the same way |
 | `busy.json` | what is sent again when the stone is busy (the requests, how often, the pause) and the vectors both test it with | copy, the same way |
 | `rune-theme.css`, `themes.css` | the palettes | read by a Go test |
-| `qr.ts`, `layout.ts`, `avatars.ts` | QR encoder, layout tree, avatar IDs | ported by hand |
+| `qr.ts`, `avatars.ts` | QR encoder, avatar IDs | ported by hand |
 
 So a text or message added in Rune needs `go generate` in `eds-cli`, and
 `check-i18n.mjs` refuses texts Rune doesn't use itself: Tolk-only texts live in
@@ -626,8 +626,9 @@ Tolk's test fails: the question about the last administrator is one (2026-11-17)
 Tolk has no texts about the keys of a chamber (it does not work with chambers).
 
 Settings with the account (`Member.settings`, a JSON object): `language`, `clock`,
-`appearance`, `palette` (Tolk calls it `theme`, in its own config file), `present`
-(shown as online) and `layout` (the layout tree). Tolk keeps its settings per machine and doesn't read these yet.
+`appearance`, `palette`, `present` (shown as online) and `layout` (the layout tree). Tolk reads
+none of these: it keeps its own settings (`language`, `clock`, `appearance`, `theme`) per machine, in
+its own config file.
 
 Only in the browser, not in Tolk: download tokens, pasting images and dropping files
 on the chat, browser notifications, the plaited knot of the login and maintenance

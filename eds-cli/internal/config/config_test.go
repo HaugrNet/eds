@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -69,24 +70,40 @@ func TestLoadSave(t *testing.T) {
 	if g.UI.Language != "de" || g.Container == nil {
 		t.Errorf("loaded %+v", g)
 	}
-	// A config from before a setting existed keeps the setting's default:
-	// the person is shown as online, unless they chose not to be.
-	if err := os.WriteFile(path, []byte(`{"ui": {"language": "de"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if old, err := Load(); err != nil || !old.UI.Present || old.UI.Language != "de" {
-		t.Errorf("a config without \"present\": %+v, %v", old, err)
-	}
-	g.UI.Present = false
-	if err := Save(g); err != nil {
-		t.Fatal(err)
-	}
-	if chosen, err := Load(); err != nil || chosen.UI.Present {
-		t.Errorf("\"present\" switched off: %+v, %v", chosen, err)
-	}
 	data, _ := os.ReadFile(path)
 	if string(data) == "" || containsAny(string(data), "example.com", "passphrase\"") {
 		t.Errorf("config leaks: %s", data)
+	}
+}
+
+// P5: a config written by a Tolk with an interactive mode holds the settings
+// of its panes: it loads, and they are gone at the next save.
+func TestOldContainerWithPaneSettingsLoads(t *testing.T) {
+	t.Setenv(EnvDir, t.TempDir())
+	path, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := `{"ui": {"language": "de", "bell": true, "present": false, "layout": "chat-only",
+		"layoutTree": {"pane": "chat"}, "layoutAway": {"files": {"pane": "files"}}}}`
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil || loaded.UI.Language != "de" {
+		t.Fatalf("a config with the settings of the panes: %+v, %v", loaded, err)
+	}
+	if err := Save(loaded); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := os.ReadFile(path)
+	for _, word := range []string{"bell", "present", "layout"} {
+		if strings.Contains(string(saved), word) {
+			t.Errorf("the config still holds %q after a save: %s", word, saved)
+		}
 	}
 }
 

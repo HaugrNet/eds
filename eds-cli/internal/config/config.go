@@ -71,21 +71,11 @@ type UI struct {
 	Clock      string `json:"clock"`      // 24, 12, auto
 	Appearance string `json:"appearance"` // auto, light, dark
 	Theme      string `json:"theme"`      // rune, fjord, moss, contrast
-	Bell       bool   `json:"bell"`       // terminal bell for new messages
-	Present    bool   `json:"present"`    // the interactive mode shows the person as online
-	// Layout is the arrangement of the panes in the interactive mode: the
-	// name of a preset, or "custom" with the tree in LayoutTree (Rune's
-	// layout tree, so a layout can be copied between the two).
-	Layout     string          `json:"layout"`
-	LayoutTree json.RawMessage `json:"layoutTree,omitempty"`
-	// LayoutAway holds, by pane, the layout from before the pane was hidden,
-	// so it comes back where it was (Rune keeps the same per device).
-	LayoutAway map[string]json.RawMessage `json:"layoutAway,omitempty"`
 }
 
 // DefaultUI are the settings of a new config.
 func DefaultUI() UI {
-	return UI{Language: "auto", Clock: "24", Appearance: "auto", Theme: "rune", Bell: false, Present: true, Layout: "three-columns"}
+	return UI{Language: "auto", Clock: "24", Appearance: "auto", Theme: "rune"}
 }
 
 // Sealed is the encrypted container as it is stored.

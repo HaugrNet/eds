@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/HaugrNet/eds/eds-cli/internal/i18n/rune"
 )
 
 // Stone is the fake stone.
@@ -31,12 +33,8 @@ type Stone struct {
 	entries  map[string]*Entry   // by ID
 	invites  map[string]string   // token to account name
 	settings map[string]string
-	// Features: the declarations the stone offers, the entries of the rooms,
-	// the last position of each room's feature, and the open sockets.
-	features       map[string]*declaration
-	featureEntries []*featureEntry
-	positions      map[string]int64
-	sockets        map[*socketConn]bool
+	// The features the stone offers, by name.
+	features map[string]*declaration
 	// The status: its keys by label, and what the stone tells of its load.
 	statusKeys              map[string]string
 	started                 string
@@ -73,11 +71,10 @@ type room struct {
 	// For chambers: the shared value, and the secrets by account name.
 	circleKey string
 	secrets   map[string]string
-	features  map[string]string // name to state
 }
 
 func newRoom(id, name string) *room {
-	return &room{id: id, name: name, members: map[string]string{}, secrets: map[string]string{}, features: map[string]string{}}
+	return &room{id: id, name: name, members: map[string]string{}, secrets: map[string]string{}}
 }
 
 // Entry is a file or folder.
@@ -95,15 +92,22 @@ func New(adminPassphrase string) *Stone {
 	s := &Stone{
 		accounts: map[string]*account{}, sessions: map[string]string{}, rooms: map[string]*room{},
 		entries: map[string]*Entry{}, invites: map[string]string{},
-		features: map[string]*declaration{}, positions: map[string]int64{}, sockets: map[*socketConn]bool{}, statusKeys: map[string]string{}, started: now(),
+		features: map[string]*declaration{}, statusKeys: map[string]string{}, started: now(),
 		settings: map[string]string{"eds.session.timeout.minutes": "480", "eds.crypto.hash.algorithm": "SHA_512", "eds.is.ready": "true", "eds.stone.name": ""},
 	}
 	s.accounts["admin"] = &account{id: s.id("m"), name: "admin", passphrase: adminPassphrase, admin: true, first: true}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	// As a stone which Rune's Stone Administrator set up: it offers the
 	// features Rune and Tolk know.
-	s.OfferAll()
+	s.offerAll()
 	return s
+}
+
+// offerAll lets the stone offer the five features Rune and Tolk know.
+func (s *Stone) offerAll() {
+	for _, text := range [][]byte{rune.ChatFeature, rune.CalendarFeature, rune.LocationFeature, rune.PlansFeature, rune.CallsFeature} {
+		s.OfferFeature(text)
+	}
 }
 
 // URL is the stone's API root.
@@ -140,10 +144,6 @@ func (s *Stone) AddRoom(name string, members ...string) string {
 	r := newRoom(s.id("c"), name)
 	for i := 0; i+1 < len(members); i += 2 {
 		r.members[members[i]] = members[i+1]
-	}
-	// As a room made by Rune or Tolk: with the chat, if the stone offers it.
-	if s.features["chat"] != nil {
-		r.features["chat"] = "ON"
 	}
 	s.rooms[r.id] = r
 	return r.id
@@ -222,21 +222,15 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if path != "/socket" {
-		entry := r.Method + " " + r.URL.RequestURI()
-		if r.Method != http.MethodGet && !(len(parts) == 3 && parts[0] == "data" && parts[2] == "content") {
-			raw, _ := io.ReadAll(r.Body)
-			r.Body = io.NopCloser(bytes.NewReader(raw))
-			entry += " " + string(raw)
-		}
-		s.mu.Lock()
-		s.requests = append(s.requests, entry)
-		s.mu.Unlock()
+	entry := r.Method + " " + r.URL.RequestURI()
+	if r.Method != http.MethodGet && !(len(parts) == 3 && parts[0] == "data" && parts[2] == "content") {
+		raw, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		entry += " " + string(raw)
 	}
-	if path == "/socket" {
-		s.socket(w, r)
-		return
-	}
+	s.mu.Lock()
+	s.requests = append(s.requests, entry)
+	s.mu.Unlock()
 	if len(parts) == 3 && parts[0] == "data" && parts[2] == "content" {
 		// The body is read before the lock is taken, so several uploads
 		// can arrive at the same time.
@@ -419,14 +413,6 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			} else if r.Method == "DELETE" {
 				delete(room.members, a.name)
 				delete(room.secrets, a.name)
-				for c := range s.sockets {
-					if c.me == a && c.joined[room.id] {
-						s.show(c, room.id, false)
-						delete(c.joined, room.id)
-						data, _ := json.Marshal(response{"type": "LEFT", "circleId": room.id, "returnCode": 403})
-						_ = c.conn.WriteText(string(data))
-					}
-				}
 			} else {
 				if secret, ok := in["secret"].(string); ok {
 					room.secrets[a.name] = secret
@@ -723,9 +709,6 @@ func mask(parts []string) []string {
 	// The names of features and the labels of status keys stand where IDs do.
 	if len(out) >= 2 && out[0] == "features" {
 		out[1] = "*"
-	}
-	if len(out) >= 4 && out[0] == "circles" && out[2] == "features" {
-		out[3] = "*"
 	}
 	if len(out) == 3 && out[0] == "status" && out[1] == "keys" {
 		out[2] = "*"

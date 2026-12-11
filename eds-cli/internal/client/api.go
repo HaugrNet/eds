@@ -67,8 +67,7 @@ var Operations = []Operation{
 	OpListRoot, OpListFolder, OpAddData, OpUpdateData, OpDeleteData, OpMoveData, OpUpload, OpDownload, OpHead,
 	OpSettings,
 	OpCircle,
-	OpFeatures, OpOfferFeature, OpWithdrawFeature, OpCircleFeatures, OpSwitchFeature, OpRemoveFeature,
-	OpAddEntry, OpListEntries, OpGetEntry, OpChangeEntry, OpRemoveEntry, OpCloseEntry, OpCountEntries,
+	OpFeatures, OpOfferFeature, OpWithdrawFeature,
 	OpStatus, OpStatusKeys, OpCreateStatusKey, OpWithdrawStatusKey,
 }
 

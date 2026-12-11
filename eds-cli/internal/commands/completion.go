@@ -36,8 +36,7 @@ var commonFlags = map[string][]string{
 
 // Short forms of the commands, as dispatch reads them.
 var verbAliases = map[string]string{
-	"cal": "calendar", "feature": "features", "entries": "entry",
-	"plans": "plan", "stones": "stone", "server": "stone", "haugr": "stone",
+	"stones": "stone", "server": "stone", "haugr": "stone",
 }
 
 const bashCompletion = `# The bash completion of Tolk: source <(tolk completion bash)
@@ -323,8 +322,6 @@ func flagValues(name string, matching []pattern, stones func() []string) []strin
 		return commonFlags["--output"]
 	case "--stone":
 		return stones()
-	case "--features":
-		return features.Names
 	}
 	var out []string
 	for _, p := range matching {

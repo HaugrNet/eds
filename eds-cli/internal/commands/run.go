@@ -71,8 +71,7 @@ func (c *command) dispatch(args []string) error {
 	}
 	args = fs.Args()
 	if len(args) == 0 {
-		// The overview of the help, which also tells how to start. The
-		// interactive mode is 'tolk chat'.
+		// The overview of the help, which also tells how to start.
 		c.help()
 		return nil
 	}
@@ -116,18 +115,8 @@ func (c *command) dispatch(args []string) error {
 		return c.passphrase(rest)
 	case "recovery":
 		return c.recovery(rest)
-	case "features", "feature":
-		return c.roomFeatures(rest)
-	case "entry", "entries":
-		return c.entry(rest)
 	case "status":
 		return c.statusCommand(rest)
-	case "calendar", "cal":
-		return c.calendar(rest)
-	case "location":
-		return c.location(rest)
-	case "plan", "plans":
-		return c.plan(rest)
 	case "avatar":
 		return c.avatar(rest)
 	case "about":
@@ -136,8 +125,6 @@ func (c *command) dispatch(args []string) error {
 		return c.groups(rest)
 	case "group":
 		return c.group(rest)
-	case "chat":
-		return c.chat(rest)
 	case "ls":
 		return c.ls(rest)
 	case "mkdir":

@@ -321,7 +321,7 @@ after AUTH"):
 | budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
 | budget for changes of entries after AUTH | 100 at once, 20 a second back; over it `SERVICE_BUSY` |
 | signal | up to 32768 characters (`MAX_SIGNAL_LENGTH`) |
-| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database), 1009 for a message over its limit (Rune reconnects, Tolk reports the connection as lost) |
+| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database), 1009 for a message over its limit (Rune reconnects) |
 
 - **Access ends promptly.** A committed change of Members, Circles, Trustees or the MasterKey
   (`AccessChange`) raises an access version (of everyone, of a Circle, or of one Member, kept
@@ -399,8 +399,8 @@ section "Features". The completeness test of the OpenAPI contract covers every o
 ## The shipped features
 
 The declarations are files of the clients (see above); this is what they say. The forms of
-the entries are conventions of the clients, as in `E2E.md`: Rune owns the files, Tolk keeps
-copies, and both are tested against shared examples.
+the entries are conventions of Rune, as in `E2E.md`: Rune owns the files and tests them against
+shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 
 | Feature | Kind | Add | Change | Remove | Close | Keep | About | Size |
 |---|---|---|---|---|---|---|---|---|
@@ -485,7 +485,7 @@ copies, and both are tested against shared examples.
 - In a room the stone can read positions while it handles them; clients recommend a chamber when
   the feature is switched on and say why. In a chamber the signal of a position is sealed with the
   room key too (see "The passing position, version 1"). Without a phone app a position comes from a browser
-  while Rune is open or from a script through Tolk.
+  while Rune is open.
 
 ### Plans
 
@@ -506,10 +506,7 @@ copies, and both are tested against shared examples.
   is `eds-quarkus/src/main/webui/vectors/plans-v1.py`, its examples
   `src/features/plans-examples.json`.
 - A share of an expense is greater than nothing and at most 1,000,000: Rune shows an expense with
-  another share as damaged. Tolk writes whole numbers from 1 to 1,000,000, and refuses a greater
-  share and an expense shared by nobody (`tolk plan expense` or `correct` with an empty `--split`);
-  both test against
-  `src/features/share-examples.json` (Tolk keeps a copy, checked equal by a test).
+  another share as damaged. Rune's form check follows `src/features/share-examples.json`.
 - A confirmation counts if its author is the `to` of the payment and it was added after the payment
   was last changed; the stone notes both times.
 
@@ -566,7 +563,7 @@ Member" above; everything here is the clients' convention.
   for 45 seconds.
 - **Who is shown as online** is each person's choice, on by default, kept with their settings
   (`present`); the light is beside a person wherever Rune lists people, for those one shares a room
-  with. Online means Rune, or Tolk's interactive mode, is open and connected.
+  with. Online means Rune is open and connected.
 - **A call set for a time is an event of the room's calendar**, marked `X-EDS-CALL`. It needs the
   calendar in the room and nothing new from the stone. Everyone whose Rune is open is told ten
   minutes before and when it starts, with a button to join.
@@ -574,8 +571,8 @@ Member" above; everything here is the clients' convention.
   Otherwise an administrator of the room names a STUN or TURN server, kept as the entry `relay` of
   the room, in a chamber unreadable for the stone. Rune names no public server by itself, as that
   would tell a third party who calls. `RUNNING.md` says how to run one (coturn).
-- **Tolk makes no calls**: a terminal has no WebRTC without a third-party library. It shows who is
-  online, that someone calls, and which events are calls.
+- **Tolk makes no calls** and shows no one as online: it does not use the features of a room
+  and does not connect to the socket.
 
 ### What protects a call
 
@@ -640,7 +637,7 @@ signal which opens under the key, the Circle and the context of the sender named
 plain one, a damaged one, one of another context or of another sender is dropped. A reader of a
 room which gets Base64 finds no JSON and drops it. The context has no version of its own: a later
 form gets a new context name. `vectors.json` (`passing`) holds one position sealed with fixed salt
-and nonce prefix; Rune and Tolk reproduce it.
+and nonce prefix; Rune reproduces it.
 
 - **Still visible** to the stone in a chamber: that a Member reports, when (one signal every 5
   seconds), to which room, and the length of the sealed text (which grows with `acc` and `note`).
@@ -670,7 +667,8 @@ In `RUNE.md`, "Features" and "Presence and calls".
 
 ## Tolk
 
-In `TOLK.md`, "Features" and "Presence and calls".
+Tolk does not use features; it only offers them to a stone and withdraws them
+(`tolk stone features`, in `TOLK.md`).
 
 ## What goes from the stone
 

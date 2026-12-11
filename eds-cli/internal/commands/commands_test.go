@@ -176,14 +176,14 @@ func TestSettingsAndHelp(t *testing.T) {
 	if _, out, _ := run("", "settings", "--output", "json"); !strings.Contains(out, `"language": "de"`) {
 		t.Errorf("settings json: %s", out)
 	}
-	// Shown as online in the interactive mode, unless switched off.
-	if code, out, _ := run("", "settings", "present"); code != exit.OK || strings.TrimSpace(out) != "true" {
-		t.Errorf("settings present: %d %q", code, out)
+	// The theme, which the stones view will use.
+	if code, out, _ := run("", "settings", "theme"); code != exit.OK || strings.TrimSpace(out) != "rune" {
+		t.Errorf("settings theme: %d %q", code, out)
 	}
-	if code, _, _ := run("", "settings", "present", "false"); code != exit.OK {
-		t.Errorf("set present: %d", code)
+	if code, _, _ := run("", "settings", "theme", "moss"); code != exit.OK {
+		t.Errorf("set theme: %d", code)
 	}
-	if _, out, _ := run("", "settings", "--output", "json"); !strings.Contains(out, `"present": false`) {
+	if _, out, _ := run("", "settings", "--output", "json"); !strings.Contains(out, `"theme": "moss"`) {
 		t.Errorf("settings json: %s", out)
 	}
 	if code, _, _ := run("", "settings", "language", "xx"); code != exit.Usage {
@@ -240,7 +240,7 @@ func TestHelpTopics(t *testing.T) {
 	}
 	// Every command has a topic.
 	for _, verb := range []string{"init", "login", "logout", "settings", "rooms", "room", "members", "users", "user", "add",
-		"access", "leave", "invite", "accept", "passphrase", "avatar", "about", "groups", "group", "chat", "ls", "mkdir",
+		"access", "leave", "invite", "accept", "passphrase", "avatar", "about", "groups", "group", "ls", "mkdir",
 		"mv", "rename", "rm", "send", "get", "cp", "register", "update", "remove", "list", "stone", "stones", "server",
 		"haugr", "version", "help", "man"} {
 		if topicOf(helpTopics(), verb) == nil {

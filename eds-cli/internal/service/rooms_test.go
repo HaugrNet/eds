@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -12,10 +13,10 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
-// sealerWorld is a stone with the plain room "Plain" and the chamber
+// roomsWorld is a stone with the plain room "Plain" and the chamber
 // "Vault" (a mark by the stone, no keys: Tolk has none), and the Stone object
 // of the administrator on it.
-func sealerWorld(t *testing.T) (*fakestone.Stone, *Stone) {
+func roomsWorld(t *testing.T) (*fakestone.Stone, *Stone) {
 	t.Helper()
 	stone := fakestone.New("admin secret")
 	t.Cleanup(stone.Close)
@@ -43,47 +44,41 @@ func refusedAs(t *testing.T, what string, err error, reason string) {
 	}
 }
 
-// Criterion 6 and 7: the seam passes the bytes of a plain room and refuses
-// a chamber; a room with no row, and the zero room, is unknown.
-func TestUnknownRoomSealerRefuses(t *testing.T) {
-	stone, st := sealerWorld(t)
+// After ForgetRooms the list is read again, and under many goroutines which
+// forget and read the list (and renew the session token) the answer is always
+// the same. Run with -race for this package once by hand: the project's gate
+// has no such step.
+func TestRoomsAfterForgetAndConcurrent(t *testing.T) {
+	_, st := roomsWorld(t)
 	ctx := context.Background()
-	plain := stone.RoomID("Plain")
-	got, err := st.Protect(ctx, plain, "chat|message", []byte("hello"))
-	if err != nil || string(got) != "hello" {
-		t.Errorf("Protect in a plain room: %q, %v", got, err)
-	}
-	got, err = st.Reveal(ctx, plain, "chat|message", []byte("hello"))
-	if err != nil || string(got) != "hello" {
-		t.Errorf("Reveal in a plain room: %q, %v", got, err)
-	}
-	vault := stone.RoomID("Vault")
-	_, err = st.Protect(ctx, vault, "chat|message", []byte("secret"))
-	refusedAs(t, "Protect in a chamber", err, exit.ReasonChamber)
-	_, err = st.Reveal(ctx, vault, "chat|message", []byte("secret"))
-	refusedAs(t, "Reveal in a chamber", err, exit.ReasonChamber)
-	_, err = st.Protect(ctx, "no-such-room", "chat|message", []byte("x"))
-	refusedAs(t, "Protect in a room with no row", err, exit.ReasonUnknown)
-	_, err = st.Reveal(ctx, "", "chat|message", []byte("x"))
-	refusedAs(t, "Reveal in the zero room", err, exit.ReasonUnknown)
-}
-
-// Criterion 23 (a) and (b): after ForgetRooms the seam reloads the list (a
-// plain room does not become unknown), and under many goroutines which
-// forget and read the list the result is always the same. Run with
-// -race for this package once by hand: the project's gate has no such step.
-func TestSealerAfterForgetAndConcurrent(t *testing.T) {
-	stone, st := sealerWorld(t)
-	ctx := context.Background()
-	plain, vault := stone.RoomID("Plain"), stone.RoomID("Vault")
 	if _, err := st.Rooms(ctx); err != nil {
 		t.Fatal(err)
 	}
 	st.ForgetRooms()
-	if got, err := st.Reveal(ctx, plain, "", []byte("x")); err != nil || string(got) != "x" {
-		t.Errorf("after ForgetRooms a plain room: %q, %v", got, err)
+	rooms, err := st.Rooms(ctx)
+	if err != nil || len(rooms) != 2 {
+		t.Fatalf("after ForgetRooms: %d rooms, %v", len(rooms), err)
 	}
 
+	// The same answer every time: two rooms, "Vault" the chamber.
+	check := func(list []Room, err error) string {
+		if err != nil || len(list) != 2 {
+			return "the list: " + errText(err)
+		}
+		chambers := 0
+		for _, room := range list {
+			if room.Chamber() {
+				chambers++
+				if room.Name != "Vault" {
+					return "a chamber which is not Vault: " + room.Name
+				}
+			}
+		}
+		if chambers != 1 {
+			return "chambers in the list: " + strconv.Itoa(chambers)
+		}
+		return ""
+	}
 	var group sync.WaitGroup
 	failures := make(chan string, 1000)
 	fail := func(text string) {
@@ -93,10 +88,7 @@ func TestSealerAfterForgetAndConcurrent(t *testing.T) {
 		}
 	}
 	for i := 0; i < 8; i++ {
-		group.Add(3)
-		// The session token is read by Reveal (through Rooms and Do) while
-		// others renew and read it.
-		group.Add(1)
+		group.Add(4)
 		go func() {
 			defer group.Done()
 			for n := 0; n < 20; n++ {
@@ -107,29 +99,19 @@ func TestSealerAfterForgetAndConcurrent(t *testing.T) {
 		go func() {
 			defer group.Done()
 			for n := 0; n < 20; n++ {
-				if got, err := st.Reveal(ctx, plain, "", []byte("x")); err != nil || string(got) != "x" {
-					fail("a plain room did not pass: " + errText(err))
-				}
-				var e *exit.Error
-				if _, err := st.Protect(ctx, vault, "", []byte("x")); !errors.As(err, &e) || e.Reason != exit.ReasonChamber {
-					fail("a chamber was not refused: " + errText(err))
-				}
-			}
-		}()
-		go func() {
-			defer group.Done()
-			for n := 0; n < 20; n++ {
 				st.ForgetRooms()
 			}
 		}()
-		go func() {
-			defer group.Done()
-			for n := 0; n < 20; n++ {
-				if rooms, err := st.Rooms(ctx); err != nil || len(rooms) != 2 {
-					fail("the list: " + errText(err))
+		for range 2 {
+			go func() {
+				defer group.Done()
+				for n := 0; n < 20; n++ {
+					if text := check(st.Rooms(ctx)); text != "" {
+						fail(text)
+					}
 				}
-			}
-		}()
+			}()
+		}
 	}
 	group.Wait()
 	close(failures)
@@ -150,7 +132,7 @@ func errText(err error) string {
 // then makes it a chamber; the destination check reads the room's own row
 // once and refuses, before any request names a file.
 func TestCheckDestinationReadsTheFreshMark(t *testing.T) {
-	stone, st := sealerWorld(t)
+	stone, st := roomsWorld(t)
 	ctx := context.Background()
 	room, err := st.Room(ctx, "Plain")
 	if err != nil {

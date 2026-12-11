@@ -127,10 +127,8 @@ section); it is never a promise.
 - Invitations and their QR code (`tolk invite`, `tolk accept`; `tolk accept` also registers the stone of a link, which `tolk register` does without an invitation and which stays).
 - Chambers and key handling (the old `tolk key`, `room new --chamber` and the device memory, removed in T2; not to be confused with `tolk stone key`, the status keys of a stone, which stay); end-to-end encryption in
   general, until it is designed (T9).
-- Chat (`tolk chat`).
-- Features: the calendar, plans and location.
-- Calls and presence.
-- The panes of the TUI for rooms, files and chat.
+- Chat (`tolk chat`), features (the calendar, plans and location), calls and presence, and the panes of the
+  TUI for rooms, files and chat: all of this went with T3; Tolk has none of it.
 - The account acts which belong to these: users, roles, avatars, groups, the recovery code of an account and
   the change of passphrase in the TUI. What a stone needs of an account to log in stays (see "Kept as it is").
 - Only in the browser, as before: download tokens, pasting images, browser notifications, dragging panes (the
@@ -407,6 +405,7 @@ Non-interactive (default for every subcommand):
   unreachable), 6 not permitted (EDS `AUTHORIZATION_WARNING`, 403), 1 other (also: EDS
   locked or not ready).
 
+**Deleted in T3; old text, not a promise.**
 Interactive:
 - `tolk chat` opens the TUI (see "The TUI" below). `tolk` without arguments shows
   the help (changed 2026-11-11; it opened the TUI before).
@@ -570,14 +569,14 @@ container or asks a stone. `eds.sh install` puts it, with Tolk, in place.
 | `CI`, `NO_COLOR`, `TERM`, `COLORTERM` | no prompts; no colour; the colours a terminal has |
 | `LC_ALL`, `LC_MESSAGES`, `LANG`, `LC_TIME` | language; the region for dates |
 | `TZ` | the time zone of the calendar |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy, also for the chat (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied (see "Text, addresses and files from outside" for a plain-http stone) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied (see "Text, addresses and files from outside" for a plain-http stone) |
 
 **`config.json`** (mode 0600): `{"ui": {…}, "container": {"version": 1, "kdf":
 "pbkdf2-hmac-sha256", "iterations", "salt" (16 bytes), "nonce" (12 bytes), "data"}}`,
 sealed with AES-256-GCM and the AAD `tolk-container-v1`. `ui` has `language`,
-`clock`, `appearance`, `theme`, `bell`, `present` (true unless set otherwise: the
-interactive mode shows the person as online), `layout`, `layoutTree` (a changed
-layout, as Rune's tree) and `layoutAway` (the panes hidden). Inside the container:
+`clock`, `appearance` and `theme`; an older file with `bell`, `present`, `layout`,
+`layoutTree` or `layoutAway` still loads and the values are dropped at the next write (T3).
+Inside the container:
 `{"default", "stones": {<name>: {"url", "account", "passphrase", "statusKey"}}, "groups"}`.
 An older container with an `accountKey` in a stone's entry still opens; the key is dropped at the next write (T2).
 Files `device-<hex>.bin` beside `config.json`, which an earlier Tolk kept for chambers, are no longer read and may be

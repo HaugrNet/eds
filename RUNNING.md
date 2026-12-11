@@ -2801,9 +2801,9 @@ to a directory on your `PATH` as `tolk`. Without Maven:
 system at hand.
 
 Tolk's commands use Go's standard library and two modules of the Go team,
-`golang.org/x/term` and `golang.org/x/sys`. `eds-cli/vendor/` also holds Bubble Tea
-and Lip Gloss, which need 14 further modules, for the full-screen view which is
-planned as `tolk monitor`; no code of Tolk imports Bubble Tea until then. All the
+`golang.org/x/term` and `golang.org/x/sys`; the full-screen view `tolk monitor` also uses
+Bubble Tea and Lip Gloss, which need 14 further modules, so the Tolk binary links 18
+modules in all (`go version -m` of a built binary lists them). All the
 sources are in `eds-cli/vendor/`,
 so the build needs no module cache and no access to a Go module proxy. After a
 change of `go.mod`, `go mod vendor` renews the directory; Go refuses to build when

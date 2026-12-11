@@ -254,6 +254,7 @@
   "offered, version %d": "angeboten, Version %d",
   "offered, version %d; Tolk has version %d": "angeboten, Version %d; Tolk hat Version %d",
   "no status key": "kein Statusschlüssel",
+  "the ask failed: %v": "die Anfrage ist fehlgeschlagen: %v",
   "%d h ago": "vor %d Std.",
   "%d min ago": "vor %d Min.",
   "%d s ago": "vor %d s",

@@ -296,6 +296,60 @@ func TestAskIsGivenUpAtTheDeadline(t *testing.T) {
 	}
 }
 
+// A stone which was given up on stays "in flight" until its call returns: it shows as gone, is not asked again by r or by
+// a tick, and is asked again (after its backoff) only once the call has returned.
+func TestGivenUpAskIsNotOverlapped(t *testing.T) {
+	a := newAnswers()
+	hang := make(chan struct{})
+	a.hang["alpha"] = hang
+	m := testModel(t, 100, 30, unicodePlain, status.View{Name: "alpha", Status: &client.StatusResponse{Version: "1"}, Answered: now.Add(-time.Minute)})
+	m.opts.Ask, m.timeout = a.ask, 50*time.Millisecond
+	ticks := recording(m)
+	given := m.refresh()[0]()
+	_, wait := m.Update(given)
+	r := m.find("alpha")
+	if !r.gone() || !r.inFlight || wait == nil || len(*ticks) != 0 {
+		t.Fatalf("after the deadline: gone %v, in flight %v, ticks %d", r.gone(), r.inFlight, len(*ticks))
+	}
+	if cmd := press(m, "r"); cmd != nil {
+		t.Error("r asked a stone whose call is still out")
+	}
+	if _, cmd := m.Update(tickMsg{name: "alpha", gen: r.gen}); cmd != nil {
+		t.Error("a tick asked a stone whose call is still out")
+	}
+	released := make(chan tea.Msg, 1)
+	go func() { released <- wait() }()
+	select {
+	case <-released:
+		t.Fatal("released before the call returned")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(hang)
+	msg := <-released
+	m.Update(msg)
+	if r.inFlight || len(*ticks) != 1 || (*ticks)[0].after != 10*time.Second {
+		t.Errorf("after the release: in flight %v, ticks %+v", r.inFlight, *ticks)
+	}
+	if _, cmd := m.Update((*ticks)[0].msg); cmd == nil {
+		t.Error("the stone is not asked after the release")
+	}
+}
+
+// A panic in the call of an ask (a goroutine of its own, outside Bubble Tea's recovery) is a problem of that stone, not a
+// crash; the panics of Update are still a panic (TestRunPanics).
+func TestPanicInAnAskIsTheStonesProblem(t *testing.T) {
+	m := testModel(t, 100, 30, unicodePlain, answered("alpha", "Alpha", 0.4, 4))
+	m.opts.Ask = func(context.Context, string, int64, bool) (*client.StatusResponse, error) { panic("the ask broke") }
+	msg := m.refresh()[0]().(stoneMsg)
+	if !strings.Contains(msg.view.Problem, "the ask broke") || msg.view.Fails != 1 || msg.view.Status == nil || msg.late != nil {
+		t.Errorf("a panic in an ask: %q, %d fails", msg.view.Problem, msg.view.Fails)
+	}
+	m.Update(msg)
+	if !m.find("alpha").gone() || m.find("alpha").inFlight {
+		t.Error("the stone is not shown as gone and free for the next ask")
+	}
+}
+
 // 17: a stone is asked at its own interval, but not more often than every second.
 func TestNextDelay(t *testing.T) {
 	for _, c := range []struct {

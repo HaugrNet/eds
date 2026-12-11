@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HaugrNet/eds/eds-cli/internal/format"
+	"github.com/HaugrNet/eds/eds-cli/internal/i18n"
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 	"github.com/HaugrNet/eds/eds-cli/internal/theme"
 )
@@ -69,7 +70,13 @@ type stoneMsg struct {
 	name    string
 	view    status.View
 	history bool
+	// late is set when the ask was given up on: it yields when the call has returned, and until then the stone is
+	// still being asked.
+	late <-chan status.View
 }
+
+// releasedMsg is the end of a call which had been given up on.
+type releasedMsg struct{ name string }
 
 // tickMsg is the time to ask a stone again.
 type tickMsg struct {
@@ -159,6 +166,15 @@ func (m *stonesModel) startAsk(r *row) tea.Cmd {
 		work, lost := view, view // the call has one copy, the abandoning the other
 		done := make(chan status.View, 1)
 		go func() {
+			// This goroutine is not one of Bubble Tea's commands: a panic in the ask would end the process with the
+			// alternate screen and the mouse still on. It is the stone's problem, not a crash.
+			defer func() {
+				if r := recover(); r != nil {
+					failed := lost
+					failed.Problem, failed.Fails = i18n.T("the ask failed: %v", r), failed.Fails+1
+					done <- failed
+				}
+			}()
 			work.Ask(ctx, ask, history)
 			done <- work
 		}()
@@ -169,9 +185,10 @@ func (m *stonesModel) startAsk(r *row) tea.Cmd {
 			}
 			return stoneMsg{name: got.Name, view: got, history: history}
 		case <-ctx.Done():
-			// The call does not heed its context: it is given up on, the stone counts as gone.
+			// The call does not heed its context: the stone counts as gone, and stays "in flight" until the call
+			// returns (late), so that no second ask of it overlaps this one.
 			lost.Problem, lost.Fails = problemGone(), lost.Fails+1
-			return stoneMsg{name: lost.Name, view: lost, history: history}
+			return stoneMsg{name: lost.Name, view: lost, history: history, late: done}
 		}
 	}
 }
@@ -253,6 +270,11 @@ func (m *stonesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.after(time.Second, clockMsg{})
 	case stoneMsg:
 		return m, m.answered(msg)
+	case releasedMsg:
+		if r := m.find(msg.name); r != nil {
+			r.inFlight = false
+			return m, m.after(r.delay, tickMsg{name: r.view.Name, gen: r.gen})
+		}
 	case tickMsg:
 		if r := m.find(msg.name); r != nil && r.gen == msg.gen && !r.inFlight {
 			return m, m.startAsk(r)
@@ -267,7 +289,6 @@ func (m *stonesModel) answered(msg stoneMsg) tea.Cmd {
 	if r == nil {
 		return nil
 	}
-	r.inFlight = false
 	r.view = msg.view
 	failed := r.view.Problem != ""
 	if !failed && msg.history {
@@ -275,6 +296,12 @@ func (m *stonesModel) answered(msg stoneMsg) tea.Cmd {
 	}
 	r.delay = nextDelay(r.view.Interval(), r.delay, failed)
 	m.sortRows()
+	if msg.late != nil {
+		// Shown as gone, but not asked again before the call has returned.
+		late, name := msg.late, r.view.Name
+		return func() tea.Msg { <-late; return releasedMsg{name} }
+	}
+	r.inFlight = false
 	return m.after(r.delay, tickMsg{name: r.view.Name, gen: r.gen})
 }
 

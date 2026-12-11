@@ -111,17 +111,6 @@ func (a *watchAccess) Session(ctx context.Context, name string, _ bool) (string,
 
 func (a *watchAccess) Close() {}
 
-// failing is an input which fails the test when it is read.
-type failing struct {
-	t    *testing.T
-	read atomic.Int32
-}
-
-func (f *failing) Read([]byte) (int, error) {
-	f.read.Add(1)
-	return 0, io.EOF
-}
-
 type guarded struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -142,8 +131,11 @@ func asked(stone *fakestone.Stone) bool {
 	return false
 }
 
-// 16: with a keyed stone, a stone read by the session of its account and a stone with neither, the view asks for no passphrase,
-// reads no standard input, saves nothing, logs in only where there is an account and no key.
+// 16: with a keyed stone, a stone read by the session of its account and a stone with neither, the view logs in only for the
+// stone with an account and no key, asks the stones, saves nothing in the configuration directory and ends on q. What it does
+// NOT prove: that no passphrase is asked. monitorRun is handed an open service and has no way to reach Env.ReadPassword or
+// ReadLine (they are only reached by c.service() and c.proof(), which it never calls), so the counter below can not fail by
+// construction; that is the design, not a check of it. The keys come from the pipe the view is given, as from the terminal.
 func TestMonitorAsksForNothing(t *testing.T) {
 	dir := setup(t)
 	keyed, account := fakestone.New("admin secret"), fakestone.New("admin secret")
@@ -161,10 +153,10 @@ func TestMonitorAsksForNothing(t *testing.T) {
 			},
 		},
 	}
-	stdin := &failing{t: t}
+
 	var prompts atomic.Int32
 	c := &command{env: &Env{
-		In: stdin, Out: io.Discard, Err: io.Discard, StdinTTY: true, StdoutTTY: true,
+		In: strings.NewReader(""), Out: io.Discard, Err: io.Discard, StdinTTY: true, StdoutTTY: true,
 		ReadPassword: func(string) (string, error) { prompts.Add(1); return "", errors.New("asked") },
 		ReadLine:     func(string) (string, error) { prompts.Add(1); return "", errors.New("asked") },
 	}, opts: options{output: "text"}}
@@ -203,8 +195,8 @@ func TestMonitorAsksForNothing(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the view does not end")
 	}
-	if prompts.Load() != 0 || stdin.read.Load() != 0 {
-		t.Errorf("the view asked for a passphrase %d times and read standard input %d times", prompts.Load(), stdin.read.Load())
+	if prompts.Load() != 0 {
+		t.Errorf("the view asked for a passphrase %d times", prompts.Load())
 	}
 	access.mu.Lock()
 	sessions := strings.Join(access.sessions, ",")

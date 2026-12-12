@@ -376,7 +376,42 @@ The socket (`SocketHub`, `FEATURES.md`) authenticates with its first frame, as a
 - **Signals:** a budget for each connection, 256 KiB at once, coming back at 32 KiB a second; a signal over it is dropped silently, as one sooner than the feature's interval is, and does not use up the interval. `calls` declares no interval (`"signals": 0`), as setting up a call sends a burst of small signals.
 - **Changes of entries:** a budget for each connection of 100 at once, coming back at 20 a second; one over it is answered `SERVICE_BUSY`, not logged as WARN.
 
+- **Connections of a Member (R9-HTTP-5):** at most 16 are authenticated at once on one stone (the constant
+  `MAX_CONNECTIONS_PER_MEMBER`, no setting in 2.0). The 17th is refused after its AUTH has been checked and before it
+  has READY: it gets the ERROR frame (`SERVICE_BUSY`, with the `ref` of its AUTH) and the close code 1013 with the
+  reason "Too many connections", and is forced shut as any anonymous connection is (2 seconds). The new one is
+  refused, not the old: a connection which exists keeps working, and a stolen Session can not push the real user's
+  tabs off. The place is given back at the close, on every way a connection ends. Logged at DEBUG only.
+- **What waits to be sent (R9-HTTP-5):** the frames which wait for all connections of the stone together have a
+  budget of characters, an eighth of the heap, but at least a quarter of the heap up to 128 Mi characters (256, 512
+  MiB, 1 and 8 GiB of heap give 64 Mi, 128 Mi, 128 Mi and 1 Gi characters; a bigger heap never has less); a Member
+  has a share of a quarter of it, at least 64 Mi characters, which counts everything of the Member which is still
+  held, also the frame of a connection which is closed and whose send has not returned (so a Member can not cycle
+  connections to pin more than its share). A frame which does not fit the share closes its own connection (1013,
+  "Too much is waiting"); one which does not fit the budget closes the connection which holds most unsent, not a
+  bystander with a small backlog, unless it is the sender's own. What a closed connection had queued stops counting
+  at once; the one frame in the hands of the library stays counted until its send has returned. In the
+  measurements it returned in 0.2 to 0.8 seconds after the stone decided to close: the graceful close, which runs
+  on a thread of its own and is not queued behind the send, frees it (the stop of the sender, which interrupts, is
+  not what does it). The forced
+  close after 10 seconds is the backstop of the closes for a limit and the bound of drop() and of a peer which
+  ignores the close. The limit
+  of one connection stays 32 Mi characters (lowered to half the budget where that is less than twice the limit).
+  The closing of a connection for the budget is logged at DEBUG, and once a minute at most at INFO.
+
 **Accepted:**
+- What a Member can still make the stone hold is its share of the budget (a quarter), for the time a closed
+  connection's blocked send takes to end, 10 seconds at most (R9-HTTP-5); with several stones on one database each
+  stone has its own counts, so a Member can have 16 connections on each stone and its share of each stone's heap.
+- At the smallest budget (128 Mi characters, a share of 64 Mi) the share of a Member is about two pages of the largest
+  size a connection lets through (100 entries of 245,000 bytes are 32.7 million characters, measured): a Member
+  who asks three such pages on three sockets at once has the third socket closed with 1013 and reconnects; pages of
+  the usual size are not touched, and with a heap of 8 GB the share is some 240 Mi characters.
+- A connection which the peer abandoned without a close (half-open TCP) keeps its place until the idle timeout of 5
+  minutes. The pongs which the library queues for an authenticated connection which sends pings are not counted by
+  the budget (option c of R9-HTTP-4).
+- The frame is built as a string in the handler before the budget is asked, so one frame for each connection under
+  way exists outside the count.
 - A small gap: an entry committed between the commit of an access change and the moment the socket is told can still be sent. They run back to back on one thread; closing it would need a version in the database read at every send.
 - The versions live in the memory of each stone, as the connections of the socket do. A change of access is sent to the other stones of the database over the peers channel (`PLAN.md`, *Several stones on one database*), and each raises its own versions; a stone which misses the message still ends the access at its next check, which reads the database.
 - The budgets hold for the socket only; the resource API has no rate limit of its own.
@@ -569,7 +604,11 @@ Each is argued in its chapter; this is the list.
 - A database holder can replay, delete, and restore an older database.
 - A MasterKey replacement does not cut off a copy of the database made before it.
 - The running stone's memory holds the MasterKey and, during a request, content of non-chamber Circles.
-- No header read deadline (accepted, Q15: Vert.x has none; a client which trickles its headers keeps a connection until the idle timeout); no limit of connections open at once; the proxy bounds them (`RUNNING.md`, "Behind a Reverse Proxy": headers received completely with a deadline, connections limited by address).
+- No header read deadline (accepted, Q15: Vert.x has none; a client which trickles its headers keeps a connection
+  until the idle timeout); no limit of the HTTP connections open at once, and none of the sockets before AUTH beyond
+  the places of the hub; the proxy bounds them (`RUNNING.md`, "Behind a Reverse Proxy": headers received completely
+  with a deadline, connections limited by address). The sockets after AUTH are bounded by the stone itself, by Member
+  and by memory (see "After AUTH" above, R9-HTTP-5).
 - DNS rebinding of a MasterKey source, for those who may name one.
 - A MasterKey source may be a pseudo-file such as `/proc/self/environ`, and the starting source is not refused for being readable by its group (CRYPTO-2 and BLACKBOX4-3, accepted 2026-12-11: only the operator names a source, and Kubernetes mounts secrets so).
 - Claims held by a database session stop rotations and the sanity job until the owner ends it; the stone counts and tells (PEER-2, accepted 2026-12-07).
@@ -585,6 +624,8 @@ Each is argued in its chapter; this is the list.
 - The MasterKey may come from a text source; the estimator refuses the weak ones, and what is left of a guess against the key check value in the database is accepted (CRYPTO-3, 2026-12-07).
 - The name of a chamber is ciphertext to the stone, so no rule of the stone checks it; the client checks the plain name before it protects it (NAMES-CHAMBER-1, accepted for the stone 2026-12-07): Rune refuses an empty name and a name with a dot first, also behind spaces (Tolk writes no name of a chamber), and Rune stores a chamber name with each run of space separators as one space (RUNE-DOT-1); Rune also refuses, before it protects the name, what the stone's `NameRule` refuses in a room (hidden text, stacks of marks, flag tags, invisible characters) and a name whose sealed form is over 512 characters, and its `name-rules.ts` and `NameRule` are tested with one file of vectors (`name-vectors.txt`); the Name Key does not see look-alikes (no skeleton) in a chamber.
 - A client which sends pings and never reads makes the stone queue a pong for each (the WebSocket layer answers a ping at once and does not look at what waits to be sent; no API of the endpoint sees an incoming ping), so the memory held for the connection grows with the client's bandwidth until the stone has closed it (R8-HTTP-2a, accepted by the owner 2026-12-07 for 2.0; narrowed by R9-HTTP-4). Whenever the stone closes a connection (a late or wrong AUTH, a message too big, too much waiting, an expired Session, contact lost with the other stones, no place before AUTH) it closes it gracefully first (which marks the session closed, and so stops the queueing of pongs, once the close is made: while the sender is blocked behind a client which does not read, the close waits too, and pongs queue until the forced close), and after a close timeout it forces the transport shut whether or not the client reads: 2 seconds before AUTH, 10 seconds after. So a client which never sends AUTH holds its connection for at most 5 seconds (the AUTH timeout) plus 2, and the stone neither reads from it nor queues for it after that. What is left: the pongs queue for those 7 seconds, for each of the up to 256 connections waiting for AUTH (8 for a source), and, for an authenticated one, up to the forced close which follows the close by 10 seconds; the place before AUTH is given back at the close and the transport follows up to 2 seconds later (the stone does not wait for it); an authenticated connection which sends pings and nothing else, and to which the stone has nothing to send, is not closed by the stone until its Session has expired (checked every minute) or one of the bounds of the connection is passed, and until then its pongs queue (stopping that needs the pipeline of the library, not the endpoint); the memory a client can make the stone hold is therefore its bandwidth times about 7 seconds for each such connection (the pongs queue one for one with its pings during the AUTH window plus the close timeout), over up to 8 connections for a source and 256 in all, so an attacker with the bandwidth of a LAN can still reach a small heap; stopping the reading from a connection whose channel is not writable (option c of R9-HTTP-4) stays open; a client which reads still gets its ERROR frame and close code, one which does not gets no frame, only the end of the connection.
+  What an authenticated connection which does not read can make the stone hold is bounded since R9-HTTP-5: by the
+  cap of connections of a Member and the budget of unsent frames (see "After AUTH" above).
 - An authenticated connection can hold one message which is not finished, up to 256 Ki characters (twice that in bytes of memory, and the capacity of its buffer), for as long as the connection lives: no timer ends a message under way, and the idle timeout does not fire while bytes arrive (R8-HTTP-2b, accepted by the owner 2026-12-07 for 2.0). One frame of up to 256 KiB is also held by the WebSocket layer before the count.
 - With the login lock switched on (`eds.auth.max.failed.attempts` above 0, off by default), whoever knows an account's name can keep that account locked, the Stone Administrator's included, until the lock heals (AUTH-2, accepted 2026-12-07): the lock stays off by default, the delay and the passphrase floor are the protection, and a stone which switches it on accepts this ("The lock" above, `RUNNING.md`).
 

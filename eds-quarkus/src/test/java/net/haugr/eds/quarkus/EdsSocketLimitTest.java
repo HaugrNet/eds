@@ -1,0 +1,414 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.quarkus;
+
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.quarkus.test.common.http.TestHTTPResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
+import io.restassured.specification.RequestSpecification;
+import jakarta.inject.Inject;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.socket.SocketHub;
+import net.haugr.eds.core.socket.UnsentProbe;
+import org.jboss.logging.Logger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The limits of the socket after AUTH in the running stone (R9-HTTP-5), with real WebSockets: the 17th
+ * connection of a Member is refused, and a Member whose connections do not read can not make the stone hold more
+ * than its share of the budget of unsent frames, which the stone answers throughout. The numbers which the design
+ * asks for are measured here and printed: the largest honest page, and how long a frame in a blocked send
+ * pins its characters after the stone has decided to close the connection.</p>
+ *
+ * <p>The flood is sized to the heap of the stone, so with the usual heap of a test it proves less than with
+ * {@code -DargLine=-Xmx512m}, the heap of the reviewer's check.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+@QuarkusTest
+final class EdsSocketLimitTest {
+
+    private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
+    private static final String MEMBER_CREDENTIAL = encode("socket member pjvgr.yxupm-37i23.8kq4h_9s");
+    private static final long TIMEOUT_SECONDS = 20;
+    private static final int PAGE = 100;
+    /** The content of the entries of the largest page which a connection may hold (32 Mi characters). */
+    private static final int LARGE_CONTENT = 245_000;
+    private static final String DECLARATION = """
+            {"feature":"floods","version":1,"signals":0,"kinds":{\
+            "big":{"add":"WRITE","size":250000}}}""";
+
+    private static final Logger LOGGER = Logger.getLogger(EdsSocketLimitTest.class);
+
+    @TestHTTPResource("api/v1/socket")
+    URI socketUri;
+
+    @Inject
+    SocketHub hub;
+
+    @BeforeEach
+    void apiRoot() {
+        RestAssured.basePath = Constants.REST_API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
+    }
+
+    @Test
+    void testTheSeventeenthConnectionOfAMemberIsRefused() throws Exception {
+        // Criterion 1 of R9-HTTP-5, on the real endpoint.
+        final String admin = login("admin");
+        final String memberId = createMember("limit-alice");
+        final String session = login("limit-alice");
+        final String circleId = scene(admin, session);
+        final List<Client> open = new ArrayList<>();
+        try {
+            for (int i = 0; i < 16; i++) {
+                final Client client = connect();
+                open.add(client);
+                client.expect(client.send(auth(session, null)), "READY");
+            }
+            final Client over = connect();
+            final JsonPath refused = over.expect(over.send(auth(session, "17")), "ERROR");
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getInt("returnCode"));
+            assertEquals("17", refused.getString("ref"));
+            assertEquals(1013, over.closeCode());
+            assertEquals(16, UnsentProbe.places(hub, memberId));
+
+            // The sixteen work: each joins the Circle and counts its entries.
+            for (final Client client : open) {
+                client.expect(client.send(join(circleId)), "JOINED");
+                client.expect(client.send("{\"type\": \"COUNT\", \"circleId\": \"" + circleId
+                        + "\", \"feature\": \"floods\"}"), "COUNTED");
+            }
+            // After one has gone a new one is accepted.
+            open.removeFirst().close();
+            awaitTrue(() -> UnsentProbe.places(hub, memberId) == 15);
+            final Client again = connect();
+            open.add(again);
+            again.expect(again.send(auth(session, null)), "READY");
+        } finally {
+            open.forEach(Client::close);
+        }
+        awaitTrue(() -> UnsentProbe.places(hub, memberId) == 0);
+        PassphraseActs.deleteCircle("limit-alice", MEMBER_CREDENTIAL, circleId);
+        as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+    }
+
+    @Test
+    void testTheLargestHonestPageIsMeasuredAndAFrameInABlockedSendIsMeasured() throws Exception {
+        // Criteria 4a and 13a: numbers, printed for the note; the page arrives whole, and the pinned frame ends.
+        final String admin = login("admin");
+        final String memberId = createMember("limit-pages");
+        final String session = login("limit-pages");
+        final String circleId = scene(admin, session);
+        addEntries(session, circleId, PAGE, LARGE_CONTENT);
+        try (Client reader = connect()) {
+            reader.expect(reader.send(auth(session, null)), "READY");
+            reader.expect(reader.send(join(circleId)), "JOINED");
+            final String page = reader.send(list(circleId, PAGE));
+            final JsonPath json = reader.expect(page, "ENTRIES");
+            assertEquals(PAGE, json.getList("entries").size());
+            LOGGER.infof("R9-HTTP-5 4a: the largest honest page of %d entries of %d bytes is %d characters, the limit"
+                    + " of a connection is %d, the budget and the share of this stone are %s", PAGE, LARGE_CONTENT,
+                    page.length(), 32L * 1024 * 1024, Arrays.toString(UnsentProbe.budgetAndShare()));
+            // The page of the largest honest size is nearly all the limit of a connection, and within it.
+            assertTrue(page.length() > 30_000_000L);
+            assertTrue(page.length() <= 32L * 1024 * 1024);
+        }
+
+        // 13a: a connection which stops reading, asked for a page it can not take, is then closed by the stone.
+        final Client deaf = connect();
+        deaf.expect(deaf.send(auth(session, null)), "READY");
+        deaf.expect(deaf.send(join(circleId)), "JOINED");
+        deaf.reading = false;
+        final long before = UnsentProbe.held(hub);
+        // The client still takes one page; of the next ones the first is in the send, which does not end.
+        for (int i = 0; i < 3; i++) {
+            deaf.post(list(circleId, PAGE));
+        }
+        awaitTrue(() -> UnsentProbe.held(hub) > before + (16L * 1024 * 1024));
+        final long pinned = UnsentProbe.held(hub) - before;
+        // A message over the limit: the stone closes the connection (1009) with the page still in the send.
+        final long closeAt = System.nanoTime();
+        deaf.post("{\"type\": \"SIGNAL\", \"signal\": \"" + "a".repeat((256 * 1024) + 100) + "\"}");
+        awaitTrue(() -> UnsentProbe.held(hub) <= before);
+        final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
+        LOGGER.infof("R9-HTTP-5 13a: %d characters of a page in a blocked send were given back %d ms after the stone"
+                + " decided to close the connection (the forced close is at 10000 ms)", pinned, millis);
+        // Well before the forced close of 10 s: the graceful close frees the blocked send, as measured.
+        assertTrue(millis < 5_000, "given back after " + millis + " ms");
+        deaf.close();
+        PassphraseActs.deleteCircle("limit-pages", MEMBER_CREDENTIAL, circleId);
+        as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+    }
+
+    @Test
+    void testAFloodOfUnsentPagesIsBoundedByTheShareAndTheStoneAnswers() throws Exception {
+        // Criteria 6 and 16: one Member, sixteen connections which join, ask for pages and never read, then
+        // reconnects; what the Member holds never passes its share, the stone answers throughout, and all is given
+        // back at the end.
+        final String admin = login("admin");
+        final String memberId = createMember("limit-flood");
+        final String session = login("limit-flood");
+        final String circleId = scene(admin, session);
+        final int content = 100_000;
+        addEntries(session, circleId, 20, content);
+        // The share of a Member as the design states it, not as the stone computes it: the budget is an eighth of
+        // the heap, but at least a quarter of it up to 128 Mi characters; the share a quarter of that, at least 64 Mi.
+        final Runtime runtime = Runtime.getRuntime();
+        final long heap = runtime.maxMemory();
+        final long budget = Math.max(heap / 8, Math.min(heap / 4, 128L << 20));
+        final long share = Math.max(budget / 4, 64L << 20);
+        long highest = 0;
+        final List<Client> flood = new ArrayList<>();
+        try {
+            for (int round = 0; round < 3; round++) {
+                for (int i = 0; i < 16; i++) {
+                    final Client client = connect();
+                    flood.add(client);
+                    client.expect(client.send(auth(session, null)), "READY");
+                    client.expect(client.send(join(circleId)), "JOINED");
+                    client.reading = false;
+                    for (int k = 0; k < 6; k++) {
+                        client.post(list(circleId, 20));
+                    }
+                    highest = Math.max(highest, check(memberId, session, share, budget));
+                }
+                flood.forEach(Client::close);
+                flood.clear();
+                highest = Math.max(highest, check(memberId, session, share, budget));
+            }
+        } finally {
+            flood.forEach(Client::close);
+        }
+        LOGGER.infof("R9-HTTP-5 flood: the most the Member held unsent was %d characters, its share is %d, the budget"
+                + " %d, the heap %d bytes", highest, share, budget, heap);
+        if (heap <= (1L << 30)) {
+            // With a small heap the flood is meant to reach the share: it did, so the bound was in force.
+            assertTrue(highest > share / 2, "The flood held " + highest + " of a share of " + share);
+        }
+        // Everything is given back once the connections are gone and the forced close (10 s) has come.
+        awaitTrue(() -> UnsentProbe.held(hub) == 0 && UnsentProbe.heldBy(hub, memberId) == 0);
+        System.gc();
+        final long used = runtime.totalMemory() - runtime.freeMemory();
+        LOGGER.infof("R9-HTTP-5 flood: the heap in use after the flood and a GC is %d of %d bytes", used, heap);
+        if (heap <= (1L << 30)) {
+            // The criterion of the heap: what the flood held is gone and the stone is not near its limit.
+            assertTrue(used < (heap / 4) * 3, "The heap in use after a GC is " + used + " of " + heap);
+        }
+        PassphraseActs.deleteCircle("limit-flood", MEMBER_CREDENTIAL, circleId);
+        as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+    }
+
+    /** The Member holds no more than its share, the stone holds no more than its budget, and it answers a request. */
+    private long check(final String memberId, final String session, final long share, final long budget) {
+        final long held = UnsentProbe.heldBy(hub, memberId);
+        assertTrue(held <= share, "The Member holds " + held + " of a share of " + share);
+        assertTrue(UnsentProbe.held(hub) <= budget);
+        as(session).when().get("/features").then().statusCode(200);
+        return held;
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    private static void awaitTrue(final BooleanSupplier condition) throws InterruptedException {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < until, "The condition did not come true.");
+            new java.util.concurrent.CountDownLatch(1).await(20, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** The feature is offered and switched on in a new Circle of the Member; the Circle. */
+    private static String scene(final String admin, final String session) {
+        as(admin).body(declaration()).when().put("/features/{feature}", "floods").then().statusCode(200);
+        final String circleId = as(session).body("""
+                        {"circleName": "Limit Circle"}
+                        """).when().post("/circles").then().statusCode(200).extract().path("circleId");
+        as(session).body("""
+                        {"state": "ON"}
+                        """).when().put("/circles/{circleId}/features/{feature}", circleId, "floods")
+                .then().statusCode(200);
+        return circleId;
+    }
+
+    private static void addEntries(final String session, final String circleId, final int count, final int bytes) {
+        final String content = Base64.getEncoder().encodeToString(new byte[bytes]);
+        final String body = "{\"kind\": \"big\", \"content\": \"" + content + "\"}";
+        for (int i = 0; i < count; i++) {
+            as(session).body(body).when().post("/circles/{circleId}/features/{feature}/entries", circleId, "floods")
+                    .then().statusCode(200);
+        }
+    }
+
+    private static String auth(final String session, final String ref) {
+        return "{\"type\": \"AUTH\", \"token\": \"" + session + "\""
+                + ((ref == null) ? "" : ", \"ref\": \"" + ref + "\"") + "}";
+    }
+
+    private static String join(final String circleId) {
+        return "{\"type\": \"JOIN\", \"circleId\": \"" + circleId + "\"}";
+    }
+
+    private static String list(final String circleId, final int limit) {
+        return "{\"type\": \"LIST\", \"circleId\": \"" + circleId + "\", \"feature\": \"floods\", \"limit\": "
+                + limit + "}";
+    }
+
+    private static String declaration() {
+        return "{\"declaration\": \"" + DECLARATION.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+    }
+
+    private Client connect() throws Exception {
+        final URI uri = URI.create(socketUri.toString().replaceFirst("^http", "ws"));
+        final Client client = new Client();
+        client.socket = HttpClient.newHttpClient().newWebSocketBuilder()
+                .connectTimeout(Duration.ofSeconds(TIMEOUT_SECONDS))
+                .buildAsync(uri, client)
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        return client;
+    }
+
+    private static String createMember(final String account) {
+        final String memberId = PassphraseActs.createMember("admin", ADMIN_CREDENTIAL, account,
+                MadeMembers.madeWith(MEMBER_CREDENTIAL));
+        MadeMembers.choose(account, MEMBER_CREDENTIAL);
+        return memberId;
+    }
+
+    private static RequestSpecification as(final String session) {
+        return given().header("Authorization", "Bearer " + session).contentType(ContentType.JSON);
+    }
+
+    private static String login(final String account) {
+        final String credential = "admin".equals(account) ? ADMIN_CREDENTIAL : MEMBER_CREDENTIAL;
+        return given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "%s", "credential": "%s"}
+                        """.formatted(account, credential))
+                .when().post("/members/login")
+                .then().statusCode(200).body("returnCode", equalTo(200))
+                .extract().path("session");
+    }
+
+    private static String encode(final String value) {
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A connection with the JDK client, collecting the text frames; it reads only while it is asked to. */
+    private static final class Client implements WebSocket.Listener, AutoCloseable {
+
+        private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        private final CompletableFuture<Integer> closed = new CompletableFuture<>();
+        private final StringBuilder partial = new StringBuilder();
+        private volatile boolean reading = true;
+        private WebSocket socket = null;
+
+        String send(final String frame) {
+            socket.sendText(frame, true).join();
+            return next();
+        }
+
+        /** Sends a frame which is not waited for. */
+        void post(final String frame) {
+            socket.sendText(frame, true).join();
+        }
+
+        String next() {
+            try {
+                final String frame = frames.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                assertNotNull(frame, "No frame within " + TIMEOUT_SECONDS + " seconds.");
+                return frame;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+
+        JsonPath expect(final String frame, final String type) {
+            final JsonPath json = JsonPath.from(frame);
+            assertEquals(type, json.getString("type"), frame.substring(0, Math.min(300, frame.length())));
+            return json;
+        }
+
+        int closeCode() throws Exception {
+            return closed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        @Override
+        public CompletionStage<?> onText(final WebSocket webSocket, final CharSequence data, final boolean last) {
+            partial.append(data);
+            if (last) {
+                frames.add(partial.toString());
+                partial.setLength(0);
+            }
+            if (reading || !last) {
+                webSocket.request(1);
+            }
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(final WebSocket webSocket, final int statusCode, final String reason) {
+            closed.complete(statusCode);
+            return null;
+        }
+
+        @Override
+        public void onError(final WebSocket webSocket, final Throwable error) {
+            closed.completeExceptionally(error);
+        }
+
+        @Override
+        public void close() {
+            if (!socket.isOutputClosed()) {
+                socket.sendClose(WebSocket.NORMAL_CLOSURE, "done");
+            }
+            socket.abort();
+        }
+    }
+}

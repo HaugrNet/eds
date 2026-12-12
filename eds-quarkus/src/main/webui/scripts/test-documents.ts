@@ -20,6 +20,8 @@ import {
 } from '../src/markdown.ts';
 import { ADDRESS, HOSTILE, MARKER, pathological } from './hostile-documents.ts';
 import { mergeChecks } from './documents-merge-checks.ts';
+import { saveChecks } from './documents-save-checks.ts';
+import { presenceChecks } from './documents-presence-checks.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -946,10 +948,21 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
 
 // --- 10, 10c: the merge on save (src/merge.ts)
 mergeChecks(same);
+await saveChecks(same);
+presenceChecks(same);
 {
   const source = readFileSync(new URL('../src/merge.ts', import.meta.url), 'utf8');
   same('10: merge.ts is pure: no import, no DOM, no network',
     [/^import /m.test(source), /\b(document|window|fetch|XMLHttpRequest)\b\./.test(source)], [false, false]);
+  const pane = readFileSync(new URL('../src/components/document-pane.ts', import.meta.url), 'utf8');
+  same('10: the pane saves through saveMerged and listens to the files signal; no bare replaceContent for a save',
+    [/saveMerged\(/.test(pane), /addEventListener\('files'/.test(pane), /\breplaceContent\(.*\bifMatch\b/.test(pane)], [true, true, true]);
+  const presence = readFileSync(new URL('../src/document-presence.ts', import.meta.url), 'utf8');
+  same('10b: document-presence.ts is pure: no import, no DOM, no network',
+    [/^import /m.test(presence), /\b(document|window|fetch|socket)\b\./.test(presence.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))], [false, false]);
+  same('10b: the pane sends a beat only after the feature check, sealed, and reads the name from the frame, not the payload',
+    [/usable\(socket\.featuresOf\(doc\.room\), PRESENCE_FEATURE, true\)/.test(pane), /protectSignal\(/.test(pane),
+      /frame\.accountName/.test(pane), /beat\.(name|accountName)/.test(pane)], [true, true, true, false]);
 }
 
 // The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.

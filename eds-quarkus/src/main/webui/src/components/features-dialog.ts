@@ -15,7 +15,7 @@ export const FEATURES_CHANGED = 'room-features-changed';
 export function featureLabel(name: string): string {
   const labels: Record<FeatureName, string> = {
     chat: t('Chat'), calendar: t('Calendar'), plans: t('Plans'), tickets: t('Tickets'), location: t('Location'),
-    calls: t('Calls'),
+    calls: t('Calls'), documents: t('Document presence'),
   };
   return labels[name as FeatureName] ?? name;
 }

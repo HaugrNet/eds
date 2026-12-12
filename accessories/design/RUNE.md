@@ -671,11 +671,10 @@ Writing: Edit shows the text as it is in a text area (`spellcheck`, `autocomplet
 `autocapitalize` off, `translate="no"`: the text is not sent to a browser's services). The state of a draft is the
 pure `document-edit.ts`: what is saved, what is typed, the ETag read, a save under way. Save (also Ctrl or Cmd+S)
 is on only when there is something to save; it replaces the content with `If-Match` of the ETag read (a file
-without content has none for its first write) and refuses over 512 KiB before sending. A 412 or a failed
-connection keeps the typed text and says "Not saved yet: others are saving at the same time (or the connection
-failed). Your text is kept; Save again."; text typed during a save stays unsaved. There is no merge yet (the
-same-time editing is a later stage), so a Save after another's save is refused again until the document is read
-anew; Download keeps the text meanwhile. Text which is not saved is guarded: Close document, opening another
+without content has none for its first write) and refuses over 512 KiB before sending. A save is a save for all
+(see "Saving with others" below): it never ends in a refusal because someone else saved first; a failed connection
+keeps the typed text and says "Not saved yet: others are saving at the same time (or the connection failed). Your text
+is kept; Save again." Text which is not saved is guarded: Close document, opening another
 document, a room change, Log out (`mayLeave` in `open-document.ts`) and closing the tab (`beforeunload`) ask first,
 in a dialog of Rune's own with Save, Discard and Cancel (Cancel at a room change keeps the document open in its own
 room); the session ending drops the text without a question. Closing drops every reference to the text.
@@ -698,9 +697,50 @@ taken name and Rune shows its message; in a chamber the stone sees only cipherte
 (every page of 100, `listFolder` in `folder-names.ts`, the names revealed) and refuses a name taken by the fold
 (plain form, full lower case; `foldedName` approximates the stone's fold by upper case then lower case, so
 "Maße" and "MASSE" are one name). A name whose sealed form is too long is refused by `protectName`.
-When a save is refused because another saved first, a document opened from the files offers Save as a copy: the
-text is made a new document beside it, named "Name (copy).md" ("(copy 2)", ... the first of a hundred which is
-free by the fold and whose sealed name fits); the document itself is not changed.
+
+Saving with others (R-DOCS-1, "merge on save"): when several people edit one document, a save is a save for all. The
+stone's `If-Match` stays the guard on the wire, and Rune answers a 412 itself (`saveMerged` in `document-save.ts`:
+pure, on ports and a clock). It waits (150 ms, doubling to 1.5 s, with up to half as much again), reads what is
+stored now (THEIRS), merges it with the text (MINE) from the ORIGINAL base (`merge.ts`) and writes again with the ETag of
+THEIRS. A write which committed while its answer was lost is recognised, not repeated: the stored text is what was sent
+(the draft remembers it as `lastPut`), which is a success without a second write. Every request has 10 s and 1 s more
+for each 64 KiB (18 s at the limit); an operation has 15 s, and a save which ended only because the 412s went on
+starts a new round after about 2 s, three rounds at most, then says "Not saved yet: ..." and keeps the text, unsaved
+and intact. One save runs at a time (a second Save is ignored; `Operations` in `document-save.ts` also queues the
+refresh of a `files` signal behind it, which then finds the ETag of the own save and does nothing). The editor stays
+editable during a save; what was typed meanwhile is merged with the result when it lands (`landing`), and the new text
+goes into the text area per hunk, last hunk first, through `execCommand('insertText')` where the text area has the focus
+(else `setRangeText`), so the caret and the browser's undo entries outside the hunks stay; a caret inside a hunk goes to
+the end of it. Nothing is put in during an input-method composition: it waits for `compositionend`.
+
+The merge (`merge.ts`: pure, no dependency, never throws, LF line ends after a real merge): the text is cut into units
+(a block, with the blank lines after it, so the units joined are the text; a fenced code block is one block, an unclosed
+one runs to the end), the units of the base are matched with those of each side by Myers' diff (at most 2,000 edits, 500
+for the lines of a block, 5,000,000 steps in all; a side past a cap is one hunk from its first to its last difference),
+and only hunks whose base ranges overlap conflict: neighbouring paragraphs, list items, table rows and lines merge
+cleanly, and two insertions at one place are both kept (the stored one first). One block edited by both is merged line
+by line; a block one side deleted and the other edited is kept ("Saved; a passage which you removed was edited by someone
+else and was kept."); anything else is an overlap, written as both versions of complete units between three fixed marker
+blocks (`**MERGE: version 1 of 2 (stored first). Keep one version and delete the three MERGE lines.**`, `**MERGE: version 2
+of 2 (saved later).**`, `**MERGE: end of the two versions.**`: one text for every reader, valid Markdown, no HTML), never a
+failure, with the notice "Saved; one passage was changed by someone else too: both versions are kept and marked, please
+look." Stated limits: markers are ordinary blocks and can nest when two people edit the same unresolved passage; a block
+which one side moved and the other edited appears twice; a lone CR is not a line end; if a write committed, its answer was
+lost and someone else saved again before the next Save, the Member's inserted text can appear twice (nothing is lost).
+The stored version can't be merged (not UTF-8, over 512 KiB, no seal in a chamber, no ETag): a specific notice, the text
+stays, nothing is retried. A merged text over 512 KiB is not written: the status line says so and offers "Save under
+another name" (the text becomes a new document beside it, named "Name (copy).md", "(copy 2)", ... the first free by the
+fold and whose sealed name fits, and the open document becomes that file) and "Use the stored version" (after a
+second step inside the status line the text is first saved under another name, then the editor shows the stored text);
+Save keeps answering the same until one is taken or the text is shorter. A file deleted while open: "This document was
+deleted; your text is kept. Save creates it again." and Save makes it again in its folder; if the name is taken by then, the
+notice says so with "Save under another name"; a document opened from a card in the chat has no folder and says the file is
+gone. A moved file keeps its ID, so Save writes to it; a rename shows in the header after the next `files` signal.
+The other editors: a `files` signal for the open document (debounced 400 ms) makes the pane read the stored content (a
+whole read, not a HEAD): an unchanged ETag is ignored, a clean editor takes the new text ("Updated: changed by someone
+else."), an editor with unsaved text gets the merge of it and the new text, which stays unsaved ("Changes of others were
+merged in. Your text is not saved yet."), and a stored version which can't be merged, or a merge over the limit, is not
+applied.
 
 Links: a link in a document to another file of the room is relative, written as the files are laid out ("notes.md",
 "sub/a.md", "../b.md"; a name with a space, a hash or a question mark is written percent-encoded), and never
@@ -717,7 +757,14 @@ of the text of a link (not of the rest of the document), a link whose text is th
 title is the host of its target (the address of a mail link), whatever its text says. Character references are read in text (numbers,
 and a fixed table of the named ones written most, German's included) and in a link's target (`&amp;`); a name not in the table
 stays as written. Not in Stage A: pictures (an image is shown
-as its description), same-time editing and the merge of saves, presence, a rich editor.
+as its description), a rich editor.
+
+Presence (R-DOCS-1, 10b): the feature `documents` (offered by the Stone Administrator and switched on per room, FEATURES.md,
+"Documents") carries signals only. A Member in Edit with write access sends `{"doc","state"}` every 15 s (`document-presence.ts`),
+checked against the feature state before each beat, sealed in a chamber, and a stop on leaving Edit if the stone's 2 s
+interval allows. What comes in is validated (at most 200 characters, exactly the two fields, the ID shaped like a UUID,
+at most 50 Members tracked, 45 s expiry); the name is the stone's `accountName`, never from the payload; in a chamber what does
+not open is ignored. The line "<names> is editing." sits under the status line.
 
 ## Serving
 

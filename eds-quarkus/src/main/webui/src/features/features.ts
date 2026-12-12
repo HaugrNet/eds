@@ -10,6 +10,7 @@ import locationDeclaration from './declarations/location.json';
 import plansDeclaration from './declarations/plans.json';
 import callsDeclaration from './declarations/calls.json';
 import ticketsDeclaration from './declarations/tickets.json';
+import documentsDeclaration from './declarations/documents.json';
 import { hasShape } from './shapes';
 
 /** A declaration as Rune brings it: the kinds are there for those which have a size to check. */
@@ -28,6 +29,7 @@ export const DECLARATIONS: Record<string, Declaration> = {
   plans: plansDeclaration,
   tickets: ticketsDeclaration,
   calls: callsDeclaration,
+  documents: documentsDeclaration,
 };
 
 /** The size the declaration of a feature gives a kind of entry, in bytes; undefined for a kind it does not name. */
@@ -36,7 +38,7 @@ export function kindSize(feature: string, kind: string): number | undefined {
 }
 
 /** The features Rune knows, in the order it shows them. */
-export const FEATURES = ['chat', 'calendar', 'plans', 'tickets', 'location', 'calls'] as const;
+export const FEATURES = ['chat', 'calendar', 'plans', 'tickets', 'location', 'calls', 'documents'] as const;
 export type FeatureName = typeof FEATURES[number];
 
 /** The names of the features the stone offers, with their versions. */

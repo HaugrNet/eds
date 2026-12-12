@@ -201,11 +201,28 @@ final class FeatureConventionsTest extends DatabaseSetup {
         for (final FeatureDeclaration.Kind kind : chat.kinds().values()) {
             assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), kind.name());
         }
-        for (final String name : List.of("calendar", "plans", "calls", "tickets")) {
+        for (final String name : List.of("calendar", "plans", "calls", "tickets", "documents")) {
             for (final FeatureDeclaration.Kind kind : FeatureDeclaration.parse(read(name), largest).kinds().values()) {
                 assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), name + "." + kind.name());
             }
         }
+    }
+
+    /**
+     * The presence line of the Documents pane (R-DOCS-1) needs the stone's signal relay and so a feature, but no stone code:
+     * its file is a declaration the stone parses as it is. A feature needs a kind, so it has one which is never written.
+     */
+    @Test
+    void testTheStoneAcceptsTheDocumentsDeclaration() throws IOException {
+        final FeatureDeclaration documents = FeatureDeclaration.parse(read("documents"), (int) settings.getDataMaxInlineSize());
+        assertEquals("documents", documents.name());
+        assertEquals(1, documents.version());
+        assertTrue(documents.hasSignals());
+        assertEquals(2000, documents.signals());
+        assertEquals(List.of("unused"), List.copyOf(documents.kinds().keySet()));
+        // Only an administrator can add an entry of it, and it keeps one at most: it is a declaration, not data.
+        assertEquals(TrustLevel.ADMIN, documents.kind("unused").add());
+        assertEquals(64, documents.kind("unused").size());
     }
 
     @Test

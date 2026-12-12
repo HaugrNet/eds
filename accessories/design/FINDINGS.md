@@ -42,7 +42,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 63 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 67 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -101,18 +101,18 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 3 | 0 | 0 | 0 | 3 |
 | Medium | 14 | 0 | 8 | 14 | 36 |
-| Low | 34 | 17 | 7 | 43 | 101 |
+| Low | 38 | 17 | 7 | 43 | 105 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 63 | 20 | 19 | 99 | 201 |
+| **Total** | 67 | 20 | 19 | 99 | 205 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
-| The stone | 29 | 14 | 9 | 72 | 124 |
+| The stone | 31 | 14 | 9 | 72 | 126 |
 | Chambers | 7 | 0 | 0 | 0 | 7 |
-| Rune | 10 | 2 | 1 | 8 | 21 |
+| Rune | 11 | 2 | 1 | 8 | 22 |
 | Tolk | 6 | 1 | 3 | 1 | 11 |
 | Operations and build | 7 | 3 | 6 | 18 | 34 |
-| Documents | 2 | 0 | 0 | 0 | 2 |
+| Documents | 3 | 0 | 0 | 0 | 3 |
 | The website | 2 | 0 | 0 | 0 | 2 |
 
 ## Overview
@@ -143,6 +143,8 @@ Found on 2026-12-10:
 | R9-TEST-2 | Low | Fix if cheap | checked twice | `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` fails on a machine of 8 cores: one of 20 wrong logins at the same moment is answered 503 where 401 is expected |
 | R9-DATA-4 | Low | Fix if cheap | checked twice | `eds_keys` has no unique key: a second row with the same Circle, algorithm and status is accepted without a word |
 | R9-TEST-3 | Low | Fix if cheap | checked twice | The helper `awaitBlocked` is copied into five race tests and polls `INFORMATION_SCHEMA.SESSIONS` on H2, which fails with an internal NullPointerException when a session closes meanwhile |
+| R10-DATA-1 | Low | Fix if cheap | reviewer | A request which runs while its own Member rotates keys fails with 500 "A cryptographic operation failed" |
+| R10-HTTP-2 | Low | Fix if cheap | reviewer | The answer to an aborted HTTP/2 request without a length is logged as an ERROR with a stack when it fails on the closed connection |
 | R10-HTTP-1 | Low | Fix if cheap | reviewer | Follow-ups of the socket cap and budget (R9-HTTP-5): no heartbeat for half-open connections; pongs of an authenticated connection are not counted; the frame string is built before the budget is asked; the honest page is not bounded by the inline size of an entry |
 | R10-TEST-1 | Low | Fix if cheap | reviewer | RotationLockOrderPostgresTest failed once ("The rotation did not start", AbstractRotationLockOrderTest:665) and was not reproduced; no JSON round-trip test of `nextSecret`; no restart test between take-over and retirement |
 | R9-HTTP-9 | Low | Fix if cheap | reviewer | The forced close of R9-HTTP-4 reaches the transport by the name of a library class: if that class is renamed in a later version, `abort()` takes the plain close silently and the stone is open to R9-HTTP-4 again |
@@ -289,6 +291,7 @@ Found on 2026-12-10:
 | R9-RUNE-7 | Low | Fix if cheap | reviewer | The end of a Session: `sessionEnded()` is not bound to the Session which ended, the socket's retry does not look at a logout, a logout keeps screen and keys until the stone answers, and the state of the notifications outlives it |
 | R9-RUNE-8 | Low | Owner decision | checked twice | Rune can not claim a new stone: it has no field for the claim code |
 | R9-RUNE-9 | Low | Accept (proposal) | plausible | A drag from another page posts a message or moves a file without a question |
+| R10-RUNE-1 | Low | Fix if cheap | reviewer | Rune sets `progress.recovered = true` before it keeps the new recovery code: if showing the code throws, the Member never sees it |
 | R9-RUNE-10 | Info | Fix if cheap | reviewer | Small items of Rune |
 
 Carried over, open or partly fixed:
@@ -398,6 +401,7 @@ Found on 2026-12-10:
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
 | R9-DOC-1 / R6-BBOX-9 / R8-BBOX-7 | Medium | Owner decision | checked twice | The README promises more than the stone does: "sees only ciphertext", "every row is sealed", "the MasterKey source, removed after start", "scanned in every build" |
+| R10-DOC-1 | Low | Owner decision | reviewer | No stated goal whether the documents suffice to rebuild the stone, and four statements in them are wrong at HEAD |
 | R9-DOC-2 | Low | Fix if cheap (the TOLK.md part is closed by T0; open: SECURITY.md, PASSPHRASE.md, RUNE.md, README) | reviewer | Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients |
 
 ### The website (repository `eds-website`)
@@ -417,6 +421,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 - **Fixed 2026-12-12: the socket cap and unsent budget (R9-HTTP-5).** 16 connections per Member (the 17th is refused with SERVICE_BUSY, close 1013) and one budget of unsent characters of the stone, shared per Member. Left as rows: R10-HTTP-1. Settings for cap and budget are for later.
 - **Decided 2026-12-12: Rune for the demo on 2026-12-18.** Order: R-CAL-3 (names in the chamber calendar), R-CAL-1 (a multi-day title once, the strip at the top), R-PANES-1 (panes scale), then R-DOCS-1 (documentation as Markdown files, 8 h spike first) and R-TICKETS-1 (ticketing, split 1a/1b; hierarchy and links). Notes: `tickets/rune/`. The owner took the designer's recommendations as the default; adjustments follow once the features can be seen. T10 (Tolk starts stones) is on hold.
+- **Reviews consolidated 2026-12-12.** An audit of the 744 findings of the scratch reports (`.claude/scratch/review`) against this file and its history found all ledgered or closed except R10-RUNE-1, R10-DATA-1, R10-HTTP-2 and R10-DOC-1 (now rows). Open for the owner: is it a goal that the documents suffice to rebuild the stone (R10-DOC-1)? The analyses behind the design of the row seal and of recovery are kept in `tickets/round9/analyses/`.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with no features, but with the folders and files stored in rooms (corrected by the owner, 2026-12-11). Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
 - **Open design: end-to-end encryption in Tolk (owner, 2026-12-11: Tolk must work with chambers; an exception to "regular files only", because it needs the encrypted metadata too).** The refusal of chambers (T1, exit 7) is a stop-gap until the design T9 is built, not the end state. The questions of R9-E2E-3 (how a device knows that a room is a chamber) and R9-E2E-4 are its input.
 - **Decided 2026-12-10: Rune and Tolk are proofs of concept**, and the website is the page for the day 2.0 is final.
@@ -687,6 +692,24 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Reproduction: Not reproduced; read from the helper and the stack of the one failure.
 - To close it: One shared helper with the bounded retry of that one H2 failure, used by all five.
 
+#### R10-DATA-1: A request which runs while its own Member rotates keys fails with 500 "A cryptographic operation failed"
+
+- Severity: Low; traced by the reviewer
+- Scope: The stone; relevance: Fix if cheap
+- Where: eds-core, `holdOwnAccount` (checks only that the row exists); report f3-review F3-6
+- What: R8-DATA-4 covers the 401 on the passphrase check, not this case. Read in the reports; not run.
+- Reproduction: Not run.
+- To close it: Reproduce first (a request in flight during the Member's own rotation); answer 409 or retry, as the rotation rules say.
+
+#### R10-HTTP-2: The answer to an aborted HTTP/2 request without a length is logged as an ERROR with a stack when it fails on the closed connection
+
+- Severity: Low; traced by the reviewer
+- Scope: The stone; relevance: Fix if cheap
+- Where: FailureMapper, CommonService (only `ClientAbortException` is known for streamed content); report f1-review F1-3
+- What: The truncated-body half of F1-3 does not reproduce by reading (BodyReceiver sets `over` in release()). The log noise is left. Not run.
+- Reproduction: Not run.
+- To close it: Treat the abort of a streamed answer like ClientAbortException, at a lower level.
+
 #### R10-HTTP-1: Follow-ups of the socket cap and budget (R9-HTTP-5): no heartbeat for half-open connections; pongs of an authenticated connection are not counted; the frame string is built before the budget is asked; the honest page is not bounded by the inline size of an entry
 
 - Severity: Low; traced by the reviewer
@@ -940,6 +963,15 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Reproduction: Not run.
 - To close it: A random mark of the page set at `dragstart` and asked for at the drop.
 
+#### R10-RUNE-1: Rune sets `progress.recovered = true` before it keeps the new recovery code: if showing the code throws, the Member never sees it
+
+- Severity: Low; traced by the reviewer
+- Scope: Rune; relevance: Fix if cheap
+- Where: eds-quarkus/src/main/webui/src/account.ts :219-220 (`recoverAccount`)
+- What: Found in a fix-batch review (batch2-review M2) and never entered; the code is unchanged. The stone has burned the old code and issued a new one; the answer holds the only copy.
+- Reproduction: Read in the code (2026-12-12); not run.
+- To close it: Keep the code first (`keepIssued`), then mark the step done; a test with a throwing `keep`.
+
 #### R9-RUNE-10: Small items of Rune
 
 - Severity: Info; traced by the reviewer
@@ -1080,6 +1112,15 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: (a) "Whoever runs the server sees only ciphertext" and "a dump of its database holds nothing readable" (R6-BBOX-9, now with what the audit of 2026-12-10 read): the database holds in clear the names of accounts, Circles, files and folders outside chambers, display names, media types, sizes, times, who is in which room, the settings of a Member, who invited whom, the Sessions and failed logins, and the graph of replies of the entries; and the running stone holds the MasterKey and sees the content of a room while it handles a request. SECURITY.md says most of it; its own list (:550) still leaves out the account and display names, the settings of a Member, the inviter, the Session rows, the counters of failed logins, the reply graph and the exact sizes. (b) "every row is sealed against change" and "any alteration is detected": 10 of 18 tables carry a seal (settings, members, circles, trustees, keys, invitations, metadata, features, circle_features, entries); not `eds_data` and `eds_data_parts` (the content is authenticated, the row is not), `eds_sessions`, `eds_circle_storage` (set to zero it defeats the ceiling), `eds_status_keys` (a row put in reads the status), `eds_masterkey`, `eds_datatypes`, `eds_versions`; a deletion and an old row put back are not seen (R5-CRYPTO-1). (c) "they have the database, but not the MasterKey" and the diagram's "The MasterKey source, removed after start": nothing removes the source, and the default of the project's own `stone` script keeps it as a file on the host (`STONE_MASTERKEY=file`); RUNNING.md :1081 says it with its condition, the README without. With the default setup the System Administrator has both. (d) "an SBOM that is scanned for vulnerabilities in every build": the scan needs `--sbom` or `-Psbom`; "the build fails if the code differs from [openapi.json]": it is a unit test, so not in a build without tests; the findings of the Go standard library are recorded, not failing (OPS-5).
 - Reproduction: Read in the documents and the schema.
 - To close it: State the promise with its bounds in the README (content at rest; in a chamber also in use; what stays readable) and point to SECURITY.md; complete the list of :550; say where the MasterKey source lies by default and what that means.
+
+#### R10-DOC-1: No stated goal whether the documents suffice to rebuild the stone, and four statements in them are wrong at HEAD
+
+- Severity: Low; traced by the reviewer
+- Scope: Documents; relevance: Owner decision
+- Where: REQUIREMENTS.md :425 (no document refers to a ticket; PLAN.md and SECURITY.md do), :246 (sanity check every 180 days; the job is hourly); PLAN.md :3503 (a Guest has no secret; there is no GUEST trust level), :444 and :707 (credential limit 1024 bytes) against :2542 (1024 characters)
+- What: From the round-5 report doc-gaps.md, never ledgered. Owner question: is "the stone can be regenerated from the documents" a goal? If yes it is a requirement with a check; if no, say so.
+- Reproduction: Read at HEAD 2026-12-12.
+- To close it: Correct the four statements; the owner decides the goal.
 
 #### R9-DOC-2: Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients
 

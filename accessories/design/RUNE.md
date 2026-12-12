@@ -138,7 +138,8 @@ As of 2026-11-17.
   360 px wide in a row beside another pane. Where the minimums do not fit, the panes share the
   width in proportion to them (their content is clipped; hiding the least important panes is a
   later step). Where the window is at least as large as the dividers need, the panes and
-  dividers tile it exactly.
+  dividers tile it exactly. The area is the window of the panes inside the rails (R-PANES-3): 34 px narrower at the left and
+  the right and 34 px lower at the bottom, so four panes need 951 px of window instead of 883.
 - **Two levels** (2026-11-17, the user: rooms and users are another level of
   information than chat, files and features): the rooms pane is where one chooses,
   and is shaded (7 % of the text colour on the background, its bar 11 %); the other
@@ -172,18 +173,25 @@ As of 2026-11-17.
   keeps its size and the panes with content share the rest. Files are in every room:
   on the stone they stay the base and aren't a feature (`FEATURES.md`), and nothing
   about them can be switched.
-- **Minimizing the rooms pane** (2026-11-17, the user): a « at the right end of the
-  pane's bar puts it away; away, it is a strip of 34 px at the left edge with a » and
-  its name upright, and a click on the strip brings the pane back where it was and as
-  wide as it was, also after a reload (the arrangement from before is kept on the
-  device, `rune.layout.rooms`). When the other panes were arranged anew meanwhile, it
-  comes back at the left edge. The strip is always at the left edge, wherever the
-  pane was; a rooms pane taken out of the layout in the settings or by a preset shows
-  as the strip too; the only pane shown can't be minimized. Only the rooms pane has
-  this. (A first version with a button in the header was rejected the same day: the
-  control belongs on the pane, and the pane away must be easy to find.)
+- **Rails** (2026-12-12, the owner, R-PANES-3, stage 1; replaces the strip of the minimized rooms pane): a bar of 34 px at
+  the left, the right and the bottom edge of the pane area, always drawn (the area is the same in every room, and 68 px
+  narrower and 34 px lower than the window), with a button for every pane at its home edge: left rooms, chat, files;
+  right documents, tickets; bottom calendar, plans, location (`RAIL` in `layout.ts`, a fixed table: the button does not
+  move when its pane is dragged elsewhere). A click shows the pane or puts it away; a pane on the screen is bright, one
+  which is away is dim; the button of a pane the room lacks is disabled with the reason, and the last pane shown can't be
+  put away. A pane comes back where it was and as wide as it was: exactly when the others are as they were (the kept
+  arrangement, `rune.layout.<pane>` on the device, compared with a tolerance of 1e-9), otherwise beside its old
+  neighbour with its old share (`reinsertPane`, `layout-tree.ts`), the rooms pane at the left edge; a kept
+  arrangement set by an older rail click is used also after the "Panes" dialog changed the arrangement, and may then
+  put the pane only near where it was. The « on the rooms bar does what the rooms button does. **Maximise**: a
+  double-click on a pane's bar, or the button ⤢ on the bar (the touch and keyboard way), gives the pane the whole area;
+  the others leave the screen (they stay on the rails, dim, and keep their state); Escape (not in a text field, not with
+  a dialog or pop-up open), a second double-click, the bar button or a click on any rail button restore the arrangement
+  exactly. The maximise is view state: not in the arrangement, not saved, not synced, ended by a reload, a change of
+  the arrangement, a room which lacks the pane, or a phone. A phone has neither rails nor maximise. Not built: anchor
+  slots, auto-hide, moving a button to another rail (stage 2).
 - **Mobile**: one pane at a time, chosen with tabs in the header.
-- **Header**: the room (a picker when the rooms pane is minimized) and the own avatar,
+- **Header**: the room (a picker when the rooms pane is not on the screen) and the own avatar,
   which opens the account menu: change avatar, change passphrase, language and
   clock, theme, panes, notifications, keys for chambers, online status, stone
   settings and stones (Stone Administrator only), about Rune, log out. There is no separate settings button or bell.

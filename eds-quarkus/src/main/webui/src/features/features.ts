@@ -9,7 +9,11 @@ import calendarDeclaration from './declarations/calendar.json';
 import locationDeclaration from './declarations/location.json';
 import plansDeclaration from './declarations/plans.json';
 import callsDeclaration from './declarations/calls.json';
+import ticketsDeclaration from './declarations/tickets.json';
 import { hasShape } from './shapes';
+
+/** A declaration as Rune brings it: the kinds are there for those which have a size to check. */
+type Declaration = { feature: string; version: number; kinds?: Record<string, { size: number }> };
 
 /**
  * Features (FEATURES.md): what a room or chamber can have beside its files. The
@@ -17,16 +21,22 @@ import { hasShape } from './shapes';
  * kinds of its entries and the rules for them. What an entry holds is
  * Rune's business; in a chamber Rune encrypts it before the stone gets it.
  */
-export const DECLARATIONS: Record<string, { feature: string; version: number }> = {
+export const DECLARATIONS: Record<string, Declaration> = {
   chat: chatDeclaration,
   calendar: calendarDeclaration,
   location: locationDeclaration,
   plans: plansDeclaration,
+  tickets: ticketsDeclaration,
   calls: callsDeclaration,
 };
 
+/** The size the declaration of a feature gives a kind of entry, in bytes; undefined for a kind it does not name. */
+export function kindSize(feature: string, kind: string): number | undefined {
+  return DECLARATIONS[feature]?.kinds?.[kind]?.size;
+}
+
 /** The features Rune knows, in the order it shows them. */
-export const FEATURES = ['chat', 'calendar', 'plans', 'location', 'calls'] as const;
+export const FEATURES = ['chat', 'calendar', 'plans', 'tickets', 'location', 'calls'] as const;
 export type FeatureName = typeof FEATURES[number];
 
 /** The names of the features the stone offers, with their versions. */

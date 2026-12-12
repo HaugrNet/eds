@@ -17,6 +17,11 @@ import { dateTimeText, clockAfter, clockMinutes, suggestedClock, clockText, date
 import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody, readPassing } from '../src/features/location.ts';
 import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/removal.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
+import {
+  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, bodyBytes, changesOf, checkSize, cleanLabels, columns, docProblem, filterTickets, gone, mayChangeComment, mayRemove, nextStatus,
+  formBody, formValues, numberOf, once, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
+} from '../src/features/tickets.ts';
+import { encryptedLength } from '../src/e2e/convention.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
 import { namesAnotherRoom } from '../src/room-of.ts';
@@ -713,6 +718,173 @@ same('an entry of nobody is passed over', gave.size, 0);
   const points = Array.from({ length: FEW_POINTS + 1 }, (_, index) => index);
   same('a person removes all the points of their own track', pointsToRemove(points, true), points);
   same('an administrator removes the points of a track along with a position only when they are few', [pointsToRemove(points.slice(0, FEW_POINTS), false), pointsToRemove(points, false), pointsToRemove([], false)], [points.slice(0, FEW_POINTS), [], []]);
+}
+
+// --- Tickets (R-TICKETS-1) ----------------------------------------------------------------------
+{
+  const ticket = (position: number, body: Partial<TicketBody> | null, extra: Record<string, unknown> = {}) => ({
+    entryId: `e${position}`, circleId: 'c', kind: 'ticket', position, closed: false, memberId: 'alice',
+    body: body === null ? null : { v: 1, title: `T${position}`, status: 'open', ...body }, ...extra,
+  }) as never;
+  same('the number of a ticket is # and its position', [numberOf({ position: 12 }), numberOf({ position: 1 })], ['#12', '#1']);
+
+  same('a status Rune knows', [statusOf({ status: 'doing' }), statusOf({ status: 'done' })], [{ status: 'doing' }, { status: 'done' }]);
+  same('an unknown status is open, with its own text kept', statusOf({ status: 'review' }), { status: 'open', unknown: 'review' });
+  same('a missing or not textual status is open', [statusOf({}), statusOf({ status: 7 as never })], [{ status: 'open' }, { status: 'open' }]);
+  same('the buttons move a ticket one step: Start, Done, Reopen', [nextStatus('open'), nextStatus('doing'), nextStatus('done')], ['doing', 'done', 'open']);
+
+  // A change is made over fresh content: it changes the fields given and keeps all the others, also those Rune does not know.
+  const fresh: TicketBody = { v: 1, title: 'Buy paint', status: 'open', who: 'm:a', labels: ['house'], prio: 3, parent: 'p1' };
+  same('patch changes only the fields given', patch(fresh, { title: 'Buy white paint' }), { ...fresh, title: 'Buy white paint' });
+  same('patch keeps an unknown field and the reserved parent', [patch(fresh, { status: 'doing' }).prio, patch(fresh, { status: 'doing' }).parent], [3, 'p1']);
+  same('patch removes a field given as null', patch(fresh, { who: null, labels: null }), { v: 1, title: 'Buy paint', status: 'open', prio: 3, parent: 'p1' });
+  same('patch does not change the content it was given', fresh.title, 'Buy paint');
+  // The snapshot: opened as open, another Member made it doing, the person saves only the title.
+  const snapshot: TicketBody = { v: 1, title: 'Buy paint', status: 'open' };
+  const edited: TicketBody = { v: 1, title: 'Buy paint today', status: 'open' };
+  same('what the person changed since the snapshot is the title only', changesOf(snapshot, edited), { title: 'Buy paint today' });
+  const meanwhile: TicketBody = { v: 1, title: 'Buy paint', status: 'doing' };
+  same('the other Member\'s status stays, the person\'s title is saved', rewrite(meanwhile, changesOf(snapshot, edited)), { removed: false, body: { v: 1, title: 'Buy paint today', status: 'doing' } });
+  same('both changed the status: the person\'s wins for that field only',
+    rewrite({ ...meanwhile, who: 'm:b' }, changesOf(snapshot, { ...snapshot, status: 'done' })), { removed: false, body: { v: 1, title: 'Buy paint', status: 'done', who: 'm:b' } });
+  same('a ticket gone at Save is a result, not an exception', rewrite(null, { title: 'X' }), { removed: true, body: null });
+  same('nothing changed is no change', changesOf(snapshot, { ...snapshot }), {});
+  same('an empty text and no text are the same', changesOf({ ...snapshot }, { ...snapshot, text: '' }), {});
+  same('labels are compared by value', [changesOf({ ...snapshot, labels: ['a', 'b'] }, { ...snapshot, labels: ['a', 'b'] }), changesOf({ ...snapshot, labels: ['a'] }, { ...snapshot, labels: ['a', 'b'] })], [{}, { labels: ['a', 'b'] }]);
+  same('a removed assignee is a change to nobody', changesOf({ ...snapshot, who: 'm:a' }, { ...snapshot }), { who: null });
+
+  same('labels are trimmed, empty ones dropped, duplicates dropped ignoring case', cleanLabels(' House , , house, HOUSE,Car '), ['House', 'Car']);
+  same('labels are cut to eight', cleanLabels('a,b,c,d,e,f,g,h,i,j').length, MAX_LABELS);
+  same('a label is cut to 32 characters, by characters and not by halves of an emoji', [cleanLabels('x'.repeat(40))[0].length, Array.from(cleanLabels('😀'.repeat(40))[0]).length], [MAX_LABEL, MAX_LABEL]);
+  same('a line break in a label becomes a space', cleanLabels('a\nb'), ['a b']);
+  same('labels given as a list are cleaned too', cleanLabels(['a', ' a ', 'b']), ['a', 'b']);
+
+  same('the limits of the title and the document', [MAX_TITLE, MAX_DOC, MAX_LABELS, MAX_LABEL], [120, 300, 8, 32]);
+  same('a title is 1 to 120 characters on one line', [titleProblem('x'), titleProblem('x'.repeat(120)), titleProblem(''), titleProblem('   '), titleProblem('x'.repeat(121)), titleProblem('a\nb')],
+    [null, null, 'empty', 'empty', 'long', 'lines']);
+  same('120 emoji are 120 characters', titleProblem('😀'.repeat(120)), null);
+  same('a document path is at most 300 characters', [docProblem(''), docProblem('Docs/Plan.md'), docProblem('x'.repeat(300)), docProblem('x'.repeat(301)), docProblem('a\nb')], [null, null, null, 'long', 'lines']);
+
+  // The board: by status, in order of number; Done newest first.
+  const board = [
+    ticket(5, { status: 'done' }, { changed: '2026-12-01T10:00:00Z' }), ticket(2, { status: 'open' }), ticket(9, { status: 'doing' }),
+    ticket(7, { status: 'done' }, { changed: '2026-12-03T10:00:00Z' }), ticket(3, { status: 'review' }), ticket(4, { status: 'open' }),
+    ticket(8, { status: 'done' }, { added: '2026-12-02T10:00:00Z' }),
+  ];
+  const cols = columns(board);
+  same('open holds the tickets of an unknown status too, by number', cols.open.map((e) => e.position), [2, 3, 4]);
+  same('in progress', cols.doing.map((e) => e.position), [9]);
+  same('done is newest first, by the time of the last change or else of the adding', cols.done.map((e) => e.position), [7, 8, 5]);
+  same('the order of the input does not matter', columns([...board].reverse()).open.map((e) => e.position), [2, 3, 4]);
+
+  const people = [ticket(1, { who: 'm:alice', labels: ['house'] }), ticket(2, { who: 'm:bob', status: 'doing' }), ticket(3, { labels: ['House', 'car'], status: 'done' }), ticket(4, { who: 'g:Guest' })];
+  const found = (filter: Parameters<typeof filterTickets>[1]) => filterTickets(people, filter, 'alice').map((e) => e.position);
+  same('no filter shows all', found({}), [1, 2, 3, 4]);
+  same('Mine: the tickets given to me', found({ who: 'mine' }), [1]);
+  same('Nobody: the tickets given to no one', found({ who: 'nobody' }), [3]);
+  same('a Member', found({ who: 'm:bob' }), [2]);
+  same('a status', found({ status: 'done' }), [3]);
+  same('a label, ignoring case', found({ label: 'HOUSE' }), [1, 3]);
+  same('filters together', found({ label: 'house', status: 'done' }), [3]);
+  same('a ticket which can not be read is not in a filter', filterTickets([ticket(6, null)], {}, 'alice'), []);
+
+  const mixed = [ticket(1, {}, { changed: '2026-12-01T10:00:00Z' }), ticket(2, {}, { changed: '2026-12-03T10:00:00Z' }), ticket(3, {}, { added: '2026-12-02T10:00:00Z' })];
+  same('sorted by number', sorted(mixed, 'number').map((e) => e.position), [1, 2, 3]);
+  same('sorted by change, newest first', sorted(mixed, 'changed').map((e) => e.position), [2, 3, 1]);
+
+  same('the author and an administrator remove a ticket, another Member does not', [mayRemove(ticket(1, {}), 'alice', false), mayRemove(ticket(1, {}), 'bob', true), mayRemove(ticket(1, {}), 'bob', false)], [true, true, false]);
+  same('a ticket of an author who left is removed by an administrator only', [mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', true), mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', false)], [true, false]);
+  same('only the author of a comment changes it', [mayChangeComment(ticket(1, {}), 'alice'), mayChangeComment(ticket(1, {}), 'bob')], [true, false]);
+  // The socket's answer to a removed ticket carries only the stone's text (in Rune's words: room for Circle).
+  same('a removed entry is told by the stone\'s message, in the stone\'s or in Rune\'s words',
+    [gone(new Error('The entry \'a1\' is not an entry of the feature in the Circle.')), gone(new Error('The entry \'a1\' is not an entry of the feature in the room.')),
+      gone(new Error('The stone refused the request.')), gone('x'), gone(null)], [true, true, false, false, false]);
+
+  // The size is the length in bytes of the JSON body Rune writes, in a chamber as it is once encrypted (E2E.md): checkSize.
+  const sizes = JSON.parse(readFileSync(new URL('../src/features/declarations/tickets.json', import.meta.url), 'utf8')).kinds;
+  const TICKET = sizes.ticket.size;
+  const COMMENT = sizes.comment.size;
+  same('the sizes of the declaration: ticket, comment, link', [TICKET, COMMENT, sizes.link.size], [65536, 16384, 512]);
+  /** A ticket body of exactly this many bytes, written the way Rune writes it. */
+  const bytes = (total: number): TicketBody => {
+    const bare = bodyBytes({ v: 1, title: 'T', status: 'open', text: '' });
+    return { v: 1, title: 'T', status: 'open', text: 'a'.repeat(total - bare) };
+  };
+  same('bodyBytes counts the bytes of the JSON, not the characters', [bodyBytes({ a: 'é' }), bodyBytes({ a: '中' }), bodyBytes({ a: '😀' }), bodyBytes({ a: '\n' })], [10, 11, 12, 10]);
+  same('the helper makes a body of the length asked for', [bodyBytes(bytes(1000)), bodyBytes(bytes(65466))], [1000, 65466]);
+  same('a room: the body is the size, so 65,536 fits and 65,537 does not',
+    [checkSize(bytes(TICKET), TICKET, false).ok, checkSize(bytes(TICKET + 1), TICKET, false).ok], [true, false]);
+  same('a chamber: the encryption adds 70, so 65,466 fits and 65,467 does not',
+    [checkSize(bytes(TICKET - 70), TICKET, true).ok, checkSize(bytes(TICKET - 69), TICKET, true).ok], [true, false]);
+  same('checkSize tells the bytes it counted and the size, for the message',
+    [checkSize(bytes(1000), TICKET, false), checkSize(bytes(1000), TICKET, true)],
+    [{ ok: true, bytes: 1000, size: TICKET }, { ok: true, bytes: 1070, size: TICKET }]);
+  same('a comment: 16,314 fits in a chamber and 16,315 does not; in a room 16,384 and 16,385',
+    [checkSize(bytes(COMMENT - 70), COMMENT, true).ok, checkSize(bytes(COMMENT - 69), COMMENT, true).ok,
+      checkSize(bytes(COMMENT), COMMENT, false).ok, checkSize(bytes(COMMENT + 1), COMMENT, false).ok], [true, false, true, false]);
+  // The overhead is encryptedLength, not a constant: a kind of 70,000 needs two chunks for a body above 65,536 bytes.
+  same('a kind of 70,000: a body of 69,920 is 70,006 once encrypted and is refused; 69,914 is accepted',
+    [encryptedLength(69920), checkSize(bytes(69920), 70000, true).ok, checkSize(bytes(69914), 70000, true).ok], [70006, false, true]);
+  same('the same body in a room fits that kind', checkSize(bytes(69920), 70000, false).ok, true);
+  const text = (value: string): TicketBody => ({ v: 1, title: 'T', status: 'open', text: value });
+  same('20,000 Chinese characters are 60,000 bytes and fit; 21,846 do not', [checkSize(text('中'.repeat(20000)), TICKET, false).ok, checkSize(text('中'.repeat(21846)), TICKET, false).ok], [true, false]);
+  same('15,000 emoji are counted as bytes, not as characters', [bodyBytes(text('😀'.repeat(15000))) - bodyBytes(text('')), checkSize(text('😀'.repeat(15000)), TICKET, true).ok], [60000, true]);
+  same('a line break is two bytes in JSON: 40,000 of them are over', [bodyBytes(text('\n'.repeat(40000))) - bodyBytes(text('')), checkSize(text('\n'.repeat(40000)), TICKET, false).ok], [80000, false]);
+  same('a long field Rune does not know counts too, as Rune keeps it', checkSize({ ...bytes(1000), prio: 'x'.repeat(70000) }, TICKET, false).ok, false);
+  // The chunk boundary: a body of 65,536 bytes is one chunk, one byte more is two, which adds a tag of 16 bytes.
+  same('in a chamber 65,536 plain bytes are 65,606 encrypted, 65,537 are 65,623: one more tag',
+    [checkSize(bytes(65536), 70000, true).bytes, checkSize(bytes(65537), 70000, true).bytes], [65606, 65623]);
+  same('with a kind of 70,000 both fit; with a kind of 65,606 the first does and the second does not',
+    [checkSize(bytes(65536), 70000, true).ok, checkSize(bytes(65537), 70000, true).ok,
+      checkSize(bytes(65536), 65606, true).ok, checkSize(bytes(65537), 65606, true).ok], [true, true, true, false]);
+
+  // What the form says is made into a content so that a field the person did not touch stays as the snapshot has it.
+  const odd: TicketBody = {
+    v: 1, title: ' Padded title ', text: '   ', status: 'review', who: ' m:a ', doc: ' x ', prio: 3,
+    labels: ['a', 'A', 'x,y', ' padded ', '', 'l5', 'l6', 'l7', 'l8', 'l9', 'z'.repeat(40)],
+  };
+  same('the fields of a ticket as the form shows them',
+    formValues(odd), { title: ' Padded title ', text: '   ', status: 'review', who: ' m:a ', doc: ' x ',
+      labels: 'a, A, x,y,  padded , , l5, l6, l7, l8, l9, ' + 'z'.repeat(40) });
+  same('a ticket from another client, saved with nothing touched, is the same ticket', formBody(odd, formValues(odd)), odd);
+  same('and changes nothing', changesOf(odd, formBody(odd, formValues(odd))), {});
+  const titled = formBody(odd, { ...formValues(odd), title: '  New title ' });
+  same('only the title touched: the title is trimmed, every other field is as it was', [titled, changesOf(odd, titled)],
+    [{ ...odd, title: 'New title' }, { title: 'New title' }]);
+  const relabeled = formBody(odd, { ...formValues(odd), labels: 'one, One, two,, three ' });
+  same('labels touched: they are cleaned', relabeled.labels, ['one', 'two', 'three']);
+  same('a status missing in the snapshot stays missing while the field is untouched',
+    formBody({ v: 1, title: 'T' }, formValues({ v: 1, title: 'T' })), { v: 1, title: 'T' });
+  same('a new ticket: the title typed, the status open, nothing else',
+    formBody(null, { title: ' First ', text: '', status: 'open', who: '', doc: '', labels: '' }), { v: 1, title: 'First', status: 'open' });
+  same('a field emptied is taken away',
+    formBody(odd, { ...formValues(odd), who: '', doc: '', text: '' }).who, undefined);
+
+  // A burst of events asks for one redraw a frame: the work is done once for as many asks.
+  const queued: (() => void)[] = [];
+  let drawn = 0;
+  const redraw = once((run) => { queued.push(run); }, () => { drawn++; });
+  for (let index = 0; index < 500; index++) {
+    redraw();
+  }
+  same('500 asks before the frame are one scheduled run and, when it comes, one drawing', [queued.length, drawn], [1, 0]);
+  queued.shift()?.();
+  same('after the frame the work was done once', drawn, 1);
+  redraw();
+  same('and the next ask schedules again', queued.length, 1);
+
+  // 500 tickets: the columns of a board are worked out in a moment (a measure, not a limit; the drawing is unmeasured).
+  const crowd = Array.from({ length: 500 }, (_, index) => ({
+    entryId: `e${index}`, circleId: 'c', kind: 'ticket', position: index + 1, closed: false, added: `2026-12-0${(index % 9) + 1}`,
+    changed: `2026-12-1${index % 9}`, body: { v: 1 as const, title: `T${index}`, status: ['open', 'doing', 'done'][index % 3] },
+  }));
+  const startedAt = performance.now();
+  for (let round = 0; round < 500; round++) {
+    columns(crowd as never);
+  }
+  const perColumns = (performance.now() - startedAt) / 500;
+  same('the columns of 500 tickets are worked out, 500 times over, in under 10 ms each', perColumns < 10, true);
+  console.log(`  (columns of 500 tickets: ${perColumns.toFixed(3)} ms each)`);
 }
 
 if (failures.length > 0) {

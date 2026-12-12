@@ -40,7 +40,17 @@ function step(text: string): void {
   console.log(`  - ${text}`);
 }
 
+/**
+ * CLICK_ONLY=tickets runs the setup and the parts of the Tickets only: a short run for that feature, which needs
+ * nothing of the other parts but the people and the rooms they make.
+ */
+const only = process.env.CLICK_ONLY;
+const SETUP = /^(The login|The account menu|Stone settings)/;
+
 async function part(name: string, run: () => Promise<void>): Promise<void> {
+  if (only === 'tickets' && !name.startsWith('Tickets') && !SETUP.test(name)) {
+    return;
+  }
   section = name;
   console.log(`${name}`);
   await run();
@@ -239,6 +249,10 @@ async function main(): Promise<void> {
     }
     await admin.see('offered, version 1', '.feature-row:has(strong)');
     step('every feature is offered to the rooms of the stone');
+    if (only === 'tickets') {
+      await admin.click('Close', 'dialog[open]');
+      return;
+    }
     admin.answer(true);
     await admin.click('Withdraw', '.feature-row:last-child');
     await admin.waitFor(`${offers.replace('return ', 'return (')}) === 1`, 'the feature withdrawn');
@@ -261,6 +275,11 @@ async function main(): Promise<void> {
     await admin.click('Close', 'dialog[open]');
     step('the stone settings close');
   });
+
+  if (only === 'tickets') {
+    await ticketsOnly(admin);
+    return;
+  }
 
   await part('Stones: the status of this stone', async () => {
     await menu(admin, 'Stones…');
@@ -306,7 +325,7 @@ async function main(): Promise<void> {
     await admin.click('New room');
     await admin.fill('Name', 'Fjord');
     await admin.tick('Room');
-    for (const feature of ['Calendar', 'Plans', 'Location', 'Calls']) {
+    for (const feature of ['Calendar', 'Plans', 'Tickets', 'Location', 'Calls']) {
       await admin.tick(feature);
     }
     await admin.click('Create');
@@ -431,6 +450,362 @@ async function entryOf(b: Browser, kind: 'room' | 'user', name: string): Promise
   await b.waitFor(`const li = [...document.querySelectorAll('${items}')].find((e) => e.querySelector(':scope > .row .circle-name-text')?.firstChild?.textContent.trim() === ${JSON.stringify(name)});
     if (!li) return false; li.dataset.click = ${JSON.stringify(mark)}; return true;`, `the ${kind} ${name} in the rooms pane`);
   return `eds-circles li[data-click="${mark}"]`;
+}
+
+// --- Tickets (R-TICKETS-1) ---------------------------------------------------------------------------
+
+/** Takes the tabs of the panes: with only the tickets beside the rooms, the board has the width of the window. */
+async function ticketsAlone(b: Browser): Promise<void> {
+  for (const tab of ['Tickets', 'Chat', 'Files']) {
+    await b.click(tab, 'header nav.tabs');
+  }
+  await b.waitFor('document.querySelector("eds-tickets")?.getBoundingClientRect().width > 300', 'the tickets pane shown');
+}
+
+/** The panes as they were: the chat and the files again, the tickets away. */
+async function ticketsAway(b: Browser): Promise<void> {
+  for (const tab of ['Chat', 'Files', 'Tickets']) {
+    await b.click(tab, 'header nav.tabs');
+  }
+}
+
+/** The column of the board with this name (a page expression). */
+const columnOf = (name: string) => `[...document.querySelectorAll('eds-tickets .tickets-column')]
+  .find((s) => s.querySelector('h4').firstChild.textContent.trim() === ${JSON.stringify(name)})`;
+
+/** Waits until the card of a ticket is in the column of the board. */
+async function inColumn(b: Browser, column: string, title: string): Promise<void> {
+  await b.waitFor(`return ${columnOf(column)}?.textContent.includes(${JSON.stringify(title)})`, `"${title}" in the column ${column}`);
+}
+
+/** Opens the ticket of a card. */
+async function openCard(b: Browser, title: string): Promise<void> {
+  await b.click(title, 'eds-tickets .ticket-card');
+  await b.see('‹ Board', 'eds-tickets');
+}
+
+/** Writes a ticket, from the board. */
+async function newTicket(b: Browser, title: string, text = '', labels = ''): Promise<void> {
+  await b.click('New ticket', 'eds-tickets');
+  await b.fill('Title', title, 'eds-tickets');
+  if (text) {
+    await b.fill('Description', text, 'eds-tickets');
+  }
+  if (labels) {
+    await b.fill('Labels, separated by commas', labels, 'eds-tickets');
+  }
+  await b.click('Save', 'eds-tickets');
+  await b.see(title, 'eds-tickets .ticket-card');
+}
+
+/** Raw read of the entries of a kind of the room, as the stone has them, bypassing Rune. */
+async function rawEntries(b: Browser, room: string, kind: string): Promise<{ content?: string }[]> {
+  return b.run(`async () => {
+    const token = JSON.parse(sessionStorage.getItem('eds.session')).token;
+    const headers = { Authorization: 'Bearer ' + token };
+    const circles = await (await fetch('/api/v1/circles', { headers })).json();
+    const circle = circles.circles.find((c) => c.circleName === ${JSON.stringify(room)});
+    const answer = await (await fetch('/api/v1/circles/' + circle.circleId + '/features/tickets/entries?kind=${kind}', { headers })).json();
+    return answer.entries || [];
+  }`);
+}
+
+/** Adds an entry to the tickets of the room with a content of our own, as a script or another app would. */
+async function rawTicket(b: Browser, room: string, content: object): Promise<void> {
+  const status = await b.run<number>(`async () => {
+    const token = JSON.parse(sessionStorage.getItem('eds.session')).token;
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    const circles = await (await fetch('/api/v1/circles', { headers })).json();
+    const circle = circles.circles.find((c) => c.circleName === ${JSON.stringify(room)});
+    const body = JSON.stringify({ kind: 'ticket', content: btoa(${JSON.stringify(JSON.stringify(content))}) });
+    return (await fetch('/api/v1/circles/' + circle.circleId + '/features/tickets/entries', { method: 'POST', headers, body })).status;
+  }`);
+  if (status !== 200) {
+    throw new Error(`${b.name}: the raw ticket was answered ${status}`);
+  }
+}
+
+async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
+  await ticketsAlone(admin);
+  await ticketsAlone(anna);
+  await admin.see('No tickets yet', 'eds-tickets');
+  await anna.see('No tickets yet', 'eds-tickets');
+  step('the Tickets tab shows an empty board in Fjord, for both');
+  await newTicket(admin, 'Buy paint', 'Two cans, **white**, 2.5 l each.', 'house');
+  await admin.see('#1', 'eds-tickets .ticket-card');
+  await inColumn(admin, 'Open', 'Buy paint');
+  await inColumn(anna, 'Open', 'Buy paint');
+  step('a ticket is made with a title, a text and a label; it is #1 in the column Open, and anna has it at once');
+  await openCard(admin, 'Buy paint');
+  await admin.choose('Given to', ADMIN.name, 'eds-tickets');
+  await admin.click('Save', 'eds-tickets');
+  await admin.see(ADMIN.name, 'eds-tickets .ticket-card');
+  await admin.click('Start: Buy paint', 'eds-tickets');
+  await inColumn(admin, 'In progress', 'Buy paint');
+  await inColumn(anna, 'In progress', 'Buy paint');
+  await anna.see(ADMIN.name, 'eds-tickets .ticket-card');
+  step('it is given to the administrator and moved with Start; anna\'s board follows without a reload');
+
+  // Both have the ticket open: what one changes, the other's open view follows or is told.
+  await openCard(admin, 'Buy paint');
+  await openCard(anna, 'Buy paint');
+  await anna.fill('Write a comment', 'I take the car on Saturday', 'eds-tickets');
+  await anna.click('Add', 'eds-tickets');
+  await anna.see('I take the car on Saturday', 'eds-tickets .ticket-comments');
+  await admin.see('I take the car on Saturday', 'eds-tickets .ticket-comments');
+  step('anna writes a comment on it; the administrator, who has the ticket open, sees it come');
+  await admin.fill('Write a comment', 'Good, I buy the paint', 'eds-tickets');
+  await admin.click('Add', 'eds-tickets');
+  await anna.see('Good, I buy the paint', 'eds-tickets .ticket-comments');
+  await admin.screenshot(join(out, 'tickets-detail.png'));
+  step('and answers; two comments, each its own entry');
+  // The administrator types a new title; anna meanwhile finishes the ticket: the title is saved, the status stays anna's.
+  await admin.fill('Title', 'Buy white paint', 'eds-tickets');
+  await anna.click('‹ Board', 'eds-tickets');
+  await anna.click('Done: Buy paint', 'eds-tickets');
+  await inColumn(anna, 'Done', 'Buy paint');
+  await admin.waitFor('[...document.querySelectorAll("eds-tickets select")].some((s) => s.value === "done")', 'the open ticket following the status');
+  await admin.click('Save', 'eds-tickets');
+  await inColumn(admin, 'Done', 'Buy white paint');
+  await inColumn(anna, 'Done', 'Buy white paint');
+  step('while the title is being typed the other moves the ticket to Done: saving the title keeps Done');
+
+  // Reopen and back to Done: the three moves of a card are all used.
+  await anna.click('Reopen: Buy white paint', 'eds-tickets');
+  await inColumn(anna, 'Open', 'Buy white paint');
+  await inColumn(admin, 'Open', 'Buy white paint');
+  await anna.click('Start: Buy white paint', 'eds-tickets');
+  await inColumn(admin, 'In progress', 'Buy white paint');
+  await anna.click('Done: Buy white paint', 'eds-tickets');
+  await inColumn(admin, 'Done', 'Buy white paint');
+  step('Reopen moves a card from Done to Open, and Start and Done move it on again; both boards follow');
+
+  // The text is shown as characters; a marked-up one makes no element.
+  await newTicket(admin, 'Markup', '<img src=x onerror=alert(1)> and <b>bold</b>');
+  await admin.click('Features', 'header');
+  await admin.choose(/Tickets/, /^Read-only$/, 'dialog[open]');
+  await closeDialog(admin);
+  await admin.waitFor('!document.querySelector("eds-tickets .ticket-move") && !document.querySelector("eds-tickets .toolbar button")',
+    'the buttons gone in a read-only room');
+  await openCard(admin, 'Markup');
+  await admin.see('<img src=x onerror=alert(1)> and <b>bold</b>', 'eds-tickets .ticket-text');
+  if (await admin.run<boolean>('() => document.querySelector("eds-tickets img, eds-tickets b") !== null')) {
+    throw new Error('the text of a ticket made an element');
+  }
+  if (await admin.run<boolean>('() => !!document.querySelector("eds-tickets button[type=submit], eds-tickets textarea")')) {
+    throw new Error('a read-only ticket offers to save or to write');
+  }
+  step('in a read-only room there are no buttons; a text with markup is shown as characters and makes no element');
+  await admin.click('‹ Board', 'eds-tickets');
+  await admin.click('Features', 'header');
+  await admin.choose(/Tickets/, /^Off$/, 'dialog[open]');
+  await closeDialog(admin);
+  await admin.waitFor('[...document.querySelectorAll("header nav.tabs button")].find((b) => b.textContent === "Tickets")?.hidden === true',
+    'the Tickets tab gone');
+  await admin.click('Features', 'header');
+  await admin.choose(/Tickets/, /^On$/, 'dialog[open]');
+  await closeDialog(admin);
+  await admin.waitFor('[...document.querySelectorAll("header nav.tabs button")].find((b) => b.textContent === "Tickets")?.hidden === false',
+    'the Tickets tab back');
+  step('switched off the tab goes, and with it on again the board is there');
+
+  // A ticket in a form Rune does not know is counted, the others stay; an unknown status shows in Open with its text.
+  await rawTicket(admin, 'Fjord', { v: 1, title: 7 });
+  await rawTicket(admin, 'Fjord', { v: 1, title: 'From a script', status: 'review', prio: 3 });
+  await admin.see('1 ticket can\'t be shown', 'eds-tickets');
+  await inColumn(admin, 'Open', 'From a script');
+  await admin.see('review', 'eds-tickets .ticket-label.unknown');
+  step('a ticket of a form Rune does not know is counted under the board; one with another status shows in Open, marked');
+
+  // Who may remove: the author and the administrators.
+  await openCard(anna, 'From a script');
+  await anna.gone('Remove ticket', 'eds-tickets');
+  await anna.click('‹ Board', 'eds-tickets');
+  await openCard(anna, 'Buy white paint');
+  await anna.gone('Remove ticket', 'eds-tickets');
+  await anna.click('‹ Board', 'eds-tickets');
+  admin.answer(true);
+  await openCard(admin, 'Buy white paint');
+  await admin.click('Remove ticket', 'eds-tickets');
+  await admin.gone('Buy white paint', 'eds-tickets');
+  await anna.gone('Buy white paint', 'eds-tickets');
+  step('anna, who is not the author or an administrator, has no Remove; the administrator removes a ticket and it is gone for both');
+  await newTicket(admin, 'After the removal');
+  await admin.see('#', 'eds-tickets .ticket-card');
+  const numbers = await admin.run<string[]>('() => [...document.querySelectorAll("eds-tickets .ticket-number")].map((e) => e.textContent)');
+  if (numbers.includes('#1')) {
+    throw new Error(`the number of a removed ticket was given again: ${numbers}`);
+  }
+  step('the next ticket does not take the number of the removed one');
+
+  // What anna has typed stays when the ticket is removed under her.
+  await newTicket(admin, 'Typed on');
+  await openCard(anna, 'Typed on');
+  await anna.fill('Title', 'Typed on, and more', 'eds-tickets');
+  await anna.fill('Write a comment', 'A comment not yet sent', 'eds-tickets');
+  admin.answer(true);
+  await openCard(admin, 'Typed on');
+  await admin.click('Remove ticket', 'eds-tickets');
+  await anna.see('This ticket was removed by someone', 'eds-tickets');
+  const kept = await anna.run<{ title: string; comment: string; save: boolean }>(`() => ({
+    title: document.querySelector('eds-tickets form.ticket-detail input').value,
+    comment: document.querySelector('eds-tickets form.feature-add textarea').value,
+    save: document.querySelector('eds-tickets form.ticket-detail button[type=submit]').disabled })`);
+  if (kept.title !== 'Typed on, and more' || kept.comment !== 'A comment not yet sent' || !kept.save) {
+    throw new Error(`what was typed was not kept: ${JSON.stringify(kept)}`);
+  }
+  await anna.click('‹ Board', 'eds-tickets');
+  await anna.gone('Typed on', 'eds-tickets .ticket-card');
+  step('a ticket removed under what anna typed: the title and the comment stay, Save is off, a notice says why');
+
+  // The page rules: no inline style, a name for every button which says which ticket.
+  const rules = await admin.run<{ styled: number; unnamed: number; headings: number }>(`() => {
+    const pane = document.querySelector('eds-tickets');
+    const moves = [...pane.querySelectorAll('.ticket-move')];
+    return { styled: pane.querySelectorAll('[style]').length,
+      unnamed: moves.filter((b) => !b.getAttribute('aria-label').includes(b.closest('.ticket-card').querySelector('.ticket-title').textContent)).length,
+      headings: pane.querySelectorAll('section.tickets-column > h4').length };
+  }`);
+  if (rules.styled > 0 || rules.unnamed > 0 || rules.headings !== 3) {
+    throw new Error(`the page rules of the board are broken: ${JSON.stringify(rules)}`);
+  }
+  step('no element of the pane has an inline style; the buttons are named with their ticket; the columns have headings');
+
+  // Two layouts: three columns side by side when wide, one with a switch when narrow.
+  const layout = () => admin.run<{ visibleColumns: number; switchShown: boolean }>(`() => ({
+    visibleColumns: [...document.querySelectorAll('eds-tickets .tickets-column')].filter((c) => c.getBoundingClientRect().width > 0).length,
+    switchShown: (document.querySelector('eds-tickets .tickets-switch')?.getBoundingClientRect().width ?? 0) > 0 })`);
+  await admin.size(1900, 1000);
+  await admin.waitFor('(document.querySelector("eds-tickets .tickets-board")?.getBoundingClientRect().width ?? 0) > 700', 'a wide board');
+  if (JSON.stringify(await layout()) !== JSON.stringify({ visibleColumns: 3, switchShown: false })) {
+    throw new Error(`wide: ${JSON.stringify(await layout())}`);
+  }
+  await admin.screenshot(join(out, 'tickets-wide.png'));
+  step('wide, the three columns are side by side and there is no switch');
+  await admin.size(820, 900);
+  await admin.waitFor('(document.querySelector("eds-tickets .tickets-board")?.getBoundingClientRect().width ?? 1000) < 600', 'a narrow board');
+  if (JSON.stringify(await layout()) !== JSON.stringify({ visibleColumns: 1, switchShown: true })) {
+    throw new Error(`narrow: ${JSON.stringify(await layout())}`);
+  }
+  await admin.click(/^In progress/, 'eds-tickets .tickets-switch');
+  await admin.waitFor(`${columnOf('In progress')}.classList.contains('current') && ${columnOf('In progress')}.getBoundingClientRect().width > 0`, 'the column In progress');
+  await admin.click(/^Open/, 'eds-tickets .tickets-switch');
+  await inColumn(admin, 'Open', 'After the removal');
+  await admin.waitFor(`${columnOf('Open')}.getBoundingClientRect().width > 0 && ${columnOf('Done')}.getBoundingClientRect().width === 0`, 'only Open shown');
+  await admin.screenshot(join(out, 'tickets-narrow.png'));
+  step('narrow, one column shows and the switch of three buttons, with their counts, moves between them');
+  await admin.size(390, 800, true);
+  await admin.click('Tickets', 'header nav.tabs');
+  await admin.see('New ticket', 'eds-tickets');
+  if (JSON.stringify(await layout()) !== JSON.stringify({ visibleColumns: 1, switchShown: true })) {
+    throw new Error(`phone: ${JSON.stringify(await layout())}`);
+  }
+  await admin.screenshot(join(out, 'tickets-phone.png'));
+  step('on a phone the board is one column with the switch, in the one pane shown');
+  await admin.size(300, 700, true);
+  await admin.waitFor('(document.querySelector("eds-tickets .tickets-switch")?.getBoundingClientRect().right ?? 1000) <= window.innerWidth',
+    'the switch inside 300 px');
+  if (await admin.run<boolean>('() => document.documentElement.scrollWidth > window.innerWidth + 1')) {
+    throw new Error('at 300 px the page is wider than the window');
+  }
+  await admin.screenshot(join(out, 'tickets-300.png'));
+  step('at 300 px the board still fits the window, with the switch inside it');
+  await admin.size(1400, 900);
+  await admin.press('Escape');
+  await ticketsAway(admin);
+  await ticketsAway(anna);
+}
+
+/** The Tickets in a chamber: `anna` is the second person who has the keys of it, when there is one. */
+async function ticketsChamber(admin: Browser, anna: Browser | null): Promise<void> {
+  await admin.click('Features', 'header');
+  await admin.choose(/Tickets/, /^On$/, 'dialog[open]');
+  await closeDialog(admin);
+  const both = anna ? [admin, anna] : [admin];
+  for (const person of both) {
+    await person.waitFor('[...document.querySelectorAll("header nav.tabs button")].find((b) => b.textContent === "Tickets")?.hidden === false',
+      'the Tickets tab');
+    await ticketsAlone(person);
+  }
+  await newTicket(admin, 'Chamber secret title', 'Only we read this text', 'hidden-label');
+  await admin.see('The stone can\'t read tickets here', 'eds-tickets');
+  const writer = anna ?? admin;
+  await inColumn(writer, 'Open', 'Chamber secret title');
+  await openCard(writer, 'Chamber secret title');
+  await writer.fill('Write a comment', 'A secret comment', 'eds-tickets');
+  await writer.click('Add', 'eds-tickets');
+  await writer.see('A secret comment', 'eds-tickets .ticket-comments');
+  if (anna) {
+    await openCard(admin, 'Chamber secret title');
+    await admin.see('A secret comment', 'eds-tickets .ticket-comments');
+  }
+  step('in the chamber a ticket and a comment are written and read, with the line about what the stone sees');
+  const tickets = await rawEntries(admin, 'Vault', 'ticket');
+  const comments = await rawEntries(admin, 'Vault', 'comment');
+  if (tickets.length !== 1 || comments.length !== 1 || !tickets[0].content || !comments[0].content) {
+    throw new Error(`the stone has ${tickets.length} tickets and ${comments.length} comments`);
+  }
+  for (const entry of [...tickets, ...comments]) {
+    const plain = Buffer.from(entry.content as string, 'base64').toString('latin1');
+    if (/secret|hidden-label|Only we/.test(plain) || plain.includes('{"v":1')) {
+      throw new Error(`the stone holds a ticket or a comment of the chamber in the clear: ${plain.slice(0, 80)}`);
+    }
+  }
+  step('the stone\'s own API returns the ticket and the comment of the chamber only as ciphertext');
+  await admin.screenshot(join(out, 'tickets-chamber.png'));
+  await admin.click('‹ Board', 'eds-tickets');
+  for (const person of both) {
+    await ticketsAway(person);
+  }
+}
+
+/**
+ * The short run of the Tickets (CLICK_ONLY=tickets): the people and rooms they need, made as a person does, then
+ * the two parts. The other parts of this file are left out; they are not needed here.
+ */
+async function ticketsOnly(admin: Browser): Promise<void> {
+  await part('Tickets: the people and the rooms', async () => {
+    await admin.click('New user');
+    await admin.fill('Name', ANNA.name);
+    await admin.fill('Passphrase', made(ANNA));
+    await admin.fill('Repeat the passphrase', made(ANNA));
+    await admin.fill('Your passphrase', ADMIN.passphrase);
+    await admin.click('Create user');
+    await admin.gone('Create user');
+    await admin.see(ANNA.name, 'eds-circles');
+    await admin.click('New room');
+    await admin.fill('Name', 'Fjord');
+    await admin.tick('Room');
+    await admin.tick('Tickets');
+    await admin.click('Create');
+    await admin.see('Fjord', 'eds-circles');
+    await admin.click('New room');
+    await admin.fill('Name', 'Vault');
+    await admin.tick('Chamber');
+    await admin.click('Create');
+    await admin.see('Your recovery key');
+    await admin.tick('I have written the recovery key down.');
+    await admin.click('Continue');
+    await admin.see('Vault', 'eds-circles');
+    step('anna is made, with a room Fjord with Tickets and a chamber Vault');
+  });
+  const anna = await open('anna');
+  await part('Tickets: anna', async () => {
+    await firstLogin(anna, ANNA);
+    await members(admin, 'Fjord');
+    await admin.choose('User to add to Fjord', ANNA.name, 'eds-circles');
+    await admin.choose('Access in Fjord', /write/i, 'eds-circles');
+    await admin.click('Add', 'eds-circles');
+    await admin.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
+    await admin.click('Add', 'dialog[open]');
+    await anna.see('Fjord', 'eds-circles', 30_000);
+    await enter(admin, 'Fjord');
+    await enter(anna, 'Fjord');
+    step('anna chooses her passphrase and is added to Fjord; both open it');
+  });
+  await part('Tickets', () => ticketsBoard(admin, anna));
+  await enter(admin, 'Vault');
+  await part('Tickets in a chamber', () => ticketsChamber(admin, null));
 }
 
 /** Anna's recovery key, written down when her keys are made. */
@@ -1201,6 +1576,8 @@ async function together(admin: Browser): Promise<void> {
     await admin.click('Plans', 'header nav.tabs');
   });
 
+  await part('Tickets', () => ticketsBoard(admin, anna));
+
   await part('Location', async () => {
     await anna.place(68.2, 13.6);
     await admin.place(68.21, 13.62);
@@ -1392,6 +1769,8 @@ async function together(admin: Browser): Promise<void> {
     }
     step('the stone stored the name encrypted: its own API returns only ciphertext');
   });
+
+  await part('Tickets in a chamber', () => ticketsChamber(admin, anna));
 
   await part('The own account', async () => {
     await menu(anna, 'Change avatar…');

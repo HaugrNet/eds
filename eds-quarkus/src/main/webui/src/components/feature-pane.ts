@@ -113,12 +113,15 @@ export abstract class FeaturePane extends HTMLElement {
   async show(circle: Circle | null): Promise<void> {
     const generation = ++this.generation;
     const reads = this.rosterReads;
+    const sameRoom = !!circle?.circleId && circle.circleId === this.circleId;
     this.circle = circle;
     this.circleId = circle?.circleId ?? '';
     this.state = undefined;
     this.blocked = '';
-    this.leaving();
-    this.body.replaceChildren();
+    if (!this.keepsView(sameRoom)) {
+      this.leaving();
+      this.body.replaceChildren();
+    }
     if (!circle?.circleId) {
       this.status.textContent = t('Choose a room.');
       return;
@@ -208,6 +211,14 @@ export abstract class FeaturePane extends HTMLElement {
   /** A signal of the feature came from someone else in the room. */
   protected signalled(_frame: SocketFrame): void {
     // Most features have none.
+  }
+
+  /**
+   * True if what the pane shows stays while it is shown again: the same room, read again after the connection came
+   * back or a feature changed, with something the person is writing in it. The pane then takes the new state itself.
+   */
+  protected keepsView(_sameRoom: boolean): boolean {
+    return false;
   }
 
   /** The pane turns to another room, or to none. */

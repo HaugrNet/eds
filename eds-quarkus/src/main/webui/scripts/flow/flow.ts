@@ -13,6 +13,8 @@ import { checks, same, step, User, yes } from './harness.ts';
 import { entryName, monthPrefix, occurrences, parseEvent, REPEATING, writeEvent, type CalendarEvent } from '../../src/features/calendar.ts';
 import { amountText, balances, confirms, settle } from '../../src/features/plans.ts';
 import { positionBody } from '../../src/features/location.ts';
+import { readFileSync } from 'node:fs';
+import { bodyBytes, changesOf, checkSize, columns, gone, rewrite, type TicketBody, type TicketChanges } from '../../src/features/tickets.ts';
 
 const ADMIN = 'the stone keeper has a long passphrase, 2026';
 const PASS = 'a rather long passphrase for the flow test, 2026';
@@ -501,6 +503,119 @@ try {
   same('bob reads the relay, the newest one only', (await bob.do('bodies', chamber, 'calls', 'relay')).map((entry: any) => entry.body), [relay]);
   yes('the stone cannot read it, the credential least of all', (await alice.do('held', chamber, 'calls', 'relay')).every((entry: any) => entry.start === 'EDSE'));
   await bob.refused('bob, no administrator, names no relay', 'addTo', chamber, 'calls', 'relay', relay);
+
+  {
+  step('tickets: a board in a room, with the rules of the declaration, and in a chamber with nothing readable to the stone');
+  await admin.do('offerFeature', 'tickets');
+  await alice.do('switchFeature', room, 'tickets', 'ON');
+  await alice.do('switchFeature', chamber, 'tickets', 'ON');
+  const ticket = (title: string, extra: object = {}): TicketBody => ({ v: 1, title, status: 'open', ...extra });
+  const tickets = async (user: User, where: string) => (await user.do('bodies', where, 'tickets', 'ticket')) as any[];
+  const asEntry = (e: any) => ({ entryId: e.id, circleId: '', kind: 'ticket', position: e.position, closed: false, added: e.added, changed: e.changed, body: e.body });
+  const paint = await alice.do('addTo', room, 'tickets', 'ticket', ticket('Buy paint', { text: 'Two cans', labels: ['house'], prio: 3, parent: 'later' }));
+  const before = await bob.do('ticketNow', room, paint);
+  same('bob sees the ticket, with the number the stone gave it', [before.body.title, before.position > 0], ['Buy paint', true]);
+  // A change as the pane makes it: over a fresh read, only the fields changed, and every other field kept.
+  const change = async (user: User, where: string, id: string, changes: TicketChanges) => {
+    const result = rewrite(((await user.do('ticketNow', where, id)) ?? null)?.body ?? null, changes);
+    return result.removed ? 'removed' : user.do('changeIn', where, 'tickets', 'ticket', id, result.body);
+  };
+  await change(bob, room, paint, { status: 'doing', who: `m:${bobsId}` });
+  const doing = (await alice.do('ticketNow', room, paint)).body;
+  same('bob, with WRITE, moved it and gave it to himself; the fields he did not know stay', [doing.status, doing.who, doing.prio, doing.parent], ['doing', `m:${bobsId}`, 3, 'later']);
+  await carol.refused('a Member with READ adds no ticket', 'addTo', room, 'tickets', 'ticket', ticket('Not allowed'));
+  await carol.refused('and no comment', 'addTo', room, 'tickets', 'comment', { v: 1, text: 'Not allowed' }, paint);
+
+  // Alice opened the ticket, bob finishes it, alice saves only the title.
+  const opened = (await alice.do('ticketNow', room, paint)).body;
+  await change(bob, room, paint, { status: 'done' });
+  same('alice saves only her title, over a fresh read: bob\'s status stays', await change(alice, room, paint, changesOf(opened, { ...opened, title: 'Buy white paint' })) !== 'removed', true);
+  const saved = (await alice.do('ticketNow', room, paint)).body;
+  same('the title is alice\'s, the status bob\'s', [saved.title, saved.status], ['Buy white paint', 'done']);
+  const position = (await alice.do('ticketNow', room, paint)).position;
+  for (const title of ['One', 'Two', 'Three']) {
+    await change(alice, room, paint, { title });
+  }
+  same('the number is the same after three changes', (await alice.do('ticketNow', room, paint)).position, position);
+
+  // Comments: one entry each; two Members at once lose nothing.
+  const [first, second] = await Promise.all([
+    alice.do('addTo', room, 'tickets', 'comment', { v: 1, text: 'from alice' }, paint),
+    bob.do('addTo', room, 'tickets', 'comment', { v: 1, text: 'from bob' }, paint),
+  ]);
+  const comments = (await bob.do('bodies', room, 'tickets', 'comment', paint)) as any[];
+  same('both comments are there, in order of their positions', [comments.length, comments.map((c) => c.id).sort(), comments[0].position < comments[1].position],
+    [2, [first, second].sort(), true]);
+  const [one, two] = await Promise.all([alice.do('addTo', room, 'tickets', 'ticket', ticket('At once A')), bob.do('addTo', room, 'tickets', 'ticket', ticket('At once B'))]);
+  const both = (await tickets(alice, room)).filter((e) => e.id === one || e.id === two);
+  same('two tickets made at once are two, with two numbers', [both.length, new Set(both.map((e) => e.position)).size], [2, 2]);
+  const commentOfAlice = comments.find((c) => c.by === 'flow-alice').id;
+  await bob.refused('only the author changes a comment', 'changeIn', room, 'tickets', 'comment', commentOfAlice, { v: 1, text: 'edited by bob' });
+  await alice.do('changeIn', room, 'tickets', 'comment', commentOfAlice, { v: 1, text: 'edited by alice' });
+  await bob.refused('a Member who is not its author removes no comment of another', 'removeFrom', room, 'tickets', commentOfAlice);
+
+  // Removal: the author and the Administrators.
+  await bob.refused('bob, no author and no administrator, removes no ticket of alice', 'removeFrom', room, 'tickets', paint);
+  const bobs = await bob.do('addTo', room, 'tickets', 'ticket', ticket('Bob\'s'));
+  await alice.do('addTo', room, 'tickets', 'comment', { v: 1, text: 'on a ticket of bob' }, bobs);
+  const commentsBefore = ((await alice.do('bodies', room, 'tickets', 'comment')) as any[]).length;
+  same('the administrator removes the ticket of another, and its comment goes with it', [await alice.do('removeFrom', room, 'tickets', bobs), ((await alice.do('bodies', room, 'tickets', 'comment')) as any[]).length],
+    [2, commentsBefore - 1]);
+  same('saving a ticket removed meanwhile is told as removed', await change(bob, room, bobs, { title: 'too late' }).catch((e: Error) => (gone(e) ? 'removed' : e.message)), 'removed');
+  yes('the stone names no such entry', gone(new Error(await bob.refused('a change of a removed ticket is refused', 'changeIn', room, 'tickets', 'ticket', bobs, ticket('late')))));
+  const after = await alice.do('addTo', room, 'tickets', 'ticket', ticket('After the removal'));
+  const highest = Math.max(...(await tickets(alice, room)).filter((e) => e.id !== after).map((e) => e.position));
+  yes('the number of a removed ticket is not given again', (await alice.do('ticketNow', room, after)).position > highest);
+  // A comment at the moment its ticket is removed: refused as not found, or gone with the ticket; never left alone.
+  const racing = await bob.do('addTo', room, 'tickets', 'ticket', ticket('Racing'));
+  const [raced, removed] = await Promise.allSettled([bob.do('addTo', room, 'tickets', 'comment', { v: 1, text: 'late comment' }, racing), alice.do('removeFrom', room, 'tickets', racing)]);
+  yes('the removal is done', removed.status === 'fulfilled');
+  yes('the comment was refused as not found, or went with the ticket', raced.status === 'fulfilled' || gone(raced.reason));
+  same('nothing is left about the removed ticket', ((await alice.do('bodies', room, 'tickets', 'comment')) as any[]).filter((c) => c.about === racing).length, 0);
+
+  // Links: the kind is declared (1b uses it); made and removed, never changed.
+  const linked = await alice.do('addTo', room, 'tickets', 'ticket', ticket('Linked'));
+  const link = await alice.do('addTo', room, 'tickets', 'link', { v: 1, type: 'blocks', to: paint }, linked);
+  await alice.refused('a link is not changed', 'changeIn', room, 'tickets', 'link', link, { v: 1, type: 'relates', to: paint });
+  await carol.refused('a Member with READ adds no link', 'addTo', room, 'tickets', 'link', { v: 1, type: 'relates', to: paint }, linked);
+  same('anyone with WRITE removes a link', await bob.do('removeFrom', room, 'tickets', link), 1);
+
+  // The size: the stone's limit is the declaration's, in bytes; in a chamber the encryption adds to it.
+  const sizes = JSON.parse(readFileSync(new URL('../../src/features/declarations/tickets.json', import.meta.url), 'utf8')).kinds;
+  const body = (total: number): TicketBody => ({ ...ticket('T', { text: '' }), text: 'a'.repeat(total - bodyBytes(ticket('T', { text: '' }))) });
+  await alice.do('addTo', room, 'tickets', 'ticket', body(60000));
+  await alice.do('addTo', chamber, 'tickets', 'ticket', body(60000));
+  await alice.do('addTo', room, 'tickets', 'ticket', body(sizes.ticket.size));
+  await alice.refused('a ticket one byte over the size is refused by the stone', 'addTo', room, 'tickets', 'ticket', body(sizes.ticket.size + 1));
+  await alice.do('addTo', chamber, 'tickets', 'ticket', body(sizes.ticket.size - 70));
+  await alice.refused('in a chamber the encryption counts: one byte more is refused', 'addTo', chamber, 'tickets', 'ticket', body(sizes.ticket.size - 69));
+  same('the pane\'s check says the same at the boundary, in a room and in a chamber', [checkSize(body(sizes.ticket.size), sizes.ticket.size, false).ok, checkSize(body(sizes.ticket.size + 1), sizes.ticket.size, false).ok,
+    checkSize(body(sizes.ticket.size - 70), sizes.ticket.size, true).ok, checkSize(body(sizes.ticket.size - 69), sizes.ticket.size, true).ok], [true, false, true, false]);
+
+  // A room of 205 tickets (more than a page of 200) is read whole, and the board is built.
+  const many = Array.from({ length: 205 }, (_, index) => ticket(`Many ${index}`, { status: ['open', 'doing', 'done'][index % 3] }));
+  await alice.do('addMany', room, 'tickets', 'ticket', many);
+  const all = await tickets(bob, room);
+  yes('all tickets are read, over the pages of the listing', all.filter((e) => e.body?.title?.startsWith('Many ')).length === 205);
+  const board = columns(all.map(asEntry) as never);
+  same('and the board has them in its columns', [board.open.length + board.doing.length + board.done.length, board.done.length > 0], [all.length, true]);
+
+  // In a chamber the same, and the stone holds nothing it can read.
+  const secret = await alice.do('addTo', chamber, 'tickets', 'ticket', ticket('Chamber secret', { text: 'Only we read this' }));
+  await change(bob, chamber, secret, { status: 'doing' });
+  await bob.do('addTo', chamber, 'tickets', 'comment', { v: 1, text: 'a secret comment' }, secret);
+  same('bob moved it, alice reads the change', (await alice.do('ticketNow', chamber, secret)).body.status, 'doing');
+  yes('the stone holds every ticket and comment of the chamber as content of the convention, which it cannot read',
+    [...await alice.do('held', chamber, 'tickets', 'ticket'), ...await alice.do('held', chamber, 'tickets', 'comment')].every((entry: any) => entry.start === 'EDSE'));
+  same('a Member with WRITE only changes a ticket there too, and the stone refuses the removal of another\'s', await bob.refused('bob removes no ticket of alice', 'removeFrom', chamber, 'tickets', secret) !== '', true);
+
+  // The numbers start again when the feature is removed from the room and switched on again.
+  await alice.do('removeFeatureFrom', room, 'tickets');
+  await alice.do('switchFeature', room, 'tickets', 'ON');
+  const again = await alice.do('addTo', room, 'tickets', 'ticket', ticket('First again'));
+  same('a feature removed and switched on again starts at number 1', (await alice.do('ticketNow', room, again)).position, 1);
+
+  }
 
   step('keys made on another device are found, not replaced, by a page which was loaded before');
   await admin.do('createUser', 'flow-dave', PASS);

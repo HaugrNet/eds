@@ -99,6 +99,40 @@ final class FeatureConventionsTest extends DatabaseSetup {
         assertTrue(plans.kind("confirmation").change().isEmpty());
     }
 
+    /** The Tickets feature (R-TICKETS-1) needs no change of the stone: its file is a declaration the stone parses as it is. */
+    @Test
+    void testTheStoneAcceptsTheTicketsDeclaration() throws IOException {
+        final FeatureDeclaration tickets = FeatureDeclaration.parse(read("tickets"), (int) settings.getDataMaxInlineSize());
+        assertEquals("tickets", tickets.name());
+        assertEquals(1, tickets.version());
+        assertFalse(tickets.hasSignals());
+        assertEquals(List.of("ticket", "comment", "link"), List.copyOf(tickets.kinds().keySet()));
+        assertTrue(read("tickets").length() < 16384);
+
+        final EnumSet<FeatureDeclaration.Who> authorAndAdministrators = EnumSet.of(FeatureDeclaration.Who.AUTHOR, FeatureDeclaration.Who.ADMINISTRATORS);
+        final FeatureDeclaration.Kind ticket = tickets.kind("ticket");
+        assertEquals(TrustLevel.WRITE, ticket.add());
+        assertEquals(EnumSet.of(FeatureDeclaration.Who.ADDERS), EnumSet.copyOf(ticket.change()));
+        assertEquals(authorAndAdministrators, EnumSet.copyOf(ticket.remove()));
+        assertEquals(FeatureDeclaration.Keep.ALL, ticket.keep());
+        assertEquals(65536, ticket.size());
+
+        final FeatureDeclaration.Kind comment = tickets.kind("comment");
+        assertEquals(TrustLevel.WRITE, comment.add());
+        assertEquals(EnumSet.of(FeatureDeclaration.Who.AUTHOR), EnumSet.copyOf(comment.change()));
+        assertEquals(authorAndAdministrators, EnumSet.copyOf(comment.remove()));
+        assertEquals("ticket", comment.about());
+        assertEquals(16384, comment.size());
+
+        // A link is made or removed, never changed; everyone who may add one may remove one.
+        final FeatureDeclaration.Kind link = tickets.kind("link");
+        assertEquals(TrustLevel.WRITE, link.add());
+        assertTrue(link.change().isEmpty());
+        assertEquals(EnumSet.of(FeatureDeclaration.Who.ADDERS), EnumSet.copyOf(link.remove()));
+        assertEquals("ticket", link.about());
+        assertEquals(512, link.size());
+    }
+
     // =========================================================================
     // What the chat of the stone did (PLAN.md, L4 and "After L5"), with the
     // chat's declaration: sending, the history in pages, editing and
@@ -167,7 +201,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
         for (final FeatureDeclaration.Kind kind : chat.kinds().values()) {
             assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), kind.name());
         }
-        for (final String name : List.of("calendar", "plans", "calls")) {
+        for (final String name : List.of("calendar", "plans", "calls", "tickets")) {
             for (final FeatureDeclaration.Kind kind : FeatureDeclaration.parse(read(name), largest).kinds().values()) {
                 assertEquals(FeatureDeclaration.Leave.KEEP, kind.leave(), name + "." + kind.name());
             }

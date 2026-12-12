@@ -3,7 +3,7 @@
 Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 This document describes the features layer of the stone (what a room or chamber can
-hold besides files: chat, calendar, location, plans, calls), the presence and signalling
+hold besides files: chat, calendar, location, plans, calls, tickets), the presence and signalling
 the stone offers for them, and the conventions the clients follow for the content. The
 stone's part is complete here: a team with this file, `E2E.md`, `PLAN.md` and
 `SECURITY.md` can rebuild it. Rune's and Tolk's parts are in `RUNE.md` and `TOLK.md`
@@ -14,9 +14,9 @@ builds on `E2E.md` (rooms and chambers) and, like it, crosses the stone and both
 
 EDS holds what a group needs to exchange things safely. A **feature** is something a
 room or chamber can have beside its files, and can be switched on and off. The features
-built on the layer are the chat, a calendar, a location feature, plans and calls; each
+built on the layer are the chat, a calendar, a location feature, plans, calls and tickets; each
 keeps what it stores in a folder of its own in the Circle (`.chat`, `.calendar`,
-`.location`, `.plans`, `.calls`). The view of the stones for those who run them is not a
+`.location`, `.plans`, `.calls`, `.tickets`). The view of the stones for those who run them is not a
 feature; it belongs to a stone, not to a room (`STATUS.md`).
 
 - **A feature is a declaration, not code in the stone.** The stone knows a fixed set of
@@ -417,6 +417,9 @@ shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 | | payment | WRITE | author | author | | all | plan | 2048 |
 | | confirmation | WRITE | | author | | member-about | payment | 512 |
 | calls (signals 0) | relay | ADMIN | administrators | administrators | | count:1 | | 4096 |
+| tickets | ticket | WRITE | adders | author, administrators | | all | | 65536 |
+| | comment | WRITE | author | author, administrators | | all | ticket | 16384 |
+| | link | WRITE | | adders | | all | ticket | 512 |
 
 ### Chat
 
@@ -510,6 +513,40 @@ shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 - A confirmation counts if its author is the `to` of the payment and it was added after the payment
   was last changed; the stone notes both times.
 
+### Tickets
+
+- A ticket is a piece of work of a group: a title, a text, a status (`open`, `doing`, `done`), a person it is given to,
+  labels and the path of a room file. Everyone with WRITE adds a ticket and changes it (`change: adders`: moving it on a board
+  is the point); the author and the Administrators of the room remove it, and with it its comments and links, which are
+  about it. A comment is its own entry about the ticket, so two Members who comment at once never touch each other; its
+  author changes it, the author and the Administrators remove it. There is no `close` (done is a status, not a lock) and no
+  `leave` (the ticket of a Member who left stays; only an Administrator removes it).
+- **The stone needs nothing for it**: every rule is in the table above, and the declaration is the only thing which differs from
+  another feature. A stone is offered it once by its Stone Administrator (`PUT /features/tickets`, "Offer" in the stone
+  settings of Rune). `FeatureConventionsTest` parses the file with the stone's own parser.
+- **The number** of a ticket, `#12`, is the position the stone gave the entry (per feature and Circle, from 1, under the lock of the
+  Circle): unique, never changed by a change of the entry and never given again while the feature is in the room. Comments and
+  links take positions too, so the numbers of tickets have gaps. If the feature is removed from the room (`DELETE`) and switched on
+  again the numbers start at 1 again, and a `#12` quoted earlier names another ticket.
+- **Two Members who change one ticket at nearly the same time**: there is no compare-and-set on an entry; the later request wins.
+  Rune narrows it by reading the ticket again just before it writes and changing only the fields the person changed, and keeps
+  every field it does not know.
+- **The size** of a ticket or comment is the length in bytes of the JSON body Rune writes (in a chamber longer by the encryption's
+  header and tags, `encryptedLength` of `e2e/convention.ts`); a line break or a quote is two bytes, a Chinese character three.
+  Rune checks it before it writes; the stone's `CONTENT_TOO_LARGE` stays the last word.
+- **Chambers**: the content is encrypted as a whole by Rune (context `tickets|ticket`, `tickets|comment`, `tickets|link`); the stone
+  sees kind, position, author, times, `about` and the length. Nothing of title, text, status, assignee, labels or a
+  comment is readable to it.
+- **Reserved for the next step (R-TICKETS-1b), declared now so that one declaration is offered to every stone**: the kind `link`
+  (`{"v":1,"type":"relates"|"blocks"|"duplicates","to":entryId}`, about the ticket it starts at; made or removed, never changed)
+  and the optional field `parent` of a ticket (the entry id of another ticket of the room, which makes a hierarchy). A reader
+  passes over `parent` and keeps it when it writes a ticket again. Nothing writes or reads them yet.
+- Decisions of the owner (2026-12-12, "go with the recommendations"): one board per room; the number is the stone's position;
+  everyone with WRITE changes a ticket, only the author and Administrators remove it; a Member with READ does not comment; done
+  tickets stay; links within a room only, three link types, at most four levels of hierarchy, children stay when their parent is
+  removed (these belong to 1b). The sizes above are the recommended ones; the owner approved the work on them on
+  2026-12-12 ("please start working on them"). The hours of the estimate are the implementer's, not decided by the owner.
+
 ### Calls
 
 One kind, `relay` (the STUN and TURN servers of the room, only the newest kept), and signals with
@@ -535,6 +572,9 @@ Times are ISO-8601 in UTC with `Z`; days are `YYYY-MM-DD`.
 | plans, expense | `{"v":1,"text":…,"amount":"12.50","currency":"EUR","paidBy":person,"split":[{"who":person,"share":1}…],"at":day?}` | the stone's |
 | plans, payment | `{"v":1,"from":person,"to":person,"amount":"10.00","currency":"EUR","at":day?}` | the stone's |
 | plans, confirmation | `{"v":1}`, by the receiver of the payment | the stone's |
+| tickets, ticket | `{"v":1,"title":…,"text":…?,"status":"open"\|"doing"\|"done","who":person?,"labels":[…]?,"doc":path?,"parent":entryId?}`; `parent` reserved (1b) | the stone's |
+| tickets, comment | `{"v":1,"text":…}`, about the ticket | the stone's |
+| tickets, link | `{"v":1,"type":"relates"\|"blocks"\|"duplicates","to":entryId}`, about the source ticket; reserved (1b) | the stone's |
 | calls, relay | `{"v":1,"servers":[{"urls":["turn:host:3478"],"username":…?,"credential":…?}…]}`: the STUN and TURN servers of the room, as WebRTC takes them | the stone's |
 
 Signals: the chat sends `typing`, which is plain in a chamber too (it holds no data of a person);

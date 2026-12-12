@@ -1,0 +1,9 @@
+{
+  "feature": "tickets",
+  "version": 1,
+  "kinds": {
+    "ticket": {"add": "WRITE", "change": ["adders"], "remove": ["author", "administrators"], "keep": "all", "size": 65536},
+    "comment": {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "keep": "all", "about": "ticket", "size": 16384},
+    "link": {"add": "WRITE", "remove": ["adders"], "keep": "all", "about": "ticket", "size": 512}
+  }
+}

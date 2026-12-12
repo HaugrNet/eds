@@ -701,10 +701,73 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
      */
     @Test
     void testCriterion11aAFailureAfterTheCheckOfTheKeyLeavesNoKeyHeld() {
+        final MasterKeyResponse response = giveWhileTheStoredSourceIsRemoved(true, () -> { }, () -> { });
+
+        assertFalse(response.isOk(), "the unlock failed after the check of the key");
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        assertFalse(MasterKey.getInstance().hasNextSecret(), "a request which did not unlock keeps no key");
+    }
+
+    /**
+     * The window of two requests: while this one is in its last step, another unlocks the stone without the next key.
+     * The keys this one tried are discarded, the stone keeps the first install, and the key this one gave must still
+     * load the version of the replacement under way, or the take-over would find the key held and the version not.
+     */
+    @Test
+    void testAnotherRequestUnlockingFirstLeavesTheVersionOfTheReplacementLoadedByTheKeyKept() {
+        final byte[] installedByTheOther = bytes(CURRENT);
+
+        final MasterKeyResponse response = giveWhileTheStoredSourceIsRemoved(false, () -> {
+            final Thread other = new Thread(() -> MasterKey.getInstance().install(deriveTestKey(installedByTheOther), 1));
+            other.start();
+            try {
+                other.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, this::startReplacement);
+
+        assertAnswer(ReturnCode.SUCCESS, response);
+        assertTrue(MasterKey.getInstance().hasNextSecret());
+        assertTrue(MasterKey.getInstance().isLoaded(2), "the version of the row NEXT is loaded beside the first");
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()), "the job goes on to the take-over");
+        assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    /** A refused request changes nothing in memory: a held key which differs is refused before a version is loaded. */
+    @Test
+    void testARefusedKeyLoadsNoVersionOfTheReplacementUnderWay() {
+        startReplacement();
+        restart();
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, null));
+        assertFalse(MasterKey.getInstance().isLoaded(2));
+        MasterKey.getInstance().setNextSecret(bytes(OTHER));
+
+        final MasterKeyResponse response = give(CURRENT, NEXT);
+
+        assertAnswer(ReturnCode.ILLEGAL_ACTION, response);
+        assertFalse(MasterKey.getInstance().isLoaded(2), "the refused request loaded nothing");
+        assertArrayEquals(bytes(OTHER), held());
+    }
+
+    /**
+     * Gives the keys to a locked stone whose database holds a source of an older stone: the unlock ends with its
+     * removal, which is where the trigger of the database acts, after the key given is checked.
+     *
+     * @param fail  Whether the removal fails
+     * @param other   What happens in the removal, on this thread, before it ends
+     * @param prepare What the database holds before: it is rolled back, as the trigger is made before it
+     * @return The answer
+     */
+    private MasterKeyResponse giveWhileTheStoredSourceIsRemoved(final boolean fail, final Runnable other,
+                                                                final Runnable prepare) {
         // A statement of the schema ends the transaction of the test: the trigger is made, and dropped, with nothing in it.
-        entityManager.createNativeQuery("CREATE TRIGGER fail_the_removal BEFORE DELETE ON eds_settings FOR EACH ROW "
-                + "CALL \"" + FailingRemoval.class.getName() + "\"").executeUpdate();
+        entityManager.createNativeQuery("CREATE TRIGGER in_the_removal BEFORE DELETE ON eds_settings FOR EACH ROW "
+                + "CALL \"" + InTheRemoval.class.getName() + "\"").executeUpdate();
+        InTheRemoval.fail = fail;
+        InTheRemoval.other = other;
         try {
+            prepare.run();
             final SettingEntity old = new SettingEntity();
             old.setName(MasterKeyManager.STORED_SOURCE);
             old.setSetting("https://keys.example.com/masterkey");
@@ -714,26 +777,30 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
             entityManager.clear();
             restart();
 
-            final MasterKeyResponse response = give(CURRENT, NEXT);
-
-            assertFalse(response.isOk(), "the unlock failed after the check of the key");
-            assertFalse(MasterKey.getInstance().isUnlocked());
-            assertFalse(MasterKey.getInstance().hasNextSecret(), "a request which did not unlock keeps no key");
+            return give(CURRENT, NEXT);
         } finally {
+            InTheRemoval.fail = false;
+            InTheRemoval.other = () -> { };
             entityManager.clear();
             entityManager.getTransaction().rollback();
             entityManager.getTransaction().begin();
-            entityManager.createNativeQuery("DROP TRIGGER fail_the_removal").executeUpdate();
+            entityManager.createNativeQuery("DROP TRIGGER in_the_removal").executeUpdate();
         }
     }
 
-    /** The trigger of the database which makes a removal fail. */
-    public static final class FailingRemoval implements org.h2.api.Trigger {
+    /** The trigger of the database which acts when a setting is removed: it runs a step, and may make it fail. */
+    public static final class InTheRemoval implements org.h2.api.Trigger {
+
+        static volatile boolean fail;
+        static volatile Runnable other = () -> { };
 
         @Override
         public void fire(final java.sql.Connection connection, final Object[] oldRow, final Object[] newRow)
                 throws java.sql.SQLException {
-            throw new java.sql.SQLException("The removal fails, for the test.");
+            other.run();
+            if (fail) {
+                throw new java.sql.SQLException("The removal fails, for the test.");
+            }
         }
     }
 

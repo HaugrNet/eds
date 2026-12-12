@@ -288,6 +288,65 @@ for (const [name, tree, missing, w, h, rects] of OLD) {
   same('9: pane-geometry.ts imports nothing', /^\s*import\b/m.test(source), false);
 }
 
+// --- R-DOCS-1, 7a: the Documents pane is a pane like the others: the geometry gives it room, the code names it ---
+{
+  const DOCUMENTS_ROW: GeoNode = row([leaf('rooms'), leaf('chat'), leaf('files'), leaf('documents')], [0.2,
+    0.3, 0.25, 0.25]);
+  const DOCUMENTS_OVER_FILES: GeoNode = row([leaf('rooms'), leaf('chat'), column([leaf('files'),
+    leaf('documents')], [0.5, 0.5])],
+    [0.22, 0.43, 0.35]);
+  const DOCUMENTS_ONLY: GeoNode = row([leaf('chat'), leaf('documents')], [0.55, 0.45]);
+  for (let w = 2; w <= 3000; w += 2) {
+    tiles('7a: documents beside files', DOCUMENTS_ROW, everything, w, 600);
+    tiles('7a: documents over files', DOCUMENTS_OVER_FILES, everything, w, 600);
+    tiles('7a: documents in a room without them', DOCUMENTS_ROW, without('documents'), w, 600);
+    tiles('7a: chat and documents', DOCUMENTS_ONLY, everything, w, 600);
+  }
+  for (let h = 2; h <= 1200; h += 2) {
+    tiles('7a: documents over files', DOCUMENTS_OVER_FILES, everything, 1000, h);
+  }
+  // The least a pane has is 220 x 140 wherever the area can hold the panes (here: four panes in a row from 883 px).
+  for (let w = 883; w <= 3000; w += 3) {
+    holds('7a: documents: a pane is below the minimum', WIDE_ENOUGH(DOCUMENTS_ROW, w, 300), () => `${w}x300`);
+  }
+  for (let w = 441; w <= 3000; w += 5) {
+    holds('7a: chat and documents: a pane is below the minimum', WIDE_ENOUGH(DOCUMENTS_ONLY, w, 140), () => `${w}x140`);
+  }
+  for (let w = 662; w <= 3000; w += 5) {
+    holds('7a: documents over files: a pane is below the minimum', WIDE_ENOUGH(DOCUMENTS_OVER_FILES, w, 300),
+      () => `${w}x300`);
+  }
+  same('7a: the geometry names the pane as it is given', paneRects(DOCUMENTS_ROW, area(1200, 600),
+    everything).panes.map((p) => p.pane),
+    ['rooms', 'chat', 'files', 'documents']);
+
+  // The code which names the panes, read as text (Node cannot load layout.ts or app.ts): a guard, not the behaviour,
+  // which the click test shows.
+  const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const layout = source('layout.ts');
+  same('7a: documents is a PaneId', /export type PaneId = [^;]*'documents'/.test(layout), true);
+  same('7a: documents is in PANES', /export const PANES: PaneId\[\] = \[[^\]]*'documents'/.test(layout), true);
+  same('7a: documents is not a feature pane (it needs no feature declaration)',
+    /export const FEATURE_PANES: PaneId\[\] = \[[^\]]*'documents'/.test(layout), false);
+  same('7a: paneName names it',
+    /names: Record<PaneId, string> = \{[^}]*documents: t\('Documents'\)/.test(layout), true);
+  same('7a: a pane is shown without being put away by showPane',
+    /function showPane\(node: LayoutNode, pane: PaneId\): LayoutNode \{\s*return panesIn\(node\)\.includes\(pane\)/
+      .test(layout), true);
+  const app = source('components/app.ts');
+  same('7a: documents is a room pane of the app',
+    /ROOM_PANES: PaneId\[\] = \['chat', 'files', 'documents', /.test(app), true);
+  same('7a: every room has it, as it has the files', /pane === 'files' \|\| pane === 'documents'/.test(app), true);
+  same('7a: the app opens a document by showing the pane, not by toggling it',
+    /showPane\(this\.workspace\.current\(\), 'documents'\)/.test(app), true);
+  same('7a: the workspace is given the pane', /documents: this\.documentsPane/.test(app), true);
+  same('7a: on a phone it shows alone',
+    /data-view="documents"\] \.panes \.documents-pane/.test(source('styles.css')), true);
+  // The saved arrangement without it stays valid: every pane in the tree is checked against PANES, which only grew.
+  same('7a: a saved arrangement is read against PANES',
+    /\(PANES as string\[\]\)\.concat\(FORMER_PANES\)\.includes\(n\.pane\)/.test(layout), true);
+}
+
 if (failures.length > 0) {
   console.error(failures.join('\n'));
   console.error(`panes: ${failures.length} of ${checks} checks failed.`);

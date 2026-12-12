@@ -15,7 +15,8 @@ import { EdsCalendar } from './calendar-pane';
 import { EdsPlans } from './plans-pane';
 import { EdsTickets } from './tickets-pane';
 import { EdsLocation } from './location-pane';
-import { FEATURE_PANES, paneName, togglePane } from '../layout';
+import { FEATURE_PANES, paneName, showPane, togglePane } from '../layout';
+import { DOCUMENT_DIRTY, OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
 import { roomFeatures, usable } from '../features/features';
 import { socket } from '../socket';
 import { startReporting, stopReporting } from '../features/reporter';
@@ -25,6 +26,7 @@ import { forgetTokens } from '../media';
 import { EdsCircles } from './circles';
 import { EdsChat } from './chat-pane';
 import { EdsFiles } from './files';
+import { EdsDocuments } from './document-pane';
 import { EdsServer } from './server-settings';
 import { openServerWindow } from './server-window';
 import { StatusLine } from './status-line';
@@ -48,7 +50,7 @@ type View = PaneId;
  * EDS, in a window over the panes; a line at the bottom tells about the server.
  */
 /** What a room has, each with a pane and a tab: the chat, the files and the further features. */
-const ROOM_PANES: PaneId[] = ['chat', 'files', ...FEATURE_PANES];
+const ROOM_PANES: PaneId[] = ['chat', 'files', 'documents', ...FEATURE_PANES];
 
 /** Phones show one pane at a time (styles.css). */
 const PHONE = window.matchMedia('(max-width: 760px)');
@@ -57,6 +59,7 @@ export class EdsApp extends HTMLElement {
   private circlesPane = new EdsCircles();
   private chatPane = new EdsChat();
   private filesPane = new EdsFiles();
+  private documentsPane = new EdsDocuments();
   private serverSettings = new EdsServer();
   private statusLine = new StatusLine();
   /** The call this device is in, and the calls ringing here, over the panes. */
@@ -84,7 +87,7 @@ export class EdsApp extends HTMLElement {
   private ticketsPane = new EdsTickets();
   private locationPane = new EdsLocation();
   private workspace = new Workspace({
-    rooms: this.circlesPane, chat: this.chatPane, files: this.filesPane,
+    rooms: this.circlesPane, chat: this.chatPane, files: this.filesPane, documents: this.documentsPane,
     calendar: this.calendarPane, plans: this.plansPane, tickets: this.ticketsPane, location: this.locationPane,
   });
   /** The room, when the rooms pane is hidden. */
@@ -102,7 +105,8 @@ export class EdsApp extends HTMLElement {
     });
     const tabs = h('nav', { class: 'tabs', 'aria-label': t('Panes') });
     const views: [View, string][] = [['rooms', t('Rooms')], ['chat', t('Chat')], ['files', t('Files')],
-      ['calendar', t('Calendar')], ['plans', t('Plans')], ['tickets', t('Tickets')], ['location', t('Location')]];
+      ['documents', t('Documents')], ['calendar', t('Calendar')], ['plans', t('Plans')],
+      ['tickets', t('Tickets')], ['location', t('Location')]];
     for (const [view, label] of views) {
       // What a room has: the chat, the files and its further features. Their tabs show for the
       // room shown, also on a desktop, where a tab shows its pane or puts it away.
@@ -147,6 +151,7 @@ export class EdsApp extends HTMLElement {
       void this.checkAccess();
       void this.chatPane.show(circle);
       this.filesPane.show(circle);
+      void this.documentsPane.show(circle);
       this.showFeatures(circle);
       this.setView('chat');
     });
@@ -157,6 +162,29 @@ export class EdsApp extends HTMLElement {
       }
     }, { signal: this.listeners.signal });
     document.addEventListener(FEATURES_CHANGED, () => void this.showFeatureTabs(), { signal: this.listeners.signal });
+    // A document is asked for by whatever shows a file (open-document.ts): its pane is shown, and loads it.
+    document.addEventListener(OPEN_DOCUMENT, (event) => {
+      const request = (event as CustomEvent<OpenDocument>).detail;
+      if (request.room === this.circle?.circleId) {
+        this.showDocuments();
+        void this.documentsPane.open(request);
+      }
+    }, { signal: this.listeners.signal });
+    // Text not saved stays in the Documents pane while it is put away: its tab says so, also to a screen reader.
+    document.addEventListener(DOCUMENT_DIRTY, (event) => {
+      this.markUnsaved((event as CustomEvent<boolean>).detail);
+    }, { signal: this.listeners.signal });
+    // A link in a document to a folder shows the folder in the files pane.
+    document.addEventListener(OPEN_FOLDER, (event) => {
+      const request = (event as CustomEvent<OpenFolder>).detail;
+      if (request.room === this.circle?.circleId) {
+        if (!PHONE.matches) {
+          this.workspace.set(showPane(this.workspace.current(), 'files'));
+        }
+        this.filesPane.showFolder(request.folders);
+        this.setView('files');
+      }
+    }, { signal: this.listeners.signal });
     // A file shared in the chat shows up in the files at once.
     this.addEventListener('shared', (event) => {
       if ((event as CustomEvent<ChatMessage>).detail.dataId) {
@@ -190,6 +218,7 @@ export class EdsApp extends HTMLElement {
         this.features.hidden = true;
         void this.chatPane.show(null);
         this.filesPane.show(null);
+        void this.documentsPane.show(null);
         this.showFeatures(null);
         this.setView('rooms');
       }
@@ -226,6 +255,7 @@ export class EdsApp extends HTMLElement {
     const circle = this.circle;
     this.administrator = false;
     this.filesPane.setWritable(false);
+    this.documentsPane.setWritable(false);
     this.chatPane.setWritable(null);
     if (circle?.circleId) {
       const access = await accessIn(circle.circleId);
@@ -234,6 +264,7 @@ export class EdsApp extends HTMLElement {
       if (this.circle?.circleId === circle.circleId) {
         this.administrator = access.administrator;
         this.filesPane.setWritable(access.write);
+        this.documentsPane.setWritable(access.write);
         this.chatPane.setWritable(access.write);
       }
     }
@@ -370,7 +401,8 @@ export class EdsApp extends HTMLElement {
       return;
     }
     // Every room has files; the chat and the rest are there when the room has them.
-    const has = (pane: PaneId) => !!circleId && (pane === 'files' || (features ? usable(features, pane) : pane === 'chat'));
+    const has = (pane: PaneId) => !!circleId
+      && (pane === 'files' || pane === 'documents' || (features ? usable(features, pane) : pane === 'chat'));
     for (const pane of ROOM_PANES) {
       const button = this.nav.get(pane);
       if (button) {
@@ -401,6 +433,29 @@ export class EdsApp extends HTMLElement {
       }
     }
     this.setView(view);
+  }
+
+  /** The tab of the Documents pane says whether it holds text which is not saved. */
+  private markUnsaved(unsaved: boolean): void {
+    const button = this.nav.get('documents');
+    if (!button) {
+      return;
+    }
+    const mark = h('span', { class: 'dirty-mark', 'aria-hidden': 'true' }, '●');
+    button.replaceChildren(t('Documents'), ...(unsaved ? [mark] : []));
+    if (unsaved) {
+      button.setAttribute('aria-label', t('Documents, unsaved changes'));
+    } else {
+      button.removeAttribute('aria-label');
+    }
+  }
+
+  /** Shows the Documents pane when a document is opened: this never puts it away (a click on its tab does). */
+  private showDocuments(): void {
+    if (!PHONE.matches) {
+      this.workspace.set(showPane(this.workspace.current(), 'documents'));
+    }
+    this.setView('documents');
   }
 
   private setView(view: View): void {

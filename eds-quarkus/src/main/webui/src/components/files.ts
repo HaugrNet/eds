@@ -2,7 +2,11 @@ import type { Circle, Metadata } from '../api';
 import { inChamber, shownSize } from '../e2e/files';
 import { protectName, revealNames } from '../e2e/names';
 import { clear, formatSize, formatTime, h } from '../dom';
-import { refuseName, upload } from '../media';
+import { createDocument, refuseName, upload } from '../media';
+import { documentName, newDocumentName } from '../documents';
+import { listFolder } from '../folder-names';
+import { OPEN_DOCUMENT, type FolderRef, type OpenDocument } from '../open-document';
+import { formDialog } from './form-dialog';
 import { chat } from '../chat';
 import { api, errorMessage } from '../session';
 import { openPreview } from './preview';
@@ -40,6 +44,7 @@ export class EdsFiles extends HTMLElement {
   private writable = false;
   private uploadButton = h('button', { onclick: () => this.input.click() }, t('Upload'));
   private folderButton = h('button', { class: 'secondary', onclick: () => void this.createFolder() }, t('New folder'));
+  private documentButton = h('button', { class: 'secondary', onclick: () => this.newDocument() }, t('New document'));
   /** Counts the refreshes; only the newest one fills the pane. */
   private generation = 0;
   /** ID of the room's top-level folder, learnt from its listing. */
@@ -55,7 +60,7 @@ export class EdsFiles extends HTMLElement {
       this.view = this.view === 'grid' ? 'list' : 'grid';
       this.content.className = `files ${this.view}`;
     } }, '▦');
-    this.toolbar.replaceChildren(this.uploadButton, this.folderButton, toggle);
+    this.toolbar.replaceChildren(this.uploadButton, this.folderButton, this.documentButton, toggle);
     this.showWritable();
     this.replaceChildren(this.toolbar, this.crumbs, this.transfers, this.status, this.content, this.input);
     // Members who can only read can't drop files here.
@@ -82,6 +87,14 @@ export class EdsFiles extends HTMLElement {
     this.path = circle ? [{ name: circle.circleName ?? '' }] : [];
     this.toolbar.hidden = !circle;
     void this.refresh();
+  }
+
+  /** Shows a folder of the room, by the folders from its root (a link in a document leads here). */
+  showFolder(folders: FolderRef[]): void {
+    if (this.circle) {
+      this.path = [this.path[0] ?? { name: this.circle.circleName ?? '' }, ...folders];
+      void this.refresh();
+    }
   }
 
   /** The open room got a new name: the first crumb follows, the open folder stays. */
@@ -113,7 +126,7 @@ export class EdsFiles extends HTMLElement {
 
   private showWritable(): void {
     const why = this.writable ? undefined : t('You can only read in this room.');
-    for (const button of [this.uploadButton, this.folderButton]) {
+    for (const button of [this.uploadButton, this.folderButton, this.documentButton]) {
       button.disabled = !this.writable;
       if (why) {
         button.title = why;
@@ -213,7 +226,7 @@ export class EdsFiles extends HTMLElement {
           this.path.push({ id: metadata.dataId, name: metadata.dataName ?? '' });
           void this.refresh();
         } else {
-          void openPreview(metadata, this.circle?.circleId as string);
+          void openPreview(metadata, this.circle?.circleId as string, { folders: this.path.slice(1) });
         }
       },
     }, thumbnail(metadata, this.circle?.circleId as string),
@@ -307,6 +320,45 @@ export class EdsFiles extends HTMLElement {
       }
       this.crumbs.append(crumb);
     });
+  }
+
+  /**
+   * A new document: asks for the name in a dialog (not prompt), refuses what can't be a name, and where the stone
+   * can't tell a taken name (a chamber) looks at the whole folder; then makes the file with an empty text and opens it
+   * to write. No empty file stays if anything fails (document-io.ts).
+   */
+  private newDocument(): void {
+    const circle = this.circle;
+    if (!circle || !this.writable) {
+      return;
+    }
+    const room = circle.circleId as string;
+    const field = h('input', { type: 'text', 'aria-label': t('Name of the new document'), maxlength: '75' });
+    const hint = h('p', { class: 'muted' }, t('".md" is added to the name.'));
+    formDialog(t('New document'), [h('label', {}, t('Name'), field), hint], t('Create'), async () => {
+      const folder = this.path[this.path.length - 1];
+      const folderId = folder.id ?? null;
+      const typed = documentName(field.value);
+      refuseName(typed);
+      // In a room the stone refuses a taken name (and says so); in a chamber it can't see the names.
+      const named = newDocumentName(field.value, await inChamber(room) ? (await listFolder(room, folderId))
+        .map((entry) => entry.dataName ?? '') : []);
+      if ('problem' in named) {
+        throw new Error(named.problem === 'taken'
+          ? t('A file of this name is already here.') : t('A name can\'t be empty.'));
+      }
+      const made = await createDocument(room, folderId, named.name, '');
+      if ('problem' in made) {
+        throw new Error(t('The document is too large.'));
+      }
+      await this.refresh();
+      const metadata: Metadata = {
+        dataId: made.dataId, dataName: named.name, circleId: room, typeName: 'data', mediaType: 'text/markdown',
+      } as Metadata;
+      document.dispatchEvent(new CustomEvent<OpenDocument>(OPEN_DOCUMENT, {
+        detail: { metadata, room, folders: this.path.slice(1), edit: true },
+      }));
+    }, [], { field });
   }
 
   private async createFolder(): Promise<void> {

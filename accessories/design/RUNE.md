@@ -42,7 +42,9 @@ as well. The tests of Rune: `npm test` of the web app, and the click test of its
   reaches the browser. In a chamber, Rune encrypts on the device with WebCrypto
   (`E2E.md`).
 - As few dependencies as possible ("fewer dependencies, fewer CVEs"): no UI
-  framework, no QR library, self-hosted fonts.
+  framework, no QR library, self-hosted fonts. One exception, approved by the owner
+  (2026-12-12, R-DOCS-1): `marked`, used as a lexer only, to read the Markdown of
+  documents; see "Documents".
 
 ## Words
 
@@ -611,6 +613,112 @@ As of 2026-11-17.
 - **About Rune** names the algorithms EDS uses by default (ML-KEM-1024, P-384,
   PBKDF2-HMAC-SHA512, HKDF-SHA512, AES-256-GCM) as fixed text; see "Open".
 
+## Documents
+
+Ticket `R-DOCS-1` (`tickets/rune/R-DOCS-1.md`), Stage A, built in steps; this section grows with them.
+
+A **document** is a file of a room or chamber whose name ends in `.md` (case ignored), an ordinary
+UTF-8 Markdown file (CommonMark with GitHub's tables, task lists and strike-through): stored, listed,
+moved, copied and deleted like any file, sealed with its name in a chamber, and readable in any text
+editor. The media type is not asked (browsers give none for `.md`). The most Rune reads or writes is 512 KiB
+of UTF-8 (524,288 bytes), checked after the download and again before a save; a larger file, or one which is
+not valid UTF-8, is a download, as before. A byte order mark is dropped when reading.
+
+- **The text of another Member is data, never code.** The read view (`document-view.ts`) builds
+  nodes from the tokens of the parser, from a fixed set of elements (paragraph, headings, bold, italic, strike,
+  code, code block, quote, lists, task lists, table, rule, link, hard break), with text only: no string of a
+  document is parsed as HTML (no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`), and none is an
+  address Rune requests (no fetch, XHR or `Image` on a document string). Raw HTML, block or inline, is shown as
+  the text it is; a picture is shown as its alt text and never loaded. `scripts/test-documents.ts` builds
+  the view of hostile documents (script, `onerror`, iframe, svg, style, `javascript:` and `data:` links, odd
+  spelling of schemes, character references, references, html in headings and tables) and checks the tree, and
+  scans the modules for the forbidden names.
+- **Links** (`documents.ts`, `resolveLink`): an `http`, `https` or `mailto` address opens in a new tab with
+  `rel="noopener noreferrer"`, by the click only. A relative path is followed to a file of the same room, in the
+  same folder, a sub folder, or up to the room's root with `../`; it is never given to `a.href` (a browser would
+  resolve it against Rune's address) but is a button with the path in a `data-path` attribute, answered by Rune.
+  Everything else is shown as plain text: any other scheme in any spelling, a space or control character, a path
+  from the root, a backslash, a query or a fragment, an empty segment, more than 64 segments, a way above the
+  root. Each segment is decoded after the splitting (`a%3F.md`, `Q%26A%20%231.md`).
+- **The parser** is `marked`, **as a lexer only**, the owner's exception to "as few dependencies as possible"
+  (2026-12-12; only people with write access can supply a hostile document). Conditions: its HTML renderer is
+  never used and the DOM is built from tokens with text only; the 512 KiB limit is checked before the parse; the
+  token cut (`markdown.ts`, `limitTokens`) shows nesting deeper than 32 levels and everything after 50,000
+  tokens as text; the exact version is pinned (18.3.0, a version more than 14 days old, in `dependencies` so the
+  SBOM has it), the lock file is reviewed on every update, `npm ci` is the release build, and Grype scans the Rune
+  SBOM (no finding for 18.3.0 at pinning; `npm audit` and `npm audit signatures` clean). There is no licence
+  check in the build (`sbom-record.sh`: waiting for the owner's allow list); marked is MIT and has no
+  dependencies and no install scripts. One thin module (`markdown-lexer.ts`) is the only importer of marked, so an
+  own parser can replace it. A test of pathological inputs at the limit (quotes and lists nested deeply, 10,000
+  unclosed brackets, runs of `*` and `_`, huge and wide tables, very long lines) showed that marked's lexer takes
+  2 to 3 seconds on deeply nested quotes and lists and can run out of stack, so the lexer runs in a worker
+  (`markdown-worker.ts`, `worker-src 'self'`) which `markdown.ts` terminates after 3 seconds: the parse is then
+  "too complex", and a parse over 2 seconds is treated the same. The page's thread is never held. The clock of a parse starts when the worker says it is ready, so the time of loading its
+  script on a cold start is not counted as a slow parse (a worker which never gets ready in 10 seconds is a failed parse).
+
+The Documents pane (`components/document-pane.ts`, `eds-documents`) shows one document of the room at a time. It is
+a pane like the others (`PaneId` `documents`, in `PANES`, not a feature pane: every member of a room has it, as
+with the files; on a phone it is a tab of its own). A file whose name ends in `.md` is opened in it from the files
+pane or a card in the chat: `openPreview` sends the event of `open-document.ts`, the app shows the pane with
+`showPane` (a pane already shown stays; `togglePane` would put it away) and the pane reads the content
+(`readContent`). A file which can't be shown there (over 512 KiB, no UTF-8, a chamber file which is not
+protected) opens as a file in the dialog, as before. The header has the name, View and Edit (Edit not for who can
+only read), Download and Close document; under the
+surface a status line (`role="status"`) says quietly what happened. A document which the parser stops on is
+shown as its text. A room change closes the document. Links to other files of the room are text for now.
+
+Writing: Edit shows the text as it is in a text area (`spellcheck`, `autocomplete`, `autocorrect`,
+`autocapitalize` off, `translate="no"`: the text is not sent to a browser's services). The state of a draft is the
+pure `document-edit.ts`: what is saved, what is typed, the ETag read, a save under way. Save (also Ctrl or Cmd+S)
+is on only when there is something to save; it replaces the content with `If-Match` of the ETag read (a file
+without content has none for its first write) and refuses over 512 KiB before sending. A 412 or a failed
+connection keeps the typed text and says "Not saved yet: others are saving at the same time (or the connection
+failed). Your text is kept; Save again."; text typed during a save stays unsaved. There is no merge yet (the
+same-time editing is a later stage), so a Save after another's save is refused again until the document is read
+anew; Download keeps the text meanwhile. Text which is not saved is guarded: Close document, opening another
+document, a room change, Log out (`mayLeave` in `open-document.ts`) and closing the tab (`beforeunload`) ask first,
+in a dialog of Rune's own with Save, Discard and Cancel (Cancel at a room change keeps the document open in its own
+room); the session ending drops the text without a question. Closing drops every reference to the text.
+Hiding the pane (its tab, minimize, dragging it away) does not ask: the pane stays alive with the draft, the Documents
+tab shows a dot and says "unsaved changes" in its accessible name (`document-dirty` event), and the other guards still
+hold. Only one question is ever open (a second asker is given the first one's answer). The pane keeps, for a document,
+the room and the write access it was opened with (`document-room.ts`): at a room change with Cancel the document stays
+in its own room with its own access, and a document opened afterwards gets the access of ITS room. A content read
+without an ETag is read only (never an unconditional write); only a file without content (404 on the read: it opens as
+an empty editor, accepted) has a first write without If-Match. On opening the focus goes to the text area (Edit) or the
+page, the status line says "Opened ..."; on closing it goes back to the opener, or to the pane if that is gone. A
+document which could not be formatted (too complex) is tried again when the Member returns to View after editing.
+
+New document: the files pane's toolbar has New document (disabled, with the reason, for who can only read). It asks
+for the name in a dialog of Rune's own, adds ".md" once (`documentName`), refuses an empty name or one with a dot
+first (`refuseName`), makes the file (`createDocument`: the file is registered with the media type text/markdown,
+then its first text, an empty one, is written without If-Match; if the write fails, THAT registration and nothing
+else is removed, so no empty .md stays) and opens it in the Documents pane in Edit. In a room the stone refuses a
+taken name and Rune shows its message; in a chamber the stone sees only ciphertext, so Rune lists the whole folder
+(every page of 100, `listFolder` in `folder-names.ts`, the names revealed) and refuses a name taken by the fold
+(plain form, full lower case; `foldedName` approximates the stone's fold by upper case then lower case, so
+"Maße" and "MASSE" are one name). A name whose sealed form is too long is refused by `protectName`.
+When a save is refused because another saved first, a document opened from the files offers Save as a copy: the
+text is made a new document beside it, named "Name (copy).md" ("(copy 2)", ... the first of a hundred which is
+free by the fold and whose sealed name fits); the document itself is not changed.
+
+Links: a link in a document to another file of the room is relative, written as the files are laid out ("notes.md",
+"sub/a.md", "../b.md"; a name with a space, a hash or a question mark is written percent-encoded), and never
+reaches above the room's root. `resolveLink` gives the path of names from the root; a document opened from the files
+follows it (a document opened from a card in the chat does not know its folder: its links stay text, and the status
+line says to open it from the files). A click walks the path through the listings of the room, every page of 100,
+the names of a chamber revealed once per folder for that click (`findTarget`, matching by the fold), and opens what
+it finds: a .md file in the pane (asking first about unsaved text), another file in the preview, a folder in the
+files pane. A name which is not there says "Not found: <path>"; two entries of one name (a chamber can't refuse that)
+say "Ambiguous: n files of this name", and nothing is chosen for the Member. External links (http, https, mailto)
+open in a new tab on the Member's click, with `rel="noopener noreferrer"`. Against spoofing: the bidirectional controls
+(U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), the zero-width characters and the invisible operators are left out
+of the text of a link (not of the rest of the document), a link whose text is then empty shows its host, and an external link's
+title is the host of its target (the address of a mail link), whatever its text says. Character references are read in text (numbers,
+and a fixed table of the named ones written most, German's included) and in a link's target (`&amp;`); a name not in the table
+stays as written. Not in Stage A: pictures (an image is shown
+as its description), same-time editing and the merge of saves, presence, a rich editor.
+
 ## Serving
 
 Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:
@@ -679,7 +787,8 @@ a browser; CSP and content headers verified.
 
 Decisions (2026-11-07, the user): Quinoa, Vite and TypeScript, without a UI framework
 (plain TypeScript and Web Components; the only runtime code besides the app is the
-generated `typescript-fetch` client). Media elements use a per-object download token
+generated `typescript-fetch` client; since 2026-12-12 also `marked`, the Markdown lexer,
+see "Documents"). Media elements use a per-object download token
 (`PLAN.md`, Crypto §2a), no cookies. Thumbnails are made in the browser and stored
 encrypted; the server stays content-agnostic.
 

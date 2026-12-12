@@ -555,7 +555,6 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
   await newTicket(admin, 'Markup', '<img src=x onerror=alert(1)> and <b>bold</b>');
   await admin.click('Features', 'header');
   await admin.choose(/Tickets/, /^Read-only$/, 'dialog[open]');
-  await sleep(500);
   await closeDialog(admin);
   await admin.waitFor('!document.querySelector("eds-tickets .ticket-move") && !document.querySelector("eds-tickets .toolbar button")',
     'the buttons gone in a read-only room');
@@ -571,13 +570,11 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
   await admin.click('‹ Board', 'eds-tickets');
   await admin.click('Features', 'header');
   await admin.choose(/Tickets/, /^Off$/, 'dialog[open]');
-  await sleep(500);
   await closeDialog(admin);
   await admin.waitFor('[...document.querySelectorAll("header nav.tabs button")].find((b) => b.textContent === "Tickets")?.hidden === true',
     'the Tickets tab gone');
   await admin.click('Features', 'header');
   await admin.choose(/Tickets/, /^On$/, 'dialog[open]');
-  await sleep(500);
   await closeDialog(admin);
   await admin.waitFor('[...document.querySelectorAll("header nav.tabs button")].find((b) => b.textContent === "Tickets")?.hidden === false',
     'the Tickets tab back');
@@ -666,7 +663,6 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
 async function ticketsChamber(admin: Browser, anna: Browser | null): Promise<void> {
   await admin.click('Features', 'header');
   await admin.choose(/Tickets/, /^On$/, 'dialog[open]');
-  await sleep(500);
   await closeDialog(admin);
   const both = anna ? [admin, anna] : [admin];
   for (const person of both) {

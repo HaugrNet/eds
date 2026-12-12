@@ -993,6 +993,8 @@ was built. The design, the backend and the convention both clients follow are in
   by the family view (see "Rune as it is").
 - Plans: the plans of a room, each with its items, its expenses, what everyone
   owes or is owed, and settling with payments and confirmations.
+- Tickets: a board of three columns for a room's pieces of work, each ticket with a
+  status, a person, labels and comments (since 2026-12-12; see "Tickets" below).
 - Location: a list of where people were last seen, with the place as numbers, the
   distance from this device, and a link that opens the device's own map app; and
   the switch for this device. No map in Rune: it loads nothing from elsewhere
@@ -1077,6 +1079,46 @@ Done 2026-11-15:
 - Not checked: a real position (a phone, a browser asking for permission), other
   browsers than Chromium, reminders (none are built), and files of another
   calendar program beyond the examples of the test.
+
+### Tickets
+
+R-TICKETS-1a, built 2026-12-12 (ticket note `accessories/design/tickets/rune/R-TICKETS-1.md`; the design and the
+rules are in `FEATURES.md`, "Tickets"). The stone needs nothing for it: the declaration `declarations/tickets.json`
+is the whole of its side, and the Stone Administrator offers it once ("Offer" in the stone settings).
+
+- A pane `components/tickets-pane.ts` (`feature = 'tickets'`, a tab "Tickets", in `FEATURE_PANES`), a pure module
+  `features/tickets.ts` (number, status, labels and limits, the change over fresh content, the columns, the filter,
+  `checkSize`) and shapes for `tickets|ticket`, `tickets|comment` and `tickets|link` in `features/shapes.ts`.
+- **The board**: three columns Open, In progress and Done (Done shows the newest 20, then "Show all"), a card per ticket
+  with its number (`#12`, the position the stone gave the entry), title, person and labels, and Start, Done or Reopen
+  beside it, named with the ticket's title. The board measures its own width, not the window's (a container query):
+  over about 640 px the columns stand side by side, under it one column shows and a switch of three buttons, with their
+  counts, chooses it; the choice is remembered on the device. On a phone the pane is one of the panes shown alone.
+- **The ticket** opens in the pane (not in a dialog, which would be modal and stale under live changes): title,
+  description, status, whom it is given to, labels, the path of a room file, and the comments below it with a box to
+  write one. The author of a comment edits it; the author of a ticket and the administrators remove it (asked first,
+  the comments go with it). A Member with READ, or a room whose feature is read-only, sees it without a button, and the
+  description is put into the page as characters (`renderText`, the one place where the renderer of the documentation
+  will be called), never as markup.
+- **Changes**: a move or a save is made over the ticket read again just before, with only the fields the person
+  changed since the view opened it (`changesOf`, `rewrite`), so what another Member changed meanwhile stays and what
+  Rune does not know (such as the reserved `parent`) is kept. While a ticket is open, what another Member changes in
+  fields the person has not touched follows; for the touched ones it says "Changed by someone else" and shows
+  their version. A ticket removed meanwhile says so, also at Save, where what was typed stays in the fields to copy.
+  The stone's socket answers an error with its text only, so "no such entry" is told by that text (`gone`).
+- **Live**: each event of the stone is applied to the tickets at hand, one after the other; the room is read again
+  only when it is opened, when the connection came back, or when an event came while it was being read.
+- **Size**: `checkSize` measures the JSON body in bytes (in a chamber as `encryptedLength`), against the size of the kind
+  in Rune's own declaration, before the pane writes; a counter shows near the description from 80 per cent. `encodeEntry`
+  is not changed, so no other feature's writes are.
+- **A chamber** works the same way (context `tickets|ticket`, `tickets|comment`); the pane says what the stone still sees.
+- Not in this step (1a-late and 1b of the ticket note): the list view and its filter (`filterTickets` is ready), the
+  comment count on the cards, the notice "given to you"; the hierarchy (`parent`) and the links (the kind `link` is declared and
+  has its shape check, nothing writes or shows it); the document path is a text field, not yet a link to the file's preview;
+  the Markdown renderer of R-DOCS-1.
+- Verified: `scripts/test-features.ts` (the module, `checkSize` with the vectors of the size), `test-safety.ts` (the shapes),
+  `scripts/flow` (the rules of the declaration against a real stone, in a room and a chamber), and `scripts/click/click.ts`
+  (the board, the detail, comments, two users, both layouts and a phone, a chamber; `CLICK_ONLY=tickets` runs these alone).
 
 ## Presence and calls
 

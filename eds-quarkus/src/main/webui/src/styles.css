@@ -802,7 +802,9 @@ dialog.cell-focus { width: min(460px, calc(100vw - 32px)); }
   padding: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .family-heads > * + * { border-left: 1px solid var(--border); }
-/* The strip under the column names (calendar-pane.ts, updateStrip): one fixed line, so it never changes the head's height. */
+.family-head .family-heads > .family-day { padding: 4px 6px; }
+.family:focus-visible { outline: none; }
+/* The strip under the column names (calendar-pane.ts, updateStrip): one fixed line, so the head's height is fixed. */
 .family-head.with-top { grid-template-rows: auto 1.6rem; }
 .family-top > * {
   grid-row: 2; position: relative; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 6px;

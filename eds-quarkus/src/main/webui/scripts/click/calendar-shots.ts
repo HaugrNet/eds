@@ -383,7 +383,7 @@ async function run(b: Browser): Promise<void> {
     await centred(`day-labels-${suffix}`, d(here, 9));
     await boundary(`bar-month-boundary-${suffix}`);
   };
-  /** The strip under the column names: the row of a day in the middle of the bars is put at the top, so the bars begun above it are named there. */
+  /** The strip under the column names: a day in the middle of the bars is put at the top; bars begun above it show there. */
   const strip = async (suffix: string) => {
     await b.run(`(day) => { const f = document.querySelector('eds-calendar .family'); const row = f.querySelector('.family-row[data-day="' + day + '"]');
       f.scrollTop = row.offsetTop - f.querySelector('.family-head').offsetHeight; }`, d(here, 16));

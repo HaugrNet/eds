@@ -148,7 +148,7 @@ export class EdsApp extends HTMLElement {
       void this.checkAccess();
       void this.chatPane.show(circle);
       this.filesPane.show(circle);
-      this.documentsPane.show(circle);
+      void this.documentsPane.show(circle);
       this.showFeatures(circle);
       this.setView('chat');
     });
@@ -200,7 +200,7 @@ export class EdsApp extends HTMLElement {
         this.features.hidden = true;
         void this.chatPane.show(null);
         this.filesPane.show(null);
-        this.documentsPane.show(null);
+        void this.documentsPane.show(null);
         this.showFeatures(null);
         this.setView('rooms');
       }

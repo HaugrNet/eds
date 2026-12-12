@@ -21,3 +21,21 @@ export interface OpenDocument {
   /** Open in the text, to write (a document just made). */
   edit?: boolean;
 }
+
+/**
+ * Sent before something ends what the pane shows (a logout, a change of stone): the pane puts a promise in `asks`
+ * if it holds text which is not saved, and the promise says whether leaving is allowed (the Member answered Save or
+ * Discard) or not (Cancel).
+ */
+export const LEAVE_DOCUMENT = 'leave-document';
+
+export interface LeaveDocument {
+  asks: Promise<boolean>[];
+}
+
+/** Asks whatever holds unsaved text if the Member may leave; true when nothing holds any, or the Member agrees. */
+export async function mayLeave(): Promise<boolean> {
+  const detail: LeaveDocument = { asks: [] };
+  document.dispatchEvent(new CustomEvent<LeaveDocument>(LEAVE_DOCUMENT, { detail }));
+  return !(await Promise.all(detail.asks)).includes(false);
+}

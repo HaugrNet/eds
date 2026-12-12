@@ -8,6 +8,7 @@ import {
   ContentConflict, ContentStatus, createDocument, readContent, replaceContent, type DocumentPorts, type Passed,
 } from '../src/document-io.ts';
 import { readFileSync } from 'node:fs';
+import * as edit from '../src/document-edit.ts';
 import { Worker } from 'node:worker_threads';
 import { buildView, decodeEntities, type Dom, type ViewOptions } from '../src/document-view.ts';
 import { lexMarkdown } from '../src/markdown-lexer.ts';
@@ -658,6 +659,73 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
     }
   }
   console.log(`documents: parses over 1 s, in the worker, never on the page's thread: ${slowest.join('; ') || 'none'}`);
+}
+
+// --- 6: writing: the state of a draft, and a save through the fake stone ------------------------------------------
+{
+  let draft = edit.fresh('One', '"v1"');
+  same('6: a document just opened is clean, nothing to save, free to leave',
+    [edit.dirty(draft), edit.canSave(draft), edit.leave(draft), edit.begin(draft)], [false, false, 'free', null]);
+  draft = edit.type(draft, 'One two');
+  same('6: typing makes it dirty, saveable, and leaving asks',
+    [edit.dirty(draft), edit.canSave(draft), edit.leave(draft)], [true, true, 'ask']);
+  draft = edit.type(draft, 'One');
+  same('6: typing back to the saved text is clean again', [edit.dirty(draft), edit.leave(draft)], [false, 'free']);
+  same('6: no draft at all is free to leave', edit.leave(null), 'free');
+
+  const stone = fakeStone(false, { a: { content: utf8('One'), etag: '"v1"' } });
+  draft = edit.type(edit.fresh('One', '"v1"'), 'Two');
+  const started = edit.begin(draft);
+  same('6: a save sends the typed text with the ETag read', started?.send, { text: 'Two', ifMatch: '"v1"' });
+  same('6: while it is under way there is no second save',
+    started && [edit.canSave(started.draft), edit.begin(started.draft)], [false, null]);
+  const answer = await replaceContent(stone.ports, 'a', 'room-1', 'Two', '"v1"');
+  const etag = 'etag' in answer ? answer.etag : '';
+  draft = edit.saved(edit.type(started?.draft as edit.Draft, 'Two plus'), 'Two', etag);
+  same('6: text typed during the save stays typed and unsaved, with the new ETag',
+    [draft.saved, draft.text, draft.etag, draft.saving, edit.dirty(draft)], ['Two', 'Two plus', etag, false, true]);
+  same('6: the stone has what was sent', textOf(stone.puts[0].body), 'Two');
+
+  // Someone saved first: 412, the typed text is kept, nothing written, and a save is possible again.
+  const other = stone.files.get('a');
+  if (other) {
+    other.etag = '"other"';
+  }
+  const second = edit.begin(draft);
+  let seen = '';
+  try {
+    await replaceContent(stone.ports, 'a', 'room-1', second?.send.text ?? '', second?.send.ifMatch ?? null);
+  } catch (error) {
+    seen = error instanceof ContentConflict ? edit.failure(error.status) : String(error);
+  }
+  const after = edit.failed(second?.draft as edit.Draft);
+  same('6: a 412 is "changed"; the text is kept, a new save is possible, the stone is as the other left it',
+    [seen, after.text, edit.canSave(after), textOf(stone.files.get('a')?.content as Uint8Array)],
+    ['changed', 'Two plus', true, 'Two']);
+  same('6: the kinds of refusal', [412, 404, 403, 401, 413, 0, 503, 500].map(edit.failure),
+    ['changed', 'gone', 'refused', 'refused', 'too-large', 'unavailable', 'unavailable', 'failed']);
+  // The first write of a file without content has no If-Match.
+  stone.files.set('empty', { content: null, etag: null });
+  const first = edit.begin(edit.type(edit.fresh('', null), 'Hello'));
+  same('6: the first write of a file without content sends no If-Match', first?.send.ifMatch, null);
+  await replaceContent(stone.ports, 'empty', 'room-1', 'Hello', null);
+  same('6: and the stone has it', textOf(stone.files.get('empty')?.content as Uint8Array), 'Hello');
+  // Over 512 KiB is refused before anything is sent.
+  const before = stone.puts.length;
+  same('6: a text over the limit is refused without a request',
+    [await replaceContent(stone.ports, 'a', 'room-1', 'x'.repeat(MAX_DOCUMENT_BYTES + 1), '"e"'), stone.puts.length],
+    [{ problem: 'too-large' }, before]);
+}
+
+// The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.
+{
+  const pane = readFileSync(new URL('../src/components/document-pane.ts', import.meta.url), 'utf8');
+  for (const attribute of ["spellcheck: 'false'", "autocomplete: 'off'", "autocorrect: 'off'",
+    "autocapitalize: 'off'", "translate: 'no'"]) {
+    same(`6: the text area has ${attribute}`, pane.includes(attribute), true);
+  }
+  same('6: the pane asks before leaving a changed text (own dialog, not confirm)',
+    [pane.includes('beforeunload'), pane.includes('confirm('), pane.includes('LEAVE_DOCUMENT')], [true, false, true]);
 }
 
 if (failures.length > 0) {

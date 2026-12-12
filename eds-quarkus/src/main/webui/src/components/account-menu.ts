@@ -17,6 +17,14 @@ import { openNotificationDialog } from './notification-dialog';
 import { openPassphraseDialog } from './passphrase-dialog';
 import { openSettingsDialog } from './settings-dialog';
 import type { Workspace } from './workspace';
+import { mayLeave } from '../open-document';
+
+/** Logs out, unless text of a document is not saved and the Member says Cancel to the question. */
+async function leaveAndLogout(): Promise<void> {
+  if (await mayLeave()) {
+    await logout();
+  }
+}
 
 function notificationState(value: NotificationLevel): string {
   return { off: t('Off'), quiet: t('On, without details'), room: t('On, with the room'), full: t('On, with sender and text') }[value];
@@ -111,7 +119,7 @@ export class AccountMenu {
       ] : []),
       h('hr', { role: 'separator' }),
       item(t('About Rune…'), () => openAboutDialog()),
-      item(t('Log out'), () => void logout()));
+      item(t('Log out'), () => void leaveAndLogout()));
     this.menu.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     this.items()[0]?.focus();

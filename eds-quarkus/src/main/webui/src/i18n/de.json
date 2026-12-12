@@ -943,5 +943,12 @@
   "Image": "Bild",
   "Open the document from the files pane to follow its links.": "Öffne das Dokument aus den Dateien, um seinen Links zu folgen.",
   "Part of this document is shown as text, not formatted.": "Ein Teil dieses Dokuments wird als Text gezeigt, nicht formatiert.",
-  "No document is open. Open a Markdown file (.md) from the files.": "Kein Dokument geöffnet. Öffne eine Markdown-Datei (.md) aus den Dateien."
+  "No document is open. Open a Markdown file (.md) from the files.": "Kein Dokument geöffnet. Öffne eine Markdown-Datei (.md) aus den Dateien.",
+  "Not saved: the document is over 512 KiB. Your text is kept.": "Nicht gespeichert: Das Dokument ist größer als 512 KiB. Dein Text bleibt erhalten.",
+  "Not saved yet: others are saving at the same time (or the connection failed). Your text is kept; Save again.": "Noch nicht gespeichert: Andere speichern gleichzeitig (oder die Verbindung ist ausgefallen). Dein Text bleibt erhalten; speichere erneut.",
+  "Not saved: the file is gone. Your text is kept; download it to keep it.": "Nicht gespeichert: Die Datei existiert nicht mehr. Dein Text bleibt erhalten; lade ihn herunter, um ihn zu behalten.",
+  "Not saved: you may not change this file. Your text is kept.": "Nicht gespeichert: Du darfst diese Datei nicht ändern. Dein Text bleibt erhalten.",
+  "Not saved: the stone refused it. Your text is kept.": "Nicht gespeichert: Der Stein hat es abgelehnt. Dein Text bleibt erhalten.",
+  "Unsaved changes": "Ungespeicherte Änderungen",
+  "\"{name}\" has changes which are not saved.": "„{name}“ hat Änderungen, die nicht gespeichert sind."
 }

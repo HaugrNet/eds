@@ -661,9 +661,22 @@ pane or a card in the chat: `openPreview` sends the event of `open-document.ts`,
 `showPane` (a pane already shown stays; `togglePane` would put it away) and the pane reads the content
 (`readContent`). A file which can't be shown there (over 512 KiB, no UTF-8, a chamber file which is not
 protected) opens as a file in the dialog, as before. The header has the name, View and Edit (Edit not for who can
-only read; Edit shows the text, as it is, until the writing follows), Download and Close document; under the
+only read), Download and Close document; under the
 surface a status line (`role="status"`) says quietly what happened. A document which the parser stops on is
 shown as its text. A room change closes the document. Links to other files of the room are text for now.
+
+Writing: Edit shows the text as it is in a text area (`spellcheck`, `autocomplete`, `autocorrect`,
+`autocapitalize` off, `translate="no"`: the text is not sent to a browser's services). The state of a draft is the
+pure `document-edit.ts`: what is saved, what is typed, the ETag read, a save under way. Save (also Ctrl or Cmd+S)
+is on only when there is something to save; it replaces the content with `If-Match` of the ETag read (a file
+without content has none for its first write) and refuses over 512 KiB before sending. A 412 or a failed
+connection keeps the typed text and says "Not saved yet: others are saving at the same time (or the connection
+failed). Your text is kept; Save again."; text typed during a save stays unsaved. There is no merge yet (the
+same-time editing is a later stage), so a Save after another's save is refused again until the document is read
+anew; Download keeps the text meanwhile. Text which is not saved is guarded: Close document, opening another
+document, a room change, Log out (`mayLeave` in `open-document.ts`) and closing the tab (`beforeunload`) ask first,
+in a dialog of Rune's own with Save, Discard and Cancel (Cancel at a room change keeps the document open in its own
+room); the session ending drops the text without a question. Closing drops every reference to the text.
 
 ## Serving
 

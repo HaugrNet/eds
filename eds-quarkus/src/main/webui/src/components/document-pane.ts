@@ -1,21 +1,27 @@
 import type { Circle } from '../api';
-import { ContentStatus } from '../document-io';
+import * as edit from '../document-edit';
+import { ContentConflict, ContentStatus } from '../document-io';
 import { buildView, pageDom, type ViewLabels } from '../document-view';
 import { h } from '../dom';
 import { download as saveFile } from '../downloads';
 import { t } from '../i18n';
 import { parseMarkdown } from '../markdown-parse';
-import { readContent } from '../media';
-import type { OpenDocument } from '../open-document';
+import { readContent, replaceContent } from '../media';
+import { LEAVE_DOCUMENT, type LeaveDocument, type OpenDocument } from '../open-document';
 import { errorMessage } from '../session';
 import type { PopupSpec } from './pane-popup';
 import { openPreview } from './preview';
 
-/** The document shown: where it came from, its text, and the ETag of the content that text came with. */
+/** The document shown: where it came from, and what is typed of it. */
 interface Loaded {
   request: OpenDocument;
-  text: string;
-  etag: string | null;
+  draft: edit.Draft;
+}
+
+/** The words for a 412 and for a failed connection, which a Member can't tell apart (a save may be tried again). */
+function notSavedYet(): string {
+  return t(
+    'Not saved yet: others are saving at the same time (or the connection failed). Your text is kept; Save again.');
 }
 
 /**
@@ -37,18 +43,23 @@ export class EdsDocuments extends HTMLElement {
   private rendering = 0;
   /** What had the focus when the document was opened: the file tile, which gets it back at the close. */
   private opener: Element | null = null;
+  /** The room shown is not the one of the document: the Member kept it open at a room change (Cancel). */
+  private kept = false;
+  private asking = 0;
+  private listening = new AbortController();
 
   private name = h('h2', { class: 'doc-name' });
   private viewButton = h('button', { type: 'button', onclick: () => this.setMode('view') }, t('View'));
   private editButton = h('button', { type: 'button', onclick: () => this.setMode('edit') }, t('Edit'));
   private modes = h('div', { class: 'doc-modes', role: 'group', 'aria-label': t('View or edit') },
     this.viewButton, this.editButton);
+  private saveButton = h('button', { type: 'button', hidden: true, onclick: () => void this.save() }, t('Save'));
   private downloadButton = h('button', { type: 'button', class: 'secondary', onclick: () => this.download() },
     t('Download'));
-  private closeButton = h('button', { type: 'button', class: 'secondary', onclick: () => this.close() },
+  private closeButton = h('button', { type: 'button', class: 'secondary', onclick: () => void this.requestClose() },
     t('Close document'));
   private head = h('div', { class: 'doc-head', role: 'group', 'aria-label': t('Document'), hidden: true },
-    this.name, this.modes, this.downloadButton, this.closeButton);
+    this.name, this.modes, this.saveButton, this.downloadButton, this.closeButton);
   private surface = h('div', { class: 'doc-surface' });
   private status = h('p', { class: 'muted doc-status', role: 'status', 'aria-live': 'polite' });
 
@@ -57,19 +68,48 @@ export class EdsDocuments extends HTMLElement {
       this.append(this.head, this.surface, this.status);
       this.showEmpty();
     }
+    this.listening = new AbortController();
+    const { signal } = this.listening;
+    // Text which is not saved is not lost by closing the tab without being asked.
+    window.addEventListener('beforeunload', (event) => {
+      if (this.loaded && edit.dirty(this.loaded.draft)) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    }, { signal });
+    // A logout is asked for before (open-document.ts); when the session ends the text is dropped for good.
+    document.addEventListener(LEAVE_DOCUMENT, (event) => {
+      (event as CustomEvent<LeaveDocument>).detail.asks.push(this.mayLeave());
+    }, { signal });
+    window.addEventListener('eds-logout', () => this.drop(), { signal });
+  }
+
+  disconnectedCallback(): void {
+    this.listening.abort();
   }
 
   /** The room shown; another room closes the document. */
-  show(circle: Circle | null): void {
+  async show(circle: Circle | null): Promise<void> {
     const same = circle !== null && circle.circleId === this.circle?.circleId;
-    this.circle = circle;
-    if (!same) {
-      this.close();
+    if (same) {
+      this.circle = circle;
+      return;
     }
+    const asking = ++this.asking;
+    if (!(await this.mayLeave()) || asking !== this.asking) {
+      // Cancel: the document stays, in its own room, as it was, until it is saved, discarded or closed.
+      this.kept = this.loaded !== null;
+      return;
+    }
+    this.circle = circle;
+    this.drop();
   }
 
   /** Who may write has the switch to edit; who can only read has not. */
   setWritable(writable: boolean): void {
+    if (this.kept) {
+      return;
+    }
     this.writable = writable;
     if (!writable && this.mode === 'edit') {
       this.mode = 'view';
@@ -81,6 +121,10 @@ export class EdsDocuments extends HTMLElement {
 
   /** Opens a document in the pane. A file which can't be shown here (too large, no UTF-8, not protected) is a file. */
   async open(request: OpenDocument): Promise<void> {
+    if (!(await this.mayLeave())) {
+      return;
+    }
+    this.kept = false;
     const opening = ++this.opening;
     this.opener = document.activeElement;
     this.status.textContent = t('Loading…');
@@ -107,7 +151,7 @@ export class EdsDocuments extends HTMLElement {
         return;
       }
     }
-    this.loaded = { request, text, etag };
+    this.loaded = { request, draft: edit.fresh(text, etag) };
     this.mode = request.edit && this.writable ? 'edit' : 'view';
     this.asText = false;
     this.status.textContent = '';
@@ -131,6 +175,8 @@ export class EdsDocuments extends HTMLElement {
     this.head.hidden = false;
     this.name.textContent = loaded.request.metadata.dataName ?? '';
     this.editButton.hidden = !this.writable;
+    this.saveButton.hidden = !this.writable || this.mode !== 'edit';
+    this.saveButton.disabled = !edit.canSave(loaded.draft);
     this.viewButton.setAttribute('aria-pressed', String(this.mode === 'view'));
     this.editButton.setAttribute('aria-pressed', String(this.mode === 'edit'));
     this.rendering++;
@@ -143,11 +189,25 @@ export class EdsDocuments extends HTMLElement {
 
   /** The text of the document, as it is. */
   private showText(loaded: Loaded): void {
+    const writing = this.mode === 'edit';
     const area = h('textarea', {
-      class: 'doc-text', readonly: true, 'aria-label': t('Text of the document'),
+      class: 'doc-text', 'aria-label': t('Text of the document'),
       spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'off', translate: 'no',
     });
-    area.value = loaded.text;
+    area.readOnly = !writing;
+    area.value = loaded.draft.text;
+    if (writing) {
+      area.addEventListener('input', () => {
+        loaded.draft = edit.type(loaded.draft, area.value);
+        this.saveButton.disabled = !edit.canSave(loaded.draft);
+      });
+      area.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          void this.save();
+        }
+      });
+    }
     this.surface.replaceChildren(area);
   }
 
@@ -155,7 +215,7 @@ export class EdsDocuments extends HTMLElement {
   private async showView(loaded: Loaded): Promise<void> {
     const rendering = this.rendering;
     this.surface.replaceChildren(h('p', { class: 'muted' }, t('Loading…')));
-    const parsed = await parseMarkdown(loaded.text);
+    const parsed = await parseMarkdown(loaded.draft.text);
     if (rendering !== this.rendering || this.loaded !== loaded) {
       return;
     }
@@ -184,21 +244,126 @@ export class EdsDocuments extends HTMLElement {
       t('No document is open. Open a Markdown file (.md) from the files.')));
   }
 
-  /** Closes the document; the focus goes back to what opened it. */
+  /** Saves the typed text with the ETag read. Whatever fails keeps the text, and says so. */
+  async save(): Promise<boolean> {
+    const loaded = this.loaded;
+    const started = loaded && edit.begin(loaded.draft);
+    if (!loaded || !started) {
+      return false;
+    }
+    loaded.draft = started.draft;
+    this.saveButton.disabled = true;
+    this.status.textContent = t('Saving…');
+    try {
+      const answer = await replaceContent(
+        loaded.request.metadata.dataId as string, loaded.request.room, started.send.text, started.send.ifMatch);
+      if ('problem' in answer) {
+        loaded.draft = edit.failed(loaded.draft);
+        this.status.textContent = t('Not saved: the document is over 512 KiB. Your text is kept.');
+        return false;
+      }
+      loaded.draft = edit.saved(loaded.draft, started.send.text, answer.etag);
+      this.status.textContent = t('Saved.');
+      return true;
+    } catch (e) {
+      loaded.draft = edit.failed(loaded.draft);
+      this.status.textContent = await this.failureText(e);
+      return false;
+    } finally {
+      if (this.loaded === loaded) {
+        this.saveButton.disabled = !edit.canSave(loaded.draft);
+      }
+    }
+  }
+
+  private async failureText(e: unknown): Promise<string> {
+    const status = e instanceof ContentStatus ? e.status : 0;
+    switch (e instanceof ContentConflict ? 'changed' : edit.failure(status)) {
+      case 'changed':
+      case 'unavailable':
+        return notSavedYet();
+      case 'gone':
+        return t('Not saved: the file is gone. Your text is kept; download it to keep it.');
+      case 'refused':
+        return t('Not saved: you may not change this file. Your text is kept.');
+      case 'too-large':
+        return t('Not saved: the document is over 512 KiB. Your text is kept.');
+      default:
+        return e instanceof ContentStatus
+          ? t('Not saved: the stone refused it. Your text is kept.') : await errorMessage(e);
+    }
+  }
+
+  /** True if the document may go: it is clean, or the Member chose Save (and it worked) or Discard. */
+  private async mayLeave(): Promise<boolean> {
+    const loaded = this.loaded;
+    if (!loaded || edit.leave(loaded.draft) === 'free') {
+      return true;
+    }
+    switch (await this.ask(loaded.request.metadata.dataName ?? '')) {
+      case 'save':
+        return this.save();
+      case 'discard':
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The three-way question (an own dialog, not confirm): Save, Discard or Cancel; Escape cancels. */
+  private ask(name: string): Promise<'save' | 'discard' | 'cancel'> {
+    return new Promise((resolve) => {
+      let answer: 'save' | 'discard' | 'cancel' = 'cancel';
+      const choose = (value: typeof answer) => () => {
+        answer = value;
+        dialog.close();
+      };
+      const dialog = h('dialog', { class: 'modal', 'aria-label': t('Unsaved changes') },
+        h('form', { class: 'stack dialog-body', method: 'dialog' },
+          h('h2', {}, t('Unsaved changes')),
+          h('p', {}, t('"{name}" has changes which are not saved.', { name })),
+          h('div', { class: 'actions' },
+            h('button', { type: 'button', onclick: choose('save') }, t('Save')),
+            h('button', { type: 'button', class: 'danger', onclick: choose('discard') }, t('Discard')),
+            h('button', { type: 'button', class: 'secondary', onclick: choose('cancel') }, t('Cancel')))));
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        resolve(answer);
+      });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
+  /** The Close document button: asks first if there is text not saved. */
+  async requestClose(): Promise<void> {
+    if (await this.mayLeave()) {
+      this.close();
+    }
+  }
+
+  /** Closes the document at once, and drops the text; the focus goes back to what opened it. */
   close(): void {
+    this.drop();
+    const opener = this.opener;
+    this.opener = null;
+    if (opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus();
+    }
+  }
+
+  /** Lets go of the document and every reference to its text. */
+  private drop(): void {
+    this.kept = false;
     this.opening++;
     this.rendering++;
     this.loaded = null;
     this.asText = false;
     this.mode = 'view';
     this.head.hidden = true;
+    this.saveButton.hidden = true;
     this.status.textContent = '';
     this.showEmpty();
-    const opener = this.opener;
-    this.opener = null;
-    if (opener instanceof HTMLElement && opener.isConnected) {
-      opener.focus();
-    }
   }
 
   private download(): void {
@@ -223,7 +388,7 @@ export class EdsDocuments extends HTMLElement {
       title: loaded.request.metadata.dataName ?? '',
       items: [
         { label: t('Download'), run: () => this.download() },
-        { label: t('Close document'), run: () => this.close() },
+        { label: t('Close document'), run: () => void this.requestClose() },
       ],
     };
   }

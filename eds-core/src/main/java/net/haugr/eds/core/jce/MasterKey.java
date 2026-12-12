@@ -666,6 +666,33 @@ public final class MasterKey {
     }
 
     /**
+     * Keeps the secret of the MasterKey which is to replace this one, if the stone holds none: a compare-and-set, so
+     * two callers which give different secrets at once end with one kept and one refused. The same secret again is a
+     * success; another one is not kept.
+     *
+     * @param secret The secret, which is copied
+     * @return True if the secret is the one this stone holds now, false if it holds another
+     */
+    public boolean keepNextSecret(final byte[] secret) {
+        final byte[] mine = secret.clone();
+        try {
+            while (true) {
+                if (nextSecret.compareAndSet(null, mine)) {
+                    return true;
+                }
+                final byte[] held = nextSecret.get();
+                if (held != null) {
+                    return MessageDigest.isEqual(held, secret);
+                }
+            }
+        } finally {
+            if (nextSecret.get() != mine) {
+                Arrays.fill(mine, (byte) 0);
+            }
+        }
+    }
+
+    /**
      * The secret of the MasterKey which is to replace this one.
      *
      * @return A copy of the secret, or null if this stone was started without one

@@ -66,7 +66,9 @@ public class MasterKeyService {
      */
     @Operation(
             summary = "Manage master key",
-            description = "Unlocks EDS with the MasterKey after a restart, or sets the MasterKey when a stone is first set up. The MasterKey is never changed.")
+            description = "Unlocks EDS with the MasterKey after a restart, or sets the MasterKey when a stone is first "
+                    + "set up. The MasterKey is never changed. The secret of the MasterKey which is to replace it may "
+                    + "be given with it (nextSecret), and is kept in memory only.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = MasterKeyResponse.class)))
     @POST

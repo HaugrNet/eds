@@ -296,7 +296,10 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         // Locked, and unlocked from the source the stone is configured with.
         MasterKey.getInstance().lock();
         configure(url);
-        final MasterKeyResponse unlocked = prepareManagementBean().masterKey(request);
+        // An answered request is wiped, its credential too (MasterKeyRequest.wipe): one request for each call.
+        final MasterKeyRequest again = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        again.setUrl(url);
+        final MasterKeyResponse unlocked = prepareManagementBean().masterKey(again);
         assertEquals(ReturnCode.SUCCESS.getCode(), unlocked.getReturnCode(), unlocked.getReturnMessage());
 
         entityManager.flush();
@@ -352,7 +355,10 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
             assertEquals(0, listener.accepted(), "no connection to a loopback address");
 
             System.setProperty(MasterKeyManager.PRIVATE_SOURCES_PROPERTY, "true");
-            final MasterKeyResponse allowed = bean.masterKey(request);
+            // An answered request is wiped, its credential too (MasterKeyRequest.wipe): one request for each call.
+            final MasterKeyRequest again = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+            again.setUrl(request.getUrl());
+            final MasterKeyResponse allowed = bean.masterKey(again);
             assertEquals(MasterKeyManager.SOURCE_NOT_CONFIRMED, allowed.getReturnMessage(), "the listener gives no secret");
             assertEquals(1, listener.accepted(), "allowed by the operator, it is read");
         }

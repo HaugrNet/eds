@@ -649,7 +649,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /settings` | administrator; the Stone Administrator, with the passphrase, to change | `settings` map; `{}` only reads (a session reads); always returns all settings; the table of standard settings and their defaults is generated into the contract |
-| `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
+| `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`), and optionally `nextSecret` (memory only, S1); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |
 | `GET /status`, `GET/POST /status/keys`, `DELETE /status/keys/{label}` | status key or an administrator's session; keys: an administrator | `STATUS.md` |
@@ -662,6 +662,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 |---|---|---|
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
+| `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, never with `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
 | `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):

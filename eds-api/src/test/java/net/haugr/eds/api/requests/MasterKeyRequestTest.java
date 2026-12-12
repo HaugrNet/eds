@@ -17,10 +17,13 @@
 package net.haugr.eds.api.requests;
 
 import static net.haugr.eds.api.TestUtilities.convert;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import java.io.File;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -137,5 +140,99 @@ final class MasterKeyRequestTest {
         assertEquals(1, errors.size());
         // A fixed message: the URL may hold a secret, and the answer is logged.
         assertEquals("The URL field is invalid.", errors.get(Constants.FIELD_URL));
+    }
+
+    /** S1 criterion 1: the next MasterKey is optional, and a body without it validates as before. */
+    @Test
+    void testTheNextSecretIsOptional() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(convert(Constants.ADMIN_ACCOUNT));
+        request.setSecret(convert("secret"));
+        assertNull(request.getNextSecret());
+        assertTrue(request.validate().isEmpty());
+
+        request.setNextSecret(convert("the next secret"));
+        assertArrayEquals(convert("the next secret"), request.getNextSecret());
+        assertTrue(request.validate().isEmpty());
+    }
+
+    /** S1 criterion 1: the next MasterKey goes with a URL as with a secret, and does not stand alone. */
+    @Test
+    void testTheNextSecretGoesWithTheUrlAndNotAlone() {
+        final MasterKeyRequest withUrl = new MasterKeyRequest();
+        withUrl.setAccountName(Constants.ADMIN_ACCOUNT);
+        withUrl.setCredential(convert(Constants.ADMIN_ACCOUNT));
+        withUrl.setUrl("https://javadog.io/");
+        withUrl.setNextSecret(convert("the next secret"));
+        assertTrue(withUrl.validate().isEmpty());
+
+        final MasterKeyRequest alone = new MasterKeyRequest();
+        alone.setAccountName(Constants.ADMIN_ACCOUNT);
+        alone.setCredential(convert(Constants.ADMIN_ACCOUNT));
+        alone.setNextSecret(convert("the next secret"));
+        final Map<String, String> errors = alone.validate();
+        assertEquals(2, errors.size());
+        final String message = "Either the secret or the URL must be given to alter the MasterKey.";
+        assertEquals(message, errors.get(Constants.FIELD_SECRET));
+        assertEquals(message, errors.get(Constants.FIELD_URL));
+    }
+
+    /** S1 criterion 1: an empty next secret is refused on its field, and its text holds no secret. */
+    @Test
+    void testAnEmptyNextSecretIsRefused() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(convert(Constants.ADMIN_ACCOUNT));
+        request.setSecret(convert("secret"));
+        request.setNextSecret(convert(""));
+
+        final Map<String, String> errors = request.validate();
+        assertEquals(1, errors.size());
+        assertEquals("The next secret for the MasterKey is empty.", errors.get(Constants.FIELD_NEXT_SECRET));
+    }
+
+    /** S1 criterion 1: the next MasterKey is given with the passphrase, not with the account recovery code. */
+    @Test
+    void testTheNextSecretIsRefusedWithTheRecoveryCode() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.RECOVERY);
+        request.setCredential(new byte[Constants.RECOVERY_KEY_BYTES]);
+        request.setNewCredential(convert("a new passphrase"));
+        request.setSecret(convert("secret"));
+        request.setNextSecret(convert("the next secret"));
+
+        final Map<String, String> errors = request.validate();
+        assertEquals(1, errors.size());
+        assertEquals("A next MasterKey is given with the passphrase, not with the account recovery code.",
+                errors.get(Constants.FIELD_NEXT_SECRET));
+    }
+
+    /** S1 criterion 11b: the four secrets of the request are zeroed (the getters return the fields themselves). */
+    @Test
+    void testWipeZeroesTheFourSecretFields() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setSecret(convert("secret"));
+        request.setNextSecret(convert("the next secret"));
+        request.setCredential(convert("credential"));
+        request.setNewCredential(convert("new credential"));
+
+        request.wipe();
+
+        assertArrayEquals(new byte[6], request.getSecret());
+        assertArrayEquals(new byte[15], request.getNextSecret());
+        assertArrayEquals(new byte[10], request.getCredential());
+        assertArrayEquals(new byte[14], request.getNewCredential());
+    }
+
+    /** S1 criterion 11b: a request without a next secret, or with none of the fields, is wiped without a failure. */
+    @Test
+    void testWipeOfAnEmptyRequestDoesNothing() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.wipe();
+
+        assertNull(request.getSecret());
+        assertNull(request.getNextSecret());
     }
 }

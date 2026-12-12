@@ -1,8 +1,8 @@
 ## POST /masterKey
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the account which claimed the stone, whatever its name now is), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value, or EDS is locked and the source can't be read. Every such case is answered the same way and takes as long, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is.
-- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup, sent as `secret`, is too weak.
-- ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey, or the source of `url` can't be read or doesn't hold the MasterKey (one answer for all, after the same time). This request never changes the MasterKey; `POST /masterKey/rotation` replaces it.
+- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (the account which claimed the stone, whatever its name now is), or the Stone Administrator's credentials are wrong, or EDS is locked and the secret doesn't match the stored key check value, or EDS is locked and the source can't be read. Every such case is answered the same way, as nothing is authenticated yet: the answer doesn't tell whose name the Stone Administrator's is. It takes as long too, unless `nextSecret` is given with a secret which doesn't match (see below).
+- VERIFICATION_WARNING: Neither or both of `secret` and `url` are given, the URL is invalid, or the secret of the first setup, sent as `secret`, is too weak; or `nextSecret` is empty, is given with `credentialType` RECOVERY, or (once the Stone Administrator is authenticated) is too weak.
+- ILLEGAL_ACTION: EDS is unlocked and the secret is not its MasterKey, or the source of `url` can't be read or doesn't hold the MasterKey (one answer for all, after the same time). This request never changes the MasterKey; `POST /masterKey/rotation` replaces it. Also, once the Stone Administrator is authenticated: `nextSecret` is a MasterKey this EDS used (the current one or one it replaced), is not the key of the replacement under way, differs from the next MasterKey this stone already holds, or is given with the first setup. The request is then refused as a whole: a locked stone stays locked, an unlocked one keeps what it held.
 - NETWORK_ERROR: Two other sources are being read at the moment.
 - SERVICE_BUSY: As many requests as passphrases are checked at once are being worked on (`eds.auth.concurrent.passphrases`, shared fairly between the sources of the requests), also while EDS is locked; or the source has used its whole share of the memory for request bodies, or the pool of that memory is full. Send it again shortly.
 
@@ -12,6 +12,7 @@ permission: MASTER_KEY
 |---|---|---|
 | `secret` | one of the two | The MasterKey secret, Base64-encoded. |
 | `url` | one of the two | URL to read the secret from: `file:` without a host (a regular file) or `https:` (200, no redirects); at most 16 KiB, within 10 seconds. |
+| `nextSecret` | no | The next MasterKey's secret, Base64-encoded ("The next MasterKey" below); not with RECOVERY. |
 
 Only the Stone Administrator may call this. On a stone without accounts which is not a
 test stone, the request must carry the one-time `claimCode` of the stone (see
@@ -34,12 +35,14 @@ of the stretch, never the key or the secret. The secret is stretched once (PBKDF
   A `file:` source must be one which no other user of the computer may read, as for the claim.
   A source which can't be read, holds another secret, or isn't a public address is answered
   alike, after the time the longest read may take.
+- **Next MasterKey kept**: the request carries `nextSecret` beside the secret, and the stone, locked or unlocked,
+  has taken it ("MasterKey unlocked"). It is held in memory only, as the current MasterKey is.
 - **A different secret**: EDS is unlocked and the secret gives another MasterKey. The
   request is refused (ILLEGAL_ACTION), and nothing changes: the MasterKey stays, no
   value is wrapped anew, and no Session or invitation ends. This request does not
-  replace the MasterKey: the replacement is its own request (`POST /masterKey/rotation`), which reads the new
-  secret from the source every stone was started with. Without the MasterKey EDS can't read what it
-  stores, which makes removing the source of the secret a kill switch.
+  replace the MasterKey: the replacement is its own request (`POST /masterKey/rotation`), which carries no key, and
+  uses the next MasterKey the stone holds (from its source at the start, or from `nextSecret`). Without the
+  MasterKey EDS can't read what it stores, which makes removing the source of the secret a kill switch.
 
 While EDS is unlocked, the Stone Administrator's passphrase is checked before
 anything is read from `url`. While it is locked, the passphrase can't be checked
@@ -57,6 +60,27 @@ Stone Administrator is authenticated with it (or the first account is made): unt
 other request finds EDS locked, and a request which fails leaves it as it is. The name of the
 account is checked with that key, after the stretch, so a locked stone doesn't tell whose name
 the Stone Administrator's is either.
+
+**The next MasterKey** (`nextSecret`) lets the group keep the MasterKey off the server for a replacement too: the
+Stone Administrator, or the client which holds the keys, gives the next MasterKey in the request which gives the
+current one, to each stone, and the stone keeps it in memory only. It is never stored (not in the database, not on
+disk), never logged and never answered, and is gone when the stone restarts or the new MasterKey takes over. It
+passes the checks of a next source (`EDS_MASTERKEY_NEXT_URL`): at least 128 estimated bits, and a secret this EDS
+never used, neither the current MasterKey nor one it replaced; a key which fails them is refused to the caller, where
+a source is only logged. The checks run once the Stone Administrator is authenticated. A stone which holds a next
+MasterKey (from its source or an earlier request) takes the same one again and refuses a different one until it is
+restarted. While a replacement is under way, the next MasterKey must be the key of that replacement. The first setup
+takes no next MasterKey: give it after the stone is set up. It is given with the passphrase, not with the account
+recovery code: a Stone Administrator who forgot the passphrase while a replacement is under way recovers with the
+next MasterKey from `EDS_MASTERKEY_NEXT_URL` at a restart.
+
+A locked stone is restarted with a replacement under way, or after it took over: the request gives the MasterKey
+and the next one. With the replacement under way, the next one is the key of the version which replaces the current
+one, and is loaded, so the replacement goes on. After the take-over, when the stored current MasterKey is the new
+one, the secret is the old key and `nextSecret` the new one: the stone unlocks with the new one as the current
+MasterKey, loads nothing older, and holds no next MasterKey. An unlocked stone does not take this: its secret must be
+its current MasterKey. A locked stone whose `secret` does not match and which is given a `nextSecret` stretches both
+before it answers the wrong secret, so that answer takes about twice as long as without `nextSecret`.
 
 **A Stone Administrator who forgot the passphrase** sends `credentialType` `RECOVERY`,
 the account recovery code (32 bytes) as `credential`, and a new passphrase in `newCredential`:
@@ -76,15 +100,16 @@ CRYPTO_ERROR until it is unlocked.
 ## POST /masterKey/rotation
 permission: MASTER_KEY
 - AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (another account with the role of an administrator isn't), the credentials are wrong, or they are a Session: only the passphrase is accepted.
-- ILLEGAL_ACTION: This stone was started without the source of the next MasterKey (`EDS_MASTERKEY_NEXT_URL`), or it was refused (it is the current MasterKey, or has less than the strength of one); another replacement is under way; or the last one is not complete.
+- ILLEGAL_ACTION: This stone was started without the source of the next MasterKey (`EDS_MASTERKEY_NEXT_URL`) and was not given one (`nextSecret` of `POST /masterKey`), or it was refused (it is the current MasterKey, or has less than the strength of one); another replacement is under way; or the last one is not complete.
 - CRYPTO_ERROR: EDS is locked.
 
 **Fields:** none beyond the credentials of the Stone Administrator (`accountName`, and the passphrase as `credential`, `credentialType` `PASSPHRASE`).
 
 Starts the replacement of the MasterKey, which gives recovery from a source which leaked, for everything from then on.
-The new MasterKey is **not sent**: the operator started every stone of the database with its source beside the current one
-(`EDS_MASTERKEY_NEXT_URL`, a `file:` or `https:` URL as for the current source), and each stone checked it then: at least
-128 estimated bits, and not the current MasterKey. The request is refused unless this stone has it.
+The new MasterKey is **not sent** in this request: every stone of the database has it already, either from its source
+at the start (`EDS_MASTERKEY_NEXT_URL`, a `file:` or `https:` URL as for the current source) or from the `nextSecret` of
+a `POST /masterKey` request, and each stone checked it then: at least 128 estimated bits, and not a MasterKey this EDS
+used. The request is refused unless this stone has it.
 
 The new MasterKey gets the next version, a salt of its own and the iterations of a new one, and is stored beside the
 current one; the answer gives both versions. A job then runs in the background, on one stone of the database: it seals every

@@ -31,6 +31,7 @@ public final class MasterKey extends EDSRequest<MasterKeyResponse> {
 
     private byte[] secret = null;
     private String url = null;
+    private byte[] nextSecret = null;
 
     // =========================================================================
     // Request & Response Setters and Getters
@@ -42,6 +43,10 @@ public final class MasterKey extends EDSRequest<MasterKeyResponse> {
 
     public void setUrl(final String url) {
         this.url = Converter.preCheck(url);
+    }
+
+    public void setNextSecret(final String nextSecret) {
+        this.nextSecret = Converter.convertBytes(nextSecret);
     }
 
     // =========================================================================
@@ -56,6 +61,7 @@ public final class MasterKey extends EDSRequest<MasterKeyResponse> {
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class);
         request.setSecret(secret);
         request.setUrl(url);
+        request.setNextSecret(nextSecret);
 
         response = CallManagement.masterKey(requestUrl, request);
     }
@@ -69,5 +75,6 @@ public final class MasterKey extends EDSRequest<MasterKeyResponse> {
 
         this.secret = null;
         this.url = null;
+        this.nextSecret = null;
     }
 }

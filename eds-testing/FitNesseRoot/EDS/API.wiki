@@ -109,6 +109,19 @@ This request never changes the !-MasterKey-!. An unlocked !-EDS-! accepts its ow
 The secret may instead be read from a URL (the column url), a file or a web address; this isn't tested here, as the test
 must not depend on a source outside it.
 
+The !-MasterKey-! which is to replace the current one may be given beside it (the column next secret). The stone keeps it
+in memory only, after the Stone Administrator is authenticated and it has the strength of a !-MasterKey-! and is none of the
+keys the stone used; it takes the same one again, and refuses another until it is restarted. The replacement itself is
+not run here. The last row leaves the stone holding the next !-MasterKey-!.
+
+|master key                                                                                                                                  |
+|account name|credential|url |secret|next secret|return code?|return message?|
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|aaaa|${VERIFICATION_WARNING}|The Next !-MasterKey-! secret is too weak. Use at least 15 characters and an estimated entropy of 128 bits; random characters of all kinds or at least 16 random bytes from a CSPRNG work well.|
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|${MASTERKEY_DEFAULT}|${ILLEGAL_ACTION}|The next !-MasterKey-! is the !-MasterKey-! version 1 of this !-EDS-! (ACTIVE): a replacement needs a secret which this !-EDS-! never used.|
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|${MASTERKEY_SECRET}|${SUCCESS}|!-MasterKey-! unlocked.|
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|${MASTERKEY_SECRET}|${SUCCESS}|!-MasterKey-! unlocked.|
+|admin       |${ADMIN_PASSPHRASE}|null|${MASTERKEY_DEFAULT}|${MASTERKEY_NEXT_OTHER}|${ILLEGAL_ACTION}|This stone already holds another next !-MasterKey-!; it is forgotten at a restart.|
+
 The !-MasterKey-! protects the Members' keys and the Trustees' Circle Secrets, and is not stored: a stone which doesn't get it
 again is a stone whose data can't be read. So it isn't changed, and no value it protects is wrapped anew. The secret of the
 first set up must be strong enough.

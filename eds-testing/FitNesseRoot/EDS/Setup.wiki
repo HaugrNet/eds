@@ -33,6 +33,7 @@
 !define KEEPER_RECOVERED_PASSPHRASE {keeperrecovered pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_DEFAULT  {fitnesse masterkey pjvgr.yxupm-37i23.8kq4h_9s}
 !define MASTERKEY_SECRET   {master pjvgr.yxupm-37i23.8kq4h_9s}
+!define MASTERKEY_NEXT_OTHER {another pjvgr.yxupm-37i23.8kq4h_9s}
 
 # Defined Dates
 !define yesterday {!today (yyyy-MM-dd) -1}

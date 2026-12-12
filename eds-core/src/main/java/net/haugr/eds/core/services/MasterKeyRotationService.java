@@ -61,8 +61,9 @@ public class MasterKeyRotationService {
 
     @Operation(
             summary = "Replace the master key",
-            description = "Starts the replacement of the MasterKey by the one which every stone was started with beside the current one "
-                    + "(EDS_MASTERKEY_NEXT_URL). The request is refused unless this stone has that source, and it has the strength of a MasterKey and "
+            description = "Starts the replacement of the MasterKey by the one which every stone has beside the current one: it was "
+                    + "given at the start (EDS_MASTERKEY_NEXT_URL), or with the MasterKey request (nextSecret). The request is refused unless "
+                    + "this stone has it, and it has the strength of a MasterKey and "
                     + "is not the current one, and unless no other replacement runs. Every value which is sealed under the MasterKey and every seal of a "
                     + "row is then sealed anew in the background, in batches which can be resumed; when nothing is left, the new MasterKey takes over, "
                     + "all Sessions end, and the invitations which were not yet accepted end. A whole backup of the database from before still "

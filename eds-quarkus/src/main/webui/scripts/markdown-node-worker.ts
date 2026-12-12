@@ -3,6 +3,8 @@
 import { parentPort } from 'node:worker_threads';
 import { lexMarkdown } from '../src/markdown-lexer.ts';
 
+parentPort?.postMessage({ ready: true });
+
 parentPort?.on('message', (message: { id: number; text: string }) => {
   parentPort?.postMessage({ id: message.id, ...lexMarkdown(message.text) });
 });

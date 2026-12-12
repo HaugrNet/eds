@@ -37,6 +37,9 @@ export interface OpenDocument {
  */
 export const LEAVE_DOCUMENT = 'leave-document';
 
+/** Sent on the document when the pane holds text which is not saved, or no longer does (detail: true or false). */
+export const DOCUMENT_DIRTY = 'document-dirty';
+
 export interface LeaveDocument {
   asks: Promise<boolean>[];
 }

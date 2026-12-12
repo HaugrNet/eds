@@ -1121,3 +1121,4 @@ eds-documents textarea.doc-text {
 .ticket-comment .toolbar { margin: 0; }
 .ticket-detail select { width: 100%; }
 button.link.danger-text { color: var(--error); }
+.tab .dirty-mark { color: var(--accent); margin-left: 6px; font-size: .8em; }

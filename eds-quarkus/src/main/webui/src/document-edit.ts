@@ -10,11 +10,22 @@ export interface Draft {
   readonly text: string;
   /** The ETag of the content `saved` came with; null for a file without content (its first write has no If-Match). */
   readonly etag: string | null;
+  /**
+   * The file has no content yet (the read answered 404): its first write has no If-Match. Only then may a write go
+   * without one; a content which was read without an ETag can't be replaced safely, so it is read-only.
+   */
+  readonly first: boolean;
   readonly saving: boolean;
 }
 
-export function fresh(text: string, etag: string | null): Draft {
-  return { saved: text, text, etag, saving: false };
+/** A draft of a text read with the ETag given; with `first`, of a file without content (and no ETag). */
+export function fresh(text: string, etag: string | null, first = false): Draft {
+  return { saved: text, text, etag, first, saving: false };
+}
+
+/** Whether the document may be changed at all: its version is known, or it is a file without content. */
+export function writeable(draft: Draft): boolean {
+  return draft.etag !== null || draft.first;
 }
 
 export function type(draft: Draft, text: string): Draft {
@@ -27,7 +38,7 @@ export function dirty(draft: Draft): boolean {
 
 /** Save is offered when there is something to save and no save is under way. */
 export function canSave(draft: Draft): boolean {
-  return dirty(draft) && !draft.saving;
+  return writeable(draft) && dirty(draft) && !draft.saving;
 }
 
 /** What a save sends, and the draft while it is under way; null where there is nothing to save. */
@@ -40,7 +51,7 @@ export function begin(draft: Draft): { draft: Draft; send: { text: string; ifMat
 
 /** The stone has the text sent. What was typed meanwhile stays typed, and stays unsaved. */
 export function saved(draft: Draft, sent: string, etag: string): Draft {
-  return { saved: sent, text: draft.text, etag, saving: false };
+  return { saved: sent, text: draft.text, etag, first: false, saving: false };
 }
 
 /** The save did not happen: the text is kept as typed, and a new save is possible. */

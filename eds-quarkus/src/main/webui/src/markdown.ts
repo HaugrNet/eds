@@ -40,6 +40,8 @@ export const MAX_DEPTH = 32;
 export const SLOW_MS = 2000;
 /** The worker is terminated after this: the real bound of the parse. */
 export const WORKER_MS = 3000;
+/** The longest a worker may take to load its script before the parse is given up as failed. */
+export const LOAD_MS = 10000;
 
 /** The tokens to show, and the text after the last of them which is shown as it is (empty unless a limit was hit). */
 export interface Lexed {
@@ -112,9 +114,13 @@ export function limitTokens(tokens: Token[]): Lexed {
 export interface WorkerLike {
   postMessage(message: { id: number; text: string }): void;
   terminate(): void;
-  onmessage: ((event: { data: { id: number } & Partial<Lexed> & { problem?: MarkdownProblem } }) => void) | null;
+  onmessage: ((event: { data: WorkerAnswer }) => void) | null;
   onerror: (() => void) | null;
 }
+
+/** What a worker says: `ready` once it has loaded (its time to load is not the parse's time), then an answer per id. */
+export type WorkerAnswer = { ready: true } | ({ ready?: undefined; id: number } & Partial<Lexed>
+  & { problem?: MarkdownProblem });
 
 export interface Parser {
   (text: string): Promise<Parsed>;
@@ -124,22 +130,43 @@ export interface Parser {
  * Makes the parse: `spawn` starts the worker which lexes. One worker is kept for the next parse; one which takes
  * longer than WORKER_MS is terminated (and the parse is 'slow'), and a new one starts for the next.
  */
-export function makeParser(spawn: () => WorkerLike, now: () => number = () => performance.now()): Parser {
+export function makeParser(
+  spawn: () => WorkerLike, now: () => number = () => performance.now(), loadMs = LOAD_MS,
+): Parser {
   let worker: WorkerLike | null = null;
   let counter = 0;
-  const waiting = new Map<number, { settle: (result: Parsed) => void; timer: ReturnType<typeof setTimeout> }>();
+  /** A parse waiting: its clock (`began`, `timer`) starts when the worker is ready, not before. */
+  interface Waiting {
+    settle: (result: Parsed, began: number) => void;
+    began: number;
+    timer?: ReturnType<typeof setTimeout>;
+  }
+  const waiting = new Map<number, Waiting>();
+  let ready = false;
+  let loading: ReturnType<typeof setTimeout> | undefined;
 
   const answer = (id: number, result: Parsed): void => {
     const request = waiting.get(id);
     if (request) {
       waiting.delete(id);
       clearTimeout(request.timer);
-      request.settle(result);
+      request.settle(result, request.began);
+    }
+  };
+
+  /** Starts the clock of a parse: it has WORKER_MS from now. */
+  const arm = (id: number): void => {
+    const request = waiting.get(id);
+    if (request && request.timer === undefined) {
+      request.began = now();
+      request.timer = setTimeout(() => stop('slow'), WORKER_MS);
     }
   };
 
   /** Ends the worker, and every parse waiting for it, with the problem. */
   const stop = (problem: MarkdownProblem): void => {
+    clearTimeout(loading);
+    ready = false;
     worker?.terminate();
     worker = null;
     for (const id of [...waiting.keys()]) {
@@ -149,7 +176,16 @@ export function makeParser(spawn: () => WorkerLike, now: () => number = () => pe
 
   const start = (): WorkerLike => {
     const started = spawn();
+    ready = false;
+    // A worker which never says it is ready (its script did not load) is a failed parse, not a slow one.
+    loading = setTimeout(() => stop('failed'), loadMs);
     started.onmessage = (event) => {
+      if (event.data.ready) {
+        clearTimeout(loading);
+        ready = true;
+        waiting.forEach((_, id) => arm(id));
+        return;
+      }
       const { id, problem, tokens, rest } = event.data;
       answer(id, problem ? { problem } : { tokens: tokens ?? [], rest: rest ?? '' });
     };
@@ -163,14 +199,16 @@ export function makeParser(spawn: () => WorkerLike, now: () => number = () => pe
       return Promise.resolve({ problem: 'too-large' });
     }
     const id = ++counter;
-    const began = now();
     return new Promise<Parsed>((resolve) => {
-      const settle = (result: Parsed) =>
+      const settle = (result: Parsed, began: number) =>
         resolve('problem' in result || now() - began < SLOW_MS ? result : { problem: 'slow' });
-      waiting.set(id, { settle, timer: setTimeout(() => stop('slow'), WORKER_MS) });
+      waiting.set(id, { settle, began: now() });
       try {
         worker ??= start();
         worker.postMessage({ id, text });
+        if (ready) {
+          arm(id);
+        }
       } catch {
         stop('failed');
       }

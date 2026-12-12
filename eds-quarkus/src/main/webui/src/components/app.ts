@@ -16,7 +16,7 @@ import { EdsPlans } from './plans-pane';
 import { EdsTickets } from './tickets-pane';
 import { EdsLocation } from './location-pane';
 import { FEATURE_PANES, paneName, showPane, togglePane } from '../layout';
-import { OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
+import { DOCUMENT_DIRTY, OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
 import { roomFeatures, usable } from '../features/features';
 import { socket } from '../socket';
 import { startReporting, stopReporting } from '../features/reporter';
@@ -169,6 +169,10 @@ export class EdsApp extends HTMLElement {
         this.showDocuments();
         void this.documentsPane.open(request);
       }
+    }, { signal: this.listeners.signal });
+    // Text not saved stays in the Documents pane while it is put away: its tab says so, also to a screen reader.
+    document.addEventListener(DOCUMENT_DIRTY, (event) => {
+      this.markUnsaved((event as CustomEvent<boolean>).detail);
     }, { signal: this.listeners.signal });
     // A link in a document to a folder shows the folder in the files pane.
     document.addEventListener(OPEN_FOLDER, (event) => {
@@ -431,7 +435,22 @@ export class EdsApp extends HTMLElement {
     this.setView(view);
   }
 
-  /** Shows the Documents pane when a document is opened: it is never put away by this (a click on its tab does that). */
+  /** The tab of the Documents pane says whether it holds text which is not saved. */
+  private markUnsaved(unsaved: boolean): void {
+    const button = this.nav.get('documents');
+    if (!button) {
+      return;
+    }
+    const mark = h('span', { class: 'dirty-mark', 'aria-hidden': 'true' }, '●');
+    button.replaceChildren(t('Documents'), ...(unsaved ? [mark] : []));
+    if (unsaved) {
+      button.setAttribute('aria-label', t('Documents, unsaved changes'));
+    } else {
+      button.removeAttribute('aria-label');
+    }
+  }
+
+  /** Shows the Documents pane when a document is opened: this never puts it away (a click on its tab does). */
   private showDocuments(): void {
     if (!PHONE.matches) {
       this.workspace.set(showPane(this.workspace.current(), 'documents'));

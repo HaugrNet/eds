@@ -420,8 +420,10 @@ Stage A
     (new cases; the script is already in `npm test` and `npm run build`) and the click test.
  7b. VIEW and EDIT switch without losing text and without a write; at 220 px nothing is cut off (header wraps, a wide table scrolls inside its box); the read column is at most 72
     characters wide. Test: click test at three widths (220 px pane, 600 px, 1200 px), asserting no horizontal overflow of the pane.
- 7c. Guards: with unsaved changes, closing the document, opening another, a room switch, logout, hiding the pane through its tab, and `beforeunload` each ask or hold (Save,
-    Discard, Cancel); nothing is lost on Cancel. Test: click test; the pure part (the state machine of dirty and the three answers) in test-documents.ts.
+ 7c. Guards: with unsaved changes, closing the document, opening another, a room switch, logout and `beforeunload` each ask or hold (Save,
+    Discard, Cancel); nothing is lost on Cancel. HIDING the pane (its tab, minimize, dragging it away) does not ask (amended in round R4, decision of the coordinator): the
+    pane stays alive, THE DRAFT IS KEPT while it is hidden, the Documents tab shows a dirty marker (and says "unsaved changes" in its accessible name), and the guards above and
+    `beforeunload` still hold; the draft is dropped only by Close document, Discard, a logout or the end of the session. Test: click test; the pure part (the state machine of dirty and the three answers) in test-documents.ts.
  8. "Edit as text" shows the file as it is; Save writes exactly the text (a room: readable through the API); Save is disabled while nothing changed; opening and closing
     makes no PUT, also for a CRLF file and a file with `*` list markers (the driver counts requests); closing or Escape (pressed twice) with unsaved changes asks;
     logout and `beforeunload` guard it. Test: click test.
@@ -559,6 +561,9 @@ Open questions for the owner (with the recommendation; the default stands where 
      Move does)? A separate small ticket; DEFAULT (owner, 2026-12-12): "copied" means download and upload as ordinary files; no Copy action in this ticket (a Copy action stays a possible separate ticket).
  Q11 (DECIDED by the owner, 2026-12-12): the document opens in a PANE, in view or edit mode, switchable (Confluence-like); the dialog is dropped for documents. Still far from
      Confluence: no page tree, no comments, one document at a time (tabs in the pane are deferred).
+ Q12a (R4 m7, accepted). A file without content (the read answers 404) opens as an EMPTY editor for who may write, and its first save is its first write, without If-Match. If
+     someone else wrote the first content meanwhile, this first write (no If-Match) replaces it: a window of a few seconds on a file made at that moment, accepted for Stage A. A content
+     which was read (200) WITHOUT an ETag is never written without a condition: the document is read only.
  Q12. Chambers can hold two files of one name (Rune sends no Name Key): accepted for this ticket and written down; the Name Key work is its own ticket. Recommended.
  Q13. The existing defect files.ts:147-148 (a folder shows only its first 100 entries) becomes likely with documents: a separate finding, to be fixed before or with commit 8.
       Recommended: separate finding, fix first.

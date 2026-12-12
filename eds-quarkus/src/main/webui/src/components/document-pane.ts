@@ -1,5 +1,6 @@
 import type { Circle, Metadata } from '../api';
 import * as edit from '../document-edit';
+import * as where from '../document-room';
 import { ContentConflict, ContentStatus } from '../document-io';
 import { buildView, pageDom, type ViewLabels } from '../document-view';
 import { h } from '../dom';
@@ -12,7 +13,7 @@ import { listFolder } from '../folder-names';
 import { isDocument } from '../documents';
 import { createDocument, readContent, replaceContent } from '../media';
 import {
-  LEAVE_DOCUMENT, OPEN_DOCUMENT, OPEN_FOLDER, type FolderRef, type LeaveDocument, type OpenDocument,
+  DOCUMENT_DIRTY, LEAVE_DOCUMENT, OPEN_DOCUMENT, OPEN_FOLDER, type FolderRef, type LeaveDocument, type OpenDocument,
   type OpenFolder,
 } from '../open-document';
 import { errorMessage } from '../session';
@@ -23,6 +24,10 @@ import { openPreview } from './preview';
 interface Loaded {
   request: OpenDocument;
   draft: edit.Draft;
+  /** The room of the document and the write access it was opened with (document-room.ts). */
+  held: where.Held;
+  /** The room's own record (for the pane's menu), where it was the room shown. */
+  circle: Circle | null;
 }
 
 /** The words for a 412 and for a failed connection, which a Member can't tell apart (a save may be tried again). */
@@ -39,8 +44,9 @@ function notSavedYet(): string {
  * live region, tells quietly what happened.
  */
 export class EdsDocuments extends HTMLElement {
-  private circle: Circle | null = null;
-  private writable = false;
+  /** The room the app shows, and whether the Member may write in it. */
+  private shown: where.Shown = where.NOWHERE;
+  private shownCircle: Circle | null = null;
   private loaded: Loaded | null = null;
   private mode: 'view' | 'edit' = 'view';
   /** The text is shown as it is although the view was asked for: it could not be formatted. */
@@ -50,9 +56,12 @@ export class EdsDocuments extends HTMLElement {
   private rendering = 0;
   /** What had the focus when the document was opened: the file tile, which gets it back at the close. */
   private opener: Element | null = null;
-  /** The room shown is not the one of the document: the Member kept it open at a room change (Cancel). */
-  private kept = false;
   private asking = 0;
+  /** The question about unsaved text which is being asked: a second asker gets its answer, not a second dialog. */
+  private leaving: Promise<boolean> | null = null;
+  /** What the app was last told about unsaved text (document-dirty). */
+  private announced = false;
+  private wired = false;
   private listening = new AbortController();
 
   private name = h('h2', { class: 'doc-name' });
@@ -70,11 +79,14 @@ export class EdsDocuments extends HTMLElement {
     t('Close document'));
   private head = h('div', { class: 'doc-head', role: 'group', 'aria-label': t('Document'), hidden: true },
     this.name, this.modes, this.saveButton, this.copyButton, this.downloadButton, this.closeButton);
-  private surface = h('div', { class: 'doc-surface' });
+  private surface = h('div', { class: 'doc-surface', tabindex: '-1' });
   private status = h('p', { class: 'muted doc-status', role: 'status', 'aria-live': 'polite' });
 
   connectedCallback(): void {
-    if (!this.firstChild) {
+    // The pane may be put away (its tab, minimize, drag away) and come back with the text it holds: it is wired
+    // once, and its guards stay while it is away. Only a logout ends them.
+    if (!this.wired) {
+      this.wired = true;
       this.append(this.head, this.surface, this.status);
       this.showEmpty();
       // One listener for every link of the page, which are buttons with a path of names.
@@ -85,7 +97,6 @@ export class EdsDocuments extends HTMLElement {
         }
       });
     }
-    this.listening = new AbortController();
     const { signal } = this.listening;
     // Text which is not saved is not lost by closing the tab without being asked.
     window.addEventListener('beforeunload', (event) => {
@@ -98,41 +109,68 @@ export class EdsDocuments extends HTMLElement {
     document.addEventListener(LEAVE_DOCUMENT, (event) => {
       (event as CustomEvent<LeaveDocument>).detail.asks.push(this.mayLeave());
     }, { signal });
-    window.addEventListener('eds-logout', () => this.drop(), { signal });
+    window.addEventListener('eds-logout', () => {
+      this.drop();
+      this.listening.abort();
+    }, { signal });
   }
 
-  disconnectedCallback(): void {
-    this.listening.abort();
-  }
-
-  /** The room shown; another room closes the document. */
+  /**
+   * The room shown. A document of another room is closed, after asking if it has text not saved; on Cancel it
+   * stays, in its own room and with its own access, until it is saved, discarded or closed.
+   */
   async show(circle: Circle | null): Promise<void> {
-    const same = circle !== null && circle.circleId === this.circle?.circleId;
-    if (same) {
-      this.circle = circle;
+    const room = circle?.circleId ?? null;
+    this.shownCircle = circle;
+    if (room === this.shown.room) {
       return;
     }
+    this.shown = where.showRoom(this.shown, room);
     const asking = ++this.asking;
-    if (!(await this.mayLeave()) || asking !== this.asking) {
-      // Cancel: the document stays, in its own room, as it was, until it is saved, discarded or closed.
-      this.kept = this.loaded !== null;
+    // Nothing to close: no document, or the room shown is the document's own again (its access follows the app's
+    // next report of the room, so a draft is not made read-only for the moment between).
+    if (!this.loaded || where.isOwnRoom(this.loaded.held, this.shown)) {
       return;
     }
-    this.circle = circle;
+    if (!(await this.mayLeave()) || asking !== this.asking) {
+      return;
+    }
     this.drop();
   }
 
-  /** Who may write has the switch to edit; who can only read has not. */
+  /** Who may write in the room shown has the switch to edit; who can only read has not. */
   setWritable(writable: boolean): void {
-    if (this.kept) {
+    this.shown = where.reportWritable(this.shown, writable);
+    this.followAccess();
+  }
+
+  /** The document takes the access of the room shown, if that is its room. */
+  private followAccess(): void {
+    const loaded = this.loaded;
+    if (!loaded) {
       return;
     }
-    this.writable = writable;
-    if (!writable && this.mode === 'edit') {
-      this.mode = 'view';
-    }
-    if (this.loaded) {
+    const held = where.followed(loaded.held, this.shown);
+    if (held !== loaded.held) {
+      loaded.held = held;
+      if (!this.canEdit() && this.mode === 'edit') {
+        this.mode = 'view';
+      }
       this.render();
+    }
+  }
+
+  /** The document may be changed: its room lets the Member write, and its version is known. */
+  private canEdit(): boolean {
+    return this.loaded !== null && this.loaded.held.writable && edit.writeable(this.loaded.draft);
+  }
+
+  /** Tells the app if there is text not saved, so that its tab can say so while the pane is away. */
+  private announce(): void {
+    const dirty = this.loaded !== null && edit.dirty(this.loaded.draft);
+    if (dirty !== this.announced) {
+      this.announced = dirty;
+      document.dispatchEvent(new CustomEvent<boolean>(DOCUMENT_DIRTY, { detail: dirty }));
     }
   }
 
@@ -141,12 +179,12 @@ export class EdsDocuments extends HTMLElement {
     if (!(await this.mayLeave())) {
       return;
     }
-    this.kept = false;
     const opening = ++this.opening;
     this.opener = document.activeElement;
     this.status.textContent = t('Loading…');
     let text = '';
     let etag: string | null = null;
+    let contentless = false;
     try {
       const read = await readContent(request.metadata.dataId as string, request.room, request.metadata.circleId);
       if (opening !== this.opening) {
@@ -167,18 +205,38 @@ export class EdsDocuments extends HTMLElement {
         this.status.textContent = await errorMessage(e);
         return;
       }
+      contentless = true;
     }
-    this.loaded = { request, draft: edit.fresh(text, etag) };
-    this.mode = request.edit && this.writable ? 'edit' : 'view';
+    const held = where.opened(this.shown, request.room);
+    const circle = held.room === this.shown.room ? this.shownCircle : null;
+    this.loaded = { request, draft: edit.fresh(text, etag, contentless), held, circle };
+    this.mode = request.edit && this.canEdit() ? 'edit' : 'view';
     this.asText = false;
     this.status.textContent = '';
     this.render();
+    this.announce();
+    // Where the keyboard and a screen reader are: in the document, which is said to be open.
+    const name = request.metadata.dataName ?? '';
+    if (held.writable && !edit.writeable(this.loaded.draft)) {
+      this.status.textContent = t('This document can\'t be changed here: the stone gave no version of its content.');
+    } else {
+      this.status.textContent = t('Opened "{name}".', { name });
+    }
+    this.focusWork();
+  }
+
+  /** The focus goes to the text when writing, else to the page of the document. */
+  private focusWork(): void {
+    const area = this.surface.querySelector('textarea');
+    (area ?? this.surface).focus();
   }
 
   /** Shows the document in the mode: view builds the page, edit shows the text. */
   private setMode(mode: 'view' | 'edit'): void {
-    if (this.loaded && this.mode !== mode && (mode === 'view' || this.writable)) {
+    if (this.loaded && this.mode !== mode && (mode === 'view' || this.canEdit())) {
       this.mode = mode;
+      // A document which could not be formatted may have been made smaller: the view tries again.
+      this.asText = false;
       this.status.textContent = '';
       this.render();
     }
@@ -191,8 +249,8 @@ export class EdsDocuments extends HTMLElement {
     }
     this.head.hidden = false;
     this.name.textContent = loaded.request.metadata.dataName ?? '';
-    this.editButton.hidden = !this.writable;
-    this.saveButton.hidden = !this.writable || this.mode !== 'edit';
+    this.editButton.hidden = !this.canEdit();
+    this.saveButton.hidden = !this.canEdit() || this.mode !== 'edit';
     this.saveButton.disabled = !edit.canSave(loaded.draft);
     this.viewButton.setAttribute('aria-pressed', String(this.mode === 'view'));
     this.editButton.setAttribute('aria-pressed', String(this.mode === 'edit'));
@@ -218,6 +276,7 @@ export class EdsDocuments extends HTMLElement {
       area.addEventListener('input', () => {
         loaded.draft = edit.type(loaded.draft, area.value);
         this.saveButton.disabled = !edit.canSave(loaded.draft);
+        this.announce();
       });
       area.addEventListener('keydown', (event) => {
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -344,6 +403,7 @@ export class EdsDocuments extends HTMLElement {
       }
       loaded.draft = edit.saved(loaded.draft, started.send.text, answer.etag);
       this.status.textContent = t('Saved.');
+      this.announce();
       return true;
     } catch (e) {
       loaded.draft = edit.failed(loaded.draft);
@@ -428,7 +488,14 @@ export class EdsDocuments extends HTMLElement {
   }
 
   /** True if the document may go: it is clean, or the Member chose Save (and it worked) or Discard. */
-  private async mayLeave(): Promise<boolean> {
+  private mayLeave(): Promise<boolean> {
+    this.leaving ??= this.askLeave().finally(() => {
+      this.leaving = null;
+    });
+    return this.leaving;
+  }
+
+  private async askLeave(): Promise<boolean> {
     const loaded = this.loaded;
     if (!loaded || edit.leave(loaded.draft) === 'free') {
       return true;
@@ -480,14 +547,17 @@ export class EdsDocuments extends HTMLElement {
     this.drop();
     const opener = this.opener;
     this.opener = null;
+    // Back to what opened it; if that is gone (the list was drawn again), to the pane itself.
     if (opener instanceof HTMLElement && opener.isConnected) {
       opener.focus();
+    } else {
+      this.surface.focus();
     }
+    this.status.textContent = t('Document closed.');
   }
 
   /** Lets go of the document and every reference to its text. */
   private drop(): void {
-    this.kept = false;
     this.opening++;
     this.rendering++;
     this.loaded = null;
@@ -497,6 +567,7 @@ export class EdsDocuments extends HTMLElement {
     this.saveButton.hidden = true;
     this.status.textContent = '';
     this.showEmpty();
+    this.announce();
   }
 
   private download(): void {
@@ -513,11 +584,11 @@ export class EdsDocuments extends HTMLElement {
   /** What the pane offers in the pop-up of its grip (pane-popup.ts). */
   paneMenu(): PopupSpec | null {
     const loaded = this.loaded;
-    if (!loaded || !this.circle) {
+    if (!loaded || !loaded.circle) {
       return null;
     }
     return {
-      avatar: { kind: 'room', id: this.circle.avatar, name: this.circle.circleName ?? '' },
+      avatar: { kind: 'room', id: loaded.circle.avatar, name: loaded.circle.circleName ?? '' },
       title: loaded.request.metadata.dataName ?? '',
       items: [
         { label: t('Download'), run: () => this.download() },

@@ -11,6 +11,7 @@ import {
 } from '../src/document-io.ts';
 import { readFileSync } from 'node:fs';
 import * as edit from '../src/document-edit.ts';
+import * as where from '../src/document-room.ts';
 import { Worker } from 'node:worker_threads';
 import { buildView, decodeEntities, type Dom, type ViewOptions } from '../src/document-view.ts';
 import { lexMarkdown } from '../src/markdown-lexer.ts';
@@ -409,7 +410,7 @@ const ALLOWED_TAGS = new Set(['div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'u
   'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'a', 'button', 'strong', 'em', 'del', 'br', 'span',
   'input', '#text']);
 const ALLOWED_ATTRIBUTES = new Set(['class', 'href', 'target', 'rel', 'type', 'checked', 'disabled', 'aria-label',
-  'data-path', 'data-align', 'start', 'scope']);
+  'data-path', 'data-align', 'start', 'scope', 'title']);
 
 const labels = { done: 'Done', notDone: 'Not done', image: (alt: string) => `Image: ${alt}` };
 const optionsOf = (over: Partial<ViewOptions> = {}): ViewOptions =>
@@ -424,8 +425,8 @@ const lexed = (text: string) => {
 const view = (text: string, over?: Partial<ViewOptions>) => buildView(fakeDom, lexed(text), optionsOf(over));
 const html = (text: string, over?: Partial<ViewOptions>) => serialise(view(text, over).root);
 const page = (inner: string) => `<div class="doc-read">${inner}</div>`;
-const anchor = (href: string, inner: string) =>
-  `<a href="${href}" target="_blank" rel="noopener noreferrer" class="doc-link">${inner}</a>`;
+const anchor = (href: string, inner: string, host = new URL(href).host) =>
+  `<a href="${href}" target="_blank" rel="noopener noreferrer" class="doc-link" title="${host}">${inner}</a>`;
 
 same('5: a heading', html('# Title'), page('<h1>Title</h1>'));
 same('5: all six heading sizes', html('###### six'), page('<h6>six</h6>'));
@@ -448,8 +449,8 @@ same('5: a quote in a quote, a code block, a rule, a hard break',
   page('<blockquote><p>quote</p><blockquote><p>deeper</p></blockquote></blockquote>'
     + '<pre><code>let a = "<b>";</code></pre><hr></hr><p>line one<br></br>line two</p>'));
 same('5: character references are read, others stay as written',
-  html('a &amp; b &lt;c&gt; &#65; &#x42; &copy; &#0; \\* x'),
-  page('<p>a & b <c> A B &copy; � * x</p>'));
+  html('a &amp; b &lt;c&gt; &#65; &#x42; &copy; &#0; &nosuch; \\* x'),
+  page('<p>a & b <c> A B © � &nosuch; * x</p>'));
 same('5: decodeEntities leaves a surrogate and a number past Unicode as a replacement character',
   decodeEntities('&#xD800;&#1114112;&#x10FFFF;'), '��\u{10FFFF}');
 same('5: a document with nothing in it', html(''), page(''));
@@ -458,7 +459,7 @@ same('5: only blank lines', html('\n\n\n'), page(''));
 // Links (criterion 3 in the view) and pictures.
 same('3: an external link opens in a new tab, noopener, by the click',
   html('[ext](https://example.org)'),
-  page('<p><a href="https://example.org/" target="_blank" rel="noopener noreferrer" class="doc-link">ext</a></p>'));
+  page(`<p>${anchor('https://example.org/', 'ext')}</p>`));
 same('3: a link to a file of the room is a button with the path in a data attribute, no href',
   html('[rel](sub/a.md) [up](../b.md)', { folders: ['Trips', 'Fjord'] }),
   page('<p><button type="button" class="link doc-link" data-path="["Trips","Fjord","sub","a.md"]">rel</button> '
@@ -592,7 +593,11 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
   let terminated = 0;
   const silent = makeParser(() => {
     spawned++;
-    return { postMessage: () => undefined, terminate: () => { terminated++; }, onmessage: null, onerror: null };
+    const worker: WorkerLike = {
+      postMessage: () => queueMicrotask(() => worker.onmessage?.({ data: { ready: true } })),
+      terminate: () => { terminated++; }, onmessage: null, onerror: null,
+    };
+    return worker;
   });
   const began = performance.now();
   same('5: a parse which takes too long is ended as slow', await silent('x'), { problem: 'slow' });
@@ -610,6 +615,7 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
   const late = makeParser(() => {
     const worker: WorkerLike = {
       postMessage: (message) => {
+        worker.onmessage?.({ data: { ready: true } });
         clock += 2500;
         worker.onmessage?.({ data: { id: message.id, tokens: [], rest: '' } });
       },
@@ -618,6 +624,24 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
     return worker;
   }, () => clock);
   same('5: an answer after 2 seconds is slow too: the document is shown as text', await late('x'), { problem: 'slow' });
+  // The time a worker takes to load is not the parse's time: a cold start longer than the stop is not 'slow'.
+  const cold = makeParser(() => {
+    const worker: WorkerLike = {
+      postMessage: (message) => {
+        setTimeout(() => {
+          worker.onmessage?.({ data: { ready: true } });
+          worker.onmessage?.({ data: { id: message.id, tokens: [], rest: '' } });
+        }, WORKER_MS + 500);
+      },
+      terminate: () => undefined, onmessage: null, onerror: null,
+    };
+    return worker;
+  });
+  same('5: a worker which takes longer than the stop to load still parses', await cold('x'), { tokens: [], rest: '' });
+  // A worker which never says it is ready (its script did not load) fails, and is not called slow.
+  const never = makeParser(() => ({ postMessage: () => undefined, terminate: () => undefined, onmessage: null,
+    onerror: null }), () => performance.now(), 200);
+  same('5: a worker which never gets ready is a failed parse', await never('x'), { problem: 'failed' });
 }
 {
   const unbounded = pathological(524288);
@@ -708,7 +732,7 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
     ['changed', 'gone', 'refused', 'refused', 'too-large', 'unavailable', 'unavailable', 'failed']);
   // The first write of a file without content has no If-Match.
   stone.files.set('empty', { content: null, etag: null });
-  const first = edit.begin(edit.type(edit.fresh('', null), 'Hello'));
+  const first = edit.begin(edit.type(edit.fresh('', null, true), 'Hello'));
   same('6: the first write of a file without content sends no If-Match', first?.send.ifMatch, null);
   await replaceContent(stone.ports, 'empty', 'room-1', 'Hello', null);
   same('6: and the stone has it', textOf(stone.files.get('empty')?.content as Uint8Array), 'Hello');
@@ -830,6 +854,95 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
       { kind: 'refused', reason: 'above-root' }]);
 }
 
+// --- R4 corrections: versions, rooms, paging, entities and what a link's text may hold ----------------------
+{
+  // m1: a text read without an ETag is never written without a condition; only a file without content is.
+  const unversioned = edit.type(edit.fresh('Read', null), 'Changed');
+  same('R4 m1: a content read without an ETag is not writeable, so it cannot be saved, not even unconditionally',
+    [edit.writeable(unversioned), edit.canSave(unversioned), edit.begin(unversioned)], [false, false, null]);
+  const contentless = edit.type(edit.fresh('', null, true), 'First');
+  same('R4 m1: a file without content can be written, once, without If-Match',
+    [edit.writeable(contentless), edit.canSave(contentless), edit.begin(contentless)?.send.ifMatch],
+    [true, true, null]);
+  const written = edit.saved(contentless, 'First', '"e1"');
+  same('R4 m1: after that write it has a version and no longer counts as first',
+    [written.first, edit.canSave(edit.type(written, 'Second')), edit.begin(edit.type(written, 'Second'))?.send.ifMatch],
+    [false, true, '"e1"']);
+  const noEtag = fakeStone(false, { a: { content: utf8('Text'), etag: null } });
+  const read = await readContent(noEtag.ports, 'a', 'room-1');
+  same('R4 m1: the read passes on that there was no ETag',
+    'text' in read ? [read.text, read.etag] : read, ['Text', null]);
+
+  // M2: the room and the write access of a document, through a room change and Cancel.
+  let shown = where.showRoom(where.NOWHERE, 'A');
+  shown = where.reportWritable(shown, true);
+  let held = where.opened(shown, 'A');
+  same('R4 M2: a document opened in the room shown has its access', held, { room: 'A', writable: true });
+  // The Member goes to room B (read only there) while the draft is kept (Cancel at the question).
+  shown = where.showRoom(shown, 'B');
+  shown = where.reportWritable(shown, false);
+  held = where.followed(held, shown);
+  same('R4 M2: kept in A while B is shown: still A, still writeable, not the room shown',
+    [held, where.isOwnRoom(held, shown)], [{ room: 'A', writable: true }, false]);
+  // A document of B is opened later: it has B's access, not A's, and not the stale one.
+  same('R4 M2: a document opened in B has the access of B', where.opened(shown, 'B'), { room: 'B', writable: false });
+  shown = where.reportWritable(shown, true);
+  same('R4 M2: and once B lets the Member write, a document opened in B writes',
+    where.opened(shown, 'B'), { room: 'B', writable: true });
+  same('R4 M2: the kept document of A is not changed by what B says', where.followed(held, shown), held);
+  // Back in A, read only now: the document follows.
+  shown = where.reportWritable(where.showRoom(shown, 'A'), false);
+  same('R4 M2: back in its own room the document follows the access there',
+    where.followed(held, shown), { room: 'A', writable: false });
+  // A document opened for a room which is not the one shown can't claim write access.
+  same('R4 M2: a document for another room than the shown one is read only',
+    where.opened(where.reportWritable(where.showRoom(where.NOWHERE, 'A'), true), 'B'), { room: 'B', writable: false });
+
+  // m3: a listing without a total: a full last page is followed by one more, an empty one; nothing is lost.
+  const names = Array.from({ length: 200 }, (_, i) => `n${i}`);
+  const noTotal = (size: number) => async (n: number) =>
+    ({ items: names.slice((n - 1) * size, n * size), total: undefined });
+  same('R4 m3: 200 entries without a total come in two full pages and an empty one',
+    (await allPages(noTotal(100))).length, 200);
+  same('R4 m3: exactly one full page without a total is followed by the empty page',
+    (await allPages(async (n) => ({ items: n === 1 ? names.slice(0, 100) : [], total: undefined }))).length, 100);
+  same('R4 m3: a short page without a total ends it',
+    (await allPages(async () => ({ items: names.slice(0, 40), total: undefined }))).length, 40);
+
+  // m4: more of the named character references, in text and in a link's target.
+  same('R4 m4: the common named references are read',
+    decodeEntities('&copy; &hellip; &mdash; &ndash; &laquo;&raquo; &trade; &reg; &euro; &hearts; &szlig;&auml;&Ouml;'),
+    '© … — – «» ™ ® € ♥ ßäÖ');
+  same('R4 m4: a name which is not in the table stays, with its ampersand',
+    decodeEntities('&bogus; &amp;lt;'), '&bogus; &lt;');
+  same('R4 m4: a link target is read with its character references',
+    html('[q](https://example.org/?a=1&amp;b=2)'),
+    page(`<p>${anchor('https://example.org/?a=1&b=2', 'q', 'example.org')}</p>`));
+  same('R4 m4: a reference which makes a space or a control in a target is still refused',
+    [html('[q](https://example.org/a&#32;b)'), html('[q](https://example.org/a&#9;b)')],
+    [page('<p><span class="doc-link-text">q</span></p>'), page('<p><span class="doc-link-text">q</span></p>')]);
+
+  // Spoofing: what draws nothing or reorders is left out of a link's text; the title says where it goes.
+  same('R4 spoof: the text of a link has no bidirectional control and no zero-width character',
+    html('[a‮b​c⁦d⁩e﻿f؜g](https://example.org/)'),
+    page(`<p>${anchor('https://example.org/', 'abcdefg')}</p>`));
+  same('R4 spoof: the title is the host of the target, not what the text says',
+    html('[https://bank.example](https://evil.invalid/login)'),
+    page(`<p>${anchor('https://evil.invalid/login', 'https://bank.example')}</p>`));
+  same('R4 spoof: a link whose text is nothing visible shows its host',
+    html('[​‮](https://evil.invalid/x)'),
+    page(`<p>${anchor('https://evil.invalid/x', 'evil.invalid')}</p>`));
+  same('R4 spoof: a mail link has its address as the title',
+    html('[write](mailto:anna@example.org?subject=Hi)'),
+    page(`<p>${anchor('mailto:anna@example.org?subject=Hi', 'write', 'anna@example.org')}</p>`));
+  same('R4 spoof: outside a link the same characters are shown as they are (it is the text of the document)',
+    html('a​b'), page('<p>a​b</p>'));
+  same('R4 spoof: in a relative link too, and in the code and emphasis inside the text',
+    html('[x‮*y​*`z⁦`](notes.md)', { relativeLinks: 'follow' }),
+    page('<p><button type="button" class="link doc-link" data-path="["Trips","notes.md"]">x<em>y</em>'
+      + '<code>z</code></button></p>'));
+}
+
 // The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.
 {
   const pane = readFileSync(new URL('../src/components/document-pane.ts', import.meta.url), 'utf8');
@@ -839,6 +952,15 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
   }
   same('6: the pane asks before leaving a changed text (own dialog, not confirm)',
     [pane.includes('beforeunload'), pane.includes('confirm('), pane.includes('LEAVE_DOCUMENT')], [true, false, true]);
+  const app = readFileSync(new URL('../src/components/app.ts', import.meta.url), 'utf8');
+  same('R4 M1: the pane tells the app of unsaved text and the tab shows it, in its accessible name too',
+    [pane.includes('DOCUMENT_DIRTY'), app.includes('DOCUMENT_DIRTY'), app.includes("t('Documents, unsaved changes')")],
+    [true, true, true]);
+  same('R4 m6: one question at a time, a second asker is given the first answer',
+    pane.includes('this.leaving ??= this.askLeave()'), true);
+  same('R4 m5: the focus goes to the work on opening, and back or to the pane on closing',
+    [pane.includes('this.focusWork()'), pane.includes('this.surface.focus()'), pane.includes("tabindex: '-1'")],
+    [true, true, true]);
 }
 
 if (failures.length > 0) {

@@ -1006,5 +1006,9 @@
   "No free name for a copy was found.": "Es wurde kein freier Name für eine Kopie gefunden.",
   "Your text is saved as \"{name}\".": "Dein Text ist als „{name}“ gespeichert.",
   "Not found: {path}": "Nicht gefunden: {path}",
-  "Ambiguous: {n} files of this name ({path})": "Nicht eindeutig: {n} Dateien mit diesem Namen ({path})"
+  "Ambiguous: {n} files of this name ({path})": "Nicht eindeutig: {n} Dateien mit diesem Namen ({path})",
+  "This document can't be changed here: the stone gave no version of its content.": "Dieses Dokument kann hier nicht geändert werden: Der Stein hat keine Version seines Inhalts angegeben.",
+  "Opened \"{name}\".": "„{name}“ geöffnet.",
+  "Document closed.": "Dokument geschlossen.",
+  "Documents, unsaved changes": "Dokumente, ungespeicherte Änderungen"
 }

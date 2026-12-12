@@ -23,7 +23,7 @@ export const ELEMENTS: ReadonlySet<string> = new Set([
 ]);
 export const ATTRIBUTES: ReadonlySet<string> = new Set([
   'class', 'href', 'target', 'rel', 'type', 'checked', 'disabled', 'aria-label', 'data-path', 'data-align', 'start',
-  'scope',
+  'scope', 'title',
 ]);
 
 /** The texts which the view shows itself, in the Member's language (the page gives them). */
@@ -49,11 +49,43 @@ export interface View<N> {
   unformatted: boolean;
 }
 
-const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
+/** The named character references which are read (a small fixed table: those written most, German's); others stay. */
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: '\u00A0',
+  copy: '©', reg: '®', trade: '™', hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', bull: '•', middot: '·', euro: '€', pound: '£', yen: '¥',
+  cent: '¢', deg: '°', plusmn: '±', times: '×', divide: '÷', hearts: '♥', larr: '←', rarr: '→', uarr: '↑',
+  darr: '↓', sect: '§', para: '¶', frac12: '½', szlig: 'ß', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä',
+  Ouml: 'Ö', Uuml: 'Ü',
+};
+
+/**
+ * Characters which draw nothing or change the order of what is drawn: the bidirectional controls, the zero-width
+ * characters, the invisible operators and the byte order mark. In the text of a link they could make an address
+ * read as another, so they are left out of it (the text of the rest of the document is shown as it is).
+ */
+const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
+
+export function stripInvisible(text: string): string {
+  return text.replace(INVISIBLE, '');
+}
+
+/** The host a link goes to, for the link's title: the address of a mail link, the host of a web address. */
+export function targetHost(href: string): string {
+  if (href.startsWith('mailto:')) {
+    return href.slice(7).split('?')[0];
+  }
+  try {
+    return new URL(href).host;
+  } catch {
+    return '';
+  }
+}
+
 
 /** Character references in text, as CommonMark reads them: numbers and the few names written most; others stay. */
 export function decodeEntities(text: string): string {
-  return text.replace(/&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,6});/g, (all, body: string) => {
+  return text.replace(/&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,7});/g, (all, body: string) => {
     if (body.startsWith('#')) {
       const hex = body[1] === 'x' || body[1] === 'X';
       const code = parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
@@ -68,6 +100,9 @@ export function buildView<N>(dom: Dom<N>, parsed: Lexed, options: ViewOptions): 
   const { labels } = options;
   let spent = 0;
   let relativeLinks = 0;
+  /** Inside the text of a link, where what draws nothing is left out. */
+  let inLink = 0;
+  const seen = (text: string): string => (inLink > 0 ? stripInvisible(text) : text);
   let unformatted = parsed.rest !== '';
 
   const el = (tag: string, attributes?: Record<string, string>, ...children: (N | string)[]): N => {
@@ -107,22 +142,37 @@ export function buildView<N>(dom: Dom<N>, parsed: Lexed, options: ViewOptions): 
     if (tokens) {
       each(parent, tokens, (token) => inline(token, depth + 1));
     } else {
-      dom.append(parent, dom.text(decodeEntities(fallback)));
+      dom.append(parent, dom.text(seen(decodeEntities(fallback))));
     }
   };
 
   const link = (token: Token, depth: number): N => {
-    const found = resolveLink(token.href ?? '', options.folders);
-    if (found.kind === 'external') {
-      const anchor = el('a', { href: found.href, target: '_blank', rel: 'noopener noreferrer', class: 'doc-link' });
-      inlines(anchor, token.tokens, token.text ?? '', depth);
-      return anchor;
-    }
-    const shown = (tag: string, attributes: Record<string, string>): N => {
-      const node = el(tag, attributes);
-      inlines(node, token.tokens, token.text ?? '', depth);
+    // The target is written with character references too ("?a=1&amp;b=2"): read before it is judged.
+    const found = resolveLink(decodeEntities(token.href ?? ''), options.folders);
+    const inside = (node: N): N => {
+      inLink++;
+      try {
+        inlines(node, token.tokens, token.text ?? '', depth);
+      } finally {
+        inLink--;
+      }
       return node;
     };
+    if (found.kind === 'external') {
+      // The title says where the link goes, whatever its text says (a text can look like another address).
+      const host = targetHost(found.href);
+      const anchor = el('a', {
+        href: found.href, target: '_blank', rel: 'noopener noreferrer', class: 'doc-link',
+        ...(host === '' ? {} : { title: host }),
+      });
+      // A link whose text is nothing visible shows where it goes.
+      if (stripInvisible(decodeEntities(token.text ?? '')).trim() === '') {
+        dom.append(anchor, dom.text(host === '' ? found.href : host));
+        return anchor;
+      }
+      return inside(anchor);
+    }
+    const shown = (tag: string, attributes: Record<string, string>): N => inside(el(tag, attributes));
     if (found.kind === 'relative') {
       relativeLinks++;
       if (options.relativeLinks === 'follow') {
@@ -134,19 +184,19 @@ export function buildView<N>(dom: Dom<N>, parsed: Lexed, options: ViewOptions): 
 
   function inline(token: Token, depth: number): N {
     if (asText(token, depth)) {
-      return el('span', { class: 'doc-plain' }, token.raw);
+      return el('span', { class: 'doc-plain' }, seen(token.raw));
     }
     switch (token.type) {
       case 'text': {
         if (!token.tokens) {
-          return dom.text(decodeEntities(token.text ?? ''));
+          return dom.text(seen(decodeEntities(token.text ?? '')));
         }
         const node = el('span');
         inlines(node, token.tokens, '', depth);
         return node;
       }
       case 'escape':
-        return dom.text(token.text ?? '');
+        return dom.text(seen(token.text ?? ''));
       case 'strong':
       case 'em':
       case 'del': {
@@ -155,17 +205,17 @@ export function buildView<N>(dom: Dom<N>, parsed: Lexed, options: ViewOptions): 
         return node;
       }
       case 'codespan':
-        return el('code', undefined, token.text ?? '');
+        return el('code', undefined, seen(token.text ?? ''));
       case 'br':
         return el('br');
       case 'link':
         return link(token, depth);
       case 'image':
-        return el('span', { class: 'doc-image' }, labels.image(token.text ?? ''));
+        return el('span', { class: 'doc-image' }, seen(labels.image(token.text ?? '')));
       case 'html':
-        return el('span', { class: 'doc-html' }, token.raw);
+        return el('span', { class: 'doc-html' }, seen(token.raw));
       default:
-        return el('span', { class: 'doc-plain' }, token.raw);
+        return el('span', { class: 'doc-plain' }, seen(token.raw));
     }
   }
 

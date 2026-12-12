@@ -653,7 +653,8 @@ not valid UTF-8, is a download, as before. A byte order mark is dropped when rea
   unclosed brackets, runs of `*` and `_`, huge and wide tables, very long lines) showed that marked's lexer takes
   2 to 3 seconds on deeply nested quotes and lists and can run out of stack, so the lexer runs in a worker
   (`markdown-worker.ts`, `worker-src 'self'`) which `markdown.ts` terminates after 3 seconds: the parse is then
-  "too complex", and a parse over 2 seconds is treated the same. The page's thread is never held.
+  "too complex", and a parse over 2 seconds is treated the same. The page's thread is never held. The clock of a parse starts when the worker says it is ready, so the time of loading its
+  script on a cold start is not counted as a slow parse (a worker which never gets ready in 10 seconds is a failed parse).
 
 The Documents pane (`components/document-pane.ts`, `eds-documents`) shows one document of the room at a time. It is
 a pane like the others (`PaneId` `documents`, in `PANES`, not a feature pane: every member of a room has it, as
@@ -678,6 +679,15 @@ anew; Download keeps the text meanwhile. Text which is not saved is guarded: Clo
 document, a room change, Log out (`mayLeave` in `open-document.ts`) and closing the tab (`beforeunload`) ask first,
 in a dialog of Rune's own with Save, Discard and Cancel (Cancel at a room change keeps the document open in its own
 room); the session ending drops the text without a question. Closing drops every reference to the text.
+Hiding the pane (its tab, minimize, dragging it away) does not ask: the pane stays alive with the draft, the Documents
+tab shows a dot and says "unsaved changes" in its accessible name (`document-dirty` event), and the other guards still
+hold. Only one question is ever open (a second asker is given the first one's answer). The pane keeps, for a document,
+the room and the write access it was opened with (`document-room.ts`): at a room change with Cancel the document stays
+in its own room with its own access, and a document opened afterwards gets the access of ITS room. A content read
+without an ETag is read only (never an unconditional write); only a file without content (404 on the read: it opens as
+an empty editor, accepted) has a first write without If-Match. On opening the focus goes to the text area (Edit) or the
+page, the status line says "Opened ..."; on closing it goes back to the opener, or to the pane if that is gone. A
+document which could not be formatted (too complex) is tried again when the Member returns to View after editing.
 
 New document: the files pane's toolbar has New document (disabled, with the reason, for who can only read). It asks
 for the name in a dialog of Rune's own, adds ".md" once (`documentName`), refuses an empty name or one with a dot
@@ -701,7 +711,12 @@ the names of a chamber revealed once per folder for that click (`findTarget`, ma
 it finds: a .md file in the pane (asking first about unsaved text), another file in the preview, a folder in the
 files pane. A name which is not there says "Not found: <path>"; two entries of one name (a chamber can't refuse that)
 say "Ambiguous: n files of this name", and nothing is chosen for the Member. External links (http, https, mailto)
-open in a new tab on the Member's click, with `rel="noopener noreferrer"`. Not in Stage A: pictures (an image is shown
+open in a new tab on the Member's click, with `rel="noopener noreferrer"`. Against spoofing: the bidirectional controls
+(U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), the zero-width characters and the invisible operators are left out
+of the text of a link (not of the rest of the document), a link whose text is then empty shows its host, and an external link's
+title is the host of its target (the address of a mail link), whatever its text says. Character references are read in text (numbers,
+and a fixed table of the named ones written most, German's included) and in a link's target (`&amp;`); a name not in the table
+stays as written. Not in Stage A: pictures (an image is shown
 as its description), same-time editing and the merge of saves, presence, a rich editor.
 
 ## Serving

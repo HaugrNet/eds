@@ -579,6 +579,16 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
   await inColumn(anna, 'Done', 'Buy white paint');
   step('while the title is being typed the other moves the ticket to Done: saving the title keeps Done');
 
+  // Reopen and back to Done: the three moves of a card are all used.
+  await anna.click('Reopen: Buy white paint', 'eds-tickets');
+  await inColumn(anna, 'Open', 'Buy white paint');
+  await inColumn(admin, 'Open', 'Buy white paint');
+  await anna.click('Start: Buy white paint', 'eds-tickets');
+  await inColumn(admin, 'In progress', 'Buy white paint');
+  await anna.click('Done: Buy white paint', 'eds-tickets');
+  await inColumn(admin, 'Done', 'Buy white paint');
+  step('Reopen moves a card from Done to Open, and Start and Done move it on again; both boards follow');
+
   // The text is shown as characters; a marked-up one makes no element.
   await newTicket(admin, 'Markup', '<img src=x onerror=alert(1)> and <b>bold</b>');
   await admin.click('Features', 'header');
@@ -637,6 +647,26 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
   }
   step('the next ticket does not take the number of the removed one');
 
+  // What anna has typed stays when the ticket is removed under her.
+  await newTicket(admin, 'Typed on');
+  await openCard(anna, 'Typed on');
+  await anna.fill('Title', 'Typed on, and more', 'eds-tickets');
+  await anna.fill('Write a comment', 'A comment not yet sent', 'eds-tickets');
+  admin.answer(true);
+  await openCard(admin, 'Typed on');
+  await admin.click('Remove ticket', 'eds-tickets');
+  await anna.see('This ticket was removed by someone', 'eds-tickets');
+  const kept = await anna.run<{ title: string; comment: string; save: boolean }>(`() => ({
+    title: document.querySelector('eds-tickets form.ticket-detail input').value,
+    comment: document.querySelector('eds-tickets form.feature-add textarea').value,
+    save: document.querySelector('eds-tickets form.ticket-detail button[type=submit]').disabled })`);
+  if (kept.title !== 'Typed on, and more' || kept.comment !== 'A comment not yet sent' || !kept.save) {
+    throw new Error(`what was typed was not kept: ${JSON.stringify(kept)}`);
+  }
+  await anna.click('‹ Board', 'eds-tickets');
+  await anna.gone('Typed on', 'eds-tickets .ticket-card');
+  step('a ticket removed under what anna typed: the title and the comment stay, Save is off, a notice says why');
+
   // The page rules: no inline style, a name for every button which says which ticket.
   const rules = await admin.run<{ styled: number; unnamed: number; headings: number }>(`() => {
     const pane = document.querySelector('eds-tickets');
@@ -681,6 +711,14 @@ async function ticketsBoard(admin: Browser, anna: Browser): Promise<void> {
   }
   await admin.screenshot(join(out, 'tickets-phone.png'));
   step('on a phone the board is one column with the switch, in the one pane shown');
+  await admin.size(300, 700, true);
+  await admin.waitFor('(document.querySelector("eds-tickets .tickets-switch")?.getBoundingClientRect().right ?? 1000) <= window.innerWidth',
+    'the switch inside 300 px');
+  if (await admin.run<boolean>('() => document.documentElement.scrollWidth > window.innerWidth + 1')) {
+    throw new Error('at 300 px the page is wider than the window');
+  }
+  await admin.screenshot(join(out, 'tickets-300.png'));
+  step('at 300 px the board still fits the window, with the switch inside it');
   await admin.size(1400, 900);
   await admin.press('Escape');
   await ticketsAway(admin);

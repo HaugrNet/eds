@@ -1104,10 +1104,17 @@ is the whole of its side, and the Stone Administrator offers it once ("Offer" in
   changed since the view opened it (`changesOf`, `rewrite`), so what another Member changed meanwhile stays and what
   Rune does not know (such as the reserved `parent`) is kept. While a ticket is open, what another Member changes in
   fields the person has not touched follows; for the touched ones it says "Changed by someone else" and shows
-  their version. A ticket removed meanwhile says so, also at Save, where what was typed stays in the fields to copy.
-  The stone's socket answers an error with its text only, so "no such entry" is told by that text (`gone`).
+  their version. A field the person did not touch is left exactly as the ticket has it (`formBody`): a ticket written by
+  another client with nine labels or a text of blanks is not rewritten when only its title is saved. A ticket removed
+  meanwhile (by an event, at a reconnect, at Save or at a comment) stays in view with what was typed, in the fields and
+  the comment box, with a notice and the buttons which write to it off; the same room shown again (a reconnect, a change of
+  a feature) keeps an open ticket (`FeaturePane.keepsView`). The stone's socket answers an error with its text only, so
+  "no such entry" is told by that text (`gone`).
 - **Live**: each event of the stone is applied to the tickets at hand, one after the other; the room is read again
   only when it is opened, when the connection came back, or when an event came while it was being read.
+  A burst of events is one drawing of the board a frame (`once`), which keeps the keyboard on the same control; the comment
+  being edited keeps its box. Measured: the columns of 500 tickets take 0.06 ms; the drawing of 500 cards in the page is
+  not measured, and the board is drawn whole, not patched card by card.
 - **Size**: `checkSize` measures the JSON body in bytes (in a chamber as `encryptedLength`), against the size of the kind
   in Rune's own declaration, before the pane writes; a counter shows near the description from 80 per cent. `encodeEntry`
   is not changed, so no other feature's writes are.

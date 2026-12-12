@@ -680,7 +680,9 @@ export class EdsTickets extends FeaturePane {
     this.removeButton = buttons[1] as HTMLButtonElement | null;
     const view = h('form', { class: 'ticket-detail stack', novalidate: true },
       h('div', { class: 'feature-head' },
-        h('button', { type: 'button', class: 'link', onclick: () => this.closeDetail() }, t('‹ Board')),
+        h('button', {
+          type: 'button', class: 'link', onclick: () => { this.status.textContent = ''; this.closeDetail(); },
+        }, t('‹ Board')),
         h('h3', {}, ticket ? `${numberOf(ticket)} ` : '', ticket?.body?.title ?? t('New ticket'))),
       this.notice,
       h('label', {}, t('Title'), form.title),

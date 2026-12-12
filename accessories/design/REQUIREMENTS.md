@@ -425,6 +425,12 @@ between stones carry a version; stones on one database upgrade in a rolling way)
       `README.md` are current, and no document refers to a ticket.
 - [ ] A stone can be set up, started, backed up, restored and its MasterKey replaced
       by the steps of `RUNNING.md` by someone who did not write the code.
+- [ ] The documents suffice to rebuild the stone: someone who has only the design
+      documents (and no access to the code) can write a stone which speaks the same
+      contract, keeps the same data format and passes the same checks. Where a document
+      and the code disagree, the document is corrected or the code is (owner,
+      2026-12-12; the check is a reviewer who rebuilds from the documents alone, see
+      `FINDINGS.md`, R10-DOC-1).
 
 ## 10. Definition of done, in one page
 

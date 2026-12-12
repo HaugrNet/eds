@@ -401,7 +401,7 @@ Found on 2026-12-10:
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
 | R9-DOC-1 / R6-BBOX-9 / R8-BBOX-7 | Medium | Owner decision | checked twice | The README promises more than the stone does: "sees only ciphertext", "every row is sealed", "the MasterKey source, removed after start", "scanned in every build" |
-| R10-DOC-1 | Low | Owner decision | reviewer | No stated goal whether the documents suffice to rebuild the stone, and four statements in them are wrong at HEAD |
+| R10-DOC-1 | Low | Fix if cheap | reviewer | The documents must suffice to rebuild the stone (owner, 2026-12-12): four statements in them are wrong at HEAD and no check proves the goal |
 | R9-DOC-2 | Low | Fix if cheap (the TOLK.md part is closed by T0; open: SECURITY.md, PASSPHRASE.md, RUNE.md, README) | reviewer | Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients |
 
 ### The website (repository `eds-website`)
@@ -421,7 +421,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 - **Fixed 2026-12-12: the socket cap and unsent budget (R9-HTTP-5).** 16 connections per Member (the 17th is refused with SERVICE_BUSY, close 1013) and one budget of unsent characters of the stone, shared per Member. Left as rows: R10-HTTP-1. Settings for cap and budget are for later.
 - **Decided 2026-12-12: Rune for the demo on 2026-12-18.** Order: R-CAL-3 (names in the chamber calendar), R-CAL-1 (a multi-day title once, the strip at the top), R-PANES-1 (panes scale), then R-DOCS-1 (documentation as Markdown files, 8 h spike first) and R-TICKETS-1 (ticketing, split 1a/1b; hierarchy and links). Notes: `tickets/rune/`. The owner took the designer's recommendations as the default; adjustments follow once the features can be seen. T10 (Tolk starts stones) is on hold.
-- **Reviews consolidated 2026-12-12.** An audit of the 744 findings of the scratch reports (`.claude/scratch/review`) against this file and its history found all ledgered or closed except R10-RUNE-1, R10-DATA-1, R10-HTTP-2 and R10-DOC-1 (now rows). Open for the owner: is it a goal that the documents suffice to rebuild the stone (R10-DOC-1)? The analyses behind the design of the row seal and of recovery are kept in `tickets/round9/analyses/`.
+- **Reviews consolidated 2026-12-12.** An audit of the 744 findings of the scratch reports (`.claude/scratch/review`) against this file and its history found all ledgered or closed except R10-RUNE-1, R10-DATA-1, R10-HTTP-2 and R10-DOC-1 (now rows). Decided by the owner, 2026-12-12: the documents must suffice to rebuild the stone (REQUIREMENTS.md, section 9; R10-DOC-1). The analyses behind the design of the row seal and of recovery are kept in `tickets/round9/analyses/`.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with no features, but with the folders and files stored in rooms (corrected by the owner, 2026-12-11). Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
 - **Open design: end-to-end encryption in Tolk (owner, 2026-12-11: Tolk must work with chambers; an exception to "regular files only", because it needs the encrypted metadata too).** The refusal of chambers (T1, exit 7) is a stop-gap until the design T9 is built, not the end state. The questions of R9-E2E-3 (how a device knows that a room is a chamber) and R9-E2E-4 are its input.
 - **Decided 2026-12-10: Rune and Tolk are proofs of concept**, and the website is the page for the day 2.0 is final.
@@ -1113,14 +1113,14 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Reproduction: Read in the documents and the schema.
 - To close it: State the promise with its bounds in the README (content at rest; in a chamber also in use; what stays readable) and point to SECURITY.md; complete the list of :550; say where the MasterKey source lies by default and what that means.
 
-#### R10-DOC-1: No stated goal whether the documents suffice to rebuild the stone, and four statements in them are wrong at HEAD
+#### R10-DOC-1: The documents must suffice to rebuild the stone (owner, 2026-12-12): four statements in them are wrong at HEAD and no check proves the goal
 
 - Severity: Low; traced by the reviewer
-- Scope: Documents; relevance: Owner decision
+- Scope: Documents; relevance: Fix if cheap
 - Where: REQUIREMENTS.md :425 (no document refers to a ticket; PLAN.md and SECURITY.md do), :246 (sanity check every 180 days; the job is hourly); PLAN.md :3503 (a Guest has no secret; there is no GUEST trust level), :444 and :707 (credential limit 1024 bytes) against :2542 (1024 characters)
-- What: From the round-5 report doc-gaps.md, never ledgered. Owner question: is "the stone can be regenerated from the documents" a goal? If yes it is a requirement with a check; if no, say so.
+- What: From the round-5 report doc-gaps.md, never ledgered. Owner decision 2026-12-12: yes, the goal is that the documents can rebuild the stone. It is now an acceptance criterion in REQUIREMENTS.md (section 9).
 - Reproduction: Read at HEAD 2026-12-12.
-- To close it: Correct the four statements; the owner decides the goal.
+- To close it: Correct the four statements; then a check: a reviewer who has only the documents describes the stone and the differences from the code are rows.
 
 #### R9-DOC-2: Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients
 

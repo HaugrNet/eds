@@ -9,7 +9,7 @@ import { ACTIVITY, EVENT, KINDS, kindFor, mayAddInCell, mayAddKind, mayChange, s
 import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
   activity, chipTitle, chooseColumns, COLUMN_FLOOR_REM, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
-  assignLanes, dayOfSpan, entersView, isBar, lanesInUse, leavesView, segmentRole, showsTitle, spanOf, type DaySpan,
+  assignLanes, barsAtTop, dayOfSpan, entersView, isBar, lanesInUse, leavesView, segmentRole, showsTitle, spanOf, topDayOf, type DaySpan,
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
 import { pictureTypes, sizedEventPicture } from '../src/event-icons.ts';
@@ -458,6 +458,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   }
   same('growing at the start lets go of the end', [monthsOf(back).length, back], [MAX_MONTHS, { first: '2026-01', last: '2026-06' }]);
   const rows = [{ day: '2026-11-29', top: 100 }, { day: '2026-11-30', top: 160 }, { day: '2026-12-01', top: 240 }, { day: '2026-12-02', top: 300 }];
+  same('topDayOf is the day of the first row fully in view, else of the last row, else none', [topDayOf(rows, 150), topDayOf(rows, 161), topDayOf(rows, 102), topDayOf(rows, 1000), topDayOf([], 0)], ['2026-11-30', '2026-11-30', '2026-11-30', '2026-12-02', undefined]);
   same('the month in view is that of the first day fully in view', [monthInView(rows, 150), monthInView(rows, 161), monthInView(rows, 241)], ['2026-11', '2026-11', '2026-12']);
   same('a day cut by the top is not the first in view', monthInView(rows, 101), '2026-11');
   same('with no day fully in view the last one counts; with no rows, none', [monthInView(rows, 1000), monthInView([], 0)], ['2026-12', undefined]);
@@ -603,20 +604,74 @@ same('an entry of nobody is passed over', gave.size, 0);
   const camping: DaySpan = { first: '2026-11-16', last: '2026-11-18' };
   same('the roles of a bar day by day', ['2026-11-16', '2026-11-17', '2026-11-18'].map((d) => segmentRole(camping, d, view)), ['start', 'middle', 'end']);
   same('a one-day event has the role single', segmentRole({ first: '2026-11-16', last: '2026-11-16' }, '2026-11-16', view), 'single');
-  // A bar through a month boundary: the middle days on both sides, and it names itself on the first of the month.
+  // A bar through a month boundary: the middle days on both sides; it is named at its start only (R-CAL-1).
   const across: DaySpan = { first: '2026-10-29', last: '2026-11-03' };
   same('through a month boundary: roles', ['2026-10-29', '2026-10-31', '2026-11-01', '2026-11-03'].map((d) => segmentRole(across, d, view)), ['start', 'middle', 'middle', 'end']);
-  same('through a month boundary: named at the start and on the first of the month only', ['2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03'].map((d) => showsTitle(across, d, view)), [true, false, false, true, false, false]);
+  same('through a month boundary: named at its start only', ['2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03'].map((d) => showsTitle(across, d)), [true, false, false, false, false, false]);
+  same('the owner case: named on 20 December only, not on 1 January or 1 February',
+    [{ first: '2026-12-20', last: '2027-01-05' }, { first: '2026-12-20', last: '2027-02-10' }].map((s) => ['2026-12-20', '2027-01-01', '2027-02-01'].map((d) => showsTitle(s, d))), [[true, false, false], [true, false, false]]);
   // A bar through the edges of the window of months.
   const window: DaySpan = { first: '2026-11-01', last: '2026-11-30' };
   const long: DaySpan = { first: '2026-10-25', last: '2026-12-05' };
   same('through the window: continues in at its first day, out at its last', [segmentRole(long, '2026-11-01', window), segmentRole(long, '2026-11-15', window), segmentRole(long, '2026-11-30', window)], ['continues-in', 'middle', 'continues-out']);
   same('through the window: the line comes in and goes on', [entersView(long, '2026-11-01', window), entersView(long, '2026-11-02', window), leavesView(long, '2026-11-30', window), leavesView(long, '2026-11-29', window)], [true, false, true, false]);
-  same('through the window: named on its first day and on the first of the next month', [showsTitle(long, '2026-11-01', window), showsTitle(long, '2026-11-02', window), showsTitle(long, '2026-12-01', { first: '2026-11-01', last: '2026-12-31' })], [true, false, true]);
   same('a bar which began before the window and ends on its first day is an end, not continues-in', [segmentRole({ first: '2026-10-30', last: '2026-11-01' }, '2026-11-01', window), entersView({ first: '2026-10-30', last: '2026-11-01' }, '2026-11-01', window)], ['end', true]);
-  same('a bar which starts on the last day of the window is named there', [segmentRole({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30', window), showsTitle({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30', window)], ['start', true]);
+  same('a bar which starts on the last day of the window is named there', [segmentRole({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30', window), showsTitle({ first: '2026-11-30', last: '2026-12-02' }, '2026-11-30')], ['start', true]);
   same('the day of an event of three days', [dayOfSpan(camping, '2026-11-16'), dayOfSpan(camping, '2026-11-18')], [{ n: 1, of: 3 }, { n: 3, of: 3 }]);
   same('the day counts over a month boundary', dayOfSpan(across, '2026-11-01'), { n: 4, of: 6 });
+
+  // R-CAL-1: the strip at the top lists the bars whose start is above the first day fully in view.
+  const stripFirst = (first: string, last: string, top: string) => barsAtTop([{ span: { first, last } }], top).length;
+  const stripRows: [string, string, string, number][] = [
+    ['starts on topDay', '2026-11-10', '2026-11-14', 0], ['ends on topDay', '2026-11-05', '2026-11-10', 1], ['ended before', '2026-11-05', '2026-11-09', 0],
+    ['starts after', '2026-11-11', '2026-11-14', 0], ['starts the day before', '2026-11-09', '2026-11-14', 1], ['longer than the view', '2026-09-01', '2027-02-01', 1],
+    ['one day on topDay', '2026-11-10', '2026-11-10', 0], ['one day before', '2026-11-09', '2026-11-09', 0], ['starts after, long', '2026-11-20', '2026-12-30', 0],
+  ];
+  for (const [name, first, last, count] of stripRows) {
+    same('barsAtTop on 10 November: a bar which ' + name, stripFirst(first, last, '2026-11-10'), count);
+  }
+  same('barsAtTop keeps the order and the other fields', barsAtTop([{ span: { first: '2026-11-01', last: '2026-11-30' }, id: 'a' }, { span: { first: '2026-11-10', last: '2026-11-12' }, id: 'b' }, { span: { first: '2026-10-01', last: '2026-11-10' }, id: 'c' }], '2026-11-10').map((x) => x.id), ['a', 'c']);
+
+  // Exactly once over a scroll: for every top day of a flow, a bar is named in a row on or below it or in the strip, once, never twice.
+  {
+    const flowFirst = '2026-10-01';
+    const flowLast = '2026-12-31';
+    const flow: string[] = [];
+    for (let day = flowFirst; day <= flowLast; day = addDays(day, 1)) {
+      flow.push(day);
+    }
+    const set: DaySpan[] = [across, long, { first: '2026-12-20', last: '2027-01-05' }, { first: '2026-09-20', last: '2026-10-05' }, { first: '2026-10-10', last: '2026-12-10' },
+      { first: '2027-01-02', last: '2027-01-09' }, { first: '2026-12-31', last: '2027-01-02' }, { first: '2026-11-16', last: '2026-11-18' }, { first: '2026-08-01', last: '2026-09-15' }];
+    const bad: string[] = [];
+    for (const top of flow) {
+      for (const span of set) {
+        const named = flow.filter((day) => day >= top && showsTitle(span, day)).length + barsAtTop([{ span }], top).length;
+        const touches = span.last >= top && span.first <= flowLast;
+        if (named !== (touches ? 1 : 0)) {
+          bad.push(`${top} ${span.first}..${span.last}: ${named}`);
+        }
+      }
+    }
+    same('over a scroll through three months every bar is named exactly once on screen; one which ended above or starts below the flow, not at all', bad, []);
+    same('a bar which starts after the last loaded day is in no row and not in the strip', [flow.filter((day) => showsTitle(set[5], day)).length, barsAtTop([{ span: set[5] }], flowLast).length], [0, 0]);
+  }
+
+  // A weekly three-day repeat over a 1st: each occurrence is named on its own first day, in the strip only while that day is above the top.
+  {
+    const rep: CalendarEvent = { uid: 'r@rune', title: 'Trip', allDay: true, start: '2026-10-30', end: '2026-11-02', repeat: { every: 'weekly', interval: 1, count: 4 }, other: [] };
+    const spans = occurrences(rep, instant('2026-10-01'), instant('2026-12-01')).map(spanOf);
+    same('the occurrences of a weekly three-day repeat over a 1st', spans.map((x) => x.first), ['2026-10-30', '2026-11-06', '2026-11-13', '2026-11-20']);
+    same('each is named on its own first day only', spans.map((x) => ['2026-10-30', '2026-10-31', '2026-11-01', '2026-11-06', '2026-11-07', '2026-11-13', '2026-11-20'].filter((d) => showsTitle(x, d))), spans.map((x) => [x.first]));
+    same('the strip lists an occurrence only while its first day is above the top', ['2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-06'].map((top) => barsAtTop(spans.map((span) => ({ span })), top).map((x) => x.span.first)),
+      [[], ['2026-10-30'], ['2026-10-30'], [], []]);
+  }
+
+  // Two people: the same bar is one entry in each column, and each column's strip lists its own.
+  {
+    const trip: DaySpan = { first: '2026-12-28', last: '2027-01-04' };
+    const columns = new Map([['anna', [{ span: trip }]], ['ben', [{ span: trip }]], ['other', [{ span: { first: '2027-01-02', last: '2027-01-03' } }]]]);
+    same('the same bar for two people is in the strip of each of them, not in the other column', [...columns].map(([who, list]) => [who, barsAtTop(list, '2027-01-01').length]), [['anna', 1], ['ben', 1], ['other', 0]]);
+  }
 
   // Lanes: overlapping bars get different lanes, a bar keeps its one, a freed lane is used again.
   const a: DaySpan = { first: '2026-11-10', last: '2026-11-14' };

@@ -682,11 +682,11 @@ async function together(admin: Browser): Promise<void> {
       const pieces = rows.map((r) => [...r.querySelectorAll('.bar-main')].map((p) => p.className.replace(/bar-seg|bar-main|\\s+/g, ' ').trim()).join('|'));
       const caps = rows.flatMap((r) => [...r.querySelectorAll('button.bar-cap')]).filter((c) => c.textContent.includes('Camping trip'));
       const chips = rows.flatMap((r) => [...r.querySelectorAll('button.event:not(.bar-cap)')]).filter((c) => c.textContent.includes('Camping trip'));
-      return pieces.length === 3 && caps.length === 1 + rows.filter((r) => r.dataset.day > ${JSON.stringify(day)} && r.dataset.day.endsWith('-01')).length && chips.length === 0 && /Camping trip, from/.test(caps[0].getAttribute('aria-label') ?? '') ? pieces.join(' / ') : false; })()`, 'the camping trip as one bar');
+      return pieces.length === 3 && caps.length === 1 && chips.length === 0 && /Camping trip, from/.test(caps[0].getAttribute('aria-label') ?? '') ? pieces.join(' / ') : false; })()`, 'the camping trip as one bar');
     if (!/^start( timed)? \/ middle( timed)? \/ end/.test(bar)) {
       throw new Error(`the camping trip is not a start, a middle and an end: ${bar}`);
     }
-    step(`an event over three days is one bar with one cap with the title (${bar}; named again only on the first of a month), not a chip on each day`);
+    step(`an event over three days is one bar with one cap with the title (${bar}), not a chip on each day`);
     await parent.clickAt(`eds-calendar .family-row[data-day="${new Date(new Date(`${day}T12:00`).getTime() + 86_400_000).toISOString().slice(0, 10)}"] .family-day-button`);
     await parent.see('day 2 of 3', 'dialog.cell-focus');
     await parent.click('Close', 'dialog.cell-focus');
@@ -695,6 +695,105 @@ async function together(admin: Browser): Promise<void> {
     parent.answer(true);
     await parent.click('Remove', form);
     await parent.gone(/Camping trip/, 'eds-calendar');
+    // R-CAL-1: a bar over a 1st is named once for the reader: in its first row, or in the strip under the column names.
+    const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    const ahead = ymd(Date.parse(`${today}T12:00:00Z`) + 10 * 86_400_000);
+    const firstOfMonth = ahead.endsWith('-01') ? ahead : ymd(Date.UTC(Number(ahead.slice(0, 4)), Number(ahead.slice(5, 7)), 1));
+    const tripFirst = ymd(Date.parse(`${firstOfMonth}T12:00:00Z`) - 12 * 86_400_000);
+    const tripLast = ymd(Date.parse(`${firstOfMonth}T12:00:00Z`) + 5 * 86_400_000);
+    const holidayNames = "[...document.querySelectorAll('eds-calendar .family-top button.top-name')].filter((e) => e.textContent.includes('Holiday trip'))";
+    const stripNames = () => parent.run<number>(`() => ${holidayNames}.length`);
+    // Other multi-day events of earlier steps may be loaded: only the bars of this test must not be in the strip yet.
+    const stripHas = (title: string) => parent.run<boolean>(`(t) => [...document.querySelectorAll('eds-calendar .family-top button.top-name')]
+      .some((e) => e.textContent.includes(t))`, title);
+    if (await stripHas('Camping trip') || await stripHas('Holiday trip')) {
+      throw new Error('the strip names a removed or not yet added bar');
+    }
+    step('the strip does not name the removed camping trip');
+    await menu(parent, 'New event…');
+    await titleFocused(parent);
+    await parent.type('Holiday trip');
+    await parent.set('Starts', tripFirst);
+    await parent.set('Ends', tripLast);
+    await parent.tick(ADMIN.name, true, form);
+    await parent.click('Add', form);
+    await parent.see(/Holiday trip/, 'eds-calendar');
+    // The places which name the trip in the flow: caps in rows by their intersection with the visible area under the
+    // head, buttons of the strip when they show at all. `inView`: a day of the trip has its row top in the flow.
+    const NAMED = `(first, last) => { const f = document.querySelector('eds-calendar .family'); const fr = f.getBoundingClientRect();
+      const head = f.querySelector('.family-head').getBoundingClientRect().bottom;
+      const named = [...f.querySelectorAll('button.bar-cap')].filter((e) => e.textContent.includes('Holiday trip')).filter((e) => {
+        const r = e.getBoundingClientRect(); return e.closest('.family-top') ? r.height > 0 && r.bottom > fr.top : Math.min(r.bottom, fr.bottom) - Math.max(r.top, head) > 0; }).length;
+      const inView = [...f.querySelectorAll('.family-row')].some((r) => r.dataset.day >= first && r.dataset.day <= last
+        && r.getBoundingClientRect().top >= head - 1 && r.getBoundingClientRect().top < fr.bottom);
+      return { named, inView }; }`;
+    const named = () => parent.run<{ named: number; inView: boolean }>(NAMED, tripFirst, tripLast);
+    const pick = async (target: string) => {
+      await parent.click('Choose a day', 'eds-calendar');
+      await parent.waitFor(`rune.visible('eds-calendar .month-pop .mini-day').length > 0`, 'the small month open');
+      for (let i = 0; i < 4 && !(await parent.run<boolean>(`(d) => !!document.querySelector('eds-calendar .month-pop .mini-cell:not(.outside) .mini-day[data-day="' + d + '"]')`, target)); i++) {
+        await parent.click('Next month', 'eds-calendar .month-pop');
+        await sleep(150);
+      }
+      await parent.clickAt(`eds-calendar .month-pop .mini-day[data-day="${target}"]`);
+      await parent.waitFor(`rune.visible('eds-calendar .month-pop').length === 0`, 'the small month to close after a pick');
+      await parent.waitFor(`document.querySelector('eds-calendar .family-row.selected')?.dataset.day === ${JSON.stringify(target)}`, 'the days to scroll to the pick');
+      await parent.settle();
+    };
+    await pick(firstOfMonth);
+    const opening = await named();
+    if (opening.named !== 1 || await stripNames() !== 1) {
+      throw new Error(`the trip across ${firstOfMonth} is named ${opening.named} times at the opening position (strip: ${await stripNames()})`);
+    }
+    step(`(a) with ${firstOfMonth} picked in the small month the trip ${tripFirst} to ${tripLast} is named exactly once in the viewport`);
+    // (b) through the trip: aligned to the rows, exactly once while a day of it is in view and never while none is;
+    // half a row off, once or twice, never none.
+    const place = (day: string, half: boolean) => parent.run(`(day, half) => { const f = document.querySelector('eds-calendar .family');
+      const head = f.querySelector('.family-head').offsetHeight; const row = f.querySelector('.family-row[data-day="' + day + '"]');
+      f.scrollTop = row.offsetTop - head + (half ? row.offsetHeight / 2 : 0); }`, day, half);
+    const spanDays: string[] = [];
+    for (let at = Date.parse(`${tripFirst}T12:00:00Z`) - 3 * 86_400_000; at <= Date.parse(`${tripLast}T12:00:00Z`) + 6 * 86_400_000; at += 86_400_000) {
+      spanDays.push(ymd(at));
+    }
+    for (const dayAt of spanDays) {
+      await place(dayAt, false);
+      await sleep(120);
+      const one = await named();
+      if (one.named !== (one.inView ? 1 : 0)) {
+        throw new Error(`aligned at ${dayAt}: named ${one.named} times (a day of it in view: ${one.inView})`);
+      }
+      await place(dayAt, true);
+      await sleep(120);
+      const half = await named();
+      if (half.named > 2 || (half.inView && half.named < 1)) {
+        throw new Error(`half a row below ${dayAt}: named ${half.named} times (a day of it in view: ${half.inView})`);
+      }
+    }
+    step(`(b) scrolled through the trip row by row: named exactly once at every aligned position while a day of it is in view and not at all after; at half rows once or twice, never none (${spanDays.length} positions)`);
+    // (c) the name in the strip opens the entry.
+    await place(firstOfMonth, false);
+    await parent.waitFor(`${holidayNames}.length === 1`, 'the name in the strip');
+    await parent.clickAt('eds-calendar .family-top button.top-name[aria-label^="Holiday trip"]');
+    await parent.see('Remove', form);
+    await parent.press('Escape');
+    await parent.waitFor(`document.querySelectorAll('dialog[open]').length === 0`, 'the form to close');
+    step('(c) a click on the name in the strip opens the entry');
+    // (e) the strip follows a resize (the head is rebuilt without a scroll) and a pick while the small month is open.
+    await parent.size(520, 900);
+    await parent.waitFor(`${holidayNames}.length === 1`, 'the strip after the window got narrower');
+    await parent.size(1400, 900);
+    await parent.waitFor(`${holidayNames}.length === 1`, 'the strip after the window got wide again');
+    await pick(ymd(Date.parse(`${tripLast}T12:00:00Z`) + 8 * 86_400_000));
+    await parent.waitFor(`${holidayNames}.length === 0`, 'the strip to empty when the days moved past the trip');
+    await pick(firstOfMonth);
+    await parent.waitFor(`${holidayNames}.length === 1`, 'the strip to name the trip again after a pick');
+    step('(e) the strip follows a resize and a pick made through the small month');
+    await parent.clickAt('eds-calendar .family-top button.top-name[aria-label^="Holiday trip"]');
+    parent.answer(true);
+    await parent.click('Remove', form);
+    await parent.gone(/Holiday trip/, 'eds-calendar');
+    await parent.click('Today', 'eds-calendar');
+    await sleep(700);
     // The small month browses with its own buttons without moving the days; a pick moves them and closes it.
     const flowTitle = () => parent.run<string>(`() => document.querySelector('eds-calendar .calendar-title-button strong').textContent`);
     const miniTitle = () => parent.run<string>(`() => document.querySelector('eds-calendar .month-pop .mini-title').textContent`);

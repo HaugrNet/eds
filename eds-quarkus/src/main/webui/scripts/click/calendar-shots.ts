@@ -383,6 +383,14 @@ async function run(b: Browser): Promise<void> {
     await centred(`day-labels-${suffix}`, d(here, 9));
     await boundary(`bar-month-boundary-${suffix}`);
   };
+  /** The strip under the column names: a day in the middle of the bars is put at the top; bars begun above it show there. */
+  const strip = async (suffix: string) => {
+    await b.run(`(day) => { const f = document.querySelector('eds-calendar .family'); const row = f.querySelector('.family-row[data-day="' + day + '"]');
+      f.scrollTop = row.offsetTop - f.querySelector('.family-head').offsetHeight; }`, d(here, 16));
+    await sleep(700);
+    await b.screenshot(join(shots, `strip-${suffix}.png`));
+    say(`strip-${suffix}`);
+  };
   /** The small month browsed to the next month with its button: the days stay where they are. */
   const browsedMonth = async (suffix: string) => {
     await b.click(/^(Choose a day|Tag wählen)/, 'eds-calendar');
@@ -397,6 +405,7 @@ async function run(b: Browser): Promise<void> {
   await shot('family-1400-light-three-panes', false);
   await shot('family-1400-light');
   await bars('1400-light');
+  await strip('1400-light');
   await browsedMonth('1400-light');
   await focusCell(b, d(here, 17), 'bjorn');
   await b.screenshot(join(shots, 'focus-bar-day-1400-light.png'));
@@ -516,6 +525,7 @@ async function run(b: Browser): Promise<void> {
   await appearance('Dark');
   await shot('family-1400-dark');
   await bars('1400-dark');
+  await strip('1400-dark');
   await browsedMonth('1400-dark');
   await boundary('flow-month-boundary-1400-dark');
   await openForm(b);
@@ -542,6 +552,7 @@ async function run(b: Browser): Promise<void> {
   await b.size(390, 800, true);
   await shot('family-390-light', false);
   await bars('390-light');
+  await strip('390-light');
   await browsedMonth('390-light');
   await paneMenu(b);
   await sleep(300);

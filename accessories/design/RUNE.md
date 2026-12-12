@@ -442,9 +442,18 @@ As of 2026-11-17.
   holiday's label), coloured by the chip's rule (accent for whole days, the text colour
   softened for timed). *Continues*: where the line comes from before the first day in
   the DOM or goes on beyond the last, it fades out there (no cap, `open-in`/`open-out`),
-  and a bar names itself (shows its cap) on its first day, on the first day of the DOM
-  and on the first row after a month's separator (`showsTitle`), so it is named where the
-  eye lands. A month's separator row interrupts the line (it is a row of its own); the
+  and a bar names itself (shows its cap) on its first day only (`showsTitle`), never on
+  a 1st or on the first day of the DOM. Where that day is above the screen, the bar is
+  named once in the strip under the column names (R-CAL-1): the fixed row of the sticky
+  head, one cell per column, listing the bars with `first < topDay <= last` (`barsAtTop`;
+  `topDay` is the first row fully below the head, `topDayOf`), as buttons which open the
+  entry like the cap and carry its label; no live region. The strip follows the scroll
+  (also while the small month is open) and a rebuilt head. Known limits: while a row is
+  half under the head its bar can be named twice (strip and cap), never none; two or more
+  names in one column at phone width are clipped (a "+n" is later). Decision (2026-12-12,
+  the owner, R-CAL-1): the repeat of a bar's name on the 1st of each month and on the
+  first loaded day (design of 2026-11-29) is removed, for a name once at the start, or once
+  in the strip at the top of the screen where the start is above it. A month's separator row interrupts the line (it is a row of its own); the
   line goes on in the row after it. Events which began in the month before the window
   are read already (the flow reads the month before its first), so a bar which began
   there is whole; one which began earlier is not read (a limit, as before). Days off

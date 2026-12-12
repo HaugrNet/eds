@@ -12,8 +12,8 @@ import {
 } from '../features/calendar';
 import { HOLIDAY_SETS, holidayType, holidays, holidaySet, type HolidayId, type HolidaySet } from '../features/holidays';
 import {
-  activity, assignLanes, chipTitle, chooseColumns, columnsOf, dayInfo, dayOfSpan, DAY_COLUMN_REM, entersView, familyLayout, grow, inCell, inWindow, isBar, lanesInUse, leadDay, leavesView, monthCells, monthDays, monthInView, monthsOf,
-  namesWithoutColumn, nearEdge, offTitles, presetWho, segmentRole, shiftMonth, showsTitle, spanOf, titleWithYear, weekday, weekNumber, windowAround, windowMonths, windowSpan, yearText,
+  activity, assignLanes, barsAtTop, chipTitle, chooseColumns, columnsOf, dayInfo, dayOfSpan, DAY_COLUMN_REM, entersView, familyLayout, grow, inCell, inWindow, isBar, lanesInUse, leadDay, leavesView, monthCells, monthDays, monthInView, monthsOf,
+  namesWithoutColumn, nearEdge, offTitles, presetWho, segmentRole, shiftMonth, showsTitle, spanOf, titleWithYear, topDayOf, weekday, weekNumber, windowAround, windowMonths, windowSpan, yearText,
   type Column, type DayInfo, type DayType, type DaySpan, type MonthWindow, type Person,
 } from '../features/family';
 import { formDialog } from './form-dialog';
@@ -118,6 +118,8 @@ export class EdsCalendar extends FeaturePane {
   /** The scrolling element of the family view, and the people who have a column in it now. */
   private family: HTMLElement | null = null;
   private columnKey = '';
+  /** What the strip at the top names now (column, entry, first day of each bar); it changes only when that does. */
+  private stripKey = '';
   /** Set while the family view is to scroll to the selected day, once it has a size: how. */
   private scrolling: 'now' | 'smooth' | null = 'now';
   /** After the next render the small month's selected day, or the month's name, takes the focus. */
@@ -561,7 +563,7 @@ export class EdsCalendar extends FeaturePane {
     if (this.view === 'list') {
       this.body.replaceChildren(...[top, key, this.agenda(this.days)].filter((node): node is HTMLElement => !!node));
     } else {
-      const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle });
+      const family = h('div', { class: 'family', role: 'table', 'aria-label': monthTitle, tabindex: '-1' });
       family.addEventListener('scroll', () => this.scrolled(), { passive: true });
       this.family = family;
       this.body.replaceChildren(...[top, key, family].filter((node): node is HTMLElement => !!node));
@@ -740,6 +742,7 @@ export class EdsCalendar extends FeaturePane {
     }
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      this.updateStrip();
       this.followView();
       void this.extend();
     });
@@ -839,6 +842,8 @@ export class EdsCalendar extends FeaturePane {
     family.style.setProperty('--family-day-column', `${DAY_COLUMN_REM}rem`);
     const key = columns.map((person) => person.memberId).join('|');
     if (key === this.columnKey && family.firstChild) {
+      this.setHeadHeight(family);
+      this.updateStrip();
       return;
     }
     this.columnKey = key;
@@ -846,13 +851,95 @@ export class EdsCalendar extends FeaturePane {
     const months = monthsOf(this.flowWindow());
     const info = this.dayInfos(months.flatMap(monthDays));
     const today = dayOf(new Date());
-    const head = h('div', { class: 'family-head', role: 'row' },
-      h('div', { role: 'columnheader', class: 'family-day' }, h('span', { class: 'sr-only' }, t('Day'))),
-      ...columns.map((person) => h('div', { role: 'columnheader', class: 'family-cell', title: person.accountName }, person.accountName)),
-      h('div', { role: 'columnheader', class: 'family-cell' }, t('Other')));
+    // One sticky head of two rows: the column names and, where a bar is loaded, the strip of bars begun above the
+    // screen.
+    const strip = this.bars.size > 0;
+    const head = h('div', { class: `family-head${strip ? ' with-top' : ''}`, role: 'rowgroup' },
+      h('div', { class: 'family-heads', role: 'row' },
+        h('div', { role: 'columnheader', class: 'family-day' }, h('span', { class: 'sr-only' }, t('Day'))),
+        ...columns.map((person) =>
+          h('div', { role: 'columnheader', class: 'family-cell', title: person.accountName }, person.accountName)),
+        h('div', { role: 'columnheader', class: 'family-cell' }, t('Other'))),
+      strip ? h('div', { class: 'family-top', role: 'row' },
+        ...Array.from({ length: columns.length + 2 }, (_, index) => {
+          const cell = h('div', { role: 'cell', 'aria-hidden': 'true' });
+          cell.style.gridColumn = String(index === 0 ? 1 : index + 1);
+          return cell;
+        })) : null);
+    this.stripKey = '';
     family.replaceChildren(head, ...months.flatMap((month) => [this.monthRow(month),
       ...monthDays(month).map((date) => this.familyRow(date, info.get(date) as DayInfo, columns, people, today))]));
+    this.setHeadHeight(family);
     family.scrollTop = kept;
+    this.updateStrip();
+  }
+
+  /** The height of the sticky head, for the flow's scroll padding; it can change once the pane has a size. */
+  private setHeadHeight(family: HTMLElement): void {
+    const height = family.querySelector<HTMLElement>('.family-head')?.offsetHeight;
+    if (height && family.style.getPropertyValue('--head-height') !== `${height}px`) {
+      family.style.setProperty('--head-height', `${height}px`);
+    }
+  }
+
+  /**
+   * The strip at the top: names, once, the bars of each column which began above the first day fully in view (one whose
+   * first day is on screen is named there). Changed only when the bars at the top change, by keyed item, so a button in
+   * focus or in a click is kept. Its cells: the empty one of the day column, then the columns and "Other".
+   */
+  private updateStrip(): void {
+    const family = this.family;
+    const top = this.view === 'family' ? family?.querySelector<HTMLElement>('.family-top') : null;
+    if (!family || !top) {
+      return;
+    }
+    const { rows, viewTop } = this.dayRows();
+    const day = topDayOf(rows, viewTop);
+    if (!day) {
+      return;
+    }
+    const ids = [...this.shownColumns.map((person) => person.memberId), null];
+    const wanted = ids.map((id) => barsAtTop(this.bars.get(id) ?? [], day));
+    const keyOf = (bar: Bar) => `${bar.one.known.entry.entryId}:${bar.span.first}`;
+    const lanes = ids.map((id) => lanesInUse(this.bars.get(id) ?? [], day));
+    const key = wanted.map((list, index) => `${lanes[index]}>${list.map((bar) => `${index}:${keyOf(bar)}`).join(',')}`)
+      .join('|');
+    if (key === this.stripKey) {
+      return;
+    }
+    this.stripKey = key;
+    const focused = top.contains(document.activeElement);
+    const columns = this.shownColumns;
+    wanted.forEach((list, index) => {
+      const cell = top.children[index + 1] as HTMLElement | undefined;
+      if (!cell) {
+        return;
+      }
+      cell.style.setProperty('--lanes', String(lanes[index]));
+      const keys = list.map(keyOf);
+      [...cell.children].forEach((item) => {
+        if (!keys.includes((item as HTMLElement).dataset.key as string)) {
+          item.remove();
+        }
+      });
+      list.forEach((bar, at) => {
+        if (!cell.querySelector(`[data-key="${CSS.escape(keys[at])}"]`)) {
+          const own = columns.find((person) => person.memberId === ids[index])?.accountName;
+          const names = ids[index] === null ? namesWithoutColumn(bar.one.known.event.who, columns, this.people()) : [];
+          const item = h('span', { class: 'top-item', 'data-key': keys[at] },
+            h('span', { class: `bar-seg${bar.one.known.event.allDay ? '' : ' timed'}`, 'aria-hidden': 'true' }),
+            this.chip(bar.one, day, names, own, bar.span));
+          (item.firstElementChild as HTMLElement).style.setProperty('--lane-index', String(bar.lane));
+          item.lastElementChild?.classList.add('top-name');
+          cell.insertBefore(item, cell.children[at] ?? null);
+        }
+      });
+      // Empty cells are hidden from screen readers; a cell with names is read.
+      cell.setAttribute('aria-hidden', list.length > 0 ? 'false' : 'true');
+    });
+    if (focused && !top.contains(document.activeElement)) {
+      family.focus({ preventScroll: true });
+    }
   }
 
   /** The quiet row with the name of a month, before its days. */
@@ -913,7 +1000,7 @@ export class EdsCalendar extends FeaturePane {
     // The caps of bars come first in a cell, then the chips of events of the day; a bar which is named on another day only runs here.
     ids.forEach((id, index) => (this.bars.get(id) ?? []).filter((bar) => bar.span.first <= date && date <= bar.span.last).forEach((bar) => {
       lines.push(...this.segments(bar, date, view, index));
-      if (showsTitle(bar.span, date, view)) {
+      if (showsTitle(bar.span, date)) {
         add(id, this.chip(bar.one, date, id === null ? namesWithoutColumn(bar.one.known.event.who, columns, people) : [], own(id), bar.span));
       }
     }));

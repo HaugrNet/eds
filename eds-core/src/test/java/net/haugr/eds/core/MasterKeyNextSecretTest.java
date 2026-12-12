@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -458,7 +459,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
                 .rewrap(MasterKeyRotationManager.Table.MEMBERS, 2, 0, 1000));
         entityManager.flush();
         entityManager.clear();
-        assertFalse(before.equals(String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow()))),
+        assertNotEquals(before, String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow())),
                 "the row of the administrator is sealed with the version 2");
         restart();
 
@@ -597,7 +598,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         final String before = rowsOfTheMasterKeys();
         startReplacement();
         final String during = rowsOfTheMasterKeys();
-        assertFalse(before.equals(during));
+        assertNotEquals(before, during);
         assertTrue(during.contains("NEXT"), during);
 
         assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
@@ -639,8 +640,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     @Test
     void testCriterion11TwoDifferentKeysAtOnceEndWithOneWinner() throws InterruptedException, ExecutionException {
         final MasterKey masterKey = MasterKey.getInstance();
-        final ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             for (int round = 0; round < 200; round++) {
                 masterKey.setNextSecret(null);
                 final CyclicBarrier barrier = new CyclicBarrier(2);
@@ -656,8 +656,6 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
                 assertTrue(one.get() ^ two.get(), "exactly one of them is kept, round " + round);
                 assertTrue(masterKey.hasNextSecret());
             }
-        } finally {
-            pool.shutdownNow();
         }
     }
 
@@ -723,7 +721,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
             other.start();
             try {
                 other.join();
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         }, this::startReplacement);

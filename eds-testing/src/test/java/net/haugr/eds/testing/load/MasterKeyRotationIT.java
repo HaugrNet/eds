@@ -19,6 +19,7 @@ package net.haugr.eds.testing.load;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -421,7 +422,7 @@ final class MasterKeyRotationIT {
         giveTheKeys(again.url(), oldSource, null);
         final JsonNode refused = json(request(again.url(), null, POST, "/masterKey/rotation",
                 object().put(ACCOUNT_NAME, ADMIN).put(CREDENTIAL, b64(PASSPHRASE))));
-        assertTrue(refused.path("returnCode").asInt() != 200, "the replacement is refused again: " + refused);
+        assertNotEquals(200, refused.path("returnCode").asInt(), "the replacement is refused again: " + refused);
         assertTrue(refused.path("returnMessage").asText().contains("source of the next MasterKey"), refused.toString());
         assertEquals("1:ACTIVE", text(KEY_STATES));
 

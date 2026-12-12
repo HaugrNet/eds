@@ -70,7 +70,9 @@ final class UnsentBudget {
      * @return The budget
      */
     static UnsentBudget forHeap(final long heapBytes) {
-        final long budget = Math.max(heapBytes / 8, Math.min(heapBytes / 4, 4 * SocketHub.MAX_PENDING_SENT));
+        // Not Math.clamp: with a heap over 1 GiB the eighth is above the cap, and clamp refuses min above max.
+        final long ceiling = Math.min(heapBytes / 4, 4 * SocketHub.MAX_PENDING_SENT);
+        final long budget = Math.max(heapBytes / 8, ceiling);
         return new UnsentBudget(budget, Math.max(budget / 4, 2 * SocketHub.MAX_PENDING_SENT));
     }
 

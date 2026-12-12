@@ -263,13 +263,7 @@ public class SocketHub {
 
     /** For the tests of the limits: the budget of unsent characters of the stone and the share of one Member. */
     SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
-              final long authTimeoutMillis, final Executor work, final Peers peers, final long budget,
-              final long share) {
-        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, new UnsentBudget(budget, share));
-    }
-
-    private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
-                      final long authTimeoutMillis, final Executor work, final Peers peers, final UnsentBudget unsent) {
+              final long authTimeoutMillis, final Executor work, final Peers peers, final UnsentBudget unsent) {
         this.unsent = unsent;
         this.peers = peers;
         this.features = features;
@@ -1041,15 +1035,21 @@ public class SocketHub {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "The connection is already authenticated.");
         }
         final byte[] token = decode(frame.getToken());
-        final long changes = memberChanges.get();
-        final FeatureManager.Identity identity = features.identify(token);
+        // The changes are read before the Session is, as the arguments are evaluated in order.
+        admit(client, frame, token, memberChanges.get(), features.identify(token));
+    }
+
+    private void admit(final Client client, final SocketFrame frame, final byte[] token, final long changes,
+                       final FeatureManager.Identity identity) {
         final String memberId = identity.memberId();
         if (memberId == null) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "The Session has no Member.");
         }
         if (!takePlace(client, memberId)) {
-            LOGGER.debug("Socket connection {} of Member {} refused: {}.", client.connection.id(), memberId,
-                    TOO_MANY_CONNECTIONS);
+            if (LOGGER.isDebugEnabled()) {
+                LOGGER.debug("Socket connection {} of Member {} refused: {}.", client.connection.id(), memberId,
+                        TOO_MANY_CONNECTIONS);
+            }
             drop(client, frame.getRef(), ReturnCode.SERVICE_BUSY, "At most " + MAX_CONNECTIONS_PER_MEMBER
                     + " connections of one Member are open at once on this stone; close one and try again",
                     TOO_MANY_CONNECTIONS);
@@ -1412,8 +1412,14 @@ public class SocketHub {
             client.discardUnsent();
             client.sendForced(error(ref, returnCode, message));
             final int code = closeCode(returnCode);
-            final String reason = (why != null) ? why : (code == SocketConnection.POLICY_VIOLATION)
-                    ? NOT_AUTHENTICATED : "The stone failed, try again later";
+            final String reason;
+            if (why != null) {
+                reason = why;
+            } else if (code == SocketConnection.POLICY_VIOLATION) {
+                reason = NOT_AUTHENTICATED;
+            } else {
+                reason = "The stone failed, try again later";
+            }
             client.closeAfterSends(code, reason);
             forceAfterTimeout(client, code, reason);
         }
@@ -1503,7 +1509,7 @@ public class SocketHub {
     private void leave(final Client client) {
         final String memberId = client.placed.getAndSet(null);
         if (memberId != null) {
-            places.compute(memberId, (id, now) -> ((now == null) || (now <= 1)) ? null : now - 1);
+            places.compute(memberId, (id, now) -> (((now == null) || (now <= 1)) ? null : (now - 1)));
         }
     }
 
@@ -1754,9 +1760,9 @@ public class SocketHub {
 
         /** The frames which have not started are discarded, and given back. */
         private void discardUnsent() {
-            final List<Runnable> waiting = new ArrayList<>();
-            queue.drainTo(waiting);
-            waiting.forEach(Client::discard);
+            final List<Runnable> pending = new ArrayList<>();
+            queue.drainTo(pending);
+            pending.forEach(Client::discard);
         }
 
         private static void discard(final Runnable task) {

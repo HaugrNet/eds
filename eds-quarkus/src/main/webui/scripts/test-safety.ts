@@ -786,6 +786,23 @@ const refusedByWrite = (): Response => busyBody(503);
   same('the home edges are left: rooms, chat, files; right: documents, tickets; bottom: calendar, plans, location',
     panes.map((pane) => edges[pane]), ['left', 'left', 'left', 'right', 'bottom', 'bottom', 'right', 'bottom']);
 }
+{
+  // R-PANES-3: the rails are as wide in the style sheet as the area is inset in the code, and a maximise, a restore and
+  // the double-click and Escape handlers which belong to them save nothing (a guard of the text, not of the behaviour;
+  // the click test reads every key).
+  const rails = readFileSync(new URL('../src/pane-rails.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const workspace = readFileSync(new URL('../src/components/workspace.ts', import.meta.url), 'utf8');
+  const size = /export const RAIL_SIZE = (\d+);/.exec(rails)?.[1];
+  same('the rails are RAIL_SIZE wide and high in the style sheet',
+    [size, /\.rail-left, \.rail-right \{[^}]*width: (\d+)px/.exec(css)?.[1], /\.rail-bottom \{[^}]*height: (\d+)px/.exec(css)?.[1]], [size, size, size]);
+  const body = (name: string): string => new RegExp(`\\n  (?:private )?${name}\\([^)]*\\)[^{]*\\{[\\s\\S]*?\\n  \\}\\n`).exec(workspace)?.[0] ?? '';
+  const names = ['maximise', 'maximiseTo', 'restore', 'toggleMaximise', 'endMaximise', 'escape'];
+  same('every function of the maximise is found in workspace.ts', names.map((name) => body(name).length > 0), names.map(() => true));
+  const dblclick = /bar\.addEventListener\('dblclick', \(\) => \{[\s\S]*?\n    \}\);/.exec(workspace)?.[0] ?? '';
+  same('the maximise, restore, double-click and Escape code neither saves nor stores nor writes',
+    [dblclick.length > 0, /\bset\(|saveLayout\(|\bwrite\(|localStorage|writeLocal/.test(names.map(body).join('') + dblclick)], [true, false]);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

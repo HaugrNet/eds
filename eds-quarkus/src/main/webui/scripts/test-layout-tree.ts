@@ -141,7 +141,7 @@ function randomTree(next: () => number): T {
       pairs++;
       const kept: T = JSON.parse(JSON.stringify(node));
       const back = tree.restoreExact(rest, kept, pane);
-      if (!back || !tree.sameTree(back, node)) {
+      if (!back || !tree.sameTree(back, node) || JSON.stringify(back) !== JSON.stringify(node)) {
         lost++;
         example ||= JSON.stringify(node);
       }

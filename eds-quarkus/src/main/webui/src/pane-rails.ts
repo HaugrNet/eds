@@ -52,11 +52,15 @@ export function railsDrawn(all: string[], edgeOf: (pane: string) => RailEdge): R
   return EDGES.filter((edge) => homes.has(edge));
 }
 
+/** What the rails which are drawn take: the width of the left and the right one, the height of the bottom one. */
+export function railSizes(drawn: RailEdge[]): { left: number; right: number; bottom: number } {
+  const size = (edge: RailEdge) => (drawn.includes(edge) ? RAIL_SIZE : 0);
+  return { left: size('left'), right: size('right'), bottom: size('bottom') };
+}
+
 /** The area left for the panes inside the rails which are drawn. */
 export function areaInside(size: { w: number; h: number }, drawn: RailEdge[]): Rect {
-  const left = drawn.includes('left') ? RAIL_SIZE : 0;
-  const right = drawn.includes('right') ? RAIL_SIZE : 0;
-  const bottom = drawn.includes('bottom') ? RAIL_SIZE : 0;
+  const { left, right, bottom } = railSizes(drawn);
   return { x: left, y: 0, w: size.w - left - right, h: size.h - bottom };
 }
 

@@ -15,7 +15,7 @@ import { EdsCalendar } from './calendar-pane';
 import { EdsPlans } from './plans-pane';
 import { EdsTickets } from './tickets-pane';
 import { EdsLocation } from './location-pane';
-import { FEATURE_PANES, paneName, showPane, togglePane } from '../layout';
+import { FEATURE_PANES, paneName } from '../layout';
 import { DOCUMENT_DIRTY, OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
 import { roomFeatures, usable } from '../features/features';
 import { socket } from '../socket';
@@ -179,7 +179,7 @@ export class EdsApp extends HTMLElement {
       const request = (event as CustomEvent<OpenFolder>).detail;
       if (request.room === this.circle?.circleId) {
         if (!PHONE.matches) {
-          this.workspace.set(showPane(this.workspace.current(), 'files'));
+          this.workspace.show('files');
         }
         this.filesPane.showFolder(request.folders);
         this.setView('files');
@@ -427,7 +427,7 @@ export class EdsApp extends HTMLElement {
     if (ROOM_PANES.includes(view) && !PHONE.matches) {
       // Away, it comes back where it was.
       const shown = this.workspace.isShown(view);
-      this.workspace.set(togglePane(this.workspace.current(), view));
+      this.workspace.togglePane(view);
       if (shown) {
         return;
       }
@@ -441,6 +441,7 @@ export class EdsApp extends HTMLElement {
     if (!button) {
       return;
     }
+    this.workspace.markUnsaved('documents', unsaved);
     const mark = h('span', { class: 'dirty-mark', 'aria-hidden': 'true' }, '●');
     button.replaceChildren(t('Documents'), ...(unsaved ? [mark] : []));
     if (unsaved) {
@@ -453,7 +454,7 @@ export class EdsApp extends HTMLElement {
   /** Shows the Documents pane when a document is opened: this never puts it away (a click on its tab does). */
   private showDocuments(): void {
     if (!PHONE.matches) {
-      this.workspace.set(showPane(this.workspace.current(), 'documents'));
+      this.workspace.show('documents');
     }
     this.setView('documents');
   }

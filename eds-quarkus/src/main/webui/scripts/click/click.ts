@@ -51,6 +51,10 @@ async function part(name: string, run: () => Promise<void>): Promise<void> {
   if (only === 'tickets' && !name.startsWith('Tickets') && !SETUP.test(name)) {
     return;
   }
+  // CLICK_ONLY=rails: the setup, the people in their rooms, and the rails (R-PANES-3).
+  if (only === 'rails' && !/^(The rails|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
+    return;
+  }
   section = name;
   console.log(`${name}`);
   await run();
@@ -195,6 +199,35 @@ const PNG = (() => {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 })();
+
+
+// --- The rails of the panes (R-PANES-3) ---------------------------------------------------------------
+
+/** The rail button of a pane, as a selector. */
+const rail = (pane: string) => `.rail-button[data-pane="${pane}"]`;
+/** The panes on the screen now, in the order of the DOM, and the rectangle of each in the area of the panes. */
+const onScreen = (b: Browser) => b.run<string[]>(`() => [...document.querySelectorAll('.panes > .pane:not(.hidden-pane)')].map((e) => e.dataset.pane)`);
+/** What the layout is stored as, with the kept arrangements of the panes put away: every key `rune.layout*`. */
+const layoutKeys = (b: Browser) => b.run<Record<string, string>>(`() => Object.fromEntries(Object.keys(localStorage)
+  .filter((k) => k.startsWith('rune.layout')).sort().map((k) => [k, localStorage.getItem(k)]))`);
+/** The state of a rail button: pressed, disabled, the title. */
+const railState = (b: Browser, pane: string) => b.run<{ pressed: string; disabled: boolean; title: string; label: string }>(`(p) => {
+  const e = document.querySelector('.rail-button[data-pane="' + p + '"]');
+  return { pressed: e.getAttribute('aria-pressed'), disabled: e.disabled, title: e.title, label: e.textContent.trim() };
+}`, pane);
+/** Rectangles of the panes on the screen relative to the area of the panes, rounded. */
+const rects = (b: Browser) => b.run<Record<string, number[]>>(`() => {
+  const base = document.querySelector('.panes').getBoundingClientRect();
+  return Object.fromEntries([...document.querySelectorAll('.panes > .pane:not(.hidden-pane)')].map((e) => {
+    const r = e.getBoundingClientRect();
+    return [e.dataset.pane, [Math.round(r.left - base.left), Math.round(r.top - base.top), Math.round(r.width), Math.round(r.height)]];
+  }));
+}`);
+const same = (what: string, actual: unknown, expected: unknown): void => {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+};
 
 async function main(): Promise<void> {
   console.log(`Click test of Rune at ${base}`);
@@ -1874,16 +1907,24 @@ async function together(admin: Browser): Promise<void> {
         const content = e.querySelector(':scope > :not(.pane-bar)');
         return content ? content.scrollWidth - content.clientWidth : 0;
       };
+      // R-PANES-3: the area is the window of the panes minus the rails (read from their rectangles).
+      const rails = Object.fromEntries(['left', 'right', 'bottom'].map((edge) => {
+        const rail = panes.querySelector(':scope > .rail-' + edge);
+        return [edge, rail && !rail.hidden ? rail.getBoundingClientRect() : null];
+      }));
+      const area = { x: rails.left ? Math.round(rails.left.width) : 0, y: 0,
+        w: panes.clientWidth - (rails.left ? Math.round(rails.left.width) : 0) - (rails.right ? Math.round(rails.right.width) : 0),
+        h: panes.clientHeight - (rails.bottom ? Math.round(rails.bottom.height) : 0) };
       const shown = [...panes.querySelectorAll(':scope > .pane:not(.hidden-pane)')]
         .map((e) => ({ name: e.dataset.pane, ...rect(e), clip: clip(e) }));
       const lines = [...panes.querySelectorAll(':scope > .splitter')].map(rect);
       const all = [...shown, ...lines];
       const top = document.querySelector('header.top');
       const account = document.querySelector('.account-button');
-      return { width: panes.clientWidth, height: panes.clientHeight, shown, lines,
+      return { width: area.w, height: area.h, shown, lines,
         covered: all.reduce((sum, r) => sum + r.w * r.h, 0),
-        outside: all.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > panes.clientWidth
-          || r.y + r.h > panes.clientHeight).length,
+        outside: all.filter((r) => r.x < area.x || r.y < area.y || r.x + r.w > area.x + area.w
+          || r.y + r.h > area.y + area.h).length,
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         header: top ? top.scrollWidth - top.clientWidth : null,
         account: account ? Math.round(account.getBoundingClientRect().right) : null, inner: window.innerWidth };
@@ -1926,6 +1967,291 @@ async function together(admin: Browser): Promise<void> {
     await anna.size(1400, 900);
     await anna.settle();
     step('and the header and the panes at 761 to 1000 px are measured, for R-PANES-2');
+  });
+
+  // R-PANES-3, the rails (criteria 2, 6, 11, 12, 14, 17, 27, 29).
+  await part('The rails of the panes', async () => {
+    await enter(anna, 'Fjord');
+    await anna.size(1400, 900);
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+    await anna.settle();
+    same('the panes of the default arrangement', await onScreen(anna), ['rooms', 'chat', 'files']);
+    const rails = await anna.run<Record<string, string[]>>(`() => Object.fromEntries(['left', 'right', 'bottom'].map((edge) => [edge,
+      [...document.querySelectorAll('.rail-' + edge + ' .rail-button')].map((e) => e.dataset.pane)]))`);
+    same('the buttons on the three rails', rails, { left: ['rooms', 'chat', 'files'], right: ['documents', 'tickets'], bottom: ['calendar', 'plans', 'location'] });
+    const sizes = await anna.run<number[]>(`() => ['left', 'right', 'bottom'].map((edge) => { const r = document.querySelector('.rail-' + edge).getBoundingClientRect(); return edge === 'bottom' ? r.height : r.width; })`);
+    same('the rails are 34 px', sizes, [34, 34, 34]);
+    same('a pane on the screen is pressed, one away is not', [await railState(anna, 'chat'), await railState(anna, 'plans')].map((s) => s.pressed),
+      ['true', 'false']);
+    const roles = await anna.run<string[]>(`() => [...document.querySelectorAll('.rail')].map((e) => e.tagName + e.getAttribute('role') + e.getAttribute('aria-label'))`);
+    same('every rail is a toolbar with a name', roles.every((r) => r.startsWith('DIVtoolbarPanes on the ')), true);
+    same('the buttons are real buttons with the name of the pane', await anna.run(`() => [...document.querySelectorAll('.rail-button')].every((e) => e.tagName === 'BUTTON' && e.type === 'button' && e.textContent.trim().length > 0)`), true);
+    same('no element of the rails has a style attribute but the height of the side rails',
+      await anna.run(`() => [...document.querySelectorAll('.rail, .rail *')].filter((e) => e.hasAttribute('style')).map((e) => e.className)`), ['rail rail-left', 'rail rail-right']);
+    step('three rails of 34 px with a button for every pane, on its home edge');
+    await anna.screenshot(join(out, 'rails-1400.png'));
+
+    // A click shows and hides, and the arrangement comes back where it was; the keys are written as the tabs do.
+    const before = await rects(anna);
+    const keysBefore = await layoutKeys(anna);
+    await anna.clickAt(rail('calendar'));
+    await anna.waitFor(`document.querySelector('.panes > .calendar-pane:not(.hidden-pane)') !== null`, 'the calendar shown');
+    same('the button of the calendar is pressed', (await railState(anna, 'calendar')).pressed, 'true');
+    same('the layout changed', (await layoutKeys(anna))['rune.layout'] !== keysBefore['rune.layout'], true);
+    await anna.clickAt(rail('calendar'));
+    await anna.waitFor(`document.querySelector('.panes > .calendar-pane:not(.hidden-pane)') === null`, 'the calendar away');
+    await anna.settle();
+    same('the hide kept the arrangement with the calendar for this device', JSON.parse((await layoutKeys(anna))['rune.layout.calendar']).children.length, 4);
+    same('the panes are where they were, to the pixel', await rects(anna), before);
+    // After a show and a hide of a pane which was never away, the sizes differ from the saved ones in the last bit.
+    const rounded = (text: string) => text.replace(/\d+\.\d+/g, (n) => String(Math.round(Number(n) * 1e9) / 1e9));
+    same('and the layout is the one saved before, to the last bit', rounded((await layoutKeys(anna))['rune.layout']), rounded(keysBefore['rune.layout']));
+    step('a click on a rail button shows the calendar and a second one puts it away, where the others were');
+
+    // Hide the files, hide the chat, show the files and the chat again: they come back near where they were.
+    await anna.clickAt(rail('files'));
+    await anna.clickAt(rail('chat'));
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'only the rooms');
+    same('the last pane shown cannot be hidden: its button is disabled', (await railState(anna, 'rooms')).disabled, true);
+    await anna.clickAt(rail('files'));
+    await anna.clickAt(rail('chat'));
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 3`, 'three panes');
+    same('rooms, chat and files again, in the reading order', await onScreen(anna), ['rooms', 'chat', 'files']);
+    const back = await rects(anna);
+    same('the rooms pane is first and the chat before the files',
+      [back.rooms[0] < back.chat[0], back.chat[0] < back.files[0]], [true, true]);
+    step('files and chat hidden and shown again in the other order come back beside their old neighbours');
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+
+    // The « on the rooms bar does what the rooms button does.
+    await anna.click('Minimize', '.rooms-pane .pane-bar');
+    await anna.waitFor(`document.querySelector('.panes > .rooms-pane.hidden-pane') !== null`, 'the rooms away');
+    same('the focus is on the rooms button of the rail', await anna.run(`() => document.activeElement?.dataset.pane`), 'rooms');
+    same('the room picker shows when the rooms pane is not on screen', await anna.run(`() => !document.querySelector('.room-picker').hidden`), true);
+    await anna.clickAt(rail('rooms'));
+    await anna.waitFor(`document.querySelector('.panes > .rooms-pane:not(.hidden-pane)') !== null`, 'the rooms back');
+    same('the old strip is gone', await anna.run(`() => document.querySelector('.rooms-strip')`), null);
+    step('the « on the rooms bar and the rooms button of the left rail do the same, and the focus goes to the rail');
+
+    // The tickets alone through the rails (N10), the same result as through the tabs.
+    for (const pane of ['tickets', 'chat', 'files']) {
+      await anna.clickAt(rail(pane));
+    }
+    await anna.waitFor('document.querySelector("eds-tickets")?.getBoundingClientRect().width > 300', 'the tickets pane shown');
+    for (const pane of ['chat', 'files', 'tickets']) {
+      await anna.clickAt(rail(pane));
+    }
+    await anna.waitFor(`document.querySelector('.panes > .tickets-pane.hidden-pane') !== null`, 'the tickets away');
+    step('the tickets beside the rooms alone, through the rails: the board has the width of the window');
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+
+    // Docking: a bar dropped on the left rail goes along the left edge, inside the rails.
+    await anna.drag('.files-pane .pane-bar .pane-name', '.rail-left');
+    await anna.waitFor(`document.querySelector('.panes > .files-pane').style.left === '34px'`, 'the files along the left edge');
+    const docked = await rects(anna);
+    same('the files are along the left edge of the area, full height', [docked.files[0], docked.files[1], docked.files[3]], [34, 0, docked.chat[3]]);
+    same('and as wide as the share of the dock allows (30 % of the area, less where the others need their minimums)', docked.files[2] >= 220 && docked.files[2] <= 410, true);
+    same('the button of the files is still on the left rail', await anna.run(`() => document.querySelector('.rail-left .rail-button[data-pane="files"]') !== null`), true);
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+    step('a bar dropped on a rail docks along that edge of the area');
+
+    // Maximise: the double-click on a bar, Escape and the other ways back; the saved layout never changes.
+    await anna.clickAt(rail('calendar'));
+    await anna.waitFor(`document.querySelector('.panes > .calendar-pane:not(.hidden-pane)') !== null`, 'the calendar');
+    const arranged = await rects(anna);
+    const kept = await layoutKeys(anna);
+    const area = await anna.run<number[]>(`() => { const p = document.querySelector('.panes'); return [34, 0, p.clientWidth - 68, p.clientHeight - 34]; }`);
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the chat maximised');
+    same('the chat has the whole area inside the rails', (await rects(anna)).chat, area);
+    same('no divider is left', await anna.run(`() => document.querySelectorAll('.panes > .splitter').length`), 0);
+    same('every rail button is there, the chat is pressed and the others are not, and only a pane the room lacks is disabled',
+      await anna.run(`() => [...document.querySelectorAll('.rail-button')].map((e) => e.dataset.pane + ':' + e.getAttribute('aria-pressed') + ':' + (e.disabled && !e.classList.contains('missing'))).join()`),
+      'rooms:false:false,chat:true:false,files:false:false,documents:false:false,tickets:false:false,calendar:false:false,plans:false:false,location:false:false');
+    same('the bar button says restore and is pressed', await anna.run(`() => { const b = document.querySelector('.chat-pane .pane-maximize'); return [b.getAttribute('aria-pressed'), b.title, b.disabled]; }`), ['true', 'Restore the arrangement', false]);
+    same('the room picker shows, the rooms pane is not on screen', await anna.run(`() => !document.querySelector('.room-picker').hidden`), true);
+    same('nothing was selected by the double-click', await anna.run(`() => String(getSelection())`), '');
+    same('nothing was saved', await layoutKeys(anna), kept);
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'the arrangement back');
+    await anna.settle();
+    same('every pane is where it was, to the pixel', await rects(anna), arranged);
+    same('and nothing was saved', await layoutKeys(anna), kept);
+    same('the focus is on the bar button of the chat', await anna.run(`() => document.activeElement?.className`), 'pane-maximize');
+    step('a double-click on the bar maximises the chat to the area inside the rails, Escape restores it exactly, and nothing is saved');
+    await anna.screenshot(join(out, 'rails-restored-1400.png'));
+
+    // The other ways back.
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the chat maximised again');
+    await anna.screenshot(join(out, 'rails-maximised-1400.png'));
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'the second double-click restores');
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the bar button maximises');
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'the bar button restores');
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'maximised for the rail');
+    await anna.clickAt(rail('files'));
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'a rail button restores');
+    same('the rail click only restored: nothing hidden, nothing saved', [await onScreen(anna), await layoutKeys(anna)], [['rooms', 'chat', 'files', 'calendar'], kept]);
+    step('a second double-click, the bar button and a click on a rail button restore as well');
+
+    // Escape does not restore where it is used: the composer, a dialog, a pop-up.
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'maximised');
+    await anna.run(`() => document.querySelector('eds-chat textarea').focus()`);
+    await anna.press('Escape');
+    same('Escape in the chat composer does not restore', (await onScreen(anna)).length, 1);
+    await anna.run(`() => document.activeElement.blur()`);
+    await menu(anna, 'Panes…');
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelector('dialog[open]') === null`, 'the dialog closed');
+    same('Escape with a dialog open closes the dialog only', (await onScreen(anna)).length, 1);
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'restored with the button');
+    await anna.doubleClickAt('.calendar-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the calendar maximised');
+    await anna.click('Menu of Calendar', '.calendar-pane .pane-bar');
+    await anna.waitFor(`document.querySelector('.pane-popup') !== null`, 'the pop-up of the calendar');
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelector('.pane-popup') === null`, 'the pop-up closed');
+    same('Escape with a pop-up open closes the pop-up only', (await onScreen(anna)).length, 1);
+    await anna.run(`() => document.activeElement.blur()`);
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'restored by Escape');
+    step('Escape leaves the composer, a dialog and a pop-up their Escape, and restores when nothing else uses it');
+
+    // The traps of the double-click on a bar.
+    await anna.doubleClickAt('.calendar-pane .grip');
+    await anna.settle();
+    same('a double-click on the grip does not maximise', (await onScreen(anna)).length, 4);
+    await anna.doubleClickAt('.chat-pane .pane-maximize');
+    await anna.settle();
+    same('a double-click on the maximise button maximises and does not restore at once', await onScreen(anna), ['chat']);
+    await anna.clickAt('.chat-pane .pane-maximize');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 4`, 'restored');
+    const mid = await anna.run<{ x: number; y: number }>(`() => { const r = document.querySelector('.chat-pane').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }`);
+    await anna.drag('.chat-pane .pane-bar .pane-name', mid);
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.settle();
+    same('a drag followed at once by a double-click does not maximise', (await onScreen(anna)).length, 4);
+    await anna.doubleClickAt('.rooms-pane .pane-minimize');
+    await anna.settle();
+    same('a double-click on the « does not maximise', (await onScreen(anna)).includes('chat'), true);
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+    step('a double-click on the grip, on the maximise button, after a drag and on the « does not maximise through the double-click rule');
+
+    // The rooms pane maximised: the « restores.
+    await anna.doubleClickAt('.rooms-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the rooms maximised');
+    same('with the rooms maximised the « is enabled', await anna.run(`() => document.querySelector('.rooms-pane .pane-minimize').disabled`), false);
+    await anna.click('Minimize', '.rooms-pane .pane-bar');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 3`, 'the « restores');
+    same('the « restored and did not put the rooms away', await onScreen(anna), ['rooms', 'chat', 'files']);
+    step('the « of the rooms bar restores while the rooms pane is maximised');
+
+    // Show-only for the rest of the app: ends a maximise, never hides.
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the chat maximised');
+    const beforeShow = await layoutKeys(anna);
+    await anna.run(`() => document.querySelector('eds-app').workspace.show('chat')`);
+    same('show of a pane in the arrangement ends the maximise and saves nothing', [(await onScreen(anna)).length, await layoutKeys(anna)], [3, beforeShow]);
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the chat maximised');
+    await anna.run(`() => document.querySelector('eds-app').workspace.show('documents')`);
+    await anna.waitFor(`document.querySelector('.panes > .documents-pane:not(.hidden-pane)') !== null`, 'the documents shown');
+    same('show of a pane not in the arrangement ends the maximise and shows it', (await onScreen(anna)).length, 4);
+    await anna.run(`() => document.querySelector('eds-app').workspace.show('documents')`);
+    same('and a second show changes nothing', (await onScreen(anna)).length, 4);
+    step('Workspace.show ends a maximise, shows a pane which is away, and never hides');
+
+    // The state of the others while one is maximised: the scroll of the chat, a draft in the Documents pane.
+    for (let i = 1; i <= 30; i++) {
+      await send(anna, `Line ${i} of a conversation which is long enough to wrap in a narrow pane and to make the chat scroll.`);
+    }
+    await anna.waitFor(`const s = document.querySelector('eds-chat .scroller'); return s.scrollHeight > s.clientHeight + 300`, 'a chat which scrolls');
+    await anna.run(`() => { const s = document.querySelector('eds-chat .scroller'); s.scrollTop = s.scrollHeight - s.clientHeight - 200; }`);
+    const scrolled = await anna.run<number>(`() => document.querySelector('eds-chat .scroller').scrollTop`);
+    await anna.click('New document', 'eds-files');
+    await anna.fill('Name', 'Draft note', 'dialog[open]');
+    await anna.click('Create', 'dialog[open]');
+    await anna.waitFor('document.querySelector("eds-documents .doc-name")?.textContent === "Draft note.md"', 'the new document open');
+    await anna.fill('Text of the document', 'Some words which are not saved.');
+    await anna.run(`() => { const t = document.querySelector('eds-documents textarea'); t.focus(); t.setSelectionRange(5, 10); }`);
+    await anna.waitFor(`document.querySelector('.rail-button[data-pane="documents"] .dirty-mark') !== null && document.querySelector('.tab .dirty-mark') !== null`, 'the dirty marks');
+    const draft = () => anna.run(`() => { const t = document.querySelector('eds-documents textarea'); return [t.value, t.selectionStart, t.selectionEnd,
+      document.querySelector('.rail-button[data-pane="documents"] .dirty-mark') !== null, document.querySelector('.tab .dirty-mark') !== null]; }`);
+    same('the draft, its selection and both dirty marks', await draft(), ['Some words which are not saved.', 5, 10, true, true]);
+    const stay = await onScreen(anna);
+    await anna.doubleClickAt('.files-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the files maximised');
+    await anna.press('Escape');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === ${stay.length}`, 'restored');
+    await anna.settle();
+    same('the draft, its selection and the dirty marks are as before after a maximise of another pane', await draft(), ['Some words which are not saved.', 5, 10, true, true]);
+    same('the scroll of the chat is as before, within 1 px', Math.abs((await anna.run<number>(`() => document.querySelector('eds-chat .scroller').scrollTop`)) - scrolled) <= 1, true);
+    await anna.clickAt(rail('documents'));
+    await anna.waitFor(`document.querySelector('.panes > .documents-pane.hidden-pane') !== null`, 'the documents away');
+    await anna.clickAt(rail('documents'));
+    await anna.waitFor(`document.querySelector('.panes > .documents-pane:not(.hidden-pane)') !== null`, 'the documents back');
+    same('a rail hide of the Documents pane keeps the draft', (await draft())[0], 'Some words which are not saved.');
+    step('the draft with its selection and the scroll of the chat survive a maximise of another pane, and a draft survives a rail hide');
+    await anna.click('Save', 'eds-documents .doc-head');
+    await anna.see('Saved.', 'eds-documents .doc-status');
+    await anna.waitFor(`document.querySelector('.rail-button[data-pane="documents"] .dirty-mark') === null`, 'the rail mark gone after the save');
+    await menu(anna, 'Panes…');
+    await anna.click('Three columns', 'dialog[open]');
+    await closeDialog(anna);
+
+    // A room without a pane: its button is disabled and dimmed, and the rails and the area are the same.
+    await admin.size(1400, 900);
+    await enter(admin, 'Fjord');
+    await menu(admin, 'Panes…');
+    await admin.click('Three columns', 'dialog[open]');
+    await closeDialog(admin);
+    await admin.settle();
+    const fjord = await rects(admin);
+    await enter(admin, 'Vault');
+    await admin.settle();
+    // Which of the others Vault has depends on the parts which ran before (the tickets of the chamber): a button is
+    // disabled exactly when it says the room does not have the pane.
+    const vault = await Promise.all(['calendar', 'plans', 'tickets', 'location'].map(async (pane) => { const r = await railState(admin, pane); return [r.disabled, r.title.includes('does not have it')]; }));
+    same('the calendar of Vault is enabled, plans are disabled with the reason, and every disabled button says why', [vault[0], vault[1], vault.every(([off, says]) => off === says)], [[false, false], [true, true], true]);
+    same('the area and the arrangement are the same in a room with fewer features', await rects(admin), fjord);
+    await admin.screenshot(join(out, 'rails-vault-1400.png'));
+    await enter(admin, 'Fjord');
+    step('a room without plans, tickets and location has their buttons disabled, and the panes are where they are in Fjord');
+
+    // Narrow windows: 800 px, and a phone shows no rails and no maximise button.
+    await anna.size(800, 700);
+    await anna.settle();
+    await anna.screenshot(join(out, 'rails-800.png'));
+    await anna.doubleClickAt('.chat-pane .pane-bar .pane-name');
+    await anna.waitFor(`document.querySelectorAll('.panes > .pane:not(.hidden-pane)').length === 1`, 'the chat maximised at 800 px');
+    await anna.size(900, 700);
+    await anna.settle();
+    same('a window resize while maximised keeps the chat maximised in the new area', (await rects(anna)).chat, await anna.run<number[]>(`() => { const p = document.querySelector('.panes'); return [34, 0, p.clientWidth - 68, p.clientHeight - 34]; }`));
+    await anna.size(390, 844, true);
+    await anna.settle();
+    same('on a phone no rail and no maximise button is displayed, and the maximise has ended',
+      await anna.run(`() => [...document.querySelectorAll('.rail, .pane-maximize')].every((e) => getComputedStyle(e).display === 'none') && document.querySelector('.panes').classList.contains('stacked')`), true);
+    await anna.screenshot(join(out, 'rails-390.png'));
+    await anna.size(1400, 900);
+    await anna.settle();
+    same('after the phone the arrangement is back, restored', (await onScreen(anna)).length >= 3, true);
+    step('at 800 px the rails fit, a resize keeps the maximise, and a phone has neither rails nor maximise');
   });
 
   await part('On a phone', async () => {

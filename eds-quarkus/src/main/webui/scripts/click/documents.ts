@@ -267,7 +267,7 @@ async function main(): Promise<void> {
     await b.waitFor('document.querySelector("eds-documents .doc-surface")?.textContent.includes("New words") ?? false',
       'the page');
     if (mobile) {
-      await b.click('Documents', 'nav, eds-app');
+      await b.click('Documents', 'header nav.tabs');
     }
     await noOverflow(b, `README.md at ${width} px`);
     await b.screenshot(join(out, `documents-${width}.png`));

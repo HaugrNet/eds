@@ -191,7 +191,8 @@ export function sameTree<P extends string>(a: Tree<P>, b: Tree<P>): boolean {
 export function restoreExact<P extends string>(node: Tree<P>, kept: Tree<P>, pane: P): Tree<P> | null {
   const whole = normalize(kept);
   const rest = panesIn(whole).includes(pane) ? removePane(whole, pane) : null;
-  return rest && sameTree(rest, node) ? whole : null;
+  // What was kept, to the last bit, when normalising did not change it: so a restore saves the very text which was saved before.
+  return rest && sameTree(rest, node) ? (sameTree(whole, kept) ? kept : whole) : null;
 }
 
 /** The splits above the pane in the tree, from the root down, each with the place of the branch which holds the pane. */

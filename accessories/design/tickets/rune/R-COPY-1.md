@@ -17,6 +17,10 @@ Budget:     owner has not set one. Designer's estimate: 9 to 12 h with the revie
 Acceptance (owner's words, taken from the request): "a Copy action on any file; I pick another room; the file is there, and the original
             is still where it was; no download and no upload by me."
 
+CORRECTION (2026-12-12): the first R2 round's finding H2 said a room file name is limited to 75 characters. That was wrong and was applied without checking. MAX_NAME_LENGTH = 75 is the limit of account, circle, data type and
+status-key names (and the Data Type name field of ProcessDataRequest); file and folder names are checked against Constants.MAX_DATA_NAME_LENGTH = 512 (ProcessDataRequest.java:384-407 for add, update, COPY and move), and the DB column is VARCHAR(512).
+The files pane's `maxlength: '75'` of the new-document field (files.ts, seen near :337, the line number from R2 was off) is for the new-document field only, and is not the stone's limit for files (to check in R2 whether it is a Rune-only choice). The only too-long case for a copy is a
+candidate over 512; the rule, the refusal text and the vector stay, with 512. Everything above this paragraph's lines that said 75 is replaced.
 State of this note: L1 and L2 written by the designer on 2026-12-12 from the code (HEAD 5c0f4f3c, feature/refactor). Every statement about the R2 round 1 (2026-12-12, independent) is applied below: the chamber name path (no Name Key is sent anywhere), the 75-character rule, the source-text tests, and the mediums; where an older sentence disagrees, the amended criteria and design 2 rule.
 code was read in the files named. NOT run: no build, no test, no browser, no stone. Marked "to check" where behaviour depends on that.
 src/ is eds-quarkus/src/main/webui/src.
@@ -96,7 +100,7 @@ Must hold:
  R4. Either a chamber: Rune reads the content, decrypts (from-room), seals (to-room) and uploads as Move does (no stone copy is ever sent when
      either is a chamber). Nothing plaintext stays on the device after (the staged file is released, also on an error).
  R5. A name which is taken in the target folder does not fail the copy: Rune picks the first free "stem (copy).ext", "stem (copy 2).ext", ... (one rule for every extension; the
-     name must also fit the target: at most 75 characters in a room, the sealed length in a chamber). How "taken" is known differs, because it must: a ROOM target is asked (the first POST has no
+     name must also fit the target: at most 512 characters in a room (MAX_DATA_NAME_LENGTH), the sealed length (also 512) in a chamber). How "taken" is known differs, because it must: a ROOM target is asked (the first POST has no
      dataName; the stone answers NAME_TAKEN, its fold is CaseFolding.of; then the next candidate), a CHAMBER target is read (no client sends a Name Key, FINDINGS R9-E2E-1, names.ts:28-36, media.ts:224-226,
      so the stone can never answer NAME_TAKEN in a chamber): Rune lists the whole target folder, reveals the names (listFolder + revealNames, as `newDocument` does, files.ts:343-346) and uses copyName
      over it. The Member is told the name used ("Copied as "X"", Rune's own candidate), or after 100 tries that no free name was found. A copy never overwrites in a room. In a chamber a race between two Members
@@ -181,9 +185,7 @@ Design
     - `moveToRoom` = `transferToRoom(..., false)` and keeps its signature and behaviour exactly (criterion C-STAY); `copyToRoom` = `transferToRoom(..., true, name)`.
     - The chamber-to-room confirm (Q1) is asked by the dialog BEFORE it calls (it knows both rooms' kinds: `inChamber`), not inside media.ts, so media.ts stays free of UI.
  2. The name (R5; R2 round 1, H1, H2, M1). One pure function `copyName(name, taken, fits)`, shared in documents.ts (Node-loadable, its tests kept) and made general: stem and extension are split at the last dot
-    when the extension is 1 to 8 letters or digits and the stem is not empty, else the whole name is the stem. `fits` = in a room: the candidate, after the stone's labelOf (trim, collapse of spaces), is at most 75
-    characters (Constants.MAX_NAME_LENGTH = 75; a longer one is a VERIFICATION_WARNING, not NAME_TAKEN, so the loop would die on it); in a chamber: the sealed length (checkChamberName / checkStoredName; the
-    plain limit there is 512). A name whose first candidate does not fit is skipped; none of the first hundred fits (a 75-character name has no room for " (copy)"): refusal text "The name is too long for a copy.
+    when the extension is 1 to 8 letters or digits and the stem is not empty, else the whole name is the stem. `fits` = in a room: the candidate, after the stone's labelOf (trim, collapse of spaces), is at most 512 characters (Constants.MAX_DATA_NAME_LENGTH = 512, checked for add, update, COPY and move at ProcessDataRequest.java:384-407, and the column is VARCHAR(512), eds-schema.sql:537); a longer one is a VERIFICATION_WARNING, not NAME_TAKEN, so the loop would die on it; in a chamber: the sealed length (checkChamberName / checkStoredName; 512 stored, name-rules.ts:5-7). A name whose first candidate does not fit is skipped; none of the first hundred fits (a name of 506 or more characters has no room for " (copy)"): refusal text "The name is too long for a copy.
     Rename the file first." (new, German too). Room target: first try sends no `dataName`; on NAME_TAKEN (the only refusal COPY gives for a taken name; ProcessDataManager.checkNameIsFree) the next candidate
     is sent as `dataName`; each is a real request; nothing is created by a refusal. The loop recognises the refusal through an exported `isNameTaken(message)` in messages.ts, which reads the same regex as the
     `friendly` entry (messages.json:18), because `friendly()` returns a text, not a code, and a status alone is ambiguous (404/IDENTIFICATION_WARNING is also "could not be found" and "no trustee relationship").
@@ -202,7 +204,7 @@ Design
  5. After success: the dialog closes; `context.refresh()` (the source room's list is unchanged; refresh anyway, cheap); the files pane's status line "Copied to {room}" (or "Copied to {room} as {name}"), through `context.report`-like message
     (a new `context.say`? default: reuse the status line of the pane via a second optional method; to check, files.ts:178 shows the status line; the smallest change is a `done(message)` callback
     in FileContext next to `report`). The other room's pane, if shown, refreshes by the stone's announcement (verified: ShareBean.circlesOf adds the target Circle for COPY and MOVE; the chamber path's upload announces its own change).
- 6. messages.json + de.json: map the three target sentences, `It is not permitted to copy or move folders.` and `The content of ... was deleted meanwhile.`, and add the 75-character refusal; add the new texts (Copy, Copy "{name}", Copying…, Copied to {room}, Copied to {room} as "{name}",
+ 6. messages.json + de.json: map the three target sentences, `It is not permitted to copy or move folders.` and `The content of ... was deleted meanwhile.`, and add the too-long-for-a-copy refusal; add the new texts (Copy, Copy "{name}", Copying…, Copied to {room}, Copied to {room} as "{name}",
     the hints, the confirm, "No room where you can write", "Links to other files in this document may not work in the other room.") with German; `check-i18n` passes.
  7. RUNE.md "Files": one line (Copy, how a chamber copy works, the confirm, the document-link note, what is not offered: folders, the same room); E2E.md "stone's own copy" paragraph is
     already true (a note: Rune never calls the stone's copy with a chamber on either side).
@@ -240,7 +242,7 @@ Acceptance criteria (numbered; test in brackets)
     answers; a node test of `needsConfirm(fromKind, toKind)` for the nine pairs of room / chamber / chamber-not-open]
  6. A name taken in the target (room: the same name, and in another case; chamber: the same name in the revealed listing) ends as "stem (copy).ext", then "stem (copy 2).ext"; the message says "Copied as X"
     with Rune's own candidate; the first copy's bytes are unchanged; "Makefile" gives "Makefile (copy)"; "a.tar.gz" gives "a.tar (copy).gz"; ".gitignore" is refused as everywhere; a name whose candidate is over
-    75 characters in a room (or over the sealed length in a chamber) is skipped, and when none fits the Member gets the refusal text of design 2. A chamber target never relies on a stone refusal. [Node vectors V1-V13
+    512 characters in a room (or over the sealed length in a chamber) is skipped, and when none fits the Member gets the refusal text of design 2. A chamber target never relies on a stone refusal. [Node vectors V1-V13
     below; flow test: a room target and a chamber target, each copied twice]
  6a. In a room the loop continues only on NAME_TAKEN: `isNameTaken` is true for the stone's sentence "Another record with the same name already exists." (ProcessDataManager.java:61) and false for "The Data Object
     could not be found", "The member has no trustee relationship ..." (also 404) and every other answer, which end the copy with their own text. [Node test: the predicate on these sentences; the sentence is
@@ -284,11 +286,10 @@ Test vectors for the name (`copy-name`; taken = {the names listed}; fits = true 
  V10 chamber target: `taken` comes from the revealed listing (not from a stone refusal); `fits` false for "(copy)" because the sealed name would pass the limit -> "(copy 2)" if that fits, else the next; none fits -> null
  V11 "a (copy).txt", taken {"a (copy).txt"} -> "a (copy) (copy).txt" (no cleverness)
  V12 "名前.txt", taken {"名前.txt"} -> "名前 (copy).txt" (Unicode, NFC kept)
- V13 a room name of 74 characters, "x" * 74, taken {itself}: "(copy)" would be 81 > 75, not fits -> null, refusal text "The name is too long for a copy. Rename the file first."; a 66-character name + ".txt" = 70 -> "... (copy).txt" = 77 over: null;
-     a 60-character stem + ".txt" -> "(copy)" = 70 fits. (In a chamber only the sealed length decides.)
+ V13 a room name of 506 characters ("x" * 502 + ".txt"): " (copy)" is 7 characters, 513 > 512, does not fit -> every candidate is longer, null, refusal text "The name is too long for a copy. Rename the file first."; a 505-character name ("x" * 501 + ".txt") -> 512 fits, "(copy)" is returned; its "(copy 2)" (9 characters) would not. (In a chamber only the sealed length decides. How the stone counts characters, code points or UTF-16 units, is to check in R2.)
 
 Test plan
- - R2 round 1 added flow cases: a legacy dotted name copied into a chamber (checkChamberName refuses, the text shown, nothing created); a 74/75-character name; a source without content (the stone copies the name; the
+ - R2 round 1 added flow cases: a legacy dotted name copied into a chamber (checkChamberName refuses, the text shown, nothing created); a 505/506-character name (V13); a source without content (the stone copies the name; the
    chamber path's content GET may 404: the text); a file still being uploaded by someone else (an empty entry); a double click on Copy (the submit is disabled: one copy); a chamber file of key version 1 copied after a rotation;
    a file just under the upload limit, plain to chamber (the re-seal adds bytes: the mapped message); a session that ends in the middle. Node tests are only for the pure helpers.
  - Node (scripts/test-features.ts or a new scripts/test-copy.ts as the fifth to sixth script in package.json, with `check` hooked in like test-documents): `copyName` vectors, `copyTargets`, `needsConfirm`, the
@@ -324,7 +325,7 @@ Estimate (designer's):
    5. flow test (six cases, two kinds of rooms, read-only member, race) and a together.ts step         2.5 h
    6. click test scenario (both languages, phone width)                                              1.25 h
    7. R2 and R4 reviews, fixes                                                                       2.5 h
-   Total (R2 round 1): 17 to 20 h. Added over the first estimate: the chamber listing and reveal path for names (1.5 h), the 75-character plain-length rule and its tests (0.75 h), the update of the
+   Total (R2 round 1): 17 to 20 h. Added over the first estimate: the chamber listing and reveal path for names (1.5 h), the 512-character plain-length rule and its tests (0.75 h), the update of the
    source-text tests and the flow-recorded Move baseline (1 h), `isNameTaken`, the extension rule fix in documents.ts with its tests, more flow cases (about 20 min each: chamber pair, READ member,
    key v1 after rotation, near-limit file, no-content source, still uploading, dotted legacy name) and two review rounds with fixes (4 h, not 2.5 h). Without Q8's picker (+1 h) and without R-COPY-2 (folder copy:
    about 10 to 14 h, own ticket). Files: media.ts (about +40, -10), file-actions.ts (about +110), copy-name.ts or documents.ts (+40), messages.json and de.json (+25 each), RUNE.md and E2E.md (+10),

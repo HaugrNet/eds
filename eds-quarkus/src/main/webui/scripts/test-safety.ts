@@ -741,7 +741,7 @@ const refusedByWrite = (): Response => busyBody(503);
   same('the content of a file is read through it too', /export async function fetchContent[\s\S]*?\n}\n/.exec(source('media.ts'))?.[0].includes('repeating(') ?? false, true);
   const mediaSource = source('media.ts');
   same('the removal of a registration after a failed upload does not hold back the error shown, and a new upload of the same name waits for it',
-    [(mediaSource.match(/removeLater\(/g) ?? []).length, (mediaSource.match(/deleteDataById\(\{ dataId \}\)\.catch/g) ?? []).length, /await removals\.get\([\s\S]*?postData\(/.test(mediaSource)], [3, 0, true]);
+    [(mediaSource.match(/removeLater\(/g) ?? []).length, (mediaSource.match(/deleteDataById\(\{ dataId \}\)\.catch/g) ?? []).length, /await removals\.get\([\s\S]*?postData\(/.test(mediaSource)], [4, 0, true]);
   same('a row of the table, and the general number, repeat at least once, as Tolk reads them too', [busy.repeats, ...busy.rows.map((row) => (row as { repeats?: number }).repeats ?? busy.repeats)].every((n) => n >= 1), true);
 }
 {

@@ -7,6 +7,9 @@ import { protectName } from './e2e/names';
 import { nameProblem, plainName } from './e2e/name-rules';
 import { repeatingFetch } from './busy';
 import { namesAnotherRoom } from './room-of';
+import {
+  createDocument as makeDocument, readContent as readDocument, replaceContent as replaceDocument, type DocumentPorts,
+} from './document-io';
 
 /** Media types the browser may show inline; EDS serves only these inline. */
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -342,4 +345,72 @@ function videoFrame(file: File): Promise<HTMLVideoElement> {
     video.onerror = () => reject(new Error(t('The video can\'t be read.')));
     video.src = URL.createObjectURL(file);
   });
+}
+
+// --- Documents (R-DOCS-1): the content of a file as text, with its ETag -----------------------------------------
+
+const documentPorts: DocumentPorts = {
+  download: async (dataId) => {
+    const response = await fetchContent(dataId);
+    const announced = response.headers.get('Content-Length');
+    return {
+      ok: response.ok,
+      status: response.status,
+      etag: response.headers.get('ETag'),
+      length: announced === null ? null : Number(announced),
+      blob: () => response.blob(),
+    };
+  },
+  reveal: (room, stored) => revealBlob(room, '', stored),
+  protect: (room, plain) => protectBlob(room, '', plain),
+  put: async (dataId, body, ifMatch) => {
+    try {
+      const response = await fetch(`${BASE_PATH}/data/${encodeURIComponent(dataId)}/content`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${session()?.token ?? ''}`,
+          'Content-Type': 'application/octet-stream',
+          ...(ifMatch === null ? {} : { 'If-Match': ifMatch }),
+        },
+        body,
+      });
+      return { status: response.status, etag: response.headers.get('ETag') };
+    } catch {
+      // No connection: the same as a stone which does not answer.
+      return { status: 0, etag: null };
+    }
+  },
+  register: async (room, folderId, name) => {
+    const key = `${room}/${folderId ?? ''}/${plainName(name)}`;
+    // A try again of the same name must not meet the registration of the failed one.
+    await removals.get(key);
+    const registered = await api.data.postData({
+      processDataRequest: {
+        circleId: room, folderId: folderId ?? undefined, dataName: await protectName(room, name),
+        mediaType: 'text/markdown',
+      },
+    });
+    const dataId = registered.dataId as string;
+    return { dataId, discard: () => removeLater(key, dataId) };
+  },
+};
+
+/**
+ * Reads a file of the room as a document: its text and ETag (document-io.ts). The file is read under the room it
+ * was listed in; `named` is the room its metadata says, which must not be another.
+ */
+export function readContent(dataId: string, room: string, named: string | undefined): ReturnType<typeof readDocument> {
+  checkRoom({ circleId: named }, room);
+  return readDocument(documentPorts, dataId, room);
+}
+
+/** Replaces the content of a file with the text if it still has the ETag read (null: a file without content). */
+export function replaceContent(dataId: string, room: string, text: string, ifMatch: string | null) {
+  return replaceDocument(documentPorts, dataId, room, text, ifMatch);
+}
+
+/** Makes a document of the name (".md" is the caller's) with the text; no empty file stays if it fails. */
+export function createDocument(room: string, folderId: string | null, name: string, text: string) {
+  refuseName(name);
+  return makeDocument(documentPorts, room, folderId, name, text);
 }

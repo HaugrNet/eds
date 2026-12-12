@@ -544,7 +544,8 @@ shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 - Decisions of the owner (2026-12-12, "go with the recommendations"): one board per room; the number is the stone's position;
   everyone with WRITE changes a ticket, only the author and Administrators remove it; a Member with READ does not comment; done
   tickets stay; links within a room only, three link types, at most four levels of hierarchy, children stay when their parent is
-  removed (these belong to 1b). Not yet approved by the owner: the hours, and the sizes above (confirmed as recommended).
+  removed (these belong to 1b). The sizes above are the recommended ones; the owner approved the work on them on
+  2026-12-12 ("please start working on them"). The hours of the estimate are the implementer's, not decided by the owner.
 
 ### Calls
 

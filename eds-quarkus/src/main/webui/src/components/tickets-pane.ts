@@ -11,8 +11,8 @@ import {
 } from '../features/features';
 import { personMember } from '../features/plans';
 import {
-  STATUSES, changesOf, checkSize, cleanLabels, columns, docProblem, gone, mayChangeComment, mayRemove, nextStatus,
-  numberOf, rewrite, statusOf, titleProblem,
+  STATUSES, changesOf, checkSize, columns, docProblem, formBody, gone, mayChangeComment, mayRemove, nextStatus,
+  numberOf, once, rewrite, statusOf, titleProblem,
   type CommentBody, type FieldProblem, type Status, type TicketBody, type TicketChanges,
 } from '../features/tickets';
 import { FeaturePane } from './feature-pane';
@@ -28,6 +28,9 @@ const COUNT_FROM = 0.8;
 type Ticket = FeatureEntry<TicketBody>;
 type Comment = FeatureEntry<CommentBody>;
 type Field = keyof TicketChanges;
+
+/** A text for the person about what they wrote: the pane's own check, so nothing is read again after it. */
+class Refused extends Error {}
 
 /** The fields of the detail view of a ticket. */
 interface Form {
@@ -120,9 +123,30 @@ export class EdsTickets extends FeaturePane {
   private comments: Comment[] = [];
   private commentList = h('ul', { class: 'ticket-comments' });
   private editing = '';
-  private editText = '';
+  private editorNode: HTMLElement | null = null;
+  private editorFor = '';
+  private removeButton: HTMLButtonElement | null = null;
+  private commentButton: HTMLButtonElement | null = null;
+  /** True once the open ticket was found removed: the fields stay to copy, nothing can be saved to it. */
+  private removed = false;
+  /** False until the tickets of the room are read; a drawing waits for it. */
+  private ready = false;
+  /** What comes by events while the comments of the open ticket are being read, so the older list does not undo it. */
+  private commentRead: { seen: Comment[]; removed: Set<string> } | null = null;
+  /** A burst of events is one drawing of the board a frame. */
+  private readonly redraw = once((run) => { requestAnimationFrame(run); }, () => {
+    if (this.ready && !this.selected && !this.creating) {
+      this.showBoard();
+    }
+  });
+
+  /** The same room shown again with a ticket open or being made: what is typed stays (the pane takes the state). */
+  protected keepsView(sameRoom: boolean): boolean {
+    return sameRoom && (this.selected !== '' || this.creating);
+  }
 
   protected leaving(): void {
+    this.ready = false;
     this.tickets = [];
     this.showAllDone = false;
     this.closeDetail(false);
@@ -141,9 +165,8 @@ export class EdsTickets extends FeaturePane {
       }
       this.tickets = all;
       this.chamber = chamber;
-      if (this.selected && !this.tickets.some((ticket) => ticket.entryId === this.selected)) {
-        this.closeRemoved();
-      }
+      this.ready = true;
+      this.followOpenTicket();
       this.draw();
     } finally {
       this.loading = false;
@@ -151,6 +174,20 @@ export class EdsTickets extends FeaturePane {
     if (this.again) {
       this.reloadSoon();
     }
+  }
+
+  /** After a reading: the open ticket is gone, or changed, or has comments the pane missed. */
+  private followOpenTicket(): void {
+    if (!this.selected) {
+      return;
+    }
+    const mine = this.tickets.find((ticket) => ticket.entryId === this.selected);
+    if (!mine) {
+      this.markRemoved();
+      return;
+    }
+    this.liveUpdate(mine);
+    void this.readComments(this.selected);
   }
 
   // --- What the stone tells ---------------------------------------------------------------------
@@ -198,9 +235,10 @@ export class EdsTickets extends FeaturePane {
   }
 
   private applyRemoved(entryId: string): void {
+    this.commentRead?.removed.add(entryId);
     if (entryId === this.selected) {
       this.forget(entryId);
-      this.closeRemoved();
+      this.markRemoved();
     } else if (this.forget(entryId)) {
       this.draw();
     } else if (this.comments.some((comment) => comment.entryId === entryId)) {
@@ -220,6 +258,7 @@ export class EdsTickets extends FeaturePane {
   }
 
   private takeComment(comment: Comment): void {
+    this.commentRead?.seen.push(comment);
     const at = this.comments.findIndex((own) => own.entryId === comment.entryId);
     if (at >= 0) {
       this.comments[at] = comment;
@@ -236,9 +275,7 @@ export class EdsTickets extends FeaturePane {
   }
 
   private draw(): void {
-    if (!this.selected && !this.creating) {
-      this.showBoard();
-    }
+    this.redraw();
   }
 
   // --- Writing ----------------------------------------------------------------------------------
@@ -248,7 +285,7 @@ export class EdsTickets extends FeaturePane {
     const size = kindSize(FEATURE, kind);
     const check = size === undefined ? null : checkSize(body, size, this.chamber);
     if (check && !check.ok) {
-      throw new Error(t('This is too long: {bytes} of {size} bytes.', { bytes: check.bytes, size: check.size }));
+      throw new Refused(t('This is too long: {bytes} of {size} bytes.', { bytes: check.bytes, size: check.size }));
     }
   }
 
@@ -283,10 +320,21 @@ export class EdsTickets extends FeaturePane {
     return true;
   }
 
-  /** Runs what a click asked for; if the stone refuses, the pane is read again so it shows what is true. */
+  /**
+   * Runs what a click asked for; if the stone refuses, the pane is read again so it shows what is true. The pane's own
+   * refusals (a title missing, a text too long) say nothing about the stone, so nothing is read again for them.
+   */
   private async act(work: () => Promise<unknown>): Promise<boolean> {
-    const done = await this.run(work);
-    if (!done) {
+    let own = false;
+    const done = await this.run(async () => {
+      try {
+        await work();
+      } catch (error) {
+        own = error instanceof Refused;
+        throw error;
+      }
+    });
+    if (!done && !own) {
       this.reloadSoon();
     }
     return done;
@@ -309,14 +357,18 @@ export class EdsTickets extends FeaturePane {
     const to = nextStatus(status);
     const labels = (body.labels ?? []).map((label) => h('span', { class: 'ticket-label' }, label));
     const marks = unknown === undefined ? null : h('span', { class: 'ticket-label unknown' }, unknown);
-    const open = h('button', { type: 'button', class: 'ticket-open', onclick: () => void this.openTicket(ticket) },
+    const open = h('button', {
+      type: 'button', class: 'ticket-open', 'data-focus': `open:${ticket.entryId}`,
+      onclick: () => void this.openTicket(ticket),
+    },
       h('span', { class: 'ticket-number' }, numberOf(ticket)),
       h('strong', { class: 'ticket-title' }, body.title),
       h('span', { class: 'muted small' }, this.whoText(body.who)),
       labels.length > 0 || marks ? h('span', { class: 'ticket-labels' }, marks, ...labels) : null);
     const move = this.mayWrite()
       ? h('button', {
-        type: 'button', class: 'secondary small ticket-move', 'aria-label': moveName(to, body.title),
+        type: 'button', class: 'secondary small ticket-move', 'data-focus': `move:${ticket.entryId}`,
+        'aria-label': moveName(to, body.title),
         onclick: () => void this.act(() => this.change(ticket.entryId, { status: to })),
       }, moveLabel(to))
       : null;
@@ -324,6 +376,9 @@ export class EdsTickets extends FeaturePane {
   }
 
   private showBoard(): void {
+    // The board is drawn anew, so the keyboard stays on the same control (cards and buttons are found by their key).
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.body.contains(active) ? active.dataset.focus : undefined;
     const board = columns(this.tickets);
     const unreadable = this.tickets.filter((ticket) => ticket.body === null).length;
     const sections = STATUSES.map((status) => {
@@ -338,18 +393,20 @@ export class EdsTickets extends FeaturePane {
           : h('ul', { class: 'ticket-list' }, ...shown.map((ticket) => this.card(ticket))),
         shown.length < all.length
           ? h('button', {
-            type: 'button', class: 'link small', onclick: () => { this.showAllDone = true; this.draw(); },
+            type: 'button', class: 'link small', 'data-focus': 'all',
+            onclick: () => { this.showAllDone = true; this.draw(); },
           }, t('Show all {count}', { count: all.length }))
           : null);
     });
     const switcher = h('div', { class: 'tickets-switch', role: 'group', 'aria-label': t('Column') },
       ...STATUSES.map((status) => h('button', {
         type: 'button', class: 'secondary', 'aria-pressed': String(status === this.column),
+        'data-focus': `switch:${status}`,
         onclick: () => { this.column = status; write(COLUMN_KEY, status); this.draw(); },
       }, statusName(status), ' ', String(board[status].length))));
     const add = this.mayWrite()
       ? h('div', { class: 'toolbar' },
-        h('button', { type: 'button', onclick: () => this.newTicket() }, t('New ticket')))
+        h('button', { type: 'button', 'data-focus': 'new', onclick: () => this.newTicket() }, t('New ticket')))
       : null;
     const shown: (Node | null)[] = [
       add,
@@ -365,6 +422,9 @@ export class EdsTickets extends FeaturePane {
       this.help(),
     ];
     this.body.replaceChildren(...shown.filter((node): node is Node => node !== null));
+    if (focused) {
+      this.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
+    }
   }
 
   /** What a chamber hides from the stone, as a line under the board and the ticket. */
@@ -391,19 +451,39 @@ export class EdsTickets extends FeaturePane {
     this.snapshot = { ...(ticket.body as TicketBody) };
     this.comments = [];
     this.editing = '';
+    this.editorNode = null;
+    this.removed = false;
     this.showDetail(ticket);
+    await this.readComments(ticket.entryId);
+  }
+
+  /** Reads the comments of a ticket; what came by events meanwhile is kept over the older list. */
+  private async readComments(ticketId: string): Promise<void> {
+    const circleId = this.circleId;
+    const during = { seen: [] as Comment[], removed: new Set<string>() };
+    this.commentRead = during;
     try {
-      const comments = await allEntries<CommentBody>(circleId, FEATURE, 'comment', ticket.entryId);
-      if (circleId === this.circleId && this.selected === ticket.entryId) {
-        this.comments = comments;
+      const list = await allEntries<CommentBody>(circleId, FEATURE, 'comment', ticketId);
+      if (circleId === this.circleId && this.selected === ticketId) {
+        const byId = new Map(list.filter((own) => !during.removed.has(own.entryId)).map((own) => [own.entryId, own]));
+        for (const own of during.seen.filter((seen) => !during.removed.has(seen.entryId))) {
+          byId.set(own.entryId, own);
+        }
+        this.comments = [...byId.values()];
         this.drawComments();
       }
     } catch (error) {
-      if (gone(error)) {
-        this.forget(ticket.entryId);
-        this.closeRemoved();
-      } else {
-        this.status.textContent = await errorMessage(error);
+      if (circleId === this.circleId && this.selected === ticketId) {
+        if (gone(error)) {
+          this.forget(ticketId);
+          this.markRemoved();
+        } else {
+          this.status.textContent = await errorMessage(error);
+        }
+      }
+    } finally {
+      if (this.commentRead === during) {
+        this.commentRead = null;
       }
     }
   }
@@ -417,16 +497,33 @@ export class EdsTickets extends FeaturePane {
     this.saveButton = null;
     this.comments = [];
     this.editing = '';
+    this.editorNode = null;
+    this.editorFor = '';
+    this.removeButton = null;
+    this.commentButton = null;
+    this.removed = false;
+    this.commentRead = null;
     this.notice.replaceChildren();
     if (draw) {
       this.showBoard();
     }
   }
 
-  /** The open ticket was removed by someone: the board, with a word about it. */
-  private closeRemoved(): void {
-    this.closeDetail();
+  /**
+   * The open ticket was removed by someone. The view stays, with what the person typed, to copy: nothing can be saved
+   * to a ticket which is gone, so the buttons which write to it are off, and the notice says so.
+   */
+  private markRemoved(): void {
+    if (!this.selected || this.removed) {
+      return;
+    }
+    this.removed = true;
     this.status.textContent = t('This ticket was removed.');
+    for (const button of [this.saveButton, this.removeButton, this.commentButton]) {
+      button?.setAttribute('disabled', '');
+    }
+    this.notice.replaceChildren(h('p', { class: 'muted small' },
+      t('This ticket was removed by someone. What you typed stays here to copy; it can not be saved.')));
   }
 
   private dropdown(options: [string, string][]): HTMLSelectElement {
@@ -466,36 +563,20 @@ export class EdsTickets extends FeaturePane {
   /** The content the fields say: the ticket as the view opened it, with what the person typed over it. */
   private readForm(): TicketBody {
     const form = this.form as Form;
-    const body: TicketBody = {
-      ...(this.snapshot ?? { v: 1 as const }), title: form.title.value.trim(), status: form.status.value,
-    };
-    const optional = (field: 'text' | 'who' | 'doc', value: string) => {
-      if (value.trim() === '') {
-        delete body[field];
-      } else {
-        body[field] = field === 'text' ? value : value.trim();
-      }
-    };
-    optional('text', form.text.value);
-    optional('who', form.who.value);
-    optional('doc', form.doc.value);
-    const labels = cleanLabels(form.labels.value);
-    if (labels.length > 0) {
-      body.labels = labels;
-    } else {
-      delete body.labels;
-    }
-    return body;
+    return formBody(this.snapshot, {
+      title: form.title.value, text: form.text.value, status: form.status.value, who: form.who.value,
+      labels: form.labels.value, doc: form.doc.value,
+    });
   }
 
   private checkForm(body: TicketBody): void {
     const title = titleProblem(body.title);
     if (title) {
-      throw new Error(problemText(title, 'title'));
+      throw new Refused(problemText(title, 'title'));
     }
     const doc = docProblem(body.doc ?? '');
     if (doc) {
-      throw new Error(problemText(doc, 'document'));
+      throw new Refused(problemText(doc, 'document'));
     }
     this.fits(body, 'ticket');
   }
@@ -524,7 +605,7 @@ export class EdsTickets extends FeaturePane {
     const changes = changesOf(this.snapshot as TicketBody, edited);
     if (Object.keys(changes).length > 0 && !(await this.change(this.selected, changes))) {
       // Removed meanwhile: what was typed stays in the fields, to copy; there is nothing to save it to.
-      this.saveButton?.setAttribute('disabled', '');
+      this.markRemoved();
       return;
     }
     this.closeDetail();
@@ -571,7 +652,7 @@ export class EdsTickets extends FeaturePane {
       text: h('textarea', { rows: 6 }),
       status: this.dropdown(STATUSES.map((status) => [status, statusName(status)])),
       who: this.dropdown([['', t('nobody')], ...this.members.map((member): [string, string] =>
-        [`m:${member.memberId}`, member.accountName ?? ''])]),
+        [`m:${member.memberId}`, this.nameOf(member.memberId)])]),
       labels: h('input', { autocomplete: 'off' }),
       doc: h('input', { autocomplete: 'off' }),
     };
@@ -579,6 +660,7 @@ export class EdsTickets extends FeaturePane {
     this.snapshot = ticket?.body ? { ...ticket.body } : null;
     this.fill(form, ticket?.body ?? { v: 1, title: '', status: 'open' });
     this.notice.replaceChildren();
+    this.removed = false;
     this.sizeNote.textContent = '';
     const description = write
       ? h('label', {}, t('Description'), form.text)
@@ -595,6 +677,7 @@ export class EdsTickets extends FeaturePane {
         : null,
     ];
     this.saveButton = buttons[0] as HTMLButtonElement | null;
+    this.removeButton = buttons[1] as HTMLButtonElement | null;
     const view = h('form', { class: 'ticket-detail stack', novalidate: true },
       h('div', { class: 'feature-head' },
         h('button', { type: 'button', class: 'link', onclick: () => this.closeDetail() }, t('‹ Board')),
@@ -652,6 +735,14 @@ export class EdsTickets extends FeaturePane {
     const unreadable = this.comments.length - readable.length;
     const write = this.mayWrite();
     const administrator = this.level === TrustLevel.Admin;
+    // The comment being edited keeps its box, with what was typed and where the cursor is, while others come and go.
+    const active = document.activeElement;
+    const typing = this.editorNode && active instanceof HTMLTextAreaElement && this.editorNode.contains(active)
+      ? { start: active.selectionStart, end: active.selectionEnd } : null;
+    if (this.editing && !readable.some((comment) => comment.entryId === this.editing)) {
+      this.editing = '';
+      this.editorNode = null;
+    }
     const items = readable.map((comment) => {
       const body = comment.body as CommentBody;
       const mine = mayChangeComment(comment, this.me());
@@ -659,12 +750,16 @@ export class EdsTickets extends FeaturePane {
       const head = h('span', { class: 'muted small' }, this.nameOf(comment.memberId),
         comment.added ? ` · ${formatDateTime(new Date(comment.added))}` : '', edited ? ` · ${t('edited')}` : '');
       if (this.editing === comment.entryId) {
-        return h('li', { class: 'ticket-comment' }, head, this.editor(comment));
+        if (this.editorFor !== comment.entryId || !this.editorNode) {
+          this.editorNode = this.editor(comment);
+          this.editorFor = comment.entryId;
+        }
+        return h('li', { class: 'ticket-comment' }, head, this.editorNode);
       }
       const buttons = [
         write && mine ? h('button', {
           type: 'button', class: 'link small',
-          onclick: () => { this.editing = comment.entryId; this.editText = body.text; this.drawComments(); },
+          onclick: () => { this.editing = comment.entryId; this.editorNode = null; this.drawComments(); },
         }, t('Edit')) : null,
         write && (mine || administrator) ? h('button', {
           type: 'button', class: 'link small danger-text',
@@ -672,6 +767,7 @@ export class EdsTickets extends FeaturePane {
             if (confirm(t('Remove this comment?'))) {
               void this.act(async () => {
                 await socket.remove(circleId, FEATURE, comment.entryId);
+                this.commentRead?.removed.add(comment.entryId);
                 this.comments = this.comments.filter((own) => own.entryId !== comment.entryId);
                 this.drawComments();
               });
@@ -687,28 +783,35 @@ export class EdsTickets extends FeaturePane {
       ...(unreadable > 0 ? [h('li', { class: 'muted small' }, tn(unreadable,
         '1 comment can\'t be shown: it is damaged, or not in a form Rune knows.',
         '{n} comments can\'t be shown: they are damaged, or not in a form Rune knows.'))] : []));
+    if (typing) {
+      const box = this.editorNode?.querySelector('textarea');
+      box?.focus();
+      box?.setSelectionRange(typing.start, typing.end);
+    }
   }
 
   /** The author's change of a comment. */
   private editor(comment: Comment): HTMLElement {
     const text = h('textarea', { rows: 3, 'aria-label': t('Edit the comment') });
-    text.value = this.editText;
-    text.addEventListener('input', () => { this.editText = text.value; });
+    text.value = (comment.body as CommentBody).text;
     const save = h('button', {
       type: 'button', class: 'small',
       onclick: () => void this.act(async () => {
-        const body: CommentBody = { ...(comment.body as CommentBody), text: text.value };
+        const current = this.comments.find((own) => own.entryId === comment.entryId) ?? comment;
+        const body: CommentBody = { ...(current.body as CommentBody), text: text.value };
         if (text.value.trim() === '') {
-          throw new Error(t('A comment needs a text.'));
+          throw new Refused(t('A comment needs a text.'));
         }
         this.fits(body, 'comment');
         this.takeComment(await changeEntry<CommentBody>(this.circleId, FEATURE, 'comment', comment.entryId, body));
         this.editing = '';
+        this.editorNode = null;
         this.drawComments();
       }),
     }, t('Save'));
     const cancel = h('button', {
-      type: 'button', class: 'secondary small', onclick: () => { this.editing = ''; this.drawComments(); },
+      type: 'button', class: 'secondary small',
+      onclick: () => { this.editing = ''; this.editorNode = null; this.drawComments(); },
     }, t('Cancel'));
     return h('div', { class: 'stack' }, text, h('div', { class: 'toolbar' }, save, cancel));
   }
@@ -719,8 +822,9 @@ export class EdsTickets extends FeaturePane {
       return null;
     }
     const text = h('textarea', { rows: 3, 'aria-label': t('Write a comment') });
-    const form = h('form', { class: 'feature-add' }, text,
-      h('button', { type: 'submit', class: 'secondary' }, t('Add')));
+    const add = h('button', { type: 'submit', class: 'secondary' }, t('Add'));
+    this.commentButton = add;
+    const form = h('form', { class: 'feature-add' }, text, add);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const ticketId = this.selected;
@@ -734,8 +838,9 @@ export class EdsTickets extends FeaturePane {
           this.takeComment(await addEntry<CommentBody>(this.circleId, FEATURE, 'comment', body, ticketId));
         } catch (error) {
           if (gone(error)) {
+            // The ticket was removed under the comment: the text stays in the box, to copy.
             this.forget(ticketId);
-            this.closeRemoved();
+            this.markRemoved();
             return;
           }
           throw error;

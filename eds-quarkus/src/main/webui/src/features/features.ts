@@ -12,13 +12,16 @@ import callsDeclaration from './declarations/calls.json';
 import ticketsDeclaration from './declarations/tickets.json';
 import { hasShape } from './shapes';
 
+/** A declaration as Rune brings it: the kinds are there for those which have a size to check. */
+type Declaration = { feature: string; version: number; kinds?: Record<string, { size: number }> };
+
 /**
  * Features (FEATURES.md): what a room or chamber can have beside its files. The
  * stone knows a feature only as a declaration, which Rune brings along: the
  * kinds of its entries and the rules for them. What an entry holds is
  * Rune's business; in a chamber Rune encrypts it before the stone gets it.
  */
-export const DECLARATIONS: Record<string, { feature: string; version: number; kinds?: Record<string, { size: number }> }> = {
+export const DECLARATIONS: Record<string, Declaration> = {
   chat: chatDeclaration,
   calendar: calendarDeclaration,
   location: locationDeclaration,

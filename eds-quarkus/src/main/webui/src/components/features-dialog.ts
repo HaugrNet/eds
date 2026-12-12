@@ -14,7 +14,8 @@ export const FEATURES_CHANGED = 'room-features-changed';
 /** What Rune calls its features. */
 export function featureLabel(name: string): string {
   const labels: Record<FeatureName, string> = {
-    chat: t('Chat'), calendar: t('Calendar'), plans: t('Plans'), tickets: t('Tickets'), location: t('Location'), calls: t('Calls'),
+    chat: t('Chat'), calendar: t('Calendar'), plans: t('Plans'), tickets: t('Tickets'), location: t('Location'),
+    calls: t('Calls'),
   };
   return labels[name as FeatureName] ?? name;
 }
@@ -70,10 +71,9 @@ export function openFeaturesDialog(circle: Circle, administrator: boolean): void
         const remove = state && administrator
           ? h('button', { type: 'button', class: 'link danger', onclick: () => {
             // The numbers of tickets are the stone's positions in the room, which start again with the feature.
-            const numbers = name === 'tickets'
-              ? ` ${t('Switched on again, its ticket numbers start at 1 again, and a "#12" quoted earlier names another ticket.')}`
-              : '';
-            const question = t('Remove {feature} from this room? Everything it has here is deleted, for everyone.', { feature: featureLabel(name) });
+            const numbers = name === 'tickets' ? ` ${t('Switched on again, its ticket numbers start at 1 again.')}` : '';
+            const question = t('Remove {feature} from this room? Everything it has here is deleted, for everyone.',
+              { feature: featureLabel(name) });
             if (confirm(question + numbers)) {
               void run(() => removeFeature(circleId, name));
             }

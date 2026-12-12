@@ -339,7 +339,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
-| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired |
+| `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired. The next MasterKey can also be given in the MasterKey request (`nextSecret`), with no source on the server, see "Replacing the MasterKey" |
 | `EDS_RESEAL_ON_START` / `eds.reseal.on.start` | (none) | `true` seals the rows which grant authority anew at this start, once: for a repair of the database with SQL, see *Sealed rows and repairs* below. Remove it again afterwards |
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate (the certificate first, then its chain, in one file) and its key (PKCS#8 or `EC PRIVATE KEY`, not encrypted), as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). **TLS 1.3 only, with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024`, `X25519MLKEM768` and `secp384r1`**, see "TLS settings of the stone". The certificate should have an EC key on P-384; one with an RSA or P-256 key is served but warned about at the start and by `stone check`. Both or none: one of the two stops the start; empty is as none. Both given only in a file of `quarkus.config.locations` stops the start too (see "Run" above). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS. The keys `quarkus.http.ssl.certificate.*` are not used (the stone stops at the start if one is set) |
@@ -733,6 +733,27 @@ source, so destroy the old copies, and the old source after the replacement is d
    old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with both uses the
    new one, and never the old one again. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
    the stone believe that the replacement is still under way.
+
+**Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
+server (a file or a URL read at the start) for the days of the replacement: the lesser mechanism, for a group which does
+not mind. A group which keeps its MasterKey off the server (in the encrypted container of Tolk, which gives it to a
+locked stone over HTTPS) gives the next MasterKey the same way: the MasterKey request (`POST /masterKey`) takes
+an optional `nextSecret` (Base64, as `secret`) beside the secret, from a locked or an unlocked stone, and the stone
+keeps it in memory only. Nothing is stored, logged or put on disk; it is gone at a restart and at the take-over.
+
+1. Make the new MasterKey once and give **the same** `nextSecret` to every stone of the database, with the current
+   secret and the Stone Administrator's passphrase, before step 3 (which asks for the replacement as above; the
+   replacement request carries no key). It has the strength of a MasterKey and is none this EDS used, or the request is
+   refused as a whole (a locked stone stays locked); a stone which holds a next MasterKey takes the same one again, and
+   refuses a different one until it is restarted.
+2. A stone which restarts while the replacement is under way is unlocked with both keys: `secret` and the `nextSecret`
+   of the replacement. After the take-over, until the old MasterKey is retired, it is unlocked with the old key as
+   `secret` and the new key as `nextSecret`: it uses the new one as the current MasterKey and holds no next one. The
+   rows still sealed with the old version can not be opened by that stone until the old MasterKey is retired, as for a
+   stone started with both sources. An unlocked stone does not take this: its `secret` must be its current MasterKey.
+3. A request with a `nextSecret` and a wrong `secret` takes about twice as long to refuse as one without it.
+4. Not with the account recovery code: a Stone Administrator who forgot the passphrase while a replacement is under
+   way recovers with the next MasterKey from `EDS_MASTERKEY_NEXT_URL` at a restart (a known limit).
 
 A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
 says so in the log, and in the answer of every request ("EDS is locked"); restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request). A stone

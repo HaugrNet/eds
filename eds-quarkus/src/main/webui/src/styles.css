@@ -673,6 +673,7 @@ dialog.preview h2 { font-size: 1rem; margin: 0; overflow: hidden; text-overflow:
   eds-app[data-view="files"] .panes .files-pane,
   eds-app[data-view="calendar"] .panes .calendar-pane,
   eds-app[data-view="plans"] .panes .plans-pane,
+  eds-app[data-view="tickets"] .panes .tickets-pane,
   eds-app[data-view="location"] .panes .location-pane { display: flex; }
   .status-line .who, .status-line .wide { display: none; }
   .message { max-width: 92%; }

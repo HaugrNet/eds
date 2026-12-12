@@ -930,5 +930,7 @@
   "You are not in this chamber, so Rune writes nothing to it.": "Du bist nicht in dieser Kammer, daher schreibt Rune nichts hinein.",
   "The chamber \"{name}\" was made, but your key for it could not be stored: {reason} Open it to finish it, or to delete it.": "Die Kammer „{name}“ wurde angelegt, aber dein Schlüssel dafür konnte nicht gespeichert werden: {reason} Öffne sie, um sie fertigzustellen oder zu löschen.",
   "The key of this chamber is no longer in memory.": "Der Schlüssel dieser Kammer ist nicht mehr im Speicher.",
-  "The link says this is a chamber, and the stone says it is a room. Rune does not take it.": "Der Link sagt, dies sei eine Kammer, und der Stein sagt, es sei ein Raum. Rune nimmt ihn nicht an."
+  "The link says this is a chamber, and the stone says it is a room. Rune does not take it.": "Der Link sagt, dies sei eine Kammer, und der Stein sagt, es sei ein Raum. Rune nimmt ihn nicht an.",
+  "Tickets": "Tickets",
+  "Switched on again, its ticket numbers start at 1 again, and a \"#12\" quoted earlier names another ticket.": "Wird es wieder eingeschaltet, beginnen die Ticketnummern wieder bei 1, und ein früher genanntes \"#12\" bezeichnet dann ein anderes Ticket."
 }

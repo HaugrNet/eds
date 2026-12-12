@@ -7,22 +7,23 @@ import { read, write } from './settings';
  * other (column), with the panes as leaves. Panes that aren't in the tree
  * are hidden. Phones show one pane at a time instead.
  */
-export type PaneId = 'rooms' | 'chat' | 'files' | 'calendar' | 'plans' | 'location';
+export type PaneId = 'rooms' | 'chat' | 'files' | 'calendar' | 'plans' | 'tickets' | 'location';
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export type Split = { dir: 'row' | 'column'; children: LayoutNode[]; sizes: number[] };
 export type LayoutNode = { pane: PaneId } | Split;
 
-export const PANES: PaneId[] = ['rooms', 'chat', 'files', 'calendar', 'plans', 'location'];
+export const PANES: PaneId[] = ['rooms', 'chat', 'files', 'calendar', 'plans', 'tickets', 'location'];
 
 /** The panes of features a room may have beside chat and files; they show when asked for. */
-export const FEATURE_PANES: PaneId[] = ['calendar', 'plans', 'location'];
+export const FEATURE_PANES: PaneId[] = ['calendar', 'plans', 'tickets', 'location'];
 
 /** Panes Rune had once, which a kept arrangement may still name: the server settings are a window now. */
 const FORMER_PANES = ['server'];
 
 export function paneName(pane: PaneId): string {
   const names: Record<PaneId, string> = {
-    rooms: t('Rooms and users'), chat: t('Chat'), files: t('Files'), calendar: t('Calendar'), plans: t('Plans'), location: t('Location'),
+    rooms: t('Rooms and users'), chat: t('Chat'), files: t('Files'), calendar: t('Calendar'), plans: t('Plans'), tickets: t('Tickets'),
+    location: t('Location'),
   };
   return names[pane];
 }

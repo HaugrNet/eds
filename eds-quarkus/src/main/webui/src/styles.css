@@ -1058,7 +1058,10 @@ eds-documents textarea.doc-text {
 .doc-read pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
 .doc-read .doc-table { overflow-x: auto; max-width: 100%; }
 .doc-read table { border-collapse: collapse; }
-.doc-read th, .doc-read td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; }
+.doc-read th, .doc-read td {
+  border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top;
+  overflow-wrap: normal; min-width: 5ch;
+}
 .doc-read th { background: var(--surface-2); }
 .doc-read [data-align="center"] { text-align: center; }
 .doc-read [data-align="right"] { text-align: right; }

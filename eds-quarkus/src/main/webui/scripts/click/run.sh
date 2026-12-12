@@ -6,6 +6,8 @@
 # eds-quarkus/target/click. Needs Chromium (CHROMIUM, default the snap).
 #
 #   eds-quarkus/src/main/webui/scripts/click/run.sh
+#
+# CLICK_SCRIPT names another script of this folder to run instead (documents.ts: the Documents pane, alone).
 set -u
 webui="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 quarkus="$(cd "${webui}/../../.." && pwd)"
@@ -38,7 +40,7 @@ for _ in $(seq 120); do
     sleep 0.5
 done
 
-CLICK_OUT="${out}" "${node}" "${webui}/scripts/click/click.ts" "http://localhost:${port}"
+CLICK_OUT="${out}" "${node}" "${webui}/scripts/click/${CLICK_SCRIPT:-click.ts}" "http://localhost:${port}"
 result=$?
 # The stone mustn't have logged an error meanwhile.
 if grep -q " ERROR " "${out}/stone.log"; then

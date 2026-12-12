@@ -405,8 +405,13 @@ export function readContent(dataId: string, room: string, named: string | undefi
 }
 
 /** Replaces the content of a file with the text if it still has the ETag read (null: a file without content). */
-export function replaceContent(dataId: string, room: string, text: string, ifMatch: string | null) {
-  return replaceDocument(documentPorts, dataId, room, text, ifMatch);
+export async function replaceContent(dataId: string, room: string, text: string, ifMatch: string | null) {
+  try {
+    return await replaceDocument(documentPorts, dataId, room, text, ifMatch);
+  } finally {
+    // The token of the old content ends with it: the next read asks for a new one instead of meeting a refusal.
+    tokens.delete(dataId);
+  }
 }
 
 /** Makes a document of the name (".md" is the caller's) with the text; no empty file stays if it fails. */

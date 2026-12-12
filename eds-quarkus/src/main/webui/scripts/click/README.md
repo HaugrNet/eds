@@ -16,6 +16,10 @@ named by `CHROMIUM`). From the project root:
 eds-quarkus/src/main/webui/scripts/click/run.sh
 ```
 
+`CLICK_SCRIPT=documents.ts run.sh` runs only the steps of the Documents pane (`documents.ts`: a Markdown
+file in view and edit, saved, new, followed by its links, the hostile documents of
+`scripts/hostile-documents.ts` shown as text, and three widths), on a stone it claims itself.
+
 `run.sh` starts a stone of its own for each run: `eds-quarkus/target/eds-rune.jar`,
 empty, with the in-memory database and a fresh MasterKey, on port 8091 (or
 `CLICK_STONE_PORT`), and stops it afterwards. `click.ts` can also be run alone

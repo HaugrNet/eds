@@ -1,7 +1,7 @@
 // Checks of the merge of documents (ticket R-DOCS-1, the vectors V1 to V23, V32 to V42 and the invariants of
 // "The merge"): the module src/merge.ts. Called by scripts/test-documents.ts, which counts the checks; runs alone too:
 //   node scripts/documents-merge-checks.ts
-import { applyEdits, MARKER_1, MARKER_2, MARKER_3, merge, textEdits } from '../src/merge.ts';
+import { applyEdits, shiftOffset, MARKER_1, MARKER_2, MARKER_3, merge, textEdits } from '../src/merge.ts';
 
 type Same = (what: string, actual: unknown, expected: unknown) => void;
 
@@ -189,6 +189,11 @@ export function mergeChecks(same: Same): void {
     const edits = textEdits(from, to);
     const caret = from.indexOf('typing here') + 6;
     same('V39: the merged text is the three changes', to, doc(...merged.map((p, i) => (i === 4 ? buffer[4] : p))));
+    const moved = shiftOffset(edits, caret);
+    same('V39: the caret is on the same character after the edits', to.slice(moved - 6, moved + 5), from.slice(caret - 6, caret + 5));
+    same('V39: an offset inside a hunk goes to the end of it; one at an insertion too',
+      [shiftOffset([{ start: 2, end: 6, text: 'ab' }], 4), shiftOffset([{ start: 3, end: 3, text: 'xyz' }], 3),
+        shiftOffset([{ start: 3, end: 5, text: '' }], 3), shiftOffset([{ start: 3, end: 5, text: '' }], 5)], [4, 6, 3, 3]);
     same('V39: two small hunks, and the caret in paragraph 5 is outside both',
       [edits.length, edits.every((e) => e.end <= caret || e.start >= caret), edits.every((e) => e.end - e.start < 60)],
       [2, true, true]);

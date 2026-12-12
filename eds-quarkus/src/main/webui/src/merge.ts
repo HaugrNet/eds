@@ -638,6 +638,25 @@ export function textEdits(from: string, to: string): TextEdit[] {
   }));
 }
 
+/**
+ * Where an offset of the old text is in the new one, after the edits: moved by the edits before it; one inside a hunk
+ * (or at an insertion) goes to the end of that hunk, so a caret is never left in the middle of text which was replaced.
+ */
+export function shiftOffset(edits: readonly TextEdit[], offset: number): number {
+  let delta = 0;
+  for (const edit of edits) {
+    const insertion = edit.start === edit.end;
+    if (offset > edit.end || (offset === edit.end && !insertion)) {
+      delta += edit.text.length - (edit.end - edit.start);
+    } else if (offset > edit.start || (insertion && offset === edit.start)) {
+      return edit.start + delta + edit.text.length;
+    } else {
+      break;
+    }
+  }
+  return offset + delta;
+}
+
 /** Applies edits made by `textEdits` (from the last to the first, so the offsets hold). */
 export function applyEdits(text: string, edits: readonly TextEdit[]): string {
   let result = text;

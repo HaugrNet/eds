@@ -797,6 +797,8 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
   same('7: New document asks in a dialog, not prompt, and opens the document to write',
     [start > 0, body.includes('prompt('), body.includes('formDialog('), body.includes('edit: true')],
     [true, false, true, true]);
+  same('the name field of a new document takes what the stone takes for a file name (512), not the 75 of an account name',
+    [body.includes("maxlength: '512'"), body.includes("maxlength: '75'")], [true, false]);
   same('7: New document is disabled with the others for who can only read',
     files.includes('[this.uploadButton, this.folderButton, this.documentButton]'), true);
 }

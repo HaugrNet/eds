@@ -333,7 +333,7 @@ export class EdsFiles extends HTMLElement {
       return;
     }
     const room = circle.circleId as string;
-    const field = h('input', { type: 'text', 'aria-label': t('Name of the new document'), maxlength: '75' });
+    const field = h('input', { type: 'text', 'aria-label': t('Name of the new document'), maxlength: '512' });
     const hint = h('p', { class: 'muted' }, t('".md" is added to the name.'));
     formDialog(t('New document'), [h('label', {}, t('Name'), field), hint], t('Create'), async () => {
       const folder = this.path[this.path.length - 1];

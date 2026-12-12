@@ -252,6 +252,14 @@ export function sorted(tickets: Ticket[], by: 'number' | 'changed'): Ticket[] {
     : (a, b) => changedAt(b).localeCompare(changedAt(a)) || b.position - a.position);
 }
 
+/**
+ * True if the error says the stone has no such entry: a ticket which was removed meanwhile. The socket answers with
+ * the stone's text only, in Rune's words (messages.ts) or in the stone's own.
+ */
+export function gone(error: unknown): boolean {
+  return error instanceof Error && /is not an entry of the feature in the (?:Circle|room)/.test(error.message);
+}
+
 // --- Who may --------------------------------------------------------------------------------------
 
 /** The author of a ticket and the administrators of the room remove it (the rule of the declaration). */

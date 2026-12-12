@@ -18,7 +18,7 @@ import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody,
 import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/removal.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import {
-  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, bodyBytes, changesOf, checkSize, cleanLabels, columns, docProblem, filterTickets, mayChangeComment, mayRemove, nextStatus,
+  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, bodyBytes, changesOf, checkSize, cleanLabels, columns, docProblem, filterTickets, gone, mayChangeComment, mayRemove, nextStatus,
   numberOf, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
 } from '../src/features/tickets.ts';
 import { encryptedLength } from '../src/e2e/convention.ts';
@@ -791,6 +791,10 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('the author and an administrator remove a ticket, another Member does not', [mayRemove(ticket(1, {}), 'alice', false), mayRemove(ticket(1, {}), 'bob', true), mayRemove(ticket(1, {}), 'bob', false)], [true, true, false]);
   same('a ticket of an author who left is removed by an administrator only', [mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', true), mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', false)], [true, false]);
   same('only the author of a comment changes it', [mayChangeComment(ticket(1, {}), 'alice'), mayChangeComment(ticket(1, {}), 'bob')], [true, false]);
+  // The socket's answer to a removed ticket carries only the stone's text (in Rune's words: room for Circle).
+  same('a removed entry is told by the stone\'s message, in the stone\'s or in Rune\'s words',
+    [gone(new Error('The entry \'a1\' is not an entry of the feature in the Circle.')), gone(new Error('The entry \'a1\' is not an entry of the feature in the room.')),
+      gone(new Error('The stone refused the request.')), gone('x'), gone(null)], [true, true, false, false, false]);
 
   // The size is the length in bytes of the JSON body Rune writes, in a chamber as it is once encrypted (E2E.md): checkSize.
   const sizes = JSON.parse(readFileSync(new URL('../src/features/declarations/tickets.json', import.meta.url), 'utf8')).kinds;

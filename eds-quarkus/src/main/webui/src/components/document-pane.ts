@@ -6,7 +6,10 @@ import { h } from '../dom';
 import { download as saveFile } from '../downloads';
 import { t } from '../i18n';
 import { parseMarkdown } from '../markdown-parse';
-import { readContent, replaceContent } from '../media';
+import { copyName, foldedName } from '../documents';
+import { protectName } from '../e2e/names';
+import { listFolder } from '../folder-names';
+import { createDocument, readContent, replaceContent } from '../media';
 import { LEAVE_DOCUMENT, type LeaveDocument, type OpenDocument } from '../open-document';
 import { errorMessage } from '../session';
 import type { PopupSpec } from './pane-popup';
@@ -54,12 +57,15 @@ export class EdsDocuments extends HTMLElement {
   private modes = h('div', { class: 'doc-modes', role: 'group', 'aria-label': t('View or edit') },
     this.viewButton, this.editButton);
   private saveButton = h('button', { type: 'button', hidden: true, onclick: () => void this.save() }, t('Save'));
+  private copyButton = h('button', {
+    type: 'button', class: 'secondary', hidden: true, onclick: () => void this.saveCopy(),
+  }, t('Save as a copy'));
   private downloadButton = h('button', { type: 'button', class: 'secondary', onclick: () => this.download() },
     t('Download'));
   private closeButton = h('button', { type: 'button', class: 'secondary', onclick: () => void this.requestClose() },
     t('Close document'));
   private head = h('div', { class: 'doc-head', role: 'group', 'aria-label': t('Document'), hidden: true },
-    this.name, this.modes, this.saveButton, this.downloadButton, this.closeButton);
+    this.name, this.modes, this.saveButton, this.copyButton, this.downloadButton, this.closeButton);
   private surface = h('div', { class: 'doc-surface' });
   private status = h('p', { class: 'muted doc-status', role: 'status', 'aria-live': 'polite' });
 
@@ -179,6 +185,7 @@ export class EdsDocuments extends HTMLElement {
     this.saveButton.disabled = !edit.canSave(loaded.draft);
     this.viewButton.setAttribute('aria-pressed', String(this.mode === 'view'));
     this.editButton.setAttribute('aria-pressed', String(this.mode === 'edit'));
+    this.copyButton.hidden = true;
     this.rendering++;
     if (this.mode === 'edit' || this.asText) {
       this.showText(loaded);
@@ -268,12 +275,65 @@ export class EdsDocuments extends HTMLElement {
     } catch (e) {
       loaded.draft = edit.failed(loaded.draft);
       this.status.textContent = await this.failureText(e);
+      // Another has saved first: the text can be kept as a copy beside the document (where its folder is known).
+      this.copyButton.hidden = !(e instanceof ContentConflict) || loaded.request.folders === null;
       return false;
     } finally {
       if (this.loaded === loaded) {
         this.saveButton.disabled = !edit.canSave(loaded.draft);
       }
     }
+  }
+
+  /**
+   * Saves what is typed as a new document beside this one, named "Name (copy).md" (or "(copy 2)" and so on), for when
+   * a save is refused because another saved first. The name is free in the whole folder by the stone's fold and its
+   * sealed form fits (in a chamber); the document itself is not changed.
+   */
+  async saveCopy(): Promise<void> {
+    const loaded = this.loaded;
+    const folders = loaded?.request.folders;
+    if (!loaded || !folders) {
+      return;
+    }
+    this.copyButton.disabled = true;
+    try {
+      const room = loaded.request.room;
+      const folderId = folders[folders.length - 1]?.id ?? null;
+      const others = (await listFolder(room, folderId)).map((entry) => entry.dataName ?? '');
+      const folded = new Set(others.map((other) => foldedName(other)));
+      const fits = await this.fitting(room, loaded.request.metadata.dataName ?? 'document.md');
+      const name = copyName(loaded.request.metadata.dataName ?? 'document.md', (c) => folded.has(foldedName(c)), fits);
+      if (name === null) {
+        this.status.textContent = t('No free name for a copy was found.');
+        return;
+      }
+      const made = await createDocument(room, folderId, name, loaded.draft.text);
+      this.status.textContent = 'problem' in made
+        ? t('Not saved: the document is over 512 KiB. Your text is kept.')
+        : t('Your text is saved as "{name}".', { name });
+      this.copyButton.hidden = !('problem' in made);
+    } catch (e) {
+      this.status.textContent = await errorMessage(e);
+    } finally {
+      this.copyButton.disabled = false;
+    }
+  }
+
+  /** The names for a copy which fit as stored (a sealed name of a chamber is longer than the plain one). */
+  private async fitting(room: string, name: string): Promise<(candidate: string) => boolean> {
+    const candidates: string[] = [];
+    copyName(name, () => false, (candidate) => !candidates.push(candidate));
+    const fit = new Set<string>();
+    for (const candidate of candidates) {
+      try {
+        await protectName(room, candidate);
+        fit.add(candidate);
+      } catch {
+        // Too long once sealed, or not a name the stone takes: not used.
+      }
+    }
+    return (candidate) => fit.has(candidate);
   }
 
   private async failureText(e: unknown): Promise<string> {

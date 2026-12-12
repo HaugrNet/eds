@@ -678,6 +678,19 @@ document, a room change, Log out (`mayLeave` in `open-document.ts`) and closing 
 in a dialog of Rune's own with Save, Discard and Cancel (Cancel at a room change keeps the document open in its own
 room); the session ending drops the text without a question. Closing drops every reference to the text.
 
+New document: the files pane's toolbar has New document (disabled, with the reason, for who can only read). It asks
+for the name in a dialog of Rune's own, adds ".md" once (`documentName`), refuses an empty name or one with a dot
+first (`refuseName`), makes the file (`createDocument`: the file is registered with the media type text/markdown,
+then its first text, an empty one, is written without If-Match; if the write fails, THAT registration and nothing
+else is removed, so no empty .md stays) and opens it in the Documents pane in Edit. In a room the stone refuses a
+taken name and Rune shows its message; in a chamber the stone sees only ciphertext, so Rune lists the whole folder
+(every page of 100, `listFolder` in `folder-names.ts`, the names revealed) and refuses a name taken by the fold
+(plain form, full lower case; `foldedName` approximates the stone's fold by upper case then lower case, so
+"Maße" and "MASSE" are one name). A name whose sealed form is too long is refused by `protectName`.
+When a save is refused because another saved first, a document opened from the files offers Save as a copy: the
+text is made a new document beside it, named "Name (copy).md" ("(copy 2)", ... the first of a hundred which is
+free by the fold and whose sealed name fits); the document itself is not changed.
+
 ## Serving
 
 Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:

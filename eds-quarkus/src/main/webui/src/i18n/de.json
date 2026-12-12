@@ -950,5 +950,13 @@
   "Not saved: you may not change this file. Your text is kept.": "Nicht gespeichert: Du darfst diese Datei nicht ändern. Dein Text bleibt erhalten.",
   "Not saved: the stone refused it. Your text is kept.": "Nicht gespeichert: Der Stein hat es abgelehnt. Dein Text bleibt erhalten.",
   "Unsaved changes": "Ungespeicherte Änderungen",
-  "\"{name}\" has changes which are not saved.": "„{name}“ hat Änderungen, die nicht gespeichert sind."
+  "\"{name}\" has changes which are not saved.": "„{name}“ hat Änderungen, die nicht gespeichert sind.",
+  "New document": "Neues Dokument",
+  "Name of the new document": "Name des neuen Dokuments",
+  "\".md\" is added to the name.": "Dem Namen wird „.md“ angehängt.",
+  "A file of this name is already here.": "Eine Datei mit diesem Namen gibt es hier schon.",
+  "The document is too large.": "Das Dokument ist zu groß.",
+  "Save as a copy": "Als Kopie speichern",
+  "No free name for a copy was found.": "Es wurde kein freier Name für eine Kopie gefunden.",
+  "Your text is saved as \"{name}\".": "Dein Text ist als „{name}“ gespeichert."
 }

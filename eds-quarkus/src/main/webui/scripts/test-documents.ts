@@ -2,7 +2,8 @@
 // the acceptance criteria are named in the texts. Further parts are added with the modules they test.
 // Run by `npm run build` and `npm test`: node scripts/test-documents.ts
 import {
-  copyName, decodeDocument, documentName, encodeDocument, isDocument, MAX_DOCUMENT_BYTES, resolveLink, saveOutcome,
+  allPages, copyName, decodeDocument, documentName, encodeDocument, foldedName, isDocument, MAX_DOCUMENT_BYTES,
+  nameTaken, newDocumentName, resolveLink, saveOutcome,
 } from '../src/documents.ts';
 import {
   ContentConflict, ContentStatus, createDocument, readContent, replaceContent, type DocumentPorts, type Passed,
@@ -715,6 +716,64 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
   same('6: a text over the limit is refused without a request',
     [await replaceContent(stone.ports, 'a', 'room-1', 'x'.repeat(MAX_DOCUMENT_BYTES + 1), '"e"'), stone.puts.length],
     [{ problem: 'too-large' }, before]);
+}
+
+// --- 7: new documents: names, taken names over the whole folder, copies ---------------------------------------------
+{
+  same('7: the fold ignores case and the kind and number of spaces, and folds ß as the stone does',
+    [foldedName('Plan  A.MD'), foldedName('plan a.md'), foldedName('Maße.md') === foldedName('MASSE.md')],
+    ['plan a.md', 'plan a.md', true]);
+  same('7: a taken name is found whatever its case',
+    [nameTaken('plan.md', ['Other.md', 'PLAN.md']), nameTaken('plan.md', [])],
+    [true, false]);
+  same('7: a new name gets .md, once, and is free',
+    [newDocumentName('Plan', ['Other.md']), newDocumentName('Plan.MD', [])],
+    [{ name: 'Plan.md' }, { name: 'Plan.MD' }]);
+  same('7: nothing typed, a dot first, and a taken name (by the fold) are refused',
+    [newDocumentName('   ', []), newDocumentName('.hidden', []), newDocumentName('plan', ['PLAN.md'])],
+    [{ problem: 'empty' }, { problem: 'dot' }, { problem: 'taken' }]);
+  same('7: a name is checked against a folder of more than one page',
+    newDocumentName('last', Array.from({ length: 250 }, (_, i) => (i === 249 ? 'LAST.md' : `f${i}.md`))),
+    { problem: 'taken' });
+
+  // The listing in pages of 100: every page is asked for, the last short one ends it.
+  const folder = Array.from({ length: 250 }, (_, i) => `file-${i}`);
+  const asked: number[] = [];
+  const lister = async (number: number) => {
+    asked.push(number);
+    return { items: folder.slice((number - 1) * 100, number * 100), total: 250 };
+  };
+  const listed = await allPages(lister);
+  same('7: 250 entries come in three pages, none lost or twice', [listed.length, new Set(listed).size, asked],
+    [250, 250, [1, 2, 3]]);
+  asked.length = 0;
+  same('7: a folder of exactly 200 asks for two pages and stops at the total',
+    [(await allPages(async (n) => ({ items: folder.slice((n - 1) * 100, n * 100).slice(0, 100), total: 200 }))).length],
+    [200]);
+  same('7: an empty folder is one page', (await allPages(async () => ({ items: [], total: 0 }))).length, 0);
+  same('7: a total which is not given ends at the short page',
+    (await allPages(async (n) => ({ items: folder.slice((n - 1) * 100, n * 100), total: undefined }))).length, 250);
+
+  // Names of copies: the first free one, by the fold, skipping what does not fit once sealed.
+  same('7: a copy is "(copy)", then "(copy 2)" where taken (by the fold)',
+    [copyName('Plan.md', (c) => foldedName(c) === 'plan (copy).md'),
+      copyName('Plan.md', (c) => ['plan (copy).md', 'plan (copy 2).md'].includes(foldedName(c)))],
+    ['Plan (copy 2).md', 'Plan (copy 3).md']);
+  same('7: a copy skips a name which does not fit', copyName('Plan.md', () => false, (c) => !c.endsWith('(copy).md')),
+    'Plan (copy 2).md');
+  same('7: no free name of the first hundred is null', copyName('Plan.md', () => true), null);
+}
+
+// The files pane's wiring, read as text: a dialog of its own for the name, not prompt, no empty file left behind.
+{
+  const files = readFileSync(new URL('../src/components/files.ts', import.meta.url), 'utf8');
+  const start = files.indexOf('private newDocument()');
+  const body = files.slice(start, files.indexOf('private async createFolder()'));
+  same('7: New document asks in a dialog, not prompt, and opens the document to write',
+    [start > 0, body.includes('prompt('), body.includes('formDialog('), body.includes('edit: true')],
+    [true, false, true, true]);
+  same('7: New document is disabled with the others for who can only read',
+    files.includes('[this.uploadButton, this.folderButton, this.documentButton]'), true);
 }
 
 // The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.

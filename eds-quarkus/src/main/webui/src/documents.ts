@@ -4,6 +4,8 @@
 //
 // A DOCUMENT is a file of a room or chamber whose name ends in ".md" (case ignored): an ordinary UTF-8 Markdown file.
 
+import { nameProblem, plainName } from './e2e/name-rules.ts';
+
 /** The longest document, in bytes of UTF-8 (one number, checked after the download and again on a save). */
 export const MAX_DOCUMENT_BYTES = 524288;
 
@@ -139,6 +141,52 @@ export function resolveLink(href: string, folders: readonly string[]): Link {
 export function documentName(typed: string): string {
   const name = typed.trim().replace(/\s+/g, ' ');
   return name === '' || isDocument(name) ? name : `${name}.md`;
+}
+
+/**
+ * The name as the stone tells names apart: the plain form (one space for any run of spaces), in the full lower-case
+ * form. (The upper-then-lower pass approximates the stone's full case fold: "Maße" and "MASSE" are one name.)
+ */
+export function foldedName(name: string): string {
+  return plainName(name).toUpperCase().toLowerCase();
+}
+
+/** Whether a name is used by a file of the folder, by the stone's fold, over the full listing. */
+export function nameTaken(name: string, existing: Iterable<string>): boolean {
+  const folded = foldedName(name);
+  for (const other of existing) {
+    if (foldedName(other) === folded) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type NewName = { name: string } | { problem: 'empty' | 'dot' | 'taken' };
+
+/** The name of a new document from what was typed, with the reasons to refuse it. */
+export function newDocumentName(typed: string, existing: Iterable<string>): NewName {
+  const name = documentName(typed);
+  const problem = nameProblem(name);
+  if (problem !== null) {
+    return { problem };
+  }
+  return nameTaken(name, existing) ? { problem: 'taken' } : { name };
+}
+
+/** All the entries of a listing which comes in pages (the stone gives at most 100 a page, newest first). */
+export async function allPages<T>(
+  page: (number: number) => Promise<{ items: T[]; total: number | undefined }>, size = 100,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let number = 1; number <= 10000; number++) {
+    const { items, total } = await page(number);
+    all.push(...items);
+    if (items.length < size || (total !== undefined && all.length >= total)) {
+      break;
+    }
+  }
+  return all;
 }
 
 /**

@@ -448,6 +448,47 @@ export function mergeChecks(same: Same): void {
     same('hostile: 170,000 one-character paragraphs, a conflict and edits far apart: under 2 s, both edits in',
       [performance.now() - started < 2000, r.text.includes('T'), r.text.includes('M')], [true, true, true]);
   }
+
+  // --- R4: the cost bounds are in force (a side with more edits than the cap is one whole hunk: it overlaps what
+  // finer matching would have merged cleanly), and the rules of the units
+  {
+    const base = doc(...Array.from({ length: 2600 }, (_, i) => `p${i}`));
+    const theirs = doc(...Array.from({ length: 2600 }, (_, i) => (i % 2 === 0 && i < 2400 ? `T${i}` : `p${i}`)));
+    const mine = doc(...Array.from({ length: 2600 }, (_, i) => (i === 1001 ? 'MINE' : `p${i}`)));
+    const few = (n: number) => doc(...Array.from({ length: 2600 }, (_, i) => (i % 2 === 0 && i < n ? `T${i}` : `p${i}`)));
+    same('R4 cap: 500 changed paragraphs (1,000 edits, under the cap): matched finely, an edit between them merges cleanly',
+      merge(base, few(1000), mine).kept, 0);
+    const over = merge(base, theirs, mine);
+    same('R4 cap: 1,200 changed paragraphs (2,400 edits, over the cap): one whole hunk, so the edit inside it is an overlap, nothing lost',
+      [over.kept, over.text.includes('MINE'), over.text.includes('T1000')], [1, true, true]);
+    const fence = (f: (i: number) => string) => '```\n' + Array.from({ length: 1000 }, (_, i) => f(i)).join('\n') + '\n```\n';
+    const lineBase = fence((i) => `l${i}`);
+    const lineMine = fence((i) => (i === 301 ? 'MINE' : `l${i}`));
+    same('R4 line cap: 250 changed lines in one block (500 edits): matched by line, clean',
+      merge(lineBase, fence((i) => (i % 2 === 0 && i < 500 ? `T${i}` : `l${i}`)), lineMine).kept, 0);
+    const lineOver = merge(lineBase, fence((i) => (i % 2 === 0 && i < 600 ? `T${i}` : `l${i}`)), lineMine);
+    same('R4 line cap: 300 changed lines (over the cap): one hunk, an overlap, both versions of the block kept',
+      [lineOver.kept, lineOver.text.includes('MINE'), lineOver.text.includes('T300')], [1, true, true]);
+    same('R4 units: a whitespace-only line separates blocks like a blank one',
+      [merge('p1\n  \np2\n', 'p1T\n  \np2\n', 'p1\n  \np2M\n'), merge('p1\n\np2\n', 'p1T\n\np2\n', 'p1\n\np2M\n')]
+        .map((r) => [r.text.replace(/ +/g, ''), r.kept]), [['p1T\n\np2M\n', 0], ['p1T\n\np2M\n', 0]]);
+    same('R4 units: a fence which opens directly after a paragraph line is a block of its own: the two edits do not overlap',
+      merge('x\n```\ncode\n```\n', 'xT\n```\ncode\n```\n', 'x\n```\ncodeM\n```\n'),
+      { text: 'xT\n```\ncodeM\n```\n', kept: 0, editWins: false });
+    const four = (a: string) => `\`\`\`\`\n${a}\n\`\`\`\n still\n\`\`\`\`\n`;
+    same('R4 units: a fence of four backticks is not closed by three: one block, whole, between the markers',
+      merge(four('code'), four('Tcode'), four('Mcode')).text, doc(...mark([four('Tcode').trimEnd()], [four('Mcode').trimEnd()])));
+    const tilde = (a: string) => `~~~\n${a}\n\`\`\`\nstill\n~~~\n\npara\n`;
+    same('R4 units: a tilde fence is not closed by backticks: the block is whole, the paragraph after it stays outside',
+      merge(tilde('code'), tilde('Tcode'), tilde('Mcode')).text,
+      doc(...mark(['~~~\nTcode\n```\nstill\n~~~'], ['~~~\nMcode\n```\nstill\n~~~']), 'para'));
+  }
+  {
+    // The caret at the end of a hunk which is replaced (not an insertion) goes to the end of what replaced it.
+    const edit = [{ start: 2, end: 4, text: 'xyz' }];
+    same('R4 caret: before the hunk it stays, at its start it stays, inside it and at its end it goes to the end of the new text, after it it shifts',
+      [1, 2, 3, 4, 5].map((o) => shiftOffset(edit, o)), [1, 2, 5, 5, 6]);
+  }
 }
 
 if (process.argv[1] !== undefined && import.meta.url.endsWith(process.argv[1].split('/').pop() as string)) {

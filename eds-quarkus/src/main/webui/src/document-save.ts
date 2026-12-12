@@ -70,6 +70,8 @@ export interface SaveInput {
   mine: string;
   /** The text of an earlier write whose answer was lost, if there was one. */
   lastPut: string | null;
+  /** The text which that write was made from (MINE of that save): the base to continue from if the stone has `lastPut`. */
+  lastMine: string | null;
 }
 
 export type Unmergeable = 'not-utf8' | 'too-large' | 'unprotected' | 'no-version';
@@ -116,13 +118,8 @@ function ended(error: unknown, lastPut: string | null): SaveResult {
  */
 export async function saveMerged(input: SaveInput, ports: SavePorts, clock: Clock): Promise<SaveResult> {
   const { mine } = input;
-  const sent = new Set<string>();
-  if (input.lastPut !== null) {
-    sent.add(input.lastPut);
-  }
   let lastPut = input.lastPut;
   const write = async (text: string, ifMatch: string | null): Promise<{ etag: string } | { problem: 'too-large' }> => {
-    sent.add(text);
     try {
       return await clock.within(ports.write(text, ifMatch), requestMs(text.length));
     } catch (error) {
@@ -172,10 +169,16 @@ export async function saveMerged(input: SaveInput, ports: SavePorts, clock: Cloc
         // A write of ours committed and its answer was lost (or someone wrote the same): nothing to write.
         return { kind: 'saved', text: theirs.text, etag: theirs.etag, merged: null };
       }
-      // The stored text is what an earlier write of ours put (its answer was lost): MINE continues from there.
-      const base = theirs.text === input.base || sent.has(theirs.text) ? theirs.text : input.base;
+      // The stored text is what an earlier write of ours put (its answer was lost): that write committed, and what it
+      // was made from is the base now, so MINE (which may have more typed since) is merged onto it, never written over it.
+      const resumed = input.lastPut !== null && input.lastMine !== null && theirs.text === input.lastPut;
+      const base = resumed ? input.lastMine as string : input.base;
       const merged = theirs.text === base ? null : merge(base, theirs.text, mine);
       const text = merged === null ? mine : merged.text;
+      if (text === theirs.text) {
+        // Nothing to add to what the stone has: no second write.
+        return { kind: 'saved', text, etag: theirs.etag, merged: null };
+      }
       if ('problem' in encodeDocument(text)) {
         return { kind: 'size' };
       }
@@ -199,6 +202,8 @@ export type Refresh =
   | { kind: 'take'; text: string; etag: string }
   /** The editor had unsaved text: the merge of it and THEIRS, which stays unsaved. */
   | { kind: 'merge'; text: string; etag: string; theirs: string; merged: Merged }
+  /** The stored text is what an earlier save of this editor wrote, whose answer was lost: it committed. */
+  | { kind: 'committed'; text: string; etag: string; mine: string }
   | { kind: 'unmergeable'; why: Unmergeable }
   /** The merge is over the limit: not applied, the buffer stays. */
   | { kind: 'size'; etag: string };
@@ -209,6 +214,7 @@ export type Refresh =
  */
 export function refreshOf(
   base: string, etag: string | null, buffer: string, read: ReadContent | { problem: DocumentProblem },
+  pending: { put: string; mine: string } | null = null,
 ): Refresh {
   if ('problem' in read) {
     return { kind: 'unmergeable', why: read.problem };
@@ -221,6 +227,10 @@ export function refreshOf(
   }
   if (read.etag === etag) {
     return { kind: 'same' };
+  }
+  if (pending !== null && read.text === pending.put) {
+    // Our own write, which committed: not merged again (a merge of a text onto itself can double an insertion).
+    return { kind: 'committed', text: read.text, etag: read.etag, mine: pending.mine };
   }
   if (buffer === base || buffer === read.text) {
     return { kind: 'take', text: read.text, etag: read.etag };

@@ -21,11 +21,13 @@ export interface Draft {
    * committed, and a Save again is a success, not a second write (document-save.ts).
    */
   readonly lastPut: string | null;
+  /** The text that write was made from (what was typed when the save began): the base to continue from. */
+  readonly lastMine: string | null;
 }
 
 /** A draft of a text read with the ETag given; with `first`, of a file without content (and no ETag). */
 export function fresh(text: string, etag: string | null, first = false): Draft {
-  return { saved: text, text, etag, first, saving: false, lastPut: null };
+  return { saved: text, text, etag, first, saving: false, lastPut: null, lastMine: null };
 }
 
 /** Whether the document may be changed at all: its version is known, or it is a file without content. */
@@ -56,7 +58,7 @@ export function begin(draft: Draft): { draft: Draft; send: { text: string; ifMat
 
 /** The stone has the text sent. What was typed meanwhile stays typed, and stays unsaved. */
 export function saved(draft: Draft, sent: string, etag: string): Draft {
-  return { saved: sent, text: draft.text, etag, first: false, saving: false, lastPut: null };
+  return { saved: sent, text: draft.text, etag, first: false, saving: false, lastPut: null, lastMine: null };
 }
 
 /** The save did not happen: the text is kept as typed, and a new save is possible. */
@@ -65,13 +67,14 @@ export function failed(draft: Draft): Draft {
 }
 
 /** The save did not happen, and a write may have committed: its text is remembered (null: none may have). */
-export function unsure(draft: Draft, lastPut: string | null): Draft {
-  return { ...draft, saving: false, lastPut };
+export function unsure(draft: Draft, lastPut: string | null, mine: string): Draft {
+  // A write which is still the same as before keeps what it was made from; a new one was made from this save's text.
+  return { ...draft, saving: false, lastPut, lastMine: lastPut === null ? null : lastPut === draft.lastPut ? draft.lastMine : mine };
 }
 
 /** The editor knows the stored version now: its text and ETag (a refresh, or a recognised write). The typed text stays. */
 export function known(draft: Draft, text: string, etag: string): Draft {
-  return { ...draft, saved: text, etag, first: false, lastPut: null };
+  return { ...draft, saved: text, etag, first: false, lastPut: null, lastMine: null };
 }
 
 export type Failure = 'changed' | 'too-large' | 'gone' | 'refused' | 'unavailable' | 'failed';

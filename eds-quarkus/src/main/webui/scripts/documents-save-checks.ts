@@ -6,7 +6,7 @@ import {
   backoffMs, landing, Operations, refreshOf, requestMs, saveMerged, type Clock, type SaveInput, type SavePorts,
   type SaveResult,
 } from '../src/document-save.ts';
-import { MARKER_1, applyEdits } from '../src/merge.ts';
+import { MARKER_1, applyEdits, merge } from '../src/merge.ts';
 import { MAX_DOCUMENT_BYTES } from '../src/documents.ts';
 
 type Same = (what: string, actual: unknown, expected: unknown) => void;
@@ -156,8 +156,8 @@ class Stone {
   }
 }
 
-const input = (base: string, etag: string, mine: string, lastPut: string | null = null): SaveInput =>
-  ({ base, etag, first: false, mine, lastPut });
+const input = (base: string, etag: string, mine: string, lastPut: string | null = null, lastMine: string | null = null): SaveInput =>
+  ({ base, etag, first: false, mine, lastPut, lastMine: lastPut === null ? null : lastMine ?? mine });
 
 export async function saveChecks(same: Same): Promise<void> {
   const kind = (r: SaveResult) => r.kind;
@@ -247,9 +247,121 @@ export async function saveChecks(same: Same): Promise<void> {
     stone.loseAnswer = true;
     const [first] = await clock.run(saveMerged(input(doc('a'), '"v1"', doc('a', 'M')), stone.ports(), clock));
     const lastPut = first.kind === 'not-saved' ? first.lastPut : null;
-    const [second] = await clock.run(saveMerged(input(doc('a'), '"v1"', doc('a', 'M', 'N'), lastPut), stone.ports(), clock));
+    const [second] = await clock.run(saveMerged(input(doc('a'), '"v1"', doc('a', 'M', 'N'), lastPut, doc('a', 'M')), stone.ports(), clock));
     same('V31: the Member typed more: the second text is written over the first, nothing twice',
       [second.kind, stone.text], ['saved', doc('a', 'M', 'N')]);
+  }
+
+  // --- R4 major 1: the answer of a MERGED write was lost; Save again must not write MINE over it
+  {
+    const base = doc('a', 'b', 'c');
+    const theirs = doc('a-T', 'b', 'c');
+    const mine = doc('a', 'b', 'c-M');
+    const clock = new Virtual();
+    const stone = new Stone(clock, theirs);
+    stone.version = 2;
+    stone.loseAnswer = true;
+    const [first] = await clock.run(saveMerged(input(base, '"v1"', mine), stone.ports(), clock));
+    const merged = doc('a-T', 'b', 'c-M');
+    const lastPut = first.kind === 'not-saved' ? first.lastPut : null;
+    same('R4-1: the merged write committed and its answer was lost: not saved, and the merged text is what is remembered',
+      [first.kind, lastPut, stone.text], ['not-saved', merged, merged]);
+    const [second] = await clock.run(saveMerged(input(base, '"v1"', mine, lastPut, mine), stone.ports(), clock));
+    same('R4-1: Save again: success with what the stone has, no second write, the other Member\'s edit is still there',
+      [second.kind, second.kind === 'saved' && second.text, stone.text, stone.commits, stone.writes.length],
+      ['saved', merged, merged, 1, 3]);
+    // The Member typed more in the meantime: it is merged onto what the stone has, never written over it, no duplicate.
+    const clock2 = new Virtual();
+    const stone2 = new Stone(clock2, theirs);
+    stone2.version = 2;
+    stone2.loseAnswer = true;
+    await clock2.run(saveMerged(input(base, '"v1"', mine), stone2.ports(), clock2));
+    const more = doc('a', 'b', 'c-M', 'd-N');
+    const [third] = await clock2.run(saveMerged(input(base, '"v1"', more, merged, mine), stone2.ports(), clock2));
+    same('R4-1: and with more typed since: the stone has the other\'s edit, the first text and the new paragraph, once each',
+      [third.kind, stone2.text], ['saved', doc('a-T', 'b', 'c-M', 'd-N')]);
+  }
+
+  // --- R4 major 2: a refresh which finds the text of the own committed write does not merge it onto itself
+  {
+    const read = (text: string, etag: string | null): ReadContent => ({ text, etag, unprotected: false });
+    const base = doc('a', 'b', 'c');
+    const mine = doc('a', 'b', 'c', 'X new paragraph');
+    const committed = doc('a-T', 'b', 'c', 'X new paragraph');
+    const r = refreshOf(base, '"1"', mine, read(committed, '"3"'), { put: committed, mine });
+    same('R4-2: the stored text is the own write which committed: no merge, the editor lands it from what it was made from',
+      [r.kind, r.kind === 'committed' && r.text, r.kind === 'committed' && r.mine], ['committed', committed, mine]);
+    same('R4-2: without the memory of the write the same refresh would double the paragraph (the reason for it)',
+      (refreshOf(base, '"1"', mine, read(committed, '"3"')) as { text: string }).text.split('X new paragraph').length - 1, 2);
+    same('R4-2: and landing it: the buffer which is still the text sent becomes the stored text, once',
+      landing(mine, committed, mine).target, committed);
+    // The property over random texts: what the save wrote, landed as a refresh, is never merged twice.
+    let state = 12345;
+    const pick = (n: number): number => {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      return state % n;
+    };
+    let broken = 0;
+    for (let i = 0; i < 300; i++) {
+      const paragraphs = Array.from({ length: 4 + pick(4) }, (_, k) => `p${k}`);
+      const t = [...paragraphs];
+      const m = [...paragraphs];
+      const at = pick(paragraphs.length);
+      t.splice(at, 0, `t${i}`);
+      m.splice(pick(paragraphs.length), 0, `m${i}`);
+      if (pick(2) === 0) {
+        m[0] = `m0-${i}`;
+      }
+      const b = doc(...paragraphs);
+      const written = merge(b, doc(...t), doc(...m)).text;
+      const got = refreshOf(b, '"1"', doc(...m), read(written, '"2"'), { put: written, mine: doc(...m) });
+      if (got.kind !== 'committed' || landing(doc(...m), written, doc(...m)).target !== written) {
+        broken++;
+      }
+    }
+    same('R4-2: 300 random lost-answer refreshes: none merged again', broken, 0);
+  }
+
+  // --- R4 gaps: the stored version has no ETag, the refresh finds the buffer equal to the stored text, queueing
+  {
+    const clock = new Virtual();
+    const ports: SavePorts = {
+      read: async () => ({ text: doc('a'), etag: null, unprotected: false }),
+      write: async () => { throw new ContentConflict(); },
+    };
+    const [r] = await clock.run(saveMerged(input(doc('a'), '"v0"', doc('aM')), ports, clock));
+    same('R4: a stored version without an ETag can not be written safely: unmergeable, no-version, not retried',
+      [r.kind, r.kind === 'unmergeable' && r.why], ['unmergeable', 'no-version']);
+    const read = (text: string, etag: string | null): ReadContent => ({ text, etag, unprotected: false });
+    same('R4: the buffer already is the stored text (someone typed the same): the editor takes it, no merge',
+      refreshOf('a', '"1"', 'b', read('b', '"2"')), { kind: 'take', text: 'b', etag: '"2"' });
+    const operations = new Operations();
+    const log: string[] = [];
+    const clock2 = new Virtual();
+    const slow = operations.save(async () => {
+      log.push('first starts');
+      await clock2.sleep(500);
+      log.push('first ends');
+    });
+    const refreshed = operations.refresh(async () => {
+      log.push('refresh');
+    });
+    await clock2.run(operations.idle());
+    same('R4: a refresh asked while a save runs waits for its end', [slow, refreshed, log], [true, true, ['first starts', 'first ends', 'refresh']]);
+    const operations2 = new Operations();
+    const log2: string[] = [];
+    const clock3 = new Virtual();
+    operations2.refresh(async () => {
+      log2.push('refresh starts');
+      await clock3.sleep(500);
+      log2.push('refresh ends');
+    });
+    const behind = operations2.save(async () => {
+      log2.push('save');
+    });
+    await clock3.run(operations2.idle());
+    same('R4: a save asked while a refresh runs is queued behind it, not run beside it', [behind, log2],
+      [true, ['refresh starts', 'refresh ends', 'save']]);
   }
 
   // --- V25, V26, V28, V29: what can not be merged, the size, the first write, a deleted file
@@ -283,7 +395,7 @@ export async function saveChecks(same: Same): Promise<void> {
     const clock = new Virtual();
     const stone = new Stone(clock, '');
     const [r] = await clock.run(saveMerged(
-      { base: '', etag: null, first: true, mine: '# New\n', lastPut: null }, stone.ports(), clock));
+      { base: '', etag: null, first: true, mine: '# New\n', lastPut: null, lastMine: null }, stone.ports(), clock));
     same('V28: the first save of a file without content has no If-Match', [r.kind, stone.writes[0].ifMatch], ['saved', null]);
   }
   {

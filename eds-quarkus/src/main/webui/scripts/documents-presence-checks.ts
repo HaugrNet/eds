@@ -44,6 +44,12 @@ export function presenceChecks(same: Same): void {
   for (const [what, raw] of hostile) {
     same(`10b: a hostile payload (${what}) is ignored`, parseBeat(raw), null);
   }
+  // The bound is exact: 200 characters are read, 201 and far more are not (spaces make a valid beat long).
+  const beat = beatText(DOC, 'edit');
+  same('10b: a beat of exactly 200 characters is read', parseBeat(beat + ' '.repeat(MAX_PAYLOAD - beat.length)),
+    { doc: DOC, state: 'edit' });
+  same('10b: one of 201 is not', parseBeat(beat + ' '.repeat(MAX_PAYLOAD + 1 - beat.length)), null);
+  same('10b: one of 5,000 is not', parseBeat(beat + ' '.repeat(5000)), null);
 
   // Who is heard
   {

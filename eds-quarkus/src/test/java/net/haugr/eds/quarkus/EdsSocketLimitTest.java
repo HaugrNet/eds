@@ -19,6 +19,7 @@ package net.haugr.eds.quarkus;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +42,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -102,29 +104,22 @@ final class EdsSocketLimitTest {
         final List<Client> open = new ArrayList<>();
         try {
             for (int i = 0; i < 16; i++) {
-                final Client client = connect();
-                open.add(client);
-                client.expect(client.send(auth(session, null)), "READY");
+                opened(open).ready(session);
             }
-            final Client over = connect();
-            final JsonPath refused = over.expect(over.send(auth(session, "17")), "ERROR");
-            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getInt("returnCode"));
-            assertEquals("17", refused.getString("ref"));
-            assertEquals(1013, over.closeCode());
+            try (Client over = connect()) {
+                final JsonPath refused = over.expect(over.send(auth(session, "17")), "ERROR");
+                assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getInt("returnCode"));
+                assertEquals("17", refused.getString("ref"));
+                assertEquals(1013, over.closeCode());
+            }
             assertEquals(16, UnsentProbe.places(hub, memberId));
 
             // The sixteen work: each joins the Circle and counts its entries.
-            for (final Client client : open) {
-                client.expect(client.send(join(circleId)), "JOINED");
-                client.expect(client.send("{\"type\": \"COUNT\", \"circleId\": \"" + circleId
-                        + "\", \"feature\": \"floods\"}"), "COUNTED");
-            }
+            open.forEach(client -> client.joinAndCount(circleId));
             // After one has gone a new one is accepted.
             open.removeFirst().close();
             awaitTrue(() -> UnsentProbe.places(hub, memberId) == 15);
-            final Client again = connect();
-            open.add(again);
-            again.expect(again.send(auth(session, null)), "READY");
+            opened(open).ready(session);
         } finally {
             open.forEach(Client::close);
         }
@@ -157,27 +152,27 @@ final class EdsSocketLimitTest {
         }
 
         // 13a: a connection which stops reading, asked for a page it can not take, is then closed by the stone.
-        final Client deaf = connect();
-        deaf.expect(deaf.send(auth(session, null)), "READY");
-        deaf.expect(deaf.send(join(circleId)), "JOINED");
-        deaf.reading = false;
-        final long before = UnsentProbe.held(hub);
-        // The client still takes one page; of the next ones the first is in the send, which does not end.
-        for (int i = 0; i < 3; i++) {
-            deaf.post(list(circleId, PAGE));
+        try (Client deaf = connect()) {
+            deaf.expect(deaf.send(auth(session, null)), "READY");
+            deaf.expect(deaf.send(join(circleId)), "JOINED");
+            deaf.reading = false;
+            final long before = UnsentProbe.held(hub);
+            // The client still takes one page; of the next ones the first is in the send, which does not end.
+            for (int i = 0; i < 3; i++) {
+                deaf.post(list(circleId, PAGE));
+            }
+            awaitTrue(() -> UnsentProbe.held(hub) > before + (16L * 1024 * 1024));
+            final long pinned = UnsentProbe.held(hub) - before;
+            // A message over the limit: the stone closes the connection (1009) with the page still in the send.
+            final long closeAt = System.nanoTime();
+            deaf.post("{\"type\": \"SIGNAL\", \"signal\": \"" + "a".repeat((256 * 1024) + 100) + "\"}");
+            awaitTrue(() -> UnsentProbe.held(hub) <= before);
+            final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
+            LOGGER.infof("R9-HTTP-5 13a: %d characters of a page in a blocked send were given back %d ms after"
+                    + " the stone decided to close the connection (the forced close is at 10000 ms)", pinned, millis);
+            // Well before the forced close of 10 s: the graceful close frees the blocked send, as measured.
+            assertTrue(millis < 5_000, "given back after " + millis + " ms");
         }
-        awaitTrue(() -> UnsentProbe.held(hub) > before + (16L * 1024 * 1024));
-        final long pinned = UnsentProbe.held(hub) - before;
-        // A message over the limit: the stone closes the connection (1009) with the page still in the send.
-        final long closeAt = System.nanoTime();
-        deaf.post("{\"type\": \"SIGNAL\", \"signal\": \"" + "a".repeat((256 * 1024) + 100) + "\"}");
-        awaitTrue(() -> UnsentProbe.held(hub) <= before);
-        final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
-        LOGGER.infof("R9-HTTP-5 13a: %d characters of a page in a blocked send were given back %d ms after the stone"
-                + " decided to close the connection (the forced close is at 10000 ms)", pinned, millis);
-        // Well before the forced close of 10 s: the graceful close frees the blocked send, as measured.
-        assertTrue(millis < 5_000, "given back after " + millis + " ms");
-        deaf.close();
         PassphraseActs.deleteCircle("limit-pages", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
@@ -205,14 +200,7 @@ final class EdsSocketLimitTest {
         try {
             for (int round = 0; round < 3; round++) {
                 for (int i = 0; i < 16; i++) {
-                    final Client client = connect();
-                    flood.add(client);
-                    client.expect(client.send(auth(session, null)), "READY");
-                    client.expect(client.send(join(circleId)), "JOINED");
-                    client.reading = false;
-                    for (int k = 0; k < 6; k++) {
-                        client.post(list(circleId, 20));
-                    }
+                    opened(flood).hog(session, circleId);
                     highest = Math.max(highest, check(memberId, session, share, budget));
                 }
                 flood.forEach(Client::close);
@@ -259,7 +247,7 @@ final class EdsSocketLimitTest {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
         while (!condition.getAsBoolean()) {
             assertTrue(System.nanoTime() < until, "The condition did not come true.");
-            new java.util.concurrent.CountDownLatch(1).await(20, TimeUnit.MILLISECONDS);
+            assertFalse(new CountDownLatch(1).await(20, TimeUnit.MILLISECONDS));
         }
     }
 
@@ -301,6 +289,12 @@ final class EdsSocketLimitTest {
 
     private static String declaration() {
         return "{\"declaration\": \"" + DECLARATION.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+    }
+
+    /** A new connection, which is added to the list, so the test closes it whatever happens. */
+    private Client opened(final List<Client> into) throws Exception {
+        into.add(connect());
+        return into.getLast();
     }
 
     private Client connect() throws Exception {
@@ -351,6 +345,28 @@ final class EdsSocketLimitTest {
         String send(final String frame) {
             socket.sendText(frame, true).join();
             return next();
+        }
+
+        /** Authenticates with the Session, and expects to be ready. */
+        void ready(final String session) {
+            expect(send(auth(session, null)), "READY");
+        }
+
+        /** Joins the Circle, and counts its entries. */
+        void joinAndCount(final String circleId) {
+            expect(send(join(circleId)), "JOINED");
+            expect(send("{\"type\": \"COUNT\", \"circleId\": \"" + circleId + "\", \"feature\": \"floods\"}"),
+                    "COUNTED");
+        }
+
+        /** Joins the Circle, stops reading, and asks for pages which it never takes. */
+        void hog(final String session, final String circleId) {
+            ready(session);
+            expect(send(join(circleId)), "JOINED");
+            reading = false;
+            for (int k = 0; k < 6; k++) {
+                post(list(circleId, 20));
+            }
         }
 
         /** Sends a frame which is not waited for. */

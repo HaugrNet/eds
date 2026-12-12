@@ -4,6 +4,7 @@ import { listMembers } from '../account';
 import { h } from '../dom';
 import { refusal, roomState } from '../e2e/rooms';
 import { errorMessage, session } from '../session';
+import { MEMBERSHIP_CHANGED } from './room-members';
 import { socket } from '../socket';
 import { t } from '../i18n';
 
@@ -61,6 +62,12 @@ export abstract class FeaturePane extends HTMLElement {
       const frame = mine(event);
       if (frame && this.usable()) {
         this.signalled(frame);
+      }
+    }, { signal });
+    // Someone was added, removed or got other access on this device: the roster is read again.
+    document.addEventListener(MEMBERSHIP_CHANGED, (event) => {
+      if ((event as CustomEvent<string>).detail === this.circleId && this.circleId) {
+        void this.refreshMembers();
       }
     }, { signal });
     // After the connection came back, what was missed is read.
@@ -150,6 +157,26 @@ export abstract class FeaturePane extends HTMLElement {
         void this.load().catch(async (e) => { this.status.textContent = await errorMessage(e); });
       }
     }, 150);
+  }
+
+  /** Reads the roster again, keeping the old one if that fails; the pane may redraw what depends on it. */
+  private async refreshMembers(): Promise<void> {
+    const generation = this.generation;
+    try {
+      const members = await listMembers(this.circleId);
+      if (generation === this.generation) {
+        this.members = members;
+        this.level = members.find((member) => member.memberId === this.me())?.trustLevel;
+        this.membersChanged();
+      }
+    } catch {
+      // The old roster stays until the next reading.
+    }
+  }
+
+  /** The roster of the room changed (the pane has already taken it). */
+  protected membersChanged(): void {
+    // Most panes show it only when they draw.
   }
 
   /** Runs what a click asked for, and tells what went wrong. */

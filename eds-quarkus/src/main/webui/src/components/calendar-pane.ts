@@ -236,6 +236,11 @@ export class EdsCalendar extends FeaturePane {
     return formatClock(at);
   }
 
+  protected override membersChanged(): void {
+    this.columnKey = '';
+    this.fillFamily();
+  }
+
   /** The people of the room, as the columns see them. */
   private people(): Person[] {
     return this.members.flatMap((member) => (member.memberId ? [{ memberId: member.memberId, accountName: member.accountName ?? member.memberId }] : []));

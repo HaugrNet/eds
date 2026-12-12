@@ -1171,10 +1171,22 @@ async function together(admin: Browser): Promise<void> {
 
   await part('A chamber', async () => {
     await enter(admin, 'Vault');
+    // R-CAL-3: the calendar is open and wide while anna is added; her column must come without a reload.
+    await admin.size(1920, 1000);
+    await calendarShown(admin);
+    const heads = () => admin.run<string[]>(`() => [...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')].map((e) => e.textContent.trim())`);
+    await admin.waitFor(`document.querySelector('eds-calendar .family-head') !== null`, 'the calendar of the chamber');
+    if ((await heads()).includes(ANNA.name)) {
+      throw new Error('anna has a column in the calendar of Vault before she is a member');
+    }
     await admin.click('Members', 'header');
     await add(admin, 'Vault', ANNA.name, /write/i, 'dialog[open]');
     await admin.see(/no keys yet/, 'dialog[open]');
     await closeDialog(admin);
+    await admin.waitFor(`[...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')].some((e) => e.textContent.trim() === ${JSON.stringify(ANNA.name)})`, 'a column with anna\'s name, without a reload');
+    await admin.see('Other', 'eds-calendar .family-head');
+    step('the open calendar of the chamber shows a column for anna as soon as she is added, without a reload');
+    await admin.size(1400, 900);
     step('anna is added to the chamber; she has no keys yet');
     // Rune looks for rooms one was added to every 20 seconds.
     await anna.see('Vault', 'eds-circles', 30_000);

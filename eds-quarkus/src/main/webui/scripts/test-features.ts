@@ -344,11 +344,15 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('the people which fit, in steps of a column', [familyLayout(DAY + 2 * 9).people, familyLayout(DAY + 2 * 9 - 0.1).people, familyLayout(DAY + 4 * 9).people, familyLayout(DAY + 6 * 9).people, familyLayout(DAY + 7 * 9).people], [1, 1, 3, 5, 5]);
   same('a usual column is as wide as it is', familyLayout(DAY + 4 * 9).columnMin, 9);
   // R-CAL-3: two people in the room get two columns down to a floor of the column width.
-  same('the floor of a column is 7 rem', COLUMN_FLOOR_REM, 7);
+  same('the floor of a column is 5 rem', COLUMN_FLOOR_REM, 5);
   same('two people in the room: two columns where three floors fit', familyLayout(DAY + 3 * COLUMN_FLOOR_REM + 0.1, 2).people, 2);
   same('and their columns are no narrower than the floor', familyLayout(DAY + 3 * COLUMN_FLOOR_REM, 2).columnMin, COLUMN_FLOOR_REM);
   same('the pane of the three-column preset at 1400 px (27.5 rem): two people', familyLayout(27.5, 2).people, 2);
-  same('too narrow for the floor: one person', [familyLayout(20, 2).people, familyLayout(DAY + 3 * COLUMN_FLOOR_REM - 0.1, 2).people], [1, 1]);
+  same('the family of the calendar pane at 1400 px (20.9 rem) and the margin (20 rem): both of two people',
+    [familyLayout(20.9, 2).people, familyLayout(20, 2).people], [2, 2]);
+  same('and their columns are wide enough for a name', familyLayout(20, 2).columnMin >= COLUMN_FLOOR_REM, true);
+  same('a pane pinned to 300 px (about 17.7 rem): one person and Other', familyLayout(17.7, 2).people, 1);
+  same('too narrow for the floor: one person', [familyLayout(19, 2).people, familyLayout(DAY + 3 * COLUMN_FLOOR_REM - 0.1, 2).people], [1, 1]);
   same('one person in the room, or none given: as before', [familyLayout(27.5, 1).people, familyLayout(27.5).people], [1, 1]);
   same('wider panes are not changed by the floor', [familyLayout(DAY + 4 * 9, 2).people, familyLayout(80, 7).people], [3, 5]);
   const me = people[2];

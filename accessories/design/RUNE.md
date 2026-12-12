@@ -218,7 +218,7 @@ As of 2026-11-17.
   itself; "Delete user" is shown to the first only, and for users only, so an
   administrator is made a user first. The server window is opened by every administrator,
   who reads the settings and the features there; for one who is not the first it is
-  read-only (no Save, Offer, Update or Withdraw, and a note says why), the chat is offered
+  read-only (no Save, Offer, Update or Withdraw of a feature, no new or withdrawn status key, the list of keys stays readable, and a note says why), the chat is offered
   at the start by the first only, and the account menu and the status line say "Administrator"
   for another administrator and "Stone Administrator" for the first. The management of a
   room (the members, the removal of a user from a room) is shown to the administrators of the
@@ -386,10 +386,11 @@ As of 2026-11-17.
   wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
   the columns when the pane changes, down to the day, one person and "Other" on a
   phone (horizontal scrolling was ruled out). In a room of two or more people two
-  have a column down to a floor of 7 rem per column (`COLUMN_FLOOR_REM`: day, two
-  people and "Other", a family element of 25.5 rem, about 408 px; R-CAL-3,
-  2026-12-12), so the calendar in the default three-column preset at 1400 px names
-  both; narrower, one person and "Other" as before. Where not all people fit, I get
+  have a column down to a floor of 5 rem per column (`COLUMN_FLOOR_REM`: day, two
+  people and "Other", a family element of 19.5 rem, about 312 px; a name which does
+  not fit its column ends in an ellipsis, the whole name is in the title of the
+  heading; R-CAL-3, 2026-12-12), so the calendar in the default three-column preset
+  at 1400 px (family of 20.9 rem) names both; narrower, one person and "Other" as before. Where not all people fit, I get
   a column first, then those with the most events in the month (ties by name), shown
   in the order of their names so columns don't jump; the others' events are in "Other" with their
   names on the chip (only for people without a column). An event of several people

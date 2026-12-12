@@ -9,14 +9,14 @@ import type { EdsServer } from './server-settings';
  * The settings of EDS in a window that floats over the panes, opened from
  * the account menu. Every administrator reads them; only the first Stone
  * Administrator changes them, so for the others the window is read-only
- * (`readOnly`): no Save, and no Offer, Update or Withdraw of a feature. Rune's knot goes
+ * (`readOnly`): no Save, and no Offer, Update or Withdraw of a feature, and no new or withdrawn status key. Rune's knot goes
  * around it, as a frame with round corners, to show that it lies on top.
  * Edits that weren't saved are asked about before it closes.
  */
 export function openServerWindow(settings: EdsServer, readOnly: boolean): void {
   const frame = knotFrame('window-knot');
   const features = stoneFeatures(readOnly);
-  const keys = stoneStatusKeys();
+  const keys = stoneStatusKeys(readOnly);
   settings.setSections([features.element, keys.element]);
   settings.setReadOnly(readOnly);
   const leave = () => {

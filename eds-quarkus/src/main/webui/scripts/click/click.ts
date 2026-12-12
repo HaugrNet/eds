@@ -35,15 +35,6 @@ const CARLA_NEW = 'carla forgot hers and chose this with the code';
 /** The account recovery codes the stone showed, by account: the latest one of each. */
 const codes = new Map<string, string>();
 
-/**
- * A defect found by this test and not yet decided or fixed stays a failure. To
- * see how the rest of the run goes meanwhile, name it in CLICK_KNOWN_GAPS (a
- * comma-separated list): the step says so in the output and goes on.
- */
-function knownGap(name: string): boolean {
-  return (process.env.CLICK_KNOWN_GAPS ?? '').split(',').map((one) => one.trim()).includes(name);
-}
-
 function step(text: string): void {
   steps++;
   console.log(`  - ${text}`);
@@ -616,18 +607,13 @@ async function together(admin: Browser): Promise<void> {
     await parent.see(ADMIN.name, 'eds-calendar .family-head');
     await parent.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
-    // R-CAL-3 (written, not run): both names at the default window and preset, and at pinned widths of the family.
+    // R-CAL-3: both names at the default window and preset, and at pinned widths of the family.
     const measured = await parent.run<string>(`() => { const f = document.querySelector('eds-calendar .family'); const rem = parseFloat(getComputedStyle(f).fontSize);
       const panes = [...document.querySelectorAll('.pane-bar')].map((p) => p.closest('[class*=pane]')?.getBoundingClientRect().width.toFixed(0)).join('/');
       return 'family ' + (f.clientWidth / rem).toFixed(1) + ' rem (' + f.clientWidth + ' px) in a window of ' + innerWidth + ' px, panes ' + panes + ', heads ' + [...f.querySelectorAll('.family-head .family-cell')].map((e) => e.textContent.trim()).join(', '); }`);
     console.log(`    ${measured}`);
-    // R-CAL-3 criterion: at 1400 px with the default preset both names show. Measured: the calendar pane has about 363 px there,
-    // a family of about 21 rem, and two people need 25.5 rem. This stays a failure; CLICK_KNOWN_GAPS=R-CAL-3-names lets the rest of the run go on.
-    if (knownGap('R-CAL-3-names')) {
-      console.log('    (R-CAL-3: only one name at this width; allowed by CLICK_KNOWN_GAPS)');
-    } else {
-      await parent.see(ANNA.name, 'eds-calendar .family-head');
-    }
+    // R-CAL-3 criterion: at 1400 px with the default preset both names show (the family is about 21 rem there).
+    await parent.see(ANNA.name, 'eds-calendar .family-head');
     step('at the default window and preset the calendar of two members names both');
     const heads = `[...document.querySelectorAll('eds-calendar .family-head .family-cell')]`;
     const names = (browser: Browser) => browser.run<string[]>(`() => ${heads}.map((e) => e.textContent.trim())`);
@@ -1376,15 +1362,10 @@ async function together(admin: Browser): Promise<void> {
     await send(anna, 'Only we can read this');
     await admin.see('Only we can read this', 'eds-chat');
     step('the administrator\'s Rune gives her the key; she writes in the chamber, and the other reads it');
-    // R-CAL-3 (written, not run): the invited member's own calendar of the chamber names both.
+    // R-CAL-3: the invited member's own calendar of the chamber names both.
     await calendarShown(anna);
     await anna.see(ANNA.name, 'eds-calendar .family-head');
-    // The same R-CAL-3 gap as in "Calendar": at 1400 px the family is about 21 rem and holds one name and Other.
-    if (knownGap('R-CAL-3-names')) {
-      console.log('    (R-CAL-3: only her own name at this width; allowed by CLICK_KNOWN_GAPS)');
-    } else {
-      await anna.see(ADMIN.name, 'eds-calendar .family-head');
-    }
+    await anna.see(ADMIN.name, 'eds-calendar .family-head');
     step('anna\'s calendar of the chamber names both members');
     // Names in a chamber are encrypted too (E2E.md): both clients, each with
     // its own key, show the real name; the stone never sees it.
@@ -1602,14 +1583,9 @@ async function together(admin: Browser): Promise<void> {
     await menu(edda, 'Stone settings…');
     await edda.see('Only the Stone Administrator changes the settings and the features of the stone.', 'dialog[open]');
     await edda.see('Features', 'dialog[open]');
-    const changes = await edda.run<string[]>(`() => rune.visible('dialog[open] button').map((b) => b.textContent.trim()).filter((text) => /^(Save|Discard|Offer|Update|Withdraw)/.test(text))`);
+    const changes = await edda.run<string[]>(`() => rune.visible('dialog[open] button').map((b) => b.textContent.trim()).filter((text) => /^(Save|Discard|Offer|Update|Withdraw|Create)/.test(text))`);
     if (changes.length > 0) {
-      // Found by this run: the status keys (stone-status-keys.ts) are not read-only; the stone refuses a second administrator them (StatusManager.confirmAdministratorRole).
-      const message = `the settings window of an administrator who is not the first offers ${changes.map((text) => `"${text}"`).join(', ')}`;
-      if (!knownGap('ACCESS-1b-status-keys')) {
-        throw new Error(message);
-      }
-      console.log(`    (${message}; allowed by CLICK_KNOWN_GAPS)`);
+      throw new Error(`the settings window of an administrator who is not the first offers ${changes.map((text) => `"${text}"`).join(', ')}`);
     }
     await edda.click('Close', 'dialog[open]');
     step('her settings window reads the settings and the features, and offers no Save, Offer, Update or Withdraw');

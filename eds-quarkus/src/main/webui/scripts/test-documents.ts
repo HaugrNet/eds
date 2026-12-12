@@ -19,6 +19,7 @@ import {
   limitTokens, makeParser, MAX_DEPTH, MAX_TOKENS, WORKER_MS, type Parsed, type Token, type WorkerLike,
 } from '../src/markdown.ts';
 import { ADDRESS, HOSTILE, MARKER, pathological } from './hostile-documents.ts';
+import { mergeChecks } from './documents-merge-checks.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -941,6 +942,14 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
     html('[x‮*y​*`z⁦`](notes.md)', { relativeLinks: 'follow' }),
     page('<p><button type="button" class="link doc-link" data-path="["Trips","notes.md"]">x<em>y</em>'
       + '<code>z</code></button></p>'));
+}
+
+// --- 10, 10c: the merge on save (src/merge.ts)
+mergeChecks(same);
+{
+  const source = readFileSync(new URL('../src/merge.ts', import.meta.url), 'utf8');
+  same('10: merge.ts is pure: no import, no DOM, no network',
+    [/^import /m.test(source), /\b(document|window|fetch|XMLHttpRequest)\b\./.test(source)], [false, false]);
 }
 
 // The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.

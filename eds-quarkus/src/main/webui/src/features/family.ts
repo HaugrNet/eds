@@ -100,8 +100,8 @@ export const MAX_PEOPLE = 5;
 /** The narrowest a column of a person or of "Other" is, in rem, and the width of the column of the day. */
 export const COLUMN_MIN_REM = 9;
 export const DAY_COLUMN_REM = 4.5;
-/** The narrowest a column is made so that two people of a room both have one: day, two people and "Other". */
-export const COLUMN_FLOOR_REM = 7;
+/** The narrowest a column is made so that two people of a room both have one: day, two people and "Other": 19.5 rem. */
+export const COLUMN_FLOOR_REM = 5;
 
 export interface Layout {
   /** How many people have a column. */

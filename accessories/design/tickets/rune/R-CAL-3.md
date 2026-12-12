@@ -242,3 +242,10 @@ misleading, and the 6 rem floor too narrow. All applied above after checking pad
 click.ts:423/433/580-581, driver.ts:114/446 and click.ts:322. Not run.
 
 a: 1 hour with the click step; b: 1.5 hours with tests and docs; review and the click run 1 hour; total about 3.5 hours (budget 4).
+
+## Decision 2026-12-12 (click run measured 20.9 rem at 1400 px, three-column preset)
+
+The floor of 7 rem was too wide: the family element of the calendar pane at the default window is 20.9 rem, so only one name showed.
+COLUMN_FLOOR_REM is now 5 rem (two people and "Other" from a family of 19.5 rem, about 312 px; margin down to 20 rem). The name of a
+column ends in an ellipsis where it does not fit and is whole in the title; "Other" stays (it also holds events of nobody). At 300 px
+pinned (about 17.7 rem) it is still one person and "Other". The click run (no known gaps) names both people at 1400 px.

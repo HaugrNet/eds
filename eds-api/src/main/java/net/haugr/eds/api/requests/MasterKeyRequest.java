@@ -27,6 +27,7 @@ import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import java.io.Serial;
+import java.util.Arrays;
 import java.util.Map;
 
 /**
@@ -46,7 +47,9 @@ import java.util.Map;
  * <p>Either the secret or a URL to a secret must be given. This is mandatory
  * information, which must be provided to set or give the MasterKey. A stone
  * can't take another MasterKey later, since the keys of the Member Accounts
- * are stored encrypted with it.</p>
+ * are stored encrypted with it. Beside it, the secret of the MasterKey which is
+ * to replace it may be given ({@code nextSecret}), which the stone keeps in
+ * memory only, for the replacement of the MasterKey.</p>
  *
  * <p>Please see {@link Authentication} for information about the account and
  * credentials information.</p>
@@ -54,7 +57,8 @@ import java.util.Map;
  * @author Kim Jensen
  * @since EDS 1.0
  */
-@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEW_CREDENTIAL })
+@JsonbPropertyOrder({ Constants.FIELD_SECRET, Constants.FIELD_URL, Constants.FIELD_NEXT_SECRET,
+        Constants.FIELD_NEW_CREDENTIAL })
 @Schema(description = "Request to set the MasterKey from a secret or a URL (Stone Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
 
@@ -81,6 +85,20 @@ public final class MasterKeyRequest extends Authentication {
     @JsonbProperty(value = Constants.FIELD_URL)
     @JsonbNillable
     private String url = null;
+
+    /** The MasterKey which is to replace the current one, given beside it. */
+    @Schema(description = "Optional: the secret of the MasterKey which is to replace the current one, "
+            + "Base64-encoded, given with the passphrase of the Stone Administrator. The stone keeps it in "
+            + "memory only (never stored, never answered) and checks it as the next MasterKey source: the "
+            + "strength of a MasterKey, and not a key this EDS used. It is what the replacement of the "
+            + "MasterKey (POST /masterKey/rotation) needs, so no source of the next MasterKey is on the "
+            + "server. Not with the account recovery code. A stone which holds another next MasterKey "
+            + "refuses a different one.",
+            type = SchemaType.STRING, format = "byte")
+    @JsonbProperty(value = Constants.FIELD_NEXT_SECRET)
+    @JsonbTypeAdapter(ByteArrayAdapter.class)
+    @JsonbNillable
+    private byte[] nextSecret = null;
 
     /** The new passphrase of a Stone Administrator who gives the account recovery code. */
     @Schema(description = "Only with credential type RECOVERY: the new passphrase of the Stone Administrator, Base64-encoded, "
@@ -142,6 +160,24 @@ public final class MasterKeyRequest extends Authentication {
     }
 
     /**
+     * Set the secret of the next MasterKey.
+     *
+     * @param nextSecret The secret of the MasterKey which is to replace the current one
+     */
+    public void setNextSecret(final byte[] nextSecret) {
+        this.nextSecret = Utilities.copy(nextSecret);
+    }
+
+    /**
+     * Retrieves the secret of the next MasterKey.
+     *
+     * @return The secret of the MasterKey which is to replace the current one, or null
+     */
+    public byte[] getNextSecret() {
+        return Utilities.copy(nextSecret);
+    }
+
+    /**
      * Set the new passphrase, for a request with the account recovery code.
      *
      * @param newCredential The new passphrase
@@ -157,6 +193,18 @@ public final class MasterKeyRequest extends Authentication {
      */
     public byte[] getNewCredential() {
         return Utilities.copy(newCredential);
+    }
+
+    /**
+     * Zeroes the secrets of the request itself: the MasterKey secret, the next one, the credential and the new
+     * credential. The stone calls it when the request is done, whatever the answer.
+     */
+    public void wipe() {
+        for (final byte[] bytes : new byte[][] { secret, nextSecret, getCredential(), newCredential }) {
+            if (bytes != null) {
+                Arrays.fill(bytes, (byte) 0);
+            }
+        }
     }
 
     // =========================================================================
@@ -175,6 +223,15 @@ public final class MasterKeyRequest extends Authentication {
         }
         if ((getCredentialType() != CredentialType.RECOVERY) && (newCredential != null)) {
             errors.put(Constants.FIELD_NEW_CREDENTIAL, "A new passphrase is only given together with the account recovery code.");
+        }
+
+        if (nextSecret != null) {
+            if (nextSecret.length == 0) {
+                errors.put(Constants.FIELD_NEXT_SECRET, "The next secret for the MasterKey is empty.");
+            } else if (getCredentialType() == CredentialType.RECOVERY) {
+                errors.put(Constants.FIELD_NEXT_SECRET,
+                        "A next MasterKey is given with the passphrase, not with the account recovery code.");
+            }
         }
 
         if ((secret == null) == (url == null)) {

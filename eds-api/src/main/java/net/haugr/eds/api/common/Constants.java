@@ -434,6 +434,8 @@ public final class Constants {
     public static final int MAX_MEMBER_SETTINGS_LENGTH = 4096;
     /** Field :: Secret: the MasterKey's in its request, and the opaque text of a Member in a Circle (E2E.md). */
     public static final String FIELD_SECRET = "secret";
+    /** Field :: Next Secret: the MasterKey which is to replace the current one, in the MasterKey request. */
+    public static final String FIELD_NEXT_SECRET = "nextSecret";
     /** Field :: Expires. */
     public static final String FIELD_EXPIRES = "expires";
     /** Field :: Verifications. */

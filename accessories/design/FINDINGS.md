@@ -42,7 +42,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 67 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 68 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -101,15 +101,15 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 3 | 0 | 0 | 0 | 3 |
 | Medium | 14 | 0 | 8 | 14 | 36 |
-| Low | 38 | 17 | 7 | 43 | 105 |
+| Low | 39 | 17 | 7 | 43 | 106 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 67 | 20 | 19 | 99 | 205 |
+| **Total** | 68 | 20 | 19 | 99 | 206 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
 | The stone | 31 | 14 | 9 | 72 | 126 |
 | Chambers | 7 | 0 | 0 | 0 | 7 |
-| Rune | 11 | 2 | 1 | 8 | 22 |
+| Rune | 12 | 2 | 1 | 8 | 23 |
 | Tolk | 6 | 1 | 3 | 1 | 11 |
 | Operations and build | 7 | 3 | 6 | 18 | 34 |
 | Documents | 3 | 0 | 0 | 0 | 3 |
@@ -291,6 +291,7 @@ Found on 2026-12-10:
 | R9-RUNE-7 | Low | Fix if cheap | reviewer | The end of a Session: `sessionEnded()` is not bound to the Session which ended, the socket's retry does not look at a logout, a logout keeps screen and keys until the stone answers, and the state of the notifications outlives it |
 | R9-RUNE-8 | Low | Owner decision | checked twice | Rune can not claim a new stone: it has no field for the claim code |
 | R9-RUNE-9 | Low | Accept (proposal) | plausible | A drag from another page posts a message or moves a file without a question |
+| R10-RUNE-2 | Low | Fix if cheap | reviewer | The click test failed once with a 404 for GET /api/v1/circles/<id> right after "bjorn leaves Fjord" and passed on the rerun: not understood |
 | R10-RUNE-1 | Low | Fix if cheap | reviewer | Rune sets `progress.recovered = true` before it keeps the new recovery code: if showing the code throws, the Member never sees it |
 | R9-RUNE-10 | Info | Fix if cheap | reviewer | Small items of Rune |
 
@@ -422,6 +423,7 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 - **Fixed 2026-12-12: the socket cap and unsent budget (R9-HTTP-5).** 16 connections per Member (the 17th is refused with SERVICE_BUSY, close 1013) and one budget of unsent characters of the stone, shared per Member. Left as rows: R10-HTTP-1. Settings for cap and budget are for later.
 - **Decided 2026-12-12: Rune for the demo on 2026-12-18.** Order: R-CAL-3 (names in the chamber calendar), R-CAL-1 (a multi-day title once, the strip at the top), R-PANES-1 (panes scale), then R-DOCS-1 (documentation as Markdown files, 8 h spike first) and R-TICKETS-1 (ticketing, split 1a/1b; hierarchy and links). Notes: `tickets/rune/`. The owner took the designer's recommendations as the default; adjustments follow once the features can be seen. T10 (Tolk starts stones) is on hold.
 - **Decided 2026-12-12: documents and tickets in Rune.** Documentation: ordinary Markdown files in rooms, opened in a pane (view or edit), links relative, `marked` approved as the lexer with conditions, Tiptap decided after Stage A; several people may edit at once, and a save is a save for all (merge on save, never an error); live co-editing (level 3, Yjs) is a follow-on ticket after Stage A (confirmed). Ticketing: a `tickets` feature, 1a (board, detail, comments, status) then 1b (links, hierarchy). Notes: `tickets/rune/R-DOCS-1.md`, `R-TICKETS-1.md`.
+- **Decided 2026-12-12: the layout of panes, stage 1 only (R-PANES-3).** Thin rails on the edges list every pane; a click shows or hides a pane; a double-click on a pane's header maximises it (others collapse to rails; Escape or a second double-click restores; not saved). Free tiling, presets and docking stay, so three panes side by side remain possible. Six fixed anchors (IntelliJ-style, stage 2) and overlay panes are declined for now. After Ticketing 1a and the Documents pane.
 - **Reviews consolidated 2026-12-12.** An audit of the 744 findings of the scratch reports (`.claude/scratch/review`) against this file and its history found all ledgered or closed except R10-RUNE-1, R10-DATA-1, R10-HTTP-2 and R10-DOC-1 (now rows). Decided by the owner, 2026-12-12: the documents must suffice to rebuild the stone (REQUIREMENTS.md, section 9; R10-DOC-1). The rule "no ticket in a design document" is enforced once the current list of findings is cleared; from then on a ticket comes from a bug or a feature request, and a new build for a vulnerable dependency or container is no new version and needs no ticket (DOD-LEVELS.md, L0). The analyses behind the design of the row seal and of recovery are kept in `tickets/round9/analyses/`.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with no features, but with the folders and files stored in rooms (corrected by the owner, 2026-12-11). Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
 - **Open design: end-to-end encryption in Tolk (owner, 2026-12-11: Tolk must work with chambers; an exception to "regular files only", because it needs the encrypted metadata too).** The refusal of chambers (T1, exit 7) is a stop-gap until the design T9 is built, not the end state. The questions of R9-E2E-3 (how a device knows that a room is a chamber) and R9-E2E-4 are its input.
@@ -963,6 +965,15 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: The drop handlers trust `application/x-rune-data` and `application/x-rune-name` of any source: a drag from a hostile page onto the chat sends a message with the attacker's text and file id, a drop on a folder calls `putDataById` for an id of the attacker's choice. It needs a browser which passes such types between origins and a deliberate drag.
 - Reproduction: Not run.
 - To close it: A random mark of the page set at `dragstart` and asked for at the drop.
+
+#### R10-RUNE-2: The click test failed once with a 404 for GET /api/v1/circles/<id> right after "bjorn leaves Fjord" and passed on the rerun: not understood
+
+- Severity: Low; traced by the reviewer
+- Scope: Rune; relevance: Fix if cheap
+- Where: eds-quarkus/src/main/webui/scripts/click/click.ts (step "bjorn leaves Fjord"), Rune's refresh of a room the Member just left
+- What: Run 1 of 2 on 2026-12-12 (feature/refactor with the R-CAL-3 and ACCESS-1b fixes): 135 steps passed, then "the pages showed 1 problem": a 404 for the room bjorn had just left. A flaky step is a defect to be understood, not rerun. Likely Rune reading a room after the stone removed the Member, which the harness counts as an unexpected refusal; not investigated.
+- Reproduction: Intermittent; not reproduced (the second run passed).
+- To close it: Find the request (which code asks for the room after the membership event), make Rune stop asking or the step expect it; run the step many times.
 
 #### R10-RUNE-1: Rune sets `progress.recovered = true` before it keeps the new recovery code: if showing the code throws, the Member never sees it
 

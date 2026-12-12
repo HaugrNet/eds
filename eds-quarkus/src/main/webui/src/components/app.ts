@@ -13,6 +13,7 @@ import { openMembersDialog } from './members-dialog';
 import { openFeaturesDialog, FEATURES_CHANGED } from './features-dialog';
 import { EdsCalendar } from './calendar-pane';
 import { EdsPlans } from './plans-pane';
+import { EdsTickets } from './tickets-pane';
 import { EdsLocation } from './location-pane';
 import { FEATURE_PANES, paneName, showPane, togglePane } from '../layout';
 import { OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
@@ -83,10 +84,11 @@ export class EdsApp extends HTMLElement {
   } }, t('Features'));
   private calendarPane = new EdsCalendar();
   private plansPane = new EdsPlans();
+  private ticketsPane = new EdsTickets();
   private locationPane = new EdsLocation();
   private workspace = new Workspace({
     rooms: this.circlesPane, chat: this.chatPane, files: this.filesPane, documents: this.documentsPane,
-    calendar: this.calendarPane, plans: this.plansPane, location: this.locationPane,
+    calendar: this.calendarPane, plans: this.plansPane, tickets: this.ticketsPane, location: this.locationPane,
   });
   /** The room, when the rooms pane is hidden. */
   private roomPicker = h('select', { class: 'room-picker', 'aria-label': t('Room'), hidden: true });
@@ -103,7 +105,8 @@ export class EdsApp extends HTMLElement {
     });
     const tabs = h('nav', { class: 'tabs', 'aria-label': t('Panes') });
     const views: [View, string][] = [['rooms', t('Rooms')], ['chat', t('Chat')], ['files', t('Files')],
-      ['documents', t('Documents')], ['calendar', t('Calendar')], ['plans', t('Plans')], ['location', t('Location')]];
+      ['documents', t('Documents')], ['calendar', t('Calendar')], ['plans', t('Plans')],
+      ['tickets', t('Tickets')], ['location', t('Location')]];
     for (const [view, label] of views) {
       // What a room has: the chat, the files and its further features. Their tabs show for the
       // room shown, also on a desktop, where a tab shows its pane or puts it away.
@@ -376,6 +379,7 @@ export class EdsApp extends HTMLElement {
   private showFeatures(circle: Circle | null): void {
     void this.calendarPane.show(circle);
     void this.plansPane.show(circle);
+    void this.ticketsPane.show(circle);
     void this.locationPane.show(circle);
     void this.showFeatureTabs();
   }

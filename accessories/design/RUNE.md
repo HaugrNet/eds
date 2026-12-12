@@ -220,7 +220,7 @@ As of 2026-11-17.
   itself; "Delete user" is shown to the first only, and for users only, so an
   administrator is made a user first. The server window is opened by every administrator,
   who reads the settings and the features there; for one who is not the first it is
-  read-only (no Save, Offer, Update or Withdraw, and a note says why), the chat is offered
+  read-only (no Save, Offer, Update or Withdraw of a feature, no new or withdrawn status key, the list of keys stays readable, and a note says why), the chat is offered
   at the start by the first only, and the account menu and the status line say "Administrator"
   for another administrator and "Stone Administrator" for the first. The management of a
   room (the members, the removal of a user from a room) is shown to the administrators of the
@@ -388,10 +388,11 @@ As of 2026-11-17.
   wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
   the columns when the pane changes, down to the day, one person and "Other" on a
   phone (horizontal scrolling was ruled out). In a room of two or more people two
-  have a column down to a floor of 7 rem per column (`COLUMN_FLOOR_REM`: day, two
-  people and "Other", a family element of 25.5 rem, about 408 px; R-CAL-3,
-  2026-12-12), so the calendar in the default three-column preset at 1400 px names
-  both; narrower, one person and "Other" as before. Where not all people fit, I get
+  have a column down to a floor of 5 rem per column (`COLUMN_FLOOR_REM`: day, two
+  people and "Other", a family element of 19.5 rem, about 312 px; a name which does
+  not fit its column ends in an ellipsis, the whole name is in the title of the
+  heading; R-CAL-3, 2026-12-12), so the calendar in the default three-column preset
+  at 1400 px (family of 20.9 rem) names both; narrower, one person and "Other" as before. Where not all people fit, I get
   a column first, then those with the most events in the month (ties by name), shown
   in the order of their names so columns don't jump; the others' events are in "Other" with their
   names on the chip (only for people without a column). An event of several people
@@ -1087,6 +1088,8 @@ was built. The design, the backend and the convention both clients follow are in
   by the family view (see "Rune as it is").
 - Plans: the plans of a room, each with its items, its expenses, what everyone
   owes or is owed, and settling with payments and confirmations.
+- Tickets: a board of three columns for a room's pieces of work, each ticket with a
+  status, a person, labels and comments (since 2026-12-12; see "Tickets" below).
 - Location: a list of where people were last seen, with the place as numbers, the
   distance from this device, and a link that opens the device's own map app; and
   the switch for this device. No map in Rune: it loads nothing from elsewhere
@@ -1171,6 +1174,53 @@ Done 2026-11-15:
 - Not checked: a real position (a phone, a browser asking for permission), other
   browsers than Chromium, reminders (none are built), and files of another
   calendar program beyond the examples of the test.
+
+### Tickets
+
+R-TICKETS-1a, built 2026-12-12 (ticket note `accessories/design/tickets/rune/R-TICKETS-1.md`; the design and the
+rules are in `FEATURES.md`, "Tickets"). The stone needs nothing for it: the declaration `declarations/tickets.json`
+is the whole of its side, and the Stone Administrator offers it once ("Offer" in the stone settings).
+
+- A pane `components/tickets-pane.ts` (`feature = 'tickets'`, a tab "Tickets", in `FEATURE_PANES`), a pure module
+  `features/tickets.ts` (number, status, labels and limits, the change over fresh content, the columns, the filter,
+  `checkSize`) and shapes for `tickets|ticket`, `tickets|comment` and `tickets|link` in `features/shapes.ts`.
+- **The board**: three columns Open, In progress and Done (Done shows the newest 20, then "Show all"), a card per ticket
+  with its number (`#12`, the position the stone gave the entry), title, person and labels, and Start, Done or Reopen
+  beside it, named with the ticket's title. The board measures its own width, not the window's (a container query):
+  over about 640 px the columns stand side by side, under it one column shows and a switch of three buttons, with their
+  counts, chooses it; the choice is remembered on the device. On a phone the pane is one of the panes shown alone.
+- **The ticket** opens in the pane (not in a dialog, which would be modal and stale under live changes): title,
+  description, status, whom it is given to, labels, the path of a room file, and the comments below it with a box to
+  write one. The author of a comment edits it; the author of a ticket and the administrators remove it (asked first,
+  the comments go with it). A Member with READ, or a room whose feature is read-only, sees it without a button, and the
+  description is put into the page as characters (`renderText`, the one place where the renderer of the documentation
+  will be called), never as markup.
+- **Changes**: a move or a save is made over the ticket read again just before, with only the fields the person
+  changed since the view opened it (`changesOf`, `rewrite`), so what another Member changed meanwhile stays and what
+  Rune does not know (such as the reserved `parent`) is kept. While a ticket is open, what another Member changes in
+  fields the person has not touched follows; for the touched ones it says "Changed by someone else" and shows
+  their version. A field the person did not touch is left exactly as the ticket has it (`formBody`): a ticket written by
+  another client with nine labels or a text of blanks is not rewritten when only its title is saved. A ticket removed
+  meanwhile (by an event, at a reconnect, at Save or at a comment) stays in view with what was typed, in the fields and
+  the comment box, with a notice and the buttons which write to it off; the same room shown again (a reconnect, a change of
+  a feature) keeps an open ticket (`FeaturePane.keepsView`). The stone's socket answers an error with its text only, so
+  "no such entry" is told by that text (`gone`).
+- **Live**: each event of the stone is applied to the tickets at hand, one after the other; the room is read again
+  only when it is opened, when the connection came back, or when an event came while it was being read.
+  A burst of events is one drawing of the board a frame (`once`), which keeps the keyboard on the same control; the comment
+  being edited keeps its box. Measured: the columns of 500 tickets take 0.06 ms; the drawing of 500 cards in the page is
+  not measured, and the board is drawn whole, not patched card by card.
+- **Size**: `checkSize` measures the JSON body in bytes (in a chamber as `encryptedLength`), against the size of the kind
+  in Rune's own declaration, before the pane writes; a counter shows near the description from 80 per cent. `encodeEntry`
+  is not changed, so no other feature's writes are.
+- **A chamber** works the same way (context `tickets|ticket`, `tickets|comment`); the pane says what the stone still sees.
+- Not in this step (1a-late and 1b of the ticket note): the list view and its filter (`filterTickets` is ready), the
+  comment count on the cards, the notice "given to you"; the hierarchy (`parent`) and the links (the kind `link` is declared and
+  has its shape check, nothing writes or shows it); the document path is a text field, not yet a link to the file's preview;
+  the Markdown renderer of R-DOCS-1.
+- Verified: `scripts/test-features.ts` (the module, `checkSize` with the vectors of the size), `test-safety.ts` (the shapes),
+  `scripts/flow` (the rules of the declaration against a real stone, in a room and a chamber), and `scripts/click/click.ts`
+  (the board, the detail, comments, two users, both layouts and a phone, a chamber; `CLICK_ONLY=tickets` runs these alone).
 
 ## Presence and calls
 

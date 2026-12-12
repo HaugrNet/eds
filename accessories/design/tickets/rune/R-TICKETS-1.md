@@ -392,8 +392,8 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
     place where R-DOCS-1's renderer is called is the function `renderText` of the pane, so the change to the real renderer is one
     line. Test: `test-features.ts` has no DOM; the click step enters such a text and checks that no element is made from it, and
     `rune.visible` shows the characters.
- 10. The card's comment count equals the number of comments of the ticket (no count if the bare listing is not available:
-     R2 to say). Test: the click step.
+ 10. (1a-late, not in the first build) The card's comment count equals the number of comments of the ticket (no count if the
+     bare listing is not available: R2 to say). Test: the click step.
  11. A device which is a chamber without a usable key shows the reason in the pane and no card; a room whose feature is `READONLY` reads and
      offers no add, change or comment button; a room which has not the feature shows no Tickets tab. Test: the click step (the
      read-only room and the room without the feature), and the existing `blocked` path of `FeaturePane`.

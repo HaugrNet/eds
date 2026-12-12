@@ -1,5 +1,10 @@
 ROWS = [
 # ---- the stone: sockets and the Quarkus layer ------------------------------------------------------------
+dict(id='R10-RUNE-2', sev='Low', scope='Rune', rel='Fix if cheap', v='reviewer',
+ title='The click test failed once with a 404 for GET /api/v1/circles/<id> right after "bjorn leaves Fjord" and passed on the rerun: not understood',
+ where='eds-quarkus/src/main/webui/scripts/click/click.ts (step "bjorn leaves Fjord"), Rune\'s refresh of a room the Member just left',
+ what='Run 1 of 2 on 2026-12-12 (feature/refactor with the R-CAL-3 and ACCESS-1b fixes): 135 steps passed, then "the pages showed 1 problem": a 404 for the room bjorn had just left. A flaky step is a defect to be understood, not rerun. Likely Rune reading a room after the stone removed the Member, which the harness counts as an unexpected refusal; not investigated.',
+ repro='Intermittent; not reproduced (the second run passed).', close='Find the request (which code asks for the room after the membership event), make Rune stop asking or the step expect it; run the step many times.'),
 dict(id='R10-RUNE-1', sev='Low', scope='Rune', rel='Fix if cheap', v='reviewer',
  title='Rune sets `progress.recovered = true` before it keeps the new recovery code: if showing the code throws, the Member never sees it',
  where='eds-quarkus/src/main/webui/src/account.ts :219-220 (`recoverAccount`)',

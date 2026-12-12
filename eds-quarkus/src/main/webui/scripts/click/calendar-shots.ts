@@ -46,6 +46,13 @@ async function paneMenu(b: Browser, item?: string | RegExp): Promise<void> {
   }
 }
 
+/** The label of a day in the small month, in English: `months` after this month, the `day` of it (the script ran in November, and must run in any month). */
+function dayLabel(months: number, day: number): RegExp {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth() + months, day);
+  return new RegExp(date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }));
+}
+
 /** Opens the small month from the month's name and picks a day by its label. */
 async function pickDay(b: Browser, label: RegExp): Promise<void> {
   await b.click(/^(Choose a day|Tag wählen)/, 'eds-calendar');
@@ -103,6 +110,37 @@ async function showCalendar(b: Browser, alone = true): Promise<void> {
   await sleep(600);
 }
 
+/** The account recovery code which the stone shows after a first choice of a passphrase or the claim: written down, and on. */
+async function keepCode(b: Browser): Promise<void> {
+  await b.see('Your account recovery code', 'dialog[open]');
+  await b.tick('I have written the account recovery code down.', true, 'dialog[open]');
+  await b.click('Continue', 'dialog[open]');
+  await b.gone('Your account recovery code');
+}
+
+/** The passphrase a user of the stone chooses at the first login (the stone makes no one a Trustee before). */
+const chosen = (name: string) => `${name} chose this passphrase for walks along the fjord`;
+
+/** A user's first login, in a browser of its own: the passphrase the administrator gave is replaced by the user's own. */
+async function chooseOwn(name: string, offset: number): Promise<void> {
+  const u = await Browser.start(`first-${name}`, base, problems, port + offset);
+  try {
+    await u.size(1400, 900);
+    await u.fill('Username', name);
+    await u.fill('Password', made(name));
+    await u.click('Sign in');
+    await u.see('Choose your passphrase', 'eds-choose-passphrase');
+    await u.fill('The passphrase you were given', made(name));
+    await u.fill('New passphrase', chosen(name));
+    await u.fill('Repeat the new passphrase', chosen(name));
+    await u.click('Choose passphrase');
+    await keepCode(u);
+    await u.see('Rooms', 'body');
+  } finally {
+    await u.close();
+  }
+}
+
 async function enter(b: Browser, room: string): Promise<void> {
   await b.click(room, 'eds-circles');
   await b.waitFor(`document.querySelector("eds-app .circle-name")?.textContent.includes(${JSON.stringify(room)})`, `the room ${room} open`);
@@ -128,6 +166,11 @@ async function add(b: Browser, room: string, user: string, access = /write/i): P
       await b.choose(`User to add to ${room}`, user, 'eds-circles');
       await b.choose(`Access in ${room}`, access, 'eds-circles');
       await b.click('Add', 'eds-circles');
+      // Adding lasts: the passphrase is asked again (AUTH-4).
+      await b.see('Confirm with your passphrase', 'dialog[open]');
+      await b.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
+      await b.click('Add', 'dialog[open]');
+      await b.waitFor(`![...document.querySelectorAll('dialog[open]')].some((d) => d.textContent.includes('Confirm with your passphrase'))`, 'the passphrase confirmed', 30_000);
       await b.waitFor(added, `${user} added to ${room}`, 5000);
       return;
     } catch (error) {
@@ -251,6 +294,7 @@ async function run(b: Browser): Promise<void> {
   await b.fill('Username', ADMIN.name);
   await b.fill('Password', ADMIN.passphrase);
   await b.click('Sign in');
+  await keepCode(b);
   await b.see('Rooms', '.circles, eds-circles, body');
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
   say('the stone is claimed');
@@ -272,11 +316,16 @@ async function run(b: Browser): Promise<void> {
     await b.fill('Passphrase', `made ${name} walks the fjord in winter light`);
     await b.fill('Repeat the passphrase', `made ${name} walks the fjord in winter light`);
     await b.tick('User');
+    await b.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
     await b.click('Create user');
-    await b.gone('Create user');
+    await b.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the new-user dialog to close');
     await b.see(name, 'eds-circles');
   }
   say('four users are made');
+  for (const [index, name] of [...USERS, READER].entries()) {
+    await chooseOwn(name, 10 + index);
+  }
+  say('each of them has chosen their own passphrase');
 
   for (const [room, people] of [['Family', USERS], ['Solo', []]] as [string, string[]][]) {
     await b.click('New room');
@@ -386,7 +435,7 @@ async function run(b: Browser): Promise<void> {
   /** The strip under the column names: a day in the middle of the bars is put at the top; bars begun above it show there. */
   const strip = async (suffix: string) => {
     await b.run(`(day) => { const f = document.querySelector('eds-calendar .family'); const row = f.querySelector('.family-row[data-day="' + day + '"]');
-      f.scrollTop = row.offsetTop - f.querySelector('.family-head').offsetHeight; }`, d(here, 16));
+      f.scrollTop = row.offsetTop - f.querySelector('.family-head').offsetHeight; }`, d(here, 17));
     await sleep(700);
     await b.screenshot(join(shots, `strip-${suffix}.png`));
     say(`strip-${suffix}`);
@@ -422,7 +471,7 @@ async function run(b: Browser): Promise<void> {
   await sleep(300);
   await b.screenshot(join(shots, 'month-open-1400-light.png'));
   say('month-open-1400-light');
-  await b.click(/November 2, 2026/, 'eds-calendar .month-pop .mini');
+  await b.click(dayLabel(0, 2), 'eds-calendar .month-pop .mini');
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-month-start.png'));
   say('family-1400-light-month-start');
@@ -481,7 +530,7 @@ async function run(b: Browser): Promise<void> {
   await sleep(500);
   await b.screenshot(join(shots, 'family-1400-light-next-month.png'));
   say('family-1400-light-next-month');
-  await pickDay(b, /December 23, 2026/);
+  await pickDay(b, dayLabel(1, 23));
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-holidays.png'));
   say('family-1400-light-holidays');
@@ -596,13 +645,13 @@ async function run(b: Browser): Promise<void> {
   // A room of one member only.
   await enter(b, 'Solo');
   await showCalendar(b);
-  await pickDay(b, /November 3, 2026/);
+  await pickDay(b, dayLabel(0, 3));
   await sleep(900);
   await b.screenshot(join(shots, 'family-1400-light-one-member.png'));
   say('family-1400-light-one-member');
   await b.size(390, 800, true);
   await showCalendar(b, false);
-  await pickDay(b, /November 3, 2026/);
+  await pickDay(b, dayLabel(0, 3));
   await sleep(900);
   await b.screenshot(join(shots, 'family-390-light-one-member.png'));
   say('family-390-light-one-member');
@@ -697,15 +746,8 @@ async function reading(): Promise<void> {
   try {
     await r.size(1400, 900);
     await r.fill('Username', READER);
-    await r.fill('Password', `made ${READER} walks the fjord in winter light`);
+    await r.fill('Password', chosen(READER));
     await r.click('Sign in');
-    // A new user chooses a passphrase of their own first.
-    const own = `${READER} chose this passphrase for walks along the fjord`;
-    await r.see('Choose your passphrase', 'eds-choose-passphrase');
-    await r.fill('The passphrase you were given', `made ${READER} walks the fjord in winter light`);
-    await r.fill('New passphrase', own);
-    await r.fill('Repeat the new passphrase', own);
-    await r.click('Choose passphrase');
     await r.see('Rooms', 'body');
     await enter(r, 'Family');
     await showCalendar(r);
@@ -735,18 +777,10 @@ async function children(): Promise<void> {
   const c = await Browser.start('child', base, problems, port + 2);
   try {
     await c.size(1400, 900);
-    const own = 'anna chose this passphrase for walks along the fjord';
-    // CHILD_OWN=1: anna has chosen her passphrase already (a second run against the same stone).
+    // The run which makes the users has had anna choose her own passphrase already (chooseOwn).
     await c.fill('Username', 'anna');
-    await c.fill('Password', process.env.CHILD_OWN ? own : made('anna'));
+    await c.fill('Password', chosen('anna'));
     await c.click('Sign in');
-    if (!process.env.CHILD_OWN) {
-      await c.see('Choose your passphrase', 'eds-choose-passphrase');
-      await c.fill('The passphrase you were given', made('anna'));
-      await c.fill('New passphrase', own);
-      await c.fill('Repeat the new passphrase', own);
-      await c.click('Choose passphrase');
-    }
     await c.see('Rooms', 'body');
     await enter(c, 'Family');
     await showCalendar(c);

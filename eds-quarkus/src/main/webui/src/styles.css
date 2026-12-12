@@ -674,6 +674,7 @@ dialog.preview h2 { font-size: 1rem; margin: 0; overflow: hidden; text-overflow:
   eds-app[data-view="documents"] .panes .documents-pane,
   eds-app[data-view="calendar"] .panes .calendar-pane,
   eds-app[data-view="plans"] .panes .plans-pane,
+  eds-app[data-view="tickets"] .panes .tickets-pane,
   eds-app[data-view="location"] .panes .location-pane { display: flex; }
   .status-line .who, .status-line .wide { display: none; }
   .message { max-width: 92%; }
@@ -1069,3 +1070,54 @@ eds-documents textarea.doc-text {
 .doc-read button.doc-link { font: inherit; border: 0; padding: 0; text-align: inherit; }
 .doc-read .doc-html, .doc-read .doc-plain { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .9em; }
 .doc-read .doc-image { color: var(--muted); font-style: italic; }
+
+/*
+ * The tickets (tickets-pane.ts): a board of three columns. The board measures its own width, not the window's: a
+ * pane is as narrow as 220 px and on a phone one pane shows at a time. Wide, the three columns are side by side;
+ * narrow, one column shows at a time and a switch of three buttons chooses it.
+ */
+.tickets-board { container-type: inline-size; }
+.tickets-switch { display: flex; gap: 6px; margin: 0 0 10px; }
+.tickets-switch button { flex: 1; justify-content: center; padding: 6px 4px; }
+.tickets-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+.tickets-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tickets-column:not(.current) { display: none; }
+.tickets-column h4 { margin-top: 0; }
+.ticket-count { font-weight: 400; margin-left: 4px; }
+.ticket-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ticket-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+}
+.ticket-card:hover { background: var(--surface-2); }
+.ticket-open {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+  padding: 0; background: transparent; color: var(--text); text-align: left;
+}
+.ticket-number { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ticket-title { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.ticket-labels { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
+.ticket-label {
+  padding: 0 6px; border: 1px solid var(--border); border-radius: 999px;
+  font-size: .7rem; color: var(--muted); overflow-wrap: anywhere;
+}
+.ticket-label.unknown { border-style: dashed; }
+.ticket-move { align-self: flex-start; }
+@container (min-width: 640px) {
+  .tickets-switch { display: none; }
+  .tickets-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .tickets-column:not(.current) { display: block; }
+}
+
+/* The detail of a ticket, with its description and comments. Text of people is shown as characters, with its line breaks. */
+.ticket-detail { margin: 0; }
+.ticket-detail h3 { overflow-wrap: anywhere; }
+.ticket-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ticket-notice:empty { display: none; }
+.ticket-notice { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.ticket-notice p, .ticket-notice ul { margin: 0; }
+.ticket-comments { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.ticket-comment { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.ticket-comment .toolbar { margin: 0; }
+.ticket-detail select { width: 100%; }
+button.link.danger-text { color: var(--error); }

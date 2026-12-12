@@ -52,6 +52,12 @@ const CHECKS = new Map<string, Check>([
   ['calendar|activity', (body) => isText(body.ics)],
   ['location|position', isPosition],
   ['location|track', isPosition],
+  // A ticket's status may be a text Rune does not know (shown as open); one without a status is open.
+  ['tickets|ticket', (body) => isText(body.title) && optionalText(body.text) && optionalText(body.status)
+    && optionalText(body.who)
+    && (body.labels === undefined || body.labels === null || isTexts(body.labels)) && optionalText(body.doc)],
+  ['tickets|comment', (body) => isText(body.text)],
+  ['tickets|link', (body) => isText(body.type) && isText(body.to)],
   ['calls|relay', (body) => body.servers === undefined || Array.isArray(body.servers)],
 ]);
 

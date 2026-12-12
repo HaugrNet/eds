@@ -127,6 +127,13 @@ As of 2026-11-17.
   by each person (presets, dragging, docking at the window's edges, hiding,
   resizing). Shared files appear as events in the chat timeline; the files pane
   shows a media thumbnail grid or a list, with transfer progress.
+  Sizes (2026-12-12, R-PANES-1, `pane-geometry.ts`): the arrangement saves fractions, and a
+  resize never changes or saves them. A pane is never narrower than 220 px or lower than
+  140 px while the window can hold the minimums of the panes shown; the rooms pane is at most
+  360 px wide in a row beside another pane. Where the minimums do not fit, the panes share the
+  width in proportion to them (their content is clipped; hiding the least important panes is
+  a later step). The panes and dividers always tile the window exactly. A divider moves from
+  the lengths shown, and the fractions saved are those of the lengths after the move.
 - **Two levels** (2026-11-17, the user: rooms and users are another level of
   information than chat, files and features): the rooms pane is where one chooses,
   and is shaded (7 % of the text colour on the background, its bar 11 %); the other

@@ -1305,6 +1305,74 @@ async function together(admin: Browser): Promise<void> {
     step('Rune in German, and back in English');
   });
 
+  // R-PANES-1 (criteria 11, 12, 12a). Not run when it was written: no browser at hand, the machine was busy.
+  await part('On a desktop, resized', async () => {
+    await enter(anna, 'Fjord');
+    /** What the page shows of the panes, the dividers, the header and the content of the panes. */
+    const measure = `() => {
+      const panes = document.querySelector('.panes');
+      const base = panes.getBoundingClientRect();
+      const rect = (e) => {
+        const r = e.getBoundingClientRect();
+        return { x: Math.round(r.left - base.left), y: Math.round(r.top - base.top),
+          w: Math.round(r.width), h: Math.round(r.height) };
+      };
+      const clip = (e) => {
+        const content = e.querySelector(':scope > :not(.pane-bar)');
+        return content ? content.scrollWidth - content.clientWidth : 0;
+      };
+      const shown = [...panes.querySelectorAll(':scope > .pane:not(.hidden-pane)')]
+        .map((e) => ({ name: e.dataset.pane, ...rect(e), clip: clip(e) }));
+      const lines = [...panes.querySelectorAll(':scope > .splitter')].map(rect);
+      const all = [...shown, ...lines];
+      const top = document.querySelector('header.top');
+      const account = document.querySelector('.account-button');
+      return { width: panes.clientWidth, height: panes.clientHeight, shown, lines,
+        covered: all.reduce((sum, r) => sum + r.w * r.h, 0),
+        outside: all.filter((r) => r.x < 0 || r.y < 0 || r.x + r.w > panes.clientWidth
+          || r.y + r.h > panes.clientHeight).length,
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        header: top ? top.scrollWidth - top.clientWidth : null,
+        account: account ? Math.round(account.getBoundingClientRect().right) : null, inner: window.innerWidth };
+    }`;
+    for (const [width, height] of [[1000, 700], [800, 600], [1920, 1080], [1400, 900]]) {
+      await anna.size(width, height);
+      await anna.settle();
+      const m = await anna.run<any>(measure);
+      const where = `${width}x${height}: ${JSON.stringify(m.shown.map((p: any) => [p.name, p.w, p.h]))}`;
+      if (m.covered !== m.width * m.height || m.outside > 0) {
+        throw new Error(`the panes and dividers do not tile the area at ${where} `
+          + `(covered ${m.covered} of ${m.width * m.height}, ${m.outside} outside)`);
+      }
+      if (m.page !== 0) {
+        throw new Error(`the page scrolls sideways by ${m.page} px at ${where}`);
+      }
+      // The minimums hold where the area can hold them (criterion 3); the rooms pane is at most 360 px (criterion 5).
+      const needs = m.shown.length * 220 + (m.shown.length - 1);
+      if (m.width >= needs && m.shown.some((p: any) => p.w < 220)) {
+        throw new Error(`a pane is narrower than 220 px at ${where}`);
+      }
+      const rooms = m.shown.find((p: any) => p.name === 'rooms');
+      if (rooms && m.shown.length > 1 && rooms.w > 360) {
+        throw new Error(`the rooms pane is wider than 360 px at ${where}`);
+      }
+      step(`the panes tile the window at ${where}`);
+    }
+    // The measurements for ticket (b), written down and not judged: the header at 761 to 1000 px (does .top
+    // overflow, where is the account menu) and the panes whose content is clipped (scrollWidth over clientWidth).
+    for (const width of [761, 800, 900, 1000]) {
+      await anna.size(width, 700);
+      await anna.settle();
+      const m = await anna.run<any>(measure);
+      const clipped = JSON.stringify(m.shown.map((p: any) => [p.name, p.w, p.clip]));
+      console.log(`    measured at ${width} px: header overflow ${m.header} px, `
+        + `account menu right edge ${m.account} of ${m.inner}, page overflow ${m.page} px, clipped content ${clipped}`);
+    }
+    await anna.size(1400, 900);
+    await anna.settle();
+    step('and the header and the panes at 761 to 1000 px are measured, for R-PANES-2');
+  });
+
   await part('On a phone', async () => {
     await bjorn.size(390, 844, true);
     await bjorn.click('Rooms', 'header nav.tabs');

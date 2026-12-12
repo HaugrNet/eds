@@ -1,0 +1,175 @@
+/**
+ * The arrangement of the panes as a pure tree: splits, side by side (row) or above each other (column), with the
+ * panes as leaves, and the functions which change it. No page, no storage and no import, so that Node can run it in a
+ * test (layout.ts, which names the panes and keeps the arrangement, cannot be loaded there). The pane is a type
+ * parameter: layout.ts uses it with its own names.
+ */
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+export type Tree<P extends string = string> = { pane: P } | TreeSplit<P>;
+export type TreeSplit<P extends string = string> = { dir: 'row' | 'column'; children: Tree<P>[]; sizes: number[] };
+
+const leaf = <P extends string>(pane: P): Tree<P> => ({ pane });
+
+export function isSplit<P extends string>(node: Tree<P>): node is TreeSplit<P> {
+  return 'dir' in node;
+}
+
+/** The panes shown, in reading order. */
+export function panesIn<P extends string>(node: Tree<P>): P[] {
+  return isSplit(node) ? node.children.flatMap(panesIn) : [node.pane];
+}
+
+/** Is the value a tree of the `known` panes, each at most once (`seen` collects them)? */
+export function valid(node: unknown, seen: Set<string>, known: string[]): node is Tree {
+  if (!node || typeof node !== 'object') {
+    return false;
+  }
+  const n = node as Record<string, unknown>;
+  if (typeof n.pane === 'string') {
+    if (!known.includes(n.pane) || seen.has(n.pane)) {
+      return false;
+    }
+    seen.add(n.pane);
+    return true;
+  }
+  return (n.dir === 'row' || n.dir === 'column')
+    && Array.isArray(n.children) && Array.isArray(n.sizes)
+    && n.children.length >= 2 && n.children.length === n.sizes.length
+    && n.sizes.every((s) => typeof s === 'number' && s > 0)
+    && n.children.every((c) => valid(c, seen, known));
+}
+
+/**
+ * Tidies a tree: a split with one child becomes the child, a split in a
+ * split of the same direction is merged into it, and sizes add up to 1.
+ */
+export function normalize<P extends string>(node: Tree<P>): Tree<P> {
+  if (!isSplit(node)) {
+    return node;
+  }
+  const children: Tree<P>[] = [];
+  const sizes: number[] = [];
+  node.children.forEach((child, i) => {
+    const tidy = normalize(child);
+    if (isSplit(tidy) && tidy.dir === node.dir) {
+      tidy.children.forEach((grandchild, j) => {
+        children.push(grandchild);
+        sizes.push(node.sizes[i] * tidy.sizes[j]);
+      });
+    } else {
+      children.push(tidy);
+      sizes.push(node.sizes[i]);
+    }
+  });
+  if (children.length === 1) {
+    return children[0];
+  }
+  const total = sizes.reduce((a, b) => a + b, 0);
+  return { dir: node.dir, children, sizes: sizes.map((s) => s / total) };
+}
+
+/** The rooms pane by itself: where one chooses, which keeps its size when other panes come and go. */
+export function isRooms<P extends string>(node: Tree<P>): boolean {
+  return !isSplit(node) && node.pane === 'rooms';
+}
+
+/** The tree without the pane, or null if it was the only one. */
+export function removePane<P extends string>(node: Tree<P>, pane: P): Tree<P> | null {
+  if (!isSplit(node)) {
+    return node.pane === pane ? null : node;
+  }
+  const children: Tree<P>[] = [];
+  const sizes: number[] = [];
+  let freed = 0;
+  node.children.forEach((child, i) => {
+    const rest = removePane(child, pane);
+    if (rest) {
+      children.push(rest);
+      sizes.push(node.sizes[i]);
+    } else {
+      freed += node.sizes[i];
+    }
+  });
+  // The place which got free goes to the panes with content: the rooms pane keeps its size.
+  const takers = children.map((child, i) => i).filter((i) => !isRooms(children[i]));
+  const share = takers.reduce((sum, i) => sum + sizes[i], 0);
+  if (freed > 0 && share > 0) {
+    takers.forEach((i) => { sizes[i] += freed * sizes[i] / share; });
+  }
+  return children.length === 0 ? null : normalize({ dir: node.dir, children, sizes });
+}
+
+/** Puts the pane beside the target pane, on the given side. */
+export function insertPane<P extends string>(node: Tree<P>, pane: P, target: P, side: Side): Tree<P> {
+  const dir = side === 'left' || side === 'right' ? 'row' : 'column';
+  const before = side === 'left' || side === 'top';
+  const place = (n: Tree<P>): Tree<P> => {
+    if (!isSplit(n)) {
+      return n.pane === target
+        ? { dir, children: before ? [leaf(pane), n] : [n, leaf(pane)], sizes: [0.5, 0.5] }
+        : n;
+    }
+    const i = n.children.findIndex((c) => !isSplit(c) && c.pane === target);
+    if (i >= 0 && n.dir === dir) {
+      // Beside the target in the same direction: the target gives half its room.
+      const children = [...n.children];
+      const sizes = [...n.sizes];
+      const half = sizes[i] / 2;
+      sizes[i] = half;
+      children.splice(before ? i : i + 1, 0, leaf(pane));
+      sizes.splice(before ? i : i + 1, 0, half);
+      return { dir: n.dir, children, sizes };
+    }
+    return { dir: n.dir, children: n.children.map(place), sizes: n.sizes };
+  };
+  return normalize(place(node));
+}
+
+/** Moves a pane next to another one. */
+export function movePane<P extends string>(node: Tree<P>, pane: P, target: P, side: Side): Tree<P> {
+  if (pane === target) {
+    return node;
+  }
+  const rest = removePane(node, pane);
+  return rest ? insertPane(rest, pane, target, side) : node;
+}
+
+/** Puts a pane along a whole edge of the window, e.g. the chat across the top. */
+export function dockPane<P extends string>(node: Tree<P>, pane: P, side: Side): Tree<P> {
+  const rest = removePane(node, pane);
+  if (!rest) {
+    return node;
+  }
+  const dir = side === 'left' || side === 'right' ? 'row' : 'column';
+  const before = side === 'left' || side === 'top';
+  const share = dir === 'row' ? 0.3 : 0.5;
+  return normalize({ dir, children: before ? [leaf(pane), rest] : [rest, leaf(pane)], sizes: before ? [share, 1 - share] : [1 - share, share] });
+}
+
+/** Swaps the places of two panes. */
+export function swapPanes<P extends string>(node: Tree<P>, a: P, b: P): Tree<P> {
+  if (!isSplit(node)) {
+    return node.pane === a ? leaf(b) : node.pane === b ? leaf(a) : node;
+  }
+  return { dir: node.dir, children: node.children.map((c) => swapPanes(c, a, b)), sizes: node.sizes };
+}
+
+/** Shows a hidden pane again, at the right. */
+export function addPane<P extends string>(node: Tree<P>, pane: P): Tree<P> {
+  if (panesIn(node).includes(pane)) {
+    return node;
+  }
+  if (isSplit(node) && node.dir === 'row') {
+    // The new pane takes its place from the panes with content, an equal share of theirs; the rooms pane keeps its size.
+    const givers = node.children.map((child, i) => i).filter((i) => !isRooms(node.children[i]));
+    const theirs = givers.reduce((sum, i) => sum + node.sizes[i], 0);
+    if (givers.length > 0 && theirs > 0) {
+      const share = theirs / (givers.length + 1);
+      const sizes = node.sizes.map((size, i) => (givers.includes(i) ? size * (theirs - share) / theirs : size));
+      return normalize({ dir: 'row', children: [...node.children, leaf(pane)], sizes: [...sizes, share] });
+    }
+    const n = node.children.length;
+    return normalize({ dir: 'row', children: [...node.children, leaf(pane)], sizes: [...node.sizes.map((s) => (s * n) / (n + 1)), 1 / (n + 1)] });
+  }
+  return { dir: 'row', children: [node, leaf(pane)], sizes: isRooms(node) ? [0.22, 0.78] : [0.65, 0.35] };
+}

@@ -11,20 +11,20 @@ Owner:      (2026-12-12, verbatim) "Documentation. For documentation, I'm used t
             with the coordinator's recommendations, and "once there is a visual representation of the features, it is easier to
             adjust".
 Scope:      Rune only (eds-quarkus/src/main/webui). No stone change (documents are ordinary Data Objects), no Tolk change, no
-            contract, no schema, no model, no feature declaration, no endpoint. Dependencies: see "Dependencies" (an exception
+            contract, no schema, no model, no endpoint, and no feature declaration for the documents themselves. EXCEPTION, stated honestly (R2 round 3, M4): presence (commit 9) needs a feature `documents`, a declaration (data, no stone code) which the Stone Administrator installs and a room Administrator switches on in each room; nothing else of the ticket depends on it. Dependencies: see "Dependencies" (an exception
             to RUNE.md:43-45 and :679-682, decided by the owner in two steps).
 Relevance:  new feature at the owner's request. The render of text written by another Member is an attack surface (HTML rule in L1).
             Not a blocker of the gate. Priority: the owner will adapt his 2026-12-18 demo once tickets and documents are in place; that date
             is no hard cut, and the quality of Stage A matters more than a shortcut.
-Budget:     Stage A 62 h (no WYSIWYG library; stands alone; includes the merge on save and the presence line), Stage B 30 h (the WYSIWYG editor, gated by a spike of 8 h which is
-            inside the 30); 92 h in all, range 80 to 105 (the pane, Q11, added 5 h; the merge on save and the presence line, owner requirement of 2026-12-12, added 17 h). Load tests: 0 (Rune only; the content endpoint is used as it is). One run
+Budget:     Stage A 80 h (honest figure after the third R2; no WYSIWYG library; stands alone; includes the merge on save, a two-browser click harness and the presence line), Stage B 30 h (the WYSIWYG editor, gated by a spike of 8 h which is
+            inside the 30); 110 h in all, range 95 to 130 (the pane, Q11, added 5 h; the merge on save and presence 17 h; the third R2's findings, the bounded merge, the state machine, the click harness, the dependency steps and German per commit, 18 h). Load tests: 0 (Rune only; the content endpoint is used as it is). One run
             of the click test in Chromium per stage; unit scripts and the tsc/i18n build are the gate; the owner looks in a browser
             after Stage A and after Stage B (steps below).
 Acceptance (to be confirmed by the owner, in the owner's words): "I can make a document in a room, write it, with headings, bold,
             lists, tables and links shown formatted, save it, and it is a plain .md file I can copy, download and open anywhere.
             Another member opens it and sees it formatted."
 
-State of this note: written 2026-12-12 from the code and revised after two independent R2 reviews (records at the end). Nothing was
+STATUS (third R2, 2026-12-12): commits 1 to 6 and 10 are CLEARED to start (they do not depend on the merge); commits 7 to 9 (merge, saveMerged, presence) are cleared after a short R2 of the amendment of "R2 round 3" below. State of this note: written 2026-12-12 from the code and revised after two independent R2 reviews (records at the end). Nothing was
 built, run or installed (no npm, no build, no browser). The npm facts are from a web search and from the reviewer's `npm view`/`npm pack`
 (read, not run); sizes are estimates until the spike. Where something is unknown it is said so.
 
@@ -112,7 +112,7 @@ copied, deleted as any file; a chamber encrypts it, with its name, as any file.
   n files of this name" and opens none.
 - Affected: files.ts (tile of a .md, "New document"; it hands the folder path to the document pane), preview.ts/chat-pane.ts (the entry points: a .md goes to the
   pane), layout.ts (PaneId, PANES, paneName, the saved arrangements), workspace.ts and app.ts (the pane, its tab, ROOM_PANES, `data-view` on a phone, the room switch),
-  pane-geometry.ts (read only: the minimums), scripts/test-panes.ts (new cases), a new `document-pane.ts`, media.ts (THREE new functions: `readContent` giving
+  pane-geometry.ts (read only: the minimums), scripts/test-panes.ts (new cases), a new `document-pane.ts`, and for presence only (commit 9) features/features.ts (the declaration, the FEATURES list, `offerFeature`), features/declarations/documents.json, test-features.ts, the room's feature switch, media.ts (THREE new functions: `readContent` giving
   bytes or text, ETag and the `unprotected` flag, for a room and, with revealBlob, for a chamber; `replaceContent`; `createDocument`; `upload` and
   `store` unchanged), new modules (rules; read view; document view; later the editor), i18n, styles.css, scripts, RUNE.md (a section "Documents", and the
   dependency policy lines), package.json and the lock file. Not the stone, Tolk, the API, the contract, FEATURES.md, E2E.md.
@@ -127,7 +127,7 @@ Images, later: (i) embedded as data: URIs (self-contained; `img-src data:` is al
 downscale on insert to about 256 KiB) or (ii) a relative file reference (clean Markdown, but a copy of one document has a broken picture). Recommended (i).
 
 The decision in two stages (R2 round 2: the half of the work which needs no WYSIWYG library is built first and stands alone)
-STAGE A, no WYSIWYG library, 62 h, its own commits:
+STAGE A, no WYSIWYG library, 80 h, its own commits:
   - pure rules, read/replace/create content, ONE parser, the safe read view, "Edit as text" (a text area) with Save and If-Match, the tile, "New
     document", the merge on save, the refresh of the other editors, the presence line, relative links, chamber behaviour, the guards, German, RUNE.md. It is a complete product: formatted reading, editing
     the Markdown text, saving safely. The owner sees something to adjust before any heavy dependency is decided.
@@ -202,65 +202,88 @@ The spike (Stage B step 1; 8 h as a cap; its own harness, R2 M8)
   | S7 | hours | the 8 h are a cap: at the cap the report is written with the rows done; unfinished rows are fails | STOP |
   The coordinator and the owner read the table; the spike is not merged.
 
-Concurrent edit (owner requirement 2026-12-12; stone: If-Match, no lock; Rune merges). The stone gives overwrite and If-Match only (read above); it does not merge. Rune does,
-client side, on the decrypted text, so a chamber is no different. THE SAVE (one function, `saveMerged`):
-  1. BASE is the text the editor opened or last saved, with the ETag of that content. MINE is the text in the editor. Save sends `PUT` with `If-Match: <etag>`.
-  2. 200: the new ETag, BASE := MINE, the notice "Saved". Done.
-  3. 412 (someone saved first, or a first write is racing: the same handling): read the current content and its ETag (`readContent`, THEIRS). If THEIRS equals BASE (a false alarm) retry
-     the PUT. Otherwise MERGED := merge(BASE, THEIRS, MINE) and PUT again with `If-Match` of THEIRS. Repeat on 412, at most 5 attempts, waiting 150, 300, 600, 1200 ms (with up to
-     50 % random jitter, so two retrying editors do not keep colliding); the merge is always made from the ORIGINAL BASE and MINE against the newest THEIRS (so it is idempotent and
-     a longer chain of other writers just means a newer THEIRS).
-  4. On success: BASE := MERGED, the ETag := the new one, and if MERGED differs from MINE the editor's text is replaced by MERGED (the caret is kept by the block number and the offset
-     within the block, best effort; no replacement while an input method composition is in progress: it waits for `compositionend`) and a quiet notice says "Saved; changes
-     of others were merged in" or, if both versions of a passage were kept, "Saved; one passage was changed by someone else too: both versions are kept and marked, please look".
-     The notice is the status line and the live region: no dialog, no error colour.
-  5. If the 5 attempts are exhausted, or the network or the stone fails (503, offline): MINE stays in the editor, still marked unsaved, BASE and ETag unchanged, and a quiet notice
-     says "Not saved yet: others are saving at the same time (or the connection failed). Your text is kept; Save again." Nothing is lost, nothing is thrown away, no dialog. The guards
-     still protect the unsaved text. (A refusal of the stone for another reason, for example size, is a message, as any save error.)
-THE MERGE (`merge(base, theirs, mine) -> {text, kept: both|none, notices}`; a pure module `merge.ts`, no DOM, no dependency; verified what exists: the project has no diff or merge
-code and no such package in node_modules; a diff3 package on npm, for example node-diff3 (MIT), is believed to exist but I could not check it in this environment (no npm); it would
-need an exception to RUNE.md:43-45 and gives the standard conflict result only, while the policy here, keep both visibly and never fail, must be written anyway: so an own small
-module, about 200 lines, with the vectors below; a library is open if the owner prefers one and the vectors would run against it too).
-  - Units: the three texts are normalised to LF line ends (a CRLF file is saved with LF after a merge, tolerated) and split into BLOCKS: runs of lines separated by blank lines, where a
-    fenced code block (``` or ~~~) is one block whatever it holds, and a table or a list is one block (it has no blank line inside). This is a scanner on the raw text, not the Markdown
-    parser, so the merge also works on text which is not valid Markdown and can not fail on it. A block is the unit of "same paragraph".
-  - Algorithm (diff3): the longest common subsequence of blocks between BASE and THEIRS and between BASE and MINE (O(n*m) on blocks, with a cap of 20,000 blocks (a document of 512 KiB has
-    far fewer) over which the merge falls back to "keep both as a whole", see below); the regions of BASE which neither side changed are kept; for each region changed by one side only,
-    that side's result is taken; for a region changed by BOTH: if the two results are equal, once; otherwise the region is merged again LINE BY LINE with the same algorithm (two
-    people editing different lines of one paragraph, list or table merge cleanly); lines changed on both sides to different results remain a real overlap.
-  - Overlap policy, never a failure: "edit wins over delete" (one side deleted a block which the other edited: the edited block is kept, with the notice); otherwise BOTH versions of
-    the overlapping passage are written one after the other, THEIRS first, then MINE, between plain Markdown marker paragraphs (no raw HTML, no conflict marker syntax, so the
-    document stays valid Markdown and passes the lossless check):
-        **Two versions of this passage (merge). Please keep one and delete the markers.**   <- paragraph
-        <their version of the passage>
-        **Your version of this passage:**                                                   <- paragraph
-        <your version of the passage>
-        **End of the two versions.**                                                        <- paragraph
-    The marker texts are in the language of the Member who saves (t(), German and English), and are ordinary text in the file afterwards.
-  - Both append (blocks added at the end by both): both are kept, THEIRS then MINE, no markers (an insertion at the same position is not an overlap). Two insertions at one position
-    in the middle: the same, THEIRS then MINE.
-  - Over the cap of blocks, or if the merge throws (a defect): the fallback keeps both whole texts' differing blocks as one overlap region, so that the person still saves and nothing is lost.
-  - Invariants (all tested): merge(B, B, M) = M; merge(B, T, B) = T; merge(B, X, X) = X; merge(B, T, M) contains every block that T or M added and no block of B which neither T nor M
-    deleted (nothing is lost); it is deterministic; without an overlap it equals the standard diff3 result; the result is valid UTF-8 and never longer than the sum of the three.
-  - The vectors (pure test cases, `scripts/test-documents.ts`, each with the exact expected text): V1 A and B edit different paragraphs: both edits, no marker. V2 A and B edit the same
-    paragraph on different lines: both edits, no marker. V3 A and B edit the same line differently: both versions with markers. V4 A deletes a paragraph which B edits: B's edited
-    paragraph is kept, the notice says so, no marker. V5 A deletes a paragraph, B edits another: the paragraph is deleted, B's edit is kept. V6 both append at the end: THEIRS
-    then MINE. V7 both insert in the middle at the same place: THEIRS then MINE. V8 three editors: A saves, B saves (merged with A), C saves (merged with the result): all three edits
-    survive (the retry loop with THEIRS moving; a fake stone with a scripted ETag sequence). V9 identical edits on both sides: once. V10 the retry limit exhausted (the fake stone answers 412
-    six times): MINE is unchanged in the editor, unsaved, with the notice, no PUT succeeded, BASE and ETag unchanged. V11 an empty BASE (a new file) with two writers. V12 a fenced code
-    block edited by one side and a paragraph by the other. V13 CRLF and LF mixed. V14 two tables with a row added by each. V15 a seeded random test (500 cases of random block edits on
-    both sides) checking the invariants above; and the 20,000-block cap.
-THE OTHER EDITORS (what they see): when a document is open, the `files` signal for its dataId (debounced, as app.ts does) triggers a HEAD of the content; an ETag equal to the open
-one (an own save) is ignored. Different: THEIRS is read. If the pane has NO unsaved changes (the read view, or an unchanged editor), its text is replaced by THEIRS, BASE and ETag with it,
-with the notice "Updated: changed by someone else". If it has unsaved changes (dirty), the buffer is merged the same way as on a save but nothing is written: buffer := merge(BASE, THEIRS,
-buffer), BASE := THEIRS, the ETag := the new one; the buffer stays dirty and now contains the other person's changes, so that its next Save finds no difference to merge. A file deleted,
-moved or renamed while open: a quiet line, the text kept, and a Save of a deleted file writes it as a new file in the folder ("Save as new document" is the Save). In this way each
-editor sees the merged result and nobody ever sees a refusal.
-PRESENCE, "Anna is editing" (inside Stage A, the last piece, can be dropped without harm to the rest): the stone's room signal relay (see "Collaboration" below): while a Member has a
-document open in EDIT, Rune sends a small sealed signal (the dataId, edit or view) on open, every 15 s and on close; the others with the same document open show "Anna is editing" in
-the pane's status line (an entry expires after 45 s without a beat). It needs a feature declaration `documents` installed by the Stone Administrator and switched on in the room; where it is
-not, the line is simply absent (the merge does not depend on it). Lock by a sibling lock entry: still NOT proposed. No-ETag case: a registered but content-less file opens as an empty
-document and its first Save is the single write without If-Match.
+Concurrent edit (owner requirement 2026-12-12; stone: If-Match, no lock; Rune merges; amended by the third R2). The stone gives overwrite and If-Match only (read above); it does not merge. Rune does,
+client side, on the decrypted text, so a chamber is no different.
+THE STATE MACHINE (M3). The open document has: BASE (the text last opened or saved) with its ETag, the BUFFER (what the surface shows), and a queue of ONE operation at a time:
+`save`, `refresh` (from a `files` signal), nothing else writes. A second Save while one runs is ignored (the button shows "Saving..."); a `files` signal while one runs is queued and
+handled AFTER it, comparing the ETag then known (so an own write is not read as someone else's; and if it were, merge(BASE,X,X)=X makes it harmless: tested). The surface stays EDITABLE during
+a save (a chamber save takes seconds); what is typed meanwhile is never lost: when an operation ends and wants to put a new text into the surface, it takes the BUFFER as it is NOW, and if
+the BUFFER differs from the snapshot the operation started from, the new text is merged with it as a three-way merge (base = the snapshot, theirs = the new text, mine = the BUFFER now), so the
+typing survives. Dirty is always `BUFFER != BASE` (never a flag cleared by a save). The new text is put into the surface as the minimal edit (the common prefix and suffix are kept; only the
+changed middle is replaced with `setRangeText`/`insertText`), so the caret and the native undo stack survive as far as the browser keeps them (tested in the click test; if a browser resets
+undo, that is noted in RUNE.md); nothing is put in while an input-method composition runs (it waits for `compositionend`).
+THE SAVE (`saveMerged`):
+  1. MINE is the BUFFER snapshot. PUT with `If-Match: <etag>` (BASE's). 200: the ETag, BASE := MINE, notice "Saved". Done (the surface is touched only if typing happened meanwhile: nothing to replace).
+  2. 412 (someone saved first, or a first write is racing: the same handling): read the current content and its ETag (`readContent`, THEIRS). THEIRS equal to BASE: false alarm, PUT again.
+     Otherwise MERGED := merge(BASE, THEIRS, MINE) and PUT with the ETag of THEIRS. On 412 again repeat from the new THEIRS, always from the ORIGINAL BASE and MINE (idempotent). Attempts: as
+     many as fit in 15 seconds in all, at least 3, waiting 150 ms and doubling to at most 1500 ms, with up to 50 % jitter (the stone's 412 is cheap; a chamber attempt takes seconds, so the
+     limit is time, not a count of five: R2 round 3 m3).
+  3. Success: BASE := MERGED, the new ETag; if MERGED differs from MINE the surface receives MERGED as above and the quiet notice says "Saved; changes of others were merged in", or if two
+     versions of a passage were kept: "Saved; one passage was changed by someone else too: both versions are kept and marked, please look". Status line and live region; no dialog, no error colour.
+  4. The time is used up, or the network or the stone fails (503, offline): the BUFFER stays as it is, unsaved, BASE and ETag unchanged, and the notice "Not saved yet: others are saving at the
+     same time (or the connection failed). Your text is kept; Save again." Nothing lost.
+  5. THEIRS can not be merged: invalid UTF-8, over the 512 KiB limit, or (chamber) not sealed (`unprotected`), written by Tolk or a script: a SPECIFIC notice ("The stored version can not be merged
+     here (it is not valid text / larger than the limit / not protected). Your text is kept; download it, or save it under another name.") and the text stays; it is not retried. The merged text
+     longer than the limit (two 300 KiB versions with an overlap): not written, the BUFFER kept, the notice "Merging would make the document larger than the limit; shorten it and save again". The same
+     for the silent merge into a dirty buffer: not applied, the notice says others changed the document.
+  6. Deleted while open: HEAD or PUT answers 404: the notice "This document was deleted; your text is kept", and Save then creates it again in its folder (`createDocument`, a sealed-name length check in a
+     chamber). If a file of that name exists now (a taken name): the notice, the text kept, and an inline "Save under another name" field in the status line (not a dialog). Moved: the dataId is the same,
+     Save writes to the moved file. Renamed: the header name is refreshed from the listing on the signal. A content-less file (registered, no content): opens as an empty document and its FIRST Save is the
+     only write without If-Match (two editors can overwrite each other there: narrow and accepted; every other write carries If-Match).
+THE MERGE (`merge(base, theirs, mine) -> {text, kept: both|none, notices}`; a pure module `merge.ts`, no DOM, no dependency; checked: the project has no diff or merge code and node_modules has no diff
+package; a package like node-diff3 (MIT) is believed to exist but could not be checked here (no npm); it would need an exception to RUNE.md:43-45 and gives the standard conflict result only, while the
+policy here, keep both visibly and never fail, must be written anyway: so an own module, about 300 lines, with the vectors below; a library is open if the owner prefers and the vectors would run against it).
+  - Short cuts first (R2 round 3): all three texts are normalised to LF; theirs == base returns mine; mine == base returns THEIRS as stored; mine == theirs returns mine. Between blocks, runs of blank lines
+    count as one; so the invariants below hold up to that normalisation, and a text which is returned unchanged by a short cut keeps its blank lines.
+  - Units: BLOCKS are runs of lines separated by blank lines; a fenced code block (``` or ~~~) is one block whatever it holds; a table, a list and a quote are one block each (no blank line inside, or a list
+    item continued). A scanner on the raw text, not the Markdown parser, so it works on text which is not valid Markdown.
+  - Bounded cost (M1; a writer must not be able to freeze the editors): common prefix and suffix blocks are trimmed first; the diff of blocks is Myers' O(ND) algorithm with D capped at 2,000 and with a
+    deterministic work budget (a counter of steps, 5,000,000 for the whole merge, no clock); memory is O(D squared) (at most 4 million entries), never O(n*m). The line pass runs only inside a block
+    changed by both sides, only if the block has at most 2,000 lines on each side and D at most 500. Over any cap the merge does not diff further: that region (or, at the block level, the whole middle
+    after the trimming) becomes one overlap, kept as both versions with markers (below). No exception can come from size, so the "if it throws" fallback is only for a defect.
+  - Algorithm: diff3 on blocks; regions changed by one side only take that side's result; a region changed by both, with equal results, once; with different results, the LINE pass tries to merge the two versions
+    of that block line by line: if it merges cleanly (changes on lines which are not adjacent) the merged block is the result; if ANY line hunk conflicts, the WHOLE block is an overlap. (Adjacent-line edits conflict
+    in diff3: two people editing adjacent list items or table rows get both versions of that list or table. Accepted, stated.)
+  - STRUCTURE RULE (M2): markers are only ever put BETWEEN COMPLETE BLOCKS, never between lines. A conflict inside a code fence, a list, a table, a quote or a paragraph is lifted to the whole block: the markers go before and
+    after both complete blocks, so the code stays code, the list and the table stay whole and valid.
+  - Overlap policy, never a failure: "edit wins over delete" (one side deleted a block the other edited: the edited block is kept, with the notice, no marker); otherwise both versions, the one stored first, then the
+    one being saved, between three fixed, neutral marker blocks (each is its own paragraph, blank lines around, never on the same line as text, no raw HTML, valid Markdown, passes the lossless check):
+        **MERGE: version 1 of 2 (stored first). Keep one version and delete the three MERGE lines.**
+        <the version stored first (THEIRS)>
+        **MERGE: version 2 of 2 (saved later).**
+        <the version being saved (MINE)>
+        **MERGE: end of the two versions.**
+    One fixed text for every reader, in every language (R2 round 3 m1: "Your version" was wrong for every reader but the saver; the language of the saver is not baked into the file). The notice in the UI is translated.
+  - Markers of earlier merges: a marker group (the three marker blocks and what lies between them) in any of the three texts is ONE atomic unit for the diff. A region in which a side holds a marker group is never
+    wrapped again: the result is the union, in order (stored first, then saved later), with duplicates (exact equal blocks) once and every group kept as it is, so markers never nest and no text is appended onto a
+    marker line. A Member who deletes the markers resolves the passage.
+  - Both append, or both insert at one place: both kept, stored first then saved later, no markers (an insertion at the same place is not an overlap).
+  - Invariants (all tested): merge(B, B, M) = M; merge(B, T, B) = T; merge(B, X, X) = X (up to the blank-line rule); merge(B, T, M) contains every block that T or M added and no block of B which neither deleted (nothing is
+    lost); deterministic; valid UTF-8; markers never nested; every marker is a block of its own; without an overlap equal to the standard diff3 result.
+  - The vectors (pure tests, `scripts/test-documents.ts`; each with the exact expected text): V1 different paragraphs: both edits, no marker. V2 same paragraph on non-adjacent lines: both edits, no marker. V3 the same line
+    differently: both versions of the paragraph between markers. V4 deleted vs edited paragraph: the edited kept. V5 one deletes a paragraph, the other edits another: both. V6 both append: stored first then saved later.
+    V7 both insert at one place. V8 three editors, with a fake stone of scripted ETags: all three edits survive. V9 identical edits: once. V10 the time budget used up (the fake clock, the stone answers 412 throughout): BUFFER
+    unchanged, unsaved, the notice, no PUT succeeded. V11 empty BASE with two writers. V12 a code fence edited by one side, a paragraph by the other. V13 CRLF and LF. V14 both add table rows (clean). V15 a seeded random
+    test, 500 cases of block edits on both sides, with the invariants. V16 bounded cost: 15,000 one-word paragraphs, both sides editing at 3,000 places: the merge ends in under 1 s and under 100 MB of heap, as a merge or as
+    the fallback overlap. V17 a fenced block of 260,000 one-character lines touched by both sides: lifted without a line diff, under 500 ms, under 100 MB. V18 a conflict on the same line INSIDE a code fence: both complete fences
+    between markers, none inside. V19 adjacent items of one list edited by both: both whole lists between markers, numbering intact in each. V20 adjacent rows of one table edited by both: both whole tables, each with its header row.
+    V21 a marker group already in BASE (an earlier merge) and a new overlap beside it: no nesting, one group each. V22 a marker group in THEIRS edited by MINE: the union, no wrapping. V23 a whitespace-only change next to an
+    edit on the adjacent line: lifted, markers (stated, accepted). V24 typing during the save (fake surface): the text typed between the snapshot and the apply is present after it, dirty is `BUFFER != BASE`. V25 THEIRS invalid
+    UTF-8, over the limit, or unsealed: the specific notice, text kept, no retry. V26 a merged result over 512 KiB: not written, text kept, the notice. V27 six simultaneous savers within the 15 s (the fake clock): all end saved or
+    keep their text with the notice, none loses text. V28 a content-less file, first save without If-Match. V29 deleted while open, and deleted with a taken name. V30 a `files` signal of an own save arrives before the PUT answer: no
+    spurious refresh.
+THE OTHER EDITORS (what they see): when a document is open, the `files` signal for its dataId (debounced as app.ts does) queues a `refresh`: a HEAD of the content; an ETag equal to the known one is ignored. Different: THEIRS
+is read. If the BUFFER equals BASE (the read view, or an unchanged editor), the surface takes THEIRS, BASE and the ETag with it, with the notice "Updated: changed by someone else". If the BUFFER differs (dirty), it is merged as a
+save does but nothing is written: BUFFER := merge(BASE, THEIRS, BUFFER), BASE := THEIRS and the ETag the new one; it stays dirty, and its next Save finds nothing to merge. THEIRS which can not be merged (V25) or a result over the limit
+(V26): not applied, the notice, the buffer untouched. Deleted, moved, renamed: see step 6. Each editor sees the merged result and nobody sees a refusal.
+PRESENCE, "Anna is editing" (commit 9, separable; M4 and m6 of the third R2). It rests on the stone's signal relay (see "Collaboration" below) and therefore on the feature `documents`: a declaration (at least one kind is mandatory,
+FeatureDeclaration.java:72, so one unused kind; `signals` 2000 ms) which the Stone Administrator installs on the stone and a room Administrator switches ON in each room. Without it (not installed, not on in the room, or read-only)
+there is no presence line and no signal: Rune checks the feature state before EVERY beat (`usable(features,'documents')` and the state ON; the stone refuses a signal for a feature which is not ON with ILLEGAL_ACTION, an error frame:
+FeatureManager.java:188-197, and a refusal would show as console noise, which fails the click test). The pane itself is NOT gated by the feature (it appears in the room's feature list with a plain label "Document presence").
+What is sent: only by a Member in EDIT mode who may write (no beats for reading); on entering EDIT, every 15 s, and on leaving EDIT only if the 2000 ms interval is due (a signal sooner than the interval is dropped silently by the
+stone, SocketHub:1235, so a quick open and close can leave a stale line: the 45 s expiry covers it, and is stated as the normal worst case). The payload is a small sealed JSON; a receiver VALIDATES it: at most 200 characters, a
+JSON object with exactly the known fields and types, the dataId in the shape of a UUID, anything else ignored; at most 50 tracked entries; a payload which does not open (chamber) is ignored; the name shown is the stone's
+`accountName` of the signal (it can not be forged), never a field of the payload. Hostile payloads are in the hostile-input tests. Lock by a sibling lock entry: still NOT proposed.
 Chambers: nothing differs for the Member. `readContent` fetches and decrypts (`revealBlob`), `replaceContent` seals (`protectBlob`) with the same If-Match. A file
 which "no app that knows chambers wrote" (the `unprotected` flag) is not opened for editing. Because Rune sends no Name Key and the stone can not refuse a
 duplicate name in a chamber: "New document" and "Save as copy" check the full listing themselves (a short race window remains: two Members at the same moment
@@ -304,7 +327,7 @@ How it looks (owner's decision 2026-12-12, Q11: a PANE like Confluence, in view 
    (`confirm()` can not offer three; the click test counts a browser dialog as a failure). A Save in progress holds the close until it is answered. Escape in the text area does
    nothing special (a pane is not a modal), so the close-watcher case of a dialog does not arise. A document deleted, moved or renamed while open: the quiet line, text kept (see "The other editors").
  - "New document" (next to New folder; for Members who may write): a name (`refuseName`, ".md" added once), `createDocument` registers it and writes "# <name>\n"; on ANY
-   failure it removes ITS OWN fresh registration (never an existing file) so no empty .md is left; then the pane opens the document in EDIT.
+   failure it removes ITS OWN fresh registration (never an existing file) so no empty .md is left; then the pane opens the document in EDIT. Close document leaves the pane with the empty state "No document open. Choose a .md file in the files pane."
  READ is the safe renderer (Stage A and B alike: Tiptap is never loaded to read).
 Save is explicit (button and Ctrl or Cmd+S, with preventDefault), no autosave (a conflict generator; a chamber re-seals and re-uploads the whole file). The guards are above. Stage B adds the toolbar (paragraph/heading 1 to 3, bold, italic, strike, bullet, numbered and task lists, quote, code,
 code block, link, table with row/column commands and delete, rule, undo, redo; no header toggle), Ctrl/Cmd+B, I, K, Z, Y and the Markdown typing shortcuts; the
@@ -363,8 +386,8 @@ Stage A
     document read-only and formatted; a non-.md opens the preview dialog as before; a .md over the limit or in invalid UTF-8 opens the preview (Download); a read-only Member
     has no EDIT switch and no New document. A document opened from a chat card shows relative links as text with the files-pane line. Test: click test (also at the phone width).
  7a. The pane kind: 'documents' is in `PaneId`, `PANES`, `paneName` and ROOM_PANES and not in FEATURE_PANES; `loadLayout` keeps a saved arrangement without it and with it;
-    `togglePane` adds and removes it; the geometry gives it at least 220 x 140 at every size and the panes still tile the area; the phone shows it alone. Test: scripts/test-panes.ts
-    (new cases, in `npm test` and `npm run build`; if R-PANES-1 has not put the script into `npm test` yet, this ticket does) and the click test.
+    a "show, never hide" path in the workspace adds it (`togglePane` REMOVES a shown pane, so a click on a tile must not use it) and the tab toggles it; the geometry gives it at least 220 x 140 at every size and the panes still tile the area; the phone shows it alone. Test: scripts/test-panes.ts
+    (new cases; the script is already in `npm test` and `npm run build`) and the click test.
  7b. VIEW and EDIT switch without losing text and without a write; at 220 px nothing is cut off (header wraps, a wide table scrolls inside its box); the read column is at most 72
     characters wide. Test: click test at three widths (220 px pane, 600 px, 1200 px), asserting no horizontal overflow of the pane.
  7c. Guards: with unsaved changes, closing the document, opening another, a room switch, logout, hiding the pane through its tab, and `beforeunload` each ask or hold (Save,
@@ -375,20 +398,22 @@ Stage A
  9. "New document" is disabled with the reason for a read-only Member; it creates `<name>.md` (".md" once), refuses a taken name (a room: the stone's message mapped to
     a Rune text; a chamber: Rune's full-listing check, the limit above stated in RUNE.md), leaves no empty .md after a failed create, and opens the new document in edit
     mode. Test: click test; the failure case is a fake in test-documents.ts.
- 10. Merge on save (owner requirement): the pure module `merge.ts` meets V1 to V15 and the invariants (test-documents.ts; they fail on the base: the module does not exist). The save
-     (`saveMerged`) against a fake stone with scripted ETags: a 412 is answered by reading, merging and writing again with the new ETag, at most 5 attempts with the waits above; V8 (three
-     editors) ends with all three edits in the stored text; V10 (the limit exhausted) keeps the text in the editor unsaved with the notice and no thrown error. Test: test-documents.ts.
- 10a. In the browser, with two browsers: A and B open one document and edit different paragraphs; both press Save: neither sees an error or a dialog, the stored file has both edits, and
-     both editors show both edits (the one which was not dirty is refreshed, the dirty one merged without being saved and saves cleanly afterwards). The same with an overlapping edit:
-     the stored file has both versions between the marker paragraphs, the saver sees the quiet notice (the live region announces it), no dialog opens, no error text appears. Every
-     step counts the browser's dialogs (zero) and console errors (zero). A file deleted while open: the quiet line, the text kept, Save writes a new file. Test: click test.
- 10b. Presence (if built): a second Member with the document open in EDIT shows "<name> is editing" in the first one's status line within 20 s and not after 45 s without a beat; in a
-     chamber the signal is sealed (the stone's relay carries Base64 and no document id in the clear); without the feature in the room, no line and no error. Test: click test.
+ 10. Merge on save (owner requirement): the pure module `merge.ts` meets V1 to V30 and the invariants (test-documents.ts; they fail on the base: the module does not exist). `saveMerged` against a fake stone with scripted ETags
+     and a fake clock: a 412 is answered by reading, merging and writing again with the new ETag, within the 15 s and at least 3 attempts; V8, V10, V24 to V30 hold. Test: test-documents.ts.
+ 10a. In the browser, with TWO browser sessions (a new click harness, budgeted in commit 8): A and B edit different paragraphs and both press Save: neither sees an error or a dialog, the stored file has both edits, and both
+     editors show both edits (the unchanged one refreshed, the dirty one merged without being saved and saving cleanly afterwards). The same with an overlapping edit: the stored file has both complete blocks between the
+     marker blocks, the saver sees the quiet notice (the live region announces it), no dialog, no error text. A conflict inside a table, a list and a code fence: both whole blocks, none split. Zero browser dialogs and zero
+     console errors in every step. Typing during a save (the test types while the PUT is delayed): the typed text is in the editor afterwards and Ctrl+Z still undoes it. A file deleted while open: the quiet line, the text kept.
+     Test: click test.
+ 10b. Presence (commit 9; the feature `documents` on in the room): a second Member with the document open in EDIT shows "<name> is editing" in the first one's status line within 20 s and not 45 s after the last beat; in a chamber
+     the signal is sealed; with the feature missing, off or read-only in the room: no line, no signal sent and no console error (a stub stone refuses it and the test fails if one is sent); a hostile payload (too long, wrong
+     types, an unknown dataId shape, 100 senders) is ignored and capped. Test: click test, and the validator in test-documents.ts.
+ 10c. Bounded cost: V16 and V17 pass in the stated time and heap in Node (`process.memoryUsage`), measured in the test; a hostile writer can not make a merge run longer than that. Test: test-documents.ts.
  11. Chamber: the flow of 7 to 10 in a chamber; the bytes the content endpoint returns do not contain the Markdown text; a copy of the file into a room reads as the same
      Markdown; two same-named files in a chamber: the link says "Ambiguous". Test: click test.
  12. Links: a link to a document in the same folder, a sub folder and `../` opens the target; to a missing file shows "Not found: <path>"; in a chamber too (names
      revealed, cached per folder); a target beyond the first 100 entries of a folder is found (pure test of the paging loop). Test: click test, test-documents.ts.
- 13. A document growing past 512 KiB refuses the save with the reason and keeps the text. Test: pure check, and a click step if a paste of a large text is stable.
+ 13. A document growing past 512 KiB, by typing or by a merge, is not written, keeps the text and says why (V26). Test: pure check, and a click step if a paste of a large text is stable.
  14. The editing surfaces have the privacy attributes of must hold 6a and are dropped on close (a click step reads the attributes; the references: a script test of the
      view's `dispose`). German texts exist for every new `t('...')` (check-i18n.mjs, in `npm run build`).
  15. RUNE.md has the section "Documents" (format, HTML and link rules, If-Match, limits, the chamber duplicate limit, links and copies, deferred list) and the changed
@@ -407,24 +432,23 @@ Stage B (written now, built only after the owner's decision)
  21. The dependency rules of criterion 15 hold for the Tiptap set; RUNE.md names the exception the owner decided.
 
 ------------------------------------------------------------------------------------------------------------
-Commits (13; 1 to 10 need no library except marked; each green on its own; the click steps land with each feature)
+Commits (13; 1 to 10 need no library except marked; each green on its own: every commit that adds a `t('...')` adds its German text to de.json in the SAME commit (check-i18n is part of `npm run build`); the click steps land with
+each feature; honest hours after the third R2, which found the first figures optimistic)
 ------------------------------------------------------------------------------------------------------------
- 1. documents.ts and its tests (isDocument, decode/encode, resolveLink, copyName, saveOutcome).            4 h
- 2. media.ts: readContent, replaceContent, createDocument and their tests (no DELETE on failure; own-registration cleanup).   4 h
- 3. `parseMarkdown` (marked lexer) with the pinned dependency, the read view (nodes from tokens), hostile corpus, criteria 5-6; RUNE.md policy lines.   7 h
- 4. The Documents pane: the pane kind (layout.ts, workspace, app tab, ROOM_PANES, phone rule), test-panes.ts cases, the tile, the read view in the pane, the VIEW/EDIT switch
-    (EDIT is the text area from commit 5), narrow-pane layout, read-only Member, the chat card fallback.                   9 h
- 5. Edit as text, Save with If-Match (an interim: a 412 keeps the text and says "Not saved yet; Save again", replaced in commit 8), the guards, the privacy attributes.   7 h
- 6. New document and copy names (full listing, sealed length).                                                              3 h
- 7. `merge.ts` (blocks, LCS diff3, line-level second pass, the keep-both policy, the cap and the fallback) with V1 to V15 and the invariants.    7 h
- 8. `saveMerged` (retry with backoff, notices), the refresh of the other editors (HEAD by ETag, clean replace, dirty merge), deleted/moved while open; the interim of commit 5 (a 412
-    keeps the text and says "Not saved yet; Save again") is replaced here; click steps for 10a.                                                       7 h
- 9. Presence: the `documents` declaration, the signal module with the beat and the 45 s expiry, the status line, sealed in a chamber (click step 10b).     8 h
- 10. Relative links (resolver, paging, chamber reveal cache), "Not found", "Ambiguous"; German, RUNE.md section, click steps.                          6 h   (Stage A: 62 h)
- 11. The spike (scratch, not merged), its report; then the Tiptap chunk, the CSS copy and its test, the lossless check.        10 h  (after the owner's go)
- 12. The toolbar, the own table node if needed, accessibility, the German texts.                                            14 h
- 13. Stage B documents, SBOM entry, click steps, the owner's steps; R4 and fixes.                                           6 h   (Stage B: 30 h)
-Friday 2026-12-18 (no hard cut, the owner adapts the demo; only what is possible if wanted, not a reason to shorten Stage A): after commits 1 to 5 (about 31 h) the demo shows a
+ 1. documents.ts and its tests (isDocument, decode/encode, resolveLink, copyName, saveOutcome).                                                                 4 h   CLEARED
+ 2. media.ts: readContent, replaceContent, createDocument and their tests (no DELETE on failure; own-registration cleanup).                                      4 h   CLEARED
+ 3. `parseMarkdown` (marked lexer) with the pinned dependency AND its dependency steps (SBOM entry, Grype, licence list by hand, lock-file review, `npm ci`, RUNE.md policy lines), the read view, hostile and pathological corpus, criteria 5-6.   9 h   CLEARED
+ 4. The Documents pane: pane kind, "show, never hide" path, tab, ROOM_PANES, phone rule, test-panes.ts cases, the tile, the read view in the pane, narrow layout, read-only Member, chat card fallback, the empty state; the VIEW/EDIT switch is present but EDIT is a disabled stub until commit 5 (so the commit is green).   9 h   CLEARED
+ 5. Edit as text, Save with If-Match (interim: a 412 keeps the text and says "Not saved yet; Save again", replaced in commit 8), the guards, the privacy attributes.   7 h   CLEARED
+ 6. New document and copy names (full listing, sealed length).                                                                                                    3 h   CLEARED
+ 7. `merge.ts` as amended (Myers with bounds, the work budget, the structure rule, the fixed markers and the marker groups) with V1 to V23 and V15's random test, V16, V17.   11 h   after the R2 of the amendment
+ 8. `saveMerged` and the state machine (serialised operations, typing during a save, minimal-edit replacement, undo), the refresh of the other editors, the specific notices (V24 to V30), deleted/moved/taken name, AND the new two-session click harness (a second DevTools browser in click.ts) with the steps of 10a.   16 h (10 + 6 for the harness)   after the R2 of the amendment
+ 9. Presence: the declaration file, features.ts and test-features.ts changes, the signal module (beat, 45 s expiry, validated payloads, feature-state check), the status line, sealed in a chamber, click steps 10b.   10 h   after the R2 of the amendment
+ 10. Relative links (resolver, paging, chamber reveal cache), "Not found", "Ambiguous"; the RUNE.md section "Documents", the click steps.   6 h   CLEARED   (Stage A: 4+4+9+9+7+3+11+16+10+6 = 79, called 80 h)
+ 11. The spike (scratch, not merged), its report; then the Tiptap chunk, the CSS copy and its test, the lossless check, and the Tiptap SBOM/Grype/lock steps.   10 h
+ 12. The toolbar, the own table node if needed, accessibility, the German texts.                                                                                  14 h
+ 13. Stage B documents, click steps, the owner's steps; R4 and fixes.                                                                                             6 h   (Stage B: 30 h)
+Friday 2026-12-18 (no hard cut, the owner adapts the demo; only what is possible if wanted, not a reason to shorten Stage A): after commits 1 to 5 (about 33 h) the demo shows a
 .md in the files pane opened in the Documents pane as a formatted read-only view (headings, lists, tables, links, bold; hostile text shown as text) and "Edit as text" with Save and If-Match
 (a 412 shows the interim notice; the merge comes with commits 7 and 8). It does not show the toolbar or a WYSIWYG surface: say so before the demo.
 
@@ -456,10 +480,10 @@ The owner asked (2026-12-12). Answer: not in the first two stages; three levels,
   chosen per level) installed by the Stone Administrator and switched on in the room: data and a switch, no stone code ("a new feature is a matter of the clients",
   FEATURES.md). Documents themselves (Stage A and B) need no feature; only collaboration does. Whether the hub also refuses a signal for a feature that is switched off in the
   room is to be read in that ticket's L2.
-Level 1, presence (IN Stage A, commit 9, 8 h): see "PRESENCE" above: the signal, the 15 s beat, the 45 s expiry, sealed in a chamber, about 100 bytes a beat (far inside the budget), a
+Level 1, presence (IN Stage A, commit 9, 10 h): see "PRESENCE" above: the signal, the 15 s beat, the 45 s expiry, sealed in a chamber, about 100 bytes a beat (far inside the budget), a
 declaration `documents` (one unused kind; `signals` 2000 ms) installed by the Stone Administrator and switched on in the room; absent without it, with no effect on the merge. Risks: a stale "is
 editing" (hence the expiry); signals are advisory (Tolk or a script writes without them).
-Level 2, merge on save (IN Stage A, commits 7 and 8, 14 h): see "Concurrent edit" above: the pure module `merge.ts`, the retry, the refresh of the other editors. It replaces the earlier design of a
+Level 2, merge on save (IN Stage A, commits 7 and 8, 27 h with the click harness): see "Concurrent edit" above: the pure module `merge.ts`, the retry, the refresh of the other editors. It replaces the earlier design of a
 refusal dialog with "copy" and "replace" choices (dropped). The lossy part is accepted openly: a merge by blocks and lines is not a semantic merge of the Markdown (two list edits that each
 change numbering, a table row edited by both), which is why an overlap is kept as two visibly marked versions and never decided silently, and why the vectors include tables, code and lists.
 Level 3, live co-editing (about 40 to 60 h; its OWN ticket after Stage B): everybody sees each other's keystrokes. The usual way is a CRDT, Yjs, with Tiptap's collaboration
@@ -508,9 +532,8 @@ Open questions for the owner (with the recommendation; the default stands where 
  Q13. The existing defect files.ts:147-148 (a folder shows only its first 100 entries) becomes likely with documents: a separate finding, to be fixed before or with commit 8.
       Recommended: separate finding, fix first.
 
- Q14. Collaboration: levels 1 (presence) and 2 (merge on save) are in Stage A by the owner's requirement; LEVEL 3 (live co-editing with Yjs and sealed signals, 40 to 60 h, two new
-     dependencies, its own R2) as a FOLLOW-ON TICKET after Stage A is recommended. Answer needed: confirm the follow-on ticket. Also: the marker texts for overlapping passages
-     ("Two versions of this passage ...") are written into the file in the saving Member's language: acceptable, or one fixed English text? Recommended: the Member's language.
+ Q14 (DECIDED by the owner, 2026-12-12): levels 1 (presence) and 2 (merge on save) are in Stage A; LEVEL 3 (live co-editing with Yjs and sealed signals, 40 to 60 h, two new dependencies, its own R2) is a FOLLOW-ON
+     TICKET after Stage A. Open, with the designer's default: the marker texts of an overlap are ONE fixed neutral text for every reader (not the saver's language: R2 round 3 m1); the owner may ask for German markers.
 
 ------------------------------------------------------------------------------------------------------------
 R2 record, round 1 (2026-12-12, applied the same day)
@@ -556,3 +579,21 @@ Owner requirement, 2026-12-12 (applied by the designer the same day; not yet rev
 retry and the refresh; level 1 (presence) became commit 9; Stage A is 62 h (was 45), the ticket 92 h (range 80 to 105). The one point for the reviewer: the merge works on blocks of the raw
 text, and its "keep both, marked" policy is the only place a person must act; the vectors V1 to V15 are the measure. Verified: the stone's If-Match and the signal relay facts in the code
 (above); not verified: that a diff3 package exists and fits (no npm here), the stone's refusal of a signal for a feature switched off in the room (read in that ticket's L2).
+
+------------------------------------------------------------------------------------------------------------
+R2 round 3 (2026-12-12, an independent reviewer on HEAD 9a00b8c0; the designer verified the points below against the code and applied them)
+------------------------------------------------------------------------------------------------------------
+Verdict: no blocker; Stage A commits 1 to 6 and 10 are cleared; commits 7 to 9 are cleared after a short R2 of this amendment. The reviewer modelled the merge as the text described it (scripts in the scratchpad; not the
+design's code): it converged for three editors with no text lost, and found the classes of problem below. Verified by the designer: FeatureManager.signal -> `writable()` refuses a feature which is not ON with an error
+(FeatureManager.java:184-198, read); package.json has test-panes.ts in `build` and `test`; `togglePane` removes a shown pane (layout.ts:176-183). Not re-run: the reviewer's model scripts and a Myers prototype (no run in this
+design pass); the amended algorithm is therefore UNTESTED and the vectors V16 and V17 are its first measure. I agree with every finding; where I differ it is in degree: the reviewer's 10 to 12 h for merge.ts is taken as 11 h
+and 10 h plus 6 h for the harness for saveMerged, and the honest total is 110 h (95 to 130).
+M1 merge cost (full table, 20,000-block cap, no cap on lines): Myers with D 2,000, a deterministic step budget, a line pass capped at 2,000 lines and D 500, the common prefix and suffix trimmed, fallback keep-both for the whole
+region; V16 (15,000 blocks) and V17 (260,000 lines) with time and heap, criterion 10c: applied.  M2 markers inside a structural block: the structure rule (conflict inside a fence, list, table, quote or paragraph is lifted to the whole
+block, markers only between complete blocks), V18 to V20: applied.  Marker semantics (m1): one fixed neutral text, marker groups atomic and never re-wrapped, V21, V22: applied.  M3 typing during a save: the serialised state
+machine, the three-way against the CURRENT buffer, dirty = buffer != BASE, minimal-edit replacement for the undo stack and the caret, composition waits, V24 and V30, criterion 10a: applied.  M4 presence and scope: Scope now names
+the exception, the feature state is checked before every beat, the 2000 ms interval and the stale line stated, payload validation, the pane not gated, Affected lists features.ts, the declaration and test-features.ts, V/10b: applied.
+Minors: m2 limits and unmergeable THEIRS (V25, V26): applied.  m3 retries as a 15 s budget with at least 3 attempts (V27): applied.  m4 content-less first write and deleted-file recreate with a taken name (V28, V29): applied, the
+"Save under another name" is an inline field, not a dialog.  m5 deleted, moved, renamed: step 6 and V29: applied.  m6 presence payload hostile inputs: applied.  m7 the stale hedge about `npm test` removed, a show-never-hide path
+instead of `togglePane`, the empty state of a closed pane: applied.  m8 commit 4 has a disabled EDIT stub, German in the commit which adds the text, the SBOM steps with commit 3 (marked) and commit 11 (Tiptap), the features changes
+in commit 9, a two-session click harness budgeted in commit 8, hours restated (79 for Stage A, called 80). Not decided by me: whether chamber documents of 512 KiB always fit the stone's stored limit (the reviewer could not check it either).

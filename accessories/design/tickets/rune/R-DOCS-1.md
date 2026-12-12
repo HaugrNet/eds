@@ -120,7 +120,7 @@ copied, deleted as any file; a chamber encrypts it, with its name, as any file.
 ------------------------------------------------------------------------------------------------------------
 L2 Solution
 ------------------------------------------------------------------------------------------------------------
-Format (settled by the owner's "go with the recommendations"): Markdown, .md, UTF-8, an ordinary file. Rejected so nobody asks again: a single self-contained
+Format (settled by the owner's "go with the recommendations"): Markdown, .md, UTF-8, an ordinary file. Confirmed by the owner 2026-12-12 after asking why not AsciiDoc or ODF: keep Markdown; another format is a change request for a later release, not part of this ticket. (AsciiDoc was not compared in this note: its includes and attributes would have to be disabled, its main parser renders HTML, and it has no lexer-only option; ODF is a zip of XML, which cannot be merged as text and can carry macros and external links.) Rejected so nobody asks again: a single self-contained
 HTML file (HTML is code: a copy of it is something a browser runs, a sanitiser would be needed at write AND read for text of other Members, and Tolk can
 not read it); a Rune-only JSON format (not a regular file); several files, a hidden .docs folder (against "regular files" and "self-contained").
 Images, later: (i) embedded as data: URIs (self-contained; `img-src data:` is already allowed; a file 33 % larger, unreadable source, the size cap, so

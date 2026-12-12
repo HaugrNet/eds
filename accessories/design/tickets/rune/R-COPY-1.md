@@ -21,7 +21,17 @@ CORRECTION (2026-12-12): the first R2 round's finding H2 said a room file name i
 status-key names (and the Data Type name field of ProcessDataRequest); file and folder names are checked against Constants.MAX_DATA_NAME_LENGTH = 512 (ProcessDataRequest.java:384-407 for add, update, COPY and move), and the DB column is VARCHAR(512).
 The files pane's `maxlength: '75'` of the new-document field (files.ts, seen near :337, the line number from R2 was off) is for the new-document field only, and is not the stone's limit for files (to check in R2 whether it is a Rune-only choice). The only too-long case for a copy is a
 candidate over 512; the rule, the refusal text and the vector stay, with 512. Everything above this paragraph's lines that said 75 is replaced.
-State of this note: L1 and L2 written by the designer on 2026-12-12 from the code (HEAD 5c0f4f3c, feature/refactor). Every statement about the R2 round 1 (2026-12-12, independent) is applied below: the chamber name path (no Name Key is sent anywhere), the 75-character rule, the source-text tests, and the mediums; where an older sentence disagrees, the amended criteria and design 2 rule.
+OWNER DECISIONS (2026-12-12): "go with the defaults". All questions Q1 to Q8 below are DECIDED at their stated default; none is open, nobody asks again.
+  Q1 chamber to plain room: allowed after a confirm dialog (names both rooms and the file, Cancel is the default button); plain to chamber and chamber to chamber need none.
+  Q2 stone authorization unchanged (no stone change); Copy is offered only where the Member can write in the source.
+  Q3 name clash: automatic "(copy)" / "(copy 2)" names, the Member is told the name used.
+  Q4 folders: not now; a folder copy is R-COPY-2, written later if wanted.
+  Q5 large chamber files: no new size limit; the failure text is shown; documented.
+  Q6 read-only target rooms: not offered (hidden); with none left, "No room where you can write".
+  Q7 copy within the same room: not offered (a later "Duplicate" ticket if wanted).
+  Q8 target folder: the root of the target room only (no folder picker).
+G1 for the questions is therefore passed; what remains is R2 of the amended design, then G2.
+State of this note: L1 and L2 written by the designer on 2026-12-12 from the code (HEAD 5c0f4f3c, feature/refactor). Every statement about the R2 round 1 (2026-12-12, independent) is applied below: the chamber name path (no Name Key is sent anywhere), the 75-character rule, the source-text tests, and the mediums; where an older sentence disagrees, the amended criteria and design 2 rule. Owner decisions of 2026-12-12 (above) settle Q1 to Q8 at their defaults, so the status is: L1 confirmed by the owner, L2 awaiting R2 of the amended design.
 code was read in the files named. NOT run: no build, no test, no browser, no stone. Marked "to check" where behaviour depends on that.
 src/ is eds-quarkus/src/main/webui/src.
 
@@ -129,7 +139,7 @@ that dies halfway (the registration is removed in the background as Upload does;
 stays, as for an upload); the new file in a plain-to-plain copy has no thumbnail (the stone does not copy it; same as Move, "made again on the next
 upload"); a copy of a file in a chamber cannot be seen by another browser tab as pending.
 
-Open questions for the owner (asked before design; the default stands if no answer):
+Questions for the owner, ALL DECIDED at the default on 2026-12-12 (see the top of this note):
  Q1. Chamber -> plain room. Default: allowed only after a confirm dialog naming both rooms ("This file is encrypted in the chamber "A". In the room "B" the
      stone can read it, and so can the person who runs the stone. Copy anyway?"), the default button is Cancel. Option b: refuse outright (the
      promise "the admin sees only ciphertext" is kept by the client, no exception). Option c: no check (as Move today). Recommended: the default
@@ -334,7 +344,7 @@ Estimate (designer's):
 
 Order of work: (1) record the golden request sequence of Move on the base; (2) the pure pieces and their Node tests; (3) media.ts; (4) the dialog; (5) texts; (6) flow and click tests; (7) docs; (8) R4.
 
-Decisions needed from the owner before G1: Q1 (confirm, refuse or nothing for chamber to plain), Q2 (stone's authorization: keep, default), and, if wanted, Q4 (folder copy as R-COPY-2) and Q8 (folder picker). The rest stand
+Decisions (all taken on 2026-12-12, the defaults; this was the list asked): Q1 (confirm, refuse or nothing for chamber to plain), Q2 (stone's authorization: keep, default), and, if wanted, Q4 (folder copy as R-COPY-2) and Q8 (folder picker). The rest stand
 at their defaults.
 
 What I could not verify (nothing was run; R2 round 1 struck the items it checked: the announcement of a COPY to the target room's panes is verified (ShareBean.circlesOf adds the

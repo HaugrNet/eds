@@ -236,6 +236,11 @@ export class EdsCalendar extends FeaturePane {
     return formatClock(at);
   }
 
+  protected override membersChanged(): void {
+    this.columnKey = '';
+    this.fillFamily();
+  }
+
   /** The people of the room, as the columns see them. */
   private people(): Person[] {
     return this.members.flatMap((member) => (member.memberId ? [{ memberId: member.memberId, accountName: member.accountName ?? member.memberId }] : []));
@@ -822,9 +827,10 @@ export class EdsCalendar extends FeaturePane {
       return;
     }
     const rem = parseFloat(getComputedStyle(family).fontSize) || 16;
-    const layout = familyLayout(family.clientWidth > 0 ? family.clientWidth / rem : 80);
     const people = this.people();
-    const columns = chooseColumns(people, activity(people, this.shown.map((one) => one.known.event)), layout.people);
+    const layout = familyLayout(family.clientWidth > 0 ? family.clientWidth / rem : 80, people.length);
+    const counts = activity(people, this.shown.map((one) => one.known.event));
+    const columns = chooseColumns(people, counts, layout.people, this.me());
     this.shownColumns = columns;
     this.bars = this.columnBars(columns);
     family.style.setProperty('--weekday-width', `${weekdayChars() * 0.7}em`);

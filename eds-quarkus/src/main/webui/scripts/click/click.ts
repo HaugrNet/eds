@@ -580,6 +580,32 @@ async function together(admin: Browser): Promise<void> {
     await parent.see(ADMIN.name, 'eds-calendar .family-head');
     await parent.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
+    // R-CAL-3 (written, not run): both names at the default window and preset, and at pinned widths of the family.
+    await parent.see(ANNA.name, 'eds-calendar .family-head');
+    step('at the default window and preset the calendar of two members names both');
+    const heads = `[...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')]`;
+    const names = (browser: Browser) => browser.run<string[]>(`() => ${heads}.map((e) => e.textContent.trim())`);
+    const pin = (browser: Browser, width: string) => browser.run(
+      `() => { const f = document.querySelector('eds-calendar .family');
+        f.style.flex = '${width ? 'none' : ''}'; f.style.width = '${width}'; }`);
+    await pin(parent, '420px');
+    await parent.waitFor(`${heads}.some((e) => e.textContent.trim() === ${JSON.stringify(ANNA.name)})`,
+      'both names at 420 px');
+    if (!(await names(parent)).includes(ADMIN.name)) {
+      throw new Error('at 420 px the calendar of two members does not name me');
+    }
+    await pin(parent, '300px');
+    await parent.waitFor(`${heads}.filter((e) => e.textContent.trim()).length === 2`,
+      'one person and Other at 300 px');
+    const narrow = await names(parent);
+    if (!narrow.includes(ADMIN.name) || narrow.includes(ANNA.name)) {
+      throw new Error('at 300 px the calendar shows not only me and Other');
+    }
+    await pin(parent, '');
+    step('pinned to 420 px both names are headers, at 300 px one name and Other');
+    // The second member's browser: the same room, her own name first-class too.
+    await child.see(ANNA.name, 'eds-calendar .family-head');
+    step('the calendar of the second member in the same room names her too');
     await menu(parent, 'New event…');
     await parent.fill('Title', 'School holiday');
     await parent.tick('Day off (school holiday, bridge day)', true, form);
@@ -1171,10 +1197,22 @@ async function together(admin: Browser): Promise<void> {
 
   await part('A chamber', async () => {
     await enter(admin, 'Vault');
+    // R-CAL-3: the calendar is open and wide while anna is added; her column must come without a reload.
+    await admin.size(1920, 1000);
+    await calendarShown(admin);
+    const heads = () => admin.run<string[]>(`() => [...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')].map((e) => e.textContent.trim())`);
+    await admin.waitFor(`document.querySelector('eds-calendar .family-head') !== null`, 'the calendar of the chamber');
+    if ((await heads()).includes(ANNA.name)) {
+      throw new Error('anna has a column in the calendar of Vault before she is a member');
+    }
     await admin.click('Members', 'header');
     await add(admin, 'Vault', ANNA.name, /write/i, 'dialog[open]');
     await admin.see(/no keys yet/, 'dialog[open]');
     await closeDialog(admin);
+    await admin.waitFor(`[...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')].some((e) => e.textContent.trim() === ${JSON.stringify(ANNA.name)})`, 'a column with anna\'s name, without a reload');
+    await admin.see('Other', 'eds-calendar .family-head');
+    step('the open calendar of the chamber shows a column for anna as soon as she is added, without a reload');
+    await admin.size(1400, 900);
     step('anna is added to the chamber; she has no keys yet');
     // Rune looks for rooms one was added to every 20 seconds.
     await anna.see('Vault', 'eds-circles', 30_000);
@@ -1193,6 +1231,11 @@ async function together(admin: Browser): Promise<void> {
     await send(anna, 'Only we can read this');
     await admin.see('Only we can read this', 'eds-chat');
     step('the administrator\'s Rune gives her the key; she writes in the chamber, and the other reads it');
+    // R-CAL-3 (written, not run): the invited member's own calendar of the chamber names both.
+    await calendarShown(anna);
+    await anna.see(ANNA.name, 'eds-calendar .family-head');
+    await anna.see(ADMIN.name, 'eds-calendar .family-head');
+    step('anna\'s calendar of the chamber names both members');
     // Names in a chamber are encrypted too (E2E.md): both clients, each with
     // its own key, show the real name; the stone never sees it.
     const secret = file('quarterly-secret.txt', 'Revenue up 40%. Keep it in the chamber.\n');

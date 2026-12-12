@@ -8,7 +8,7 @@ import { addDays, callsDue, hasYear, yearNumber, yearProblem, pictureType, EVENT
 import { ACTIVITY, EVENT, KINDS, kindFor, mayAddInCell, mayAddKind, mayChange, savePlan, whoChoices } from '../src/features/calendar-kinds.ts';
 import { easter, holidays, holidaySet, holidayType, type HolidayId } from '../src/features/holidays.ts';
 import {
-  activity, chipTitle, chooseColumns, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
+  activity, chipTitle, chooseColumns, COLUMN_FLOOR_REM, columnsOf, dayInfo, inCell, leadDay, presetWho, familyLayout, monthCells, monthDays, namesWithoutColumn, offTitles, titleWithYear, yearText, type Say, shiftMonth, weekNumber, weekday, windowAround, windowMonths, windowSpan, grow, inWindow, monthsOf, monthInView, nearEdge, MAX_MONTHS, type Person,
   assignLanes, dayOfSpan, entersView, isBar, lanesInUse, leavesView, segmentRole, showsTitle, spanOf, type DaySpan,
 } from '../src/features/family.ts';
 import { PICTURE_SIZES, sizedPicture } from '../src/avatar-pictures.ts';
@@ -343,6 +343,24 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('and narrower columns there', familyLayout(20).columnMin < 9 && familyLayout(20).columnMin > 7, true);
   same('the people which fit, in steps of a column', [familyLayout(DAY + 2 * 9).people, familyLayout(DAY + 2 * 9 - 0.1).people, familyLayout(DAY + 4 * 9).people, familyLayout(DAY + 6 * 9).people, familyLayout(DAY + 7 * 9).people], [1, 1, 3, 5, 5]);
   same('a usual column is as wide as it is', familyLayout(DAY + 4 * 9).columnMin, 9);
+  // R-CAL-3: two people in the room get two columns down to a floor of the column width.
+  same('the floor of a column is 7 rem', COLUMN_FLOOR_REM, 7);
+  same('two people in the room: two columns where three floors fit', familyLayout(DAY + 3 * COLUMN_FLOOR_REM + 0.1, 2).people, 2);
+  same('and their columns are no narrower than the floor', familyLayout(DAY + 3 * COLUMN_FLOOR_REM, 2).columnMin, COLUMN_FLOOR_REM);
+  same('the pane of the three-column preset at 1400 px (27.5 rem): two people', familyLayout(27.5, 2).people, 2);
+  same('too narrow for the floor: one person', [familyLayout(20, 2).people, familyLayout(DAY + 3 * COLUMN_FLOOR_REM - 0.1, 2).people], [1, 1]);
+  same('one person in the room, or none given: as before', [familyLayout(27.5, 1).people, familyLayout(27.5).people], [1, 1]);
+  same('wider panes are not changed by the floor', [familyLayout(DAY + 4 * 9, 2).people, familyLayout(80, 7).people], [3, 5]);
+  const me = people[2];
+  const pair = [people[0], me];
+  const busy = new Map([['m0', 9], ['m2', 5]]);
+  same('me first: one column is mine, however busy the other is', chooseColumns(pair, busy, 1, me.memberId).map((p) => p.accountName), ['Cleo']);
+  same('me first: with two columns both, by name', chooseColumns(pair, busy, 2, me.memberId).map((p) => p.accountName), ['Anna', 'Cleo']);
+  same('without me the most active gets the single column as before', chooseColumns(pair, busy, 1).map((p) => p.accountName), ['Anna']);
+  same('me first, then the most active', chooseColumns(people, new Map([['m6', 3], ['m1', 2]]), 2, 'm3').map((p) => p.accountName), ['Dora', 'Gina']);
+  same('a me who is not in the room changes nothing', chooseColumns(pair, busy, 1, 'nobody').map((p) => p.accountName), ['Anna']);
+  same('two quiet people in a room of two both have a column', chooseColumns(pair, activity(pair, []), 2, me.memberId).map((p) => p.accountName), ['Anna', 'Cleo']);
+  same('the other is still named on chips in Other when only I have a column', namesWithoutColumn(['m0'], [me], pair), ['Anna']);
   const events = [{ who: ['m6'] }, { who: ['m6', 'm1'] }, { who: ['m6'] }, { who: ['m1'] }, { who: ['m3', 'm3'] }, {}, { who: ['gone'] }];
   const counts = activity(people, events);
   same('activity counts the events a person is in', [...counts].filter(([, n]) => n > 0), [['m1', 2], ['m3', 1], ['m6', 3]]);

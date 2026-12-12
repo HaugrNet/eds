@@ -1026,6 +1026,9 @@
   "Opened \"{name}\".": "„{name}“ geöffnet.",
   "Document closed.": "Dokument geschlossen.",
   "{names} is editing.": "{names} bearbeitet das Dokument.",
+  "{names} are editing.": "{names} bearbeiten das Dokument.",
+  "{names} and {last}": "{names} und {last}",
+  "The merged document would be larger than the limit. Shorten your text or download it; it can not be saved under another name from here.": "Das zusammengeführte Dokument wäre größer als erlaubt. Kürzen Sie Ihren Text oder laden Sie ihn herunter; von hier aus lässt er sich nicht unter anderem Namen speichern.",
   "Document presence": "Anzeige, wer ein Dokument bearbeitet",
   "Documents, unsaved changes": "Dokumente, ungespeicherte Änderungen"
 }

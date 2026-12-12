@@ -702,8 +702,11 @@ Saving with others (R-DOCS-1, "merge on save"): when several people edit one doc
 stone's `If-Match` stays the guard on the wire, and Rune answers a 412 itself (`saveMerged` in `document-save.ts`:
 pure, on ports and a clock). It waits (150 ms, doubling to 1.5 s, with up to half as much again), reads what is
 stored now (THEIRS), merges it with the text (MINE) from the ORIGINAL base (`merge.ts`) and writes again with the ETag of
-THEIRS. A write which committed while its answer was lost is recognised, not repeated: the stored text is what was sent
-(the draft remembers it as `lastPut`), which is a success without a second write. Every request has 10 s and 1 s more
+THEIRS. A write which committed while its answer was lost is recognised, not repeated: the draft remembers the text of the write
+(`lastPut`) and the text it was made from (`lastMine`). If the stored text is `lastPut`, the next Save merges what is typed
+now onto it starting from `lastMine` (never writing MINE over it, which would drop what others had put in), and when
+nothing more is typed it writes nothing; a `files` signal which finds `lastPut` stored lands it as a save would have been
+(`refreshOf` answers `committed`), not as a merge of the text onto itself, which doubles an insertion. Every request has 10 s and 1 s more
 for each 64 KiB (18 s at the limit); an operation has 15 s, and a save which ended only because the 412s went on
 starts a new round after about 2 s, three rounds at most, then says "Not saved yet: ..." and keeps the text, unsaved
 and intact. One save runs at a time (a second Save is ignored; `Operations` in `document-save.ts` also queues the
@@ -736,6 +739,18 @@ Save keeps answering the same until one is taken or the text is shorter. A file 
 deleted; your text is kept. Save creates it again." and Save makes it again in its folder; if the name is taken by then, the
 notice says so with "Save under another name"; a document opened from a card in the chat has no folder and says the file is
 gone. A moved file keeps its ID, so Save writes to it; a rename shows in the header after the next `files` signal.
+The text of "Save under another name" and "Use the stored version" is one snapshot taken when the Member asks; they run as
+a save does (one at a time), what is typed meanwhile stays typed and unsaved, and "Use the stored version" merges it onto
+the stored text instead of discarding it. A document opened from a card in the chat (no folder) is offered neither; the
+status line says to shorten or download. A change of one hunk is put into the text area through `execCommand`; two or more hunks
+are one replace of the span they cover (one undo step for the whole merge, as measured, one layout), the caret mapped by the hunks, and the
+scroll position is restored after either. The socket listeners and the expiry interval of the pane end when it is
+detached; on the way back it reads the document again. Stated limits: the full read for a `files` signal is made also for
+the Member's own save (the contract has no cheaper read of the ETag; the ETag is compared after it), and a request which
+timed out is not aborted (its write may still commit: that is what `lastPut` is for). The name shown by presence is the
+account name the stone gives with a signal (the frame has no display name). One merge in about 40,000 random ones, where the
+other side's edit changes the parity of a code fence, puts a marker line inside a fence of the result (shown as code; no text
+is lost).
 The other editors: a `files` signal for the open document (debounced 400 ms) makes the pane read the stored content (a
 whole read, not a HEAD): an unchanged ETag is ignored, a clean editor takes the new text ("Updated: changed by someone
 else."), an editor with unsaved text gets the merge of it and the new text, which stays unsaved ("Changes of others were

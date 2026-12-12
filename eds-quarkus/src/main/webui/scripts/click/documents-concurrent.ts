@@ -355,6 +355,80 @@ async function main(): Promise<void> {
     await closeDocument(bjorn);
   }
 
+  // 7. The text area while others' changes come in (R4 major 4): the view stays where the Member is, a few hunks and a
+  // bulk change both land, and Ctrl+Z takes back what the merge put in.
+  {
+    const paragraphs = Array.from({ length: 160 }, (_, i) => `Paragraph ${i} has some words to fill the line.`);
+    const original = paragraphs.join('\n\n') + '\n';
+    await bothOpen(admin, bjorn, 'Long.md', original);
+    const place = () => bjorn.run<{ top: number; start: number; end: number }>(`() => {
+      const a = document.querySelector('eds-documents textarea'); return { top: a.scrollTop, start: a.selectionStart, end: a.selectionEnd }; }`);
+    const scrollToParagraph = (n: number) => bjorn.run(`() => {
+      const a = document.querySelector('eds-documents textarea'); a.focus();
+      const at = a.value.indexOf('Paragraph ${n} has') + 10; a.setSelectionRange(at, at);
+      a.scrollTop = Math.max(0, (a.value.slice(0, at).split('\\n').length - 6) * 18); }`);
+    // (a) three hunks, the Member is reading and has the caret in paragraph 120
+    await scrollToParagraph(120);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const before = await place();
+    const three = paragraphs.map((p, i) => (i === 3 || i === 60 || i === 150 ? `${p} Changed by ingrid.` : p)).join('\n\n') + '\n';
+    await admin.fill('Text of the document', three);
+    await save(admin);
+    await saved(admin, 'ingrid');
+    await shows(bjorn, three);
+    const after = await place();
+    if (Math.abs(after.top - before.top) > 40) {
+      throw new Error(`the view moved: scrollTop ${before.top} before, ${after.top} after the changes of others came in`);
+    }
+    const shift = three.length - original.length;
+    const caretShift = after.start - before.start;
+    // hunks 3 and 60 are before the caret: it moves by their sizes (2 x 20 characters); hunk 150 is after it
+    if (caretShift !== 2 * ' Changed by ingrid.'.length) {
+      throw new Error(`the caret did not follow the text: moved by ${caretShift}, the insertions before it are ${2 * ' Changed by ingrid.'.length}`);
+    }
+    let steps = 0;
+    for (; steps < 6 && (await textOf(bjorn)) !== original; steps++) {
+      await undo(bjorn);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    if (steps !== 1) {
+      throw new Error(`Ctrl+Z needed ${steps} steps to take back one merge of three hunks`);
+    }
+    step(`three hunks by ingrid land in bjorn's editor: scrollTop ${before.top} to ${after.top}, the caret moved with the text `
+      + `(${caretShift} characters, the size of the two insertions before it; ${shift} in all), and Ctrl+Z takes them back in `
+      + `${steps} step${steps === 1 ? '' : 's'}`);
+    await bjorn.run(`() => { const a = document.querySelector('eds-documents textarea'); a.value = ${JSON.stringify(three)}; a.dispatchEvent(new Event('input')); }`);
+    // (b) a bulk change: every other paragraph (80 hunks, over the cap of single edits)
+    await scrollToParagraph(120);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const before2 = await place();
+    const bulk = paragraphs.map((p, i) => (i % 2 === 0 ? `${p} Bulk.` : p)).join('\n\n') + '\n';
+    await admin.fill('Text of the document', bulk);
+    await save(admin);
+    await saved(admin, 'ingrid');
+    const began = Date.now();
+    await shows(bjorn, bulk);
+    const took = Date.now() - began;
+    const after2 = await place();
+    if (Math.abs(after2.top - before2.top) > 60) {
+      throw new Error(`the view moved on a bulk change: ${before2.top} to ${after2.top}`);
+    }
+    let steps2 = 0;
+    for (; steps2 < 6 && (await textOf(bjorn)) === bulk; steps2++) {
+      await undo(bjorn);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    if (steps2 !== 1) {
+      throw new Error(`Ctrl+Z needed ${steps2} steps to take back one bulk merge`);
+    }
+    step(`a bulk change (80 paragraphs by ingrid) lands in bjorn's editor in one replace: it showed within ${took} ms of the save, `
+      + `scrollTop ${before2.top} to ${after2.top}, and Ctrl+Z took it back in ${steps2} step${steps2 === 1 ? '' : 's'}`);
+    await closeDocument(admin);
+    await bjorn.click('Close document', 'eds-documents .doc-head');
+    await bjorn.click('Discard', 'dialog[open]');
+    await bjorn.see('No document is open', 'eds-documents');
+  }
+
   // 6. Presence (10b): with the feature `documents` ON, a Member in the text says so, and the other sees who.
   {
     await admin.clickAt('.account-button');

@@ -957,6 +957,11 @@ presenceChecks(same);
   const pane = readFileSync(new URL('../src/components/document-pane.ts', import.meta.url), 'utf8');
   same('10: the pane saves through saveMerged and listens to the files signal; no bare replaceContent for a save',
     [/saveMerged\(/.test(pane), /addEventListener\('files'/.test(pane), /\breplaceContent\(.*\bifMatch\b/.test(pane)], [true, true, true]);
+  same('R4: the pane ends its socket listeners and interval when detached, caps the native edits, restores the scroll, and '
+    + 'the copy is made from one snapshot of the text',
+    [/disconnectedCallback\(\)/.test(pane), /MAX_NATIVE_EDITS/.test(pane), /area\.scrollTop = scrollTop/.test(pane),
+      /copyOf\(loaded, snapshot\)/.test(pane), /createDocument\(room, folderId, name, loaded\.draft\.text\)/.test(pane)],
+    [true, true, true, true, false]);
   const presence = readFileSync(new URL('../src/document-presence.ts', import.meta.url), 'utf8');
   same('10b: document-presence.ts is pure: no import, no DOM, no network',
     [/^import /m.test(presence), /\b(document|window|fetch|socket)\b\./.test(presence.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))], [false, false]);

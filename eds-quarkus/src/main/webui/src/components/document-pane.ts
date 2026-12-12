@@ -1,4 +1,4 @@
-import type { Circle } from '../api';
+import type { Circle, Metadata } from '../api';
 import * as edit from '../document-edit';
 import { ContentConflict, ContentStatus } from '../document-io';
 import { buildView, pageDom, type ViewLabels } from '../document-view';
@@ -6,11 +6,15 @@ import { h } from '../dom';
 import { download as saveFile } from '../downloads';
 import { t } from '../i18n';
 import { parseMarkdown } from '../markdown-parse';
-import { copyName, foldedName } from '../documents';
+import { copyName, findTarget, foldedName } from '../documents';
 import { protectName } from '../e2e/names';
 import { listFolder } from '../folder-names';
+import { isDocument } from '../documents';
 import { createDocument, readContent, replaceContent } from '../media';
-import { LEAVE_DOCUMENT, type LeaveDocument, type OpenDocument } from '../open-document';
+import {
+  LEAVE_DOCUMENT, OPEN_DOCUMENT, OPEN_FOLDER, type FolderRef, type LeaveDocument, type OpenDocument,
+  type OpenFolder,
+} from '../open-document';
 import { errorMessage } from '../session';
 import type { PopupSpec } from './pane-popup';
 import { openPreview } from './preview';
@@ -73,6 +77,13 @@ export class EdsDocuments extends HTMLElement {
     if (!this.firstChild) {
       this.append(this.head, this.surface, this.status);
       this.showEmpty();
+      // One listener for every link of the page, which are buttons with a path of names.
+      this.surface.addEventListener('click', (event) => {
+        const button = (event.target as Element).closest('button.doc-link');
+        if (button instanceof HTMLElement) {
+          void this.follow(button);
+        }
+      });
     }
     this.listening = new AbortController();
     const { signal } = this.listening;
@@ -235,15 +246,77 @@ export class EdsDocuments extends HTMLElement {
     const labels: ViewLabels = {
       done: t('Done'), notDone: t('Not done'), image: (alt) => (alt ? t('Image: {alt}', { alt }) : t('Image')),
     };
-    // Links to other files of the room are text until they can be followed (they need the folder the file is in).
+    // A link to another file of the room is followed where the folder of this document is known (from the files).
     const folders = (loaded.request.folders ?? []).map((folder) => folder.name);
-    const built = buildView(pageDom, parsed, { labels, relativeLinks: 'text', folders });
+    const follow = loaded.request.folders !== null;
+    const built = buildView(pageDom, parsed, { labels, relativeLinks: follow ? 'follow' : 'text', folders });
     this.surface.replaceChildren(built.root);
     if (built.relativeLinks > 0 && loaded.request.folders === null) {
       this.status.textContent = t('Open the document from the files pane to follow its links.');
     } else if (built.unformatted) {
       this.status.textContent = t('Part of this document is shown as text, not formatted.');
     }
+  }
+
+  /**
+   * A click on a relative link of the document (a button with its path of names in `data-path`; never an address of
+   * the page). The path is walked through the listings of the room, all pages, the names of a chamber revealed;
+   * what it leads to opens in the Documents pane (a .md file), in the preview (another file) or in the files pane
+   * (a folder). Nothing is guessed: no such name, or two of the same name, is said.
+   */
+  private async follow(button: HTMLElement): Promise<void> {
+    const loaded = this.loaded;
+    let path: unknown;
+    try {
+      path = JSON.parse(button.dataset.path ?? '');
+    } catch {
+      return;
+    }
+    if (!loaded || !Array.isArray(path) || !path.every((part) => typeof part === 'string')) {
+      return;
+    }
+    const room = loaded.request.room;
+    const listings = new Map<string, Promise<Metadata[]>>();
+    const list = (folderId: string | null) => {
+      const key = folderId ?? '';
+      const known = listings.get(key) ?? listFolder(room, folderId);
+      listings.set(key, known);
+      return known;
+    };
+    this.status.textContent = t('Loading…');
+    let target;
+    try {
+      target = await findTarget<Metadata>(path as string[], list);
+    } catch (e) {
+      this.status.textContent = await errorMessage(e);
+      return;
+    }
+    if (this.loaded !== loaded) {
+      return;
+    }
+    this.status.textContent = '';
+    const shown = (path as string[]).join('/');
+    if (target.kind === 'missing') {
+      this.status.textContent = t('Not found: {path}', { path: shown });
+    } else if (target.kind === 'ambiguous') {
+      this.status.textContent = t('Ambiguous: {n} files of this name ({path})',
+        { n: String(target.count), path: shown });
+    } else if (target.kind === 'root') {
+      this.reachFolder(room, []);
+    } else if (target.entry.typeName === 'folder') {
+      const own = { id: target.entry.dataId as string, name: target.entry.dataName ?? '' };
+      this.reachFolder(room, [...target.folders, own]);
+    } else if (isDocument(target.entry.dataName)) {
+      document.dispatchEvent(new CustomEvent<OpenDocument>(OPEN_DOCUMENT, {
+        detail: { metadata: target.entry, room, folders: target.folders },
+      }));
+    } else {
+      void openPreview(target.entry, room, { folders: target.folders });
+    }
+  }
+
+  private reachFolder(room: string, folders: FolderRef[]): void {
+    document.dispatchEvent(new CustomEvent<OpenFolder>(OPEN_FOLDER, { detail: { room, folders } }));
   }
 
   private showEmpty(): void {

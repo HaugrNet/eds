@@ -5,7 +5,7 @@ import { clear, formatSize, formatTime, h } from '../dom';
 import { createDocument, refuseName, upload } from '../media';
 import { documentName, newDocumentName } from '../documents';
 import { listFolder } from '../folder-names';
-import { OPEN_DOCUMENT, type OpenDocument } from '../open-document';
+import { OPEN_DOCUMENT, type FolderRef, type OpenDocument } from '../open-document';
 import { formDialog } from './form-dialog';
 import { chat } from '../chat';
 import { api, errorMessage } from '../session';
@@ -87,6 +87,14 @@ export class EdsFiles extends HTMLElement {
     this.path = circle ? [{ name: circle.circleName ?? '' }] : [];
     this.toolbar.hidden = !circle;
     void this.refresh();
+  }
+
+  /** Shows a folder of the room, by the folders from its root (a link in a document leads here). */
+  showFolder(folders: FolderRef[]): void {
+    if (this.circle) {
+      this.path = [this.path[0] ?? { name: this.circle.circleName ?? '' }, ...folders];
+      void this.refresh();
+    }
   }
 
   /** The open room got a new name: the first crumb follows, the open folder stays. */

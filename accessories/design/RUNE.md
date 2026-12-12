@@ -691,6 +691,18 @@ When a save is refused because another saved first, a document opened from the f
 text is made a new document beside it, named "Name (copy).md" ("(copy 2)", ... the first of a hundred which is
 free by the fold and whose sealed name fits); the document itself is not changed.
 
+Links: a link in a document to another file of the room is relative, written as the files are laid out ("notes.md",
+"sub/a.md", "../b.md"; a name with a space, a hash or a question mark is written percent-encoded), and never
+reaches above the room's root. `resolveLink` gives the path of names from the root; a document opened from the files
+follows it (a document opened from a card in the chat does not know its folder: its links stay text, and the status
+line says to open it from the files). A click walks the path through the listings of the room, every page of 100,
+the names of a chamber revealed once per folder for that click (`findTarget`, matching by the fold), and opens what
+it finds: a .md file in the pane (asking first about unsaved text), another file in the preview, a folder in the
+files pane. A name which is not there says "Not found: <path>"; two entries of one name (a chamber can't refuse that)
+say "Ambiguous: n files of this name", and nothing is chosen for the Member. External links (http, https, mailto)
+open in a new tab on the Member's click, with `rel="noopener noreferrer"`. Not in Stage A: pictures (an image is shown
+as its description), same-time editing and the merge of saves, presence, a rich editor.
+
 ## Serving
 
 Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:

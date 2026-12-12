@@ -2,7 +2,8 @@
 // the acceptance criteria are named in the texts. Further parts are added with the modules they test.
 // Run by `npm run build` and `npm test`: node scripts/test-documents.ts
 import {
-  allPages, copyName, decodeDocument, documentName, encodeDocument, foldedName, isDocument, MAX_DOCUMENT_BYTES,
+  allPages, copyName, decodeDocument, documentName, encodeDocument, findTarget, foldedName, isDocument,
+  MAX_DOCUMENT_BYTES,
   nameTaken, newDocumentName, resolveLink, saveOutcome,
 } from '../src/documents.ts';
 import {
@@ -774,6 +775,59 @@ const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => 
     [true, false, true, true]);
   same('7: New document is disabled with the others for who can only read',
     files.includes('[this.uploadButton, this.folderButton, this.documentButton]'), true);
+}
+
+// --- 10: relative links: the walk through the folders of the room ---------------------------------------------------
+{
+  type Entry = { dataId: string; dataName: string; typeName: string };
+  const folder = (dataId: string, dataName: string): Entry => ({ dataId, dataName, typeName: 'folder' });
+  const file = (dataId: string, dataName: string): Entry => ({ dataId, dataName, typeName: 'data' });
+  const many = Array.from({ length: 250 }, (_, i) => file(`m${i}`, `many-${i}.md`));
+  const tree: Record<string, Entry[]> = {
+    '': [folder('F1', 'Plans'), file('R1', 'Readme.md'), file('D1', 'Doc.md'), file('D2', 'doc.MD'),
+      folder('F9', 'Mixed'), file('X1', 'Mixed')],
+    F1: [file('P1', 'Plan A.md'), folder('F2', 'Old')],
+    F2: [file('O1', 'Back.md')],
+    F9: [],
+    BIG: many,
+  };
+  let listings = 0;
+  const list = async (folderId: string | null) => {
+    listings++;
+    return tree[folderId ?? ''] ?? [];
+  };
+  const walk = async (path: string[]) => {
+    const target = await findTarget(path, list);
+    return target.kind === 'found'
+      ? ['found', target.entry.dataId, target.folders.map((f) => f.id)]
+      : [target.kind, 'count' in target ? target.count : 0];
+  };
+  same('10: a file in the root', await walk(['Readme.md']), ['found', 'R1', []]);
+  same('10: a file in a folder, with the folders on the way', await walk(['Plans', 'Plan A.md']),
+    ['found', 'P1', ['F1']]);
+  same('10: deeper', await walk(['Plans', 'Old', 'Back.md']), ['found', 'O1', ['F1', 'F2']]);
+  same('10: names are matched by the fold: case and spaces',
+    await walk(['plans', 'PLAN  A.md']), ['found', 'P1', ['F1']]);
+  same('10: a folder as the last part is found as an entry', await walk(['Plans', 'Old']), ['found', 'F2', ['F1']]);
+  same('10: the root itself', await walk([]), ['root', 0]);
+  same('10: a name which is not there', await walk(['Plans', 'Nothing.md']), ['missing', 0]);
+  same('10: a folder on the way which is not there', await walk(['Nope', 'x.md']), ['missing', 0]);
+  same('10: a file in place of a folder on the way', await walk(['Readme.md', 'x.md']), ['missing', 0]);
+  same('10: two files of one name (by the fold) are ambiguous, nothing is chosen',
+    await walk(['doc.md']), ['ambiguous', 2]);
+  same('10: a file and a folder of one name are ambiguous as the last part, and the folder alone on the way',
+    [await walk(['Mixed']), await walk(['Mixed', 'x'])], [['ambiguous', 2], ['missing', 0]]);
+  same('10: a file past the first hundred of a long folder is found (the whole listing is given)',
+    [(await findTarget(['many-249.md'], async () => many)).kind], ['found']);
+  const before = listings;
+  await walk(['Plans', 'Old', 'Back.md']);
+  same('10: one listing per folder on the way', listings - before, 3);
+  // The links of the view lead to these paths: ../ climbs out of the folder the document is in, never above the root.
+  same('10: a link resolves against the folders of the document',
+    [resolveLink('../Readme.md', ['Plans']), resolveLink('Old/Back.md', ['Plans']),
+      resolveLink('../../x.md', ['Plans'])],
+    [{ kind: 'relative', path: ['Readme.md'] }, { kind: 'relative', path: ['Plans', 'Old', 'Back.md'] },
+      { kind: 'refused', reason: 'above-root' }]);
 }
 
 // The pane's wiring, read as text (the page cannot run here): the guards and the privacy attributes are there.

@@ -174,6 +174,55 @@ export function newDocumentName(typed: string, existing: Iterable<string>): NewN
   return nameTaken(name, existing) ? { problem: 'taken' } : { name };
 }
 
+export interface Listed {
+  dataId?: string | null;
+  dataName?: string | null;
+  typeName?: string | null;
+}
+
+/** Where a relative link leads: the entry (with the folders on the way to it), or why nothing does. */
+export type Target<T> =
+  | { kind: 'root' }
+  | { kind: 'found'; entry: T; folders: { id: string; name: string }[] }
+  | { kind: 'missing' }
+  | { kind: 'ambiguous'; count: number };
+
+/**
+ * Walks a path of names from the room's root through the listings (`list` gives every entry of a folder, null being
+ * the root; the caller pages and reveals). A name is matched by the stone's fold; a folder on the way must be a
+ * folder; when two entries of a folder have the same name (a chamber can't refuse that) the link is ambiguous and
+ * nothing is chosen for the Member.
+ */
+export async function findTarget<T extends Listed>(
+  path: readonly string[], list: (folderId: string | null) => Promise<T[]>,
+): Promise<Target<T>> {
+  if (path.length === 0) {
+    return { kind: 'root' };
+  }
+  const folders: { id: string; name: string }[] = [];
+  let folderId: string | null = null;
+  for (let i = 0; i < path.length; i++) {
+    const wanted = foldedName(path[i]);
+    const last = i === path.length - 1;
+    const listed: T[] = await list(folderId);
+    const matches: T[] = listed.filter((entry) => foldedName(entry.dataName ?? '') === wanted
+      && (last || entry.typeName === 'folder'));
+    if (matches.length === 0) {
+      return { kind: 'missing' };
+    }
+    if (matches.length > 1) {
+      return { kind: 'ambiguous', count: matches.length };
+    }
+    const entry: T = matches[0];
+    if (last) {
+      return { kind: 'found', entry, folders };
+    }
+    folderId = entry.dataId ?? null;
+    folders.push({ id: folderId as string, name: entry.dataName ?? '' });
+  }
+  return { kind: 'missing' };
+}
+
 /** All the entries of a listing which comes in pages (the stone gives at most 100 a page, newest first). */
 export async function allPages<T>(
   page: (number: number) => Promise<{ items: T[]; total: number | undefined }>, size = 100,

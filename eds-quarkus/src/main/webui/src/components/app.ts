@@ -15,7 +15,7 @@ import { EdsCalendar } from './calendar-pane';
 import { EdsPlans } from './plans-pane';
 import { EdsLocation } from './location-pane';
 import { FEATURE_PANES, paneName, showPane, togglePane } from '../layout';
-import { OPEN_DOCUMENT, type OpenDocument } from '../open-document';
+import { OPEN_DOCUMENT, OPEN_FOLDER, type OpenDocument, type OpenFolder } from '../open-document';
 import { roomFeatures, usable } from '../features/features';
 import { socket } from '../socket';
 import { startReporting, stopReporting } from '../features/reporter';
@@ -165,6 +165,17 @@ export class EdsApp extends HTMLElement {
       if (request.room === this.circle?.circleId) {
         this.showDocuments();
         void this.documentsPane.open(request);
+      }
+    }, { signal: this.listeners.signal });
+    // A link in a document to a folder shows the folder in the files pane.
+    document.addEventListener(OPEN_FOLDER, (event) => {
+      const request = (event as CustomEvent<OpenFolder>).detail;
+      if (request.room === this.circle?.circleId) {
+        if (!PHONE.matches) {
+          this.workspace.set(showPane(this.workspace.current(), 'files'));
+        }
+        this.filesPane.showFolder(request.folders);
+        this.setView('files');
       }
     }, { signal: this.listeners.signal });
     // A file shared in the chat shows up in the files at once.

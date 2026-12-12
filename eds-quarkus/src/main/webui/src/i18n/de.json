@@ -958,5 +958,7 @@
   "The document is too large.": "Das Dokument ist zu groß.",
   "Save as a copy": "Als Kopie speichern",
   "No free name for a copy was found.": "Es wurde kein freier Name für eine Kopie gefunden.",
-  "Your text is saved as \"{name}\".": "Dein Text ist als „{name}“ gespeichert."
+  "Your text is saved as \"{name}\".": "Dein Text ist als „{name}“ gespeichert.",
+  "Not found: {path}": "Nicht gefunden: {path}",
+  "Ambiguous: {n} files of this name ({path})": "Nicht eindeutig: {n} Dateien mit diesem Namen ({path})"
 }

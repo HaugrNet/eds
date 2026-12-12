@@ -14,6 +14,14 @@ export interface FolderRef {
   name: string;
 }
 
+/** The request to show a folder in the files pane (a link in a document to a folder). */
+export const OPEN_FOLDER = 'open-folder';
+
+export interface OpenFolder {
+  room: string;
+  folders: FolderRef[];
+}
+
 export interface OpenDocument {
   metadata: Metadata;
   room: string;

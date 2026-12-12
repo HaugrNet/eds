@@ -5,14 +5,26 @@ import { isImage, isPreviewable, isVideo, PREVIEW_MAX_BYTES, viewOf, type View }
 import { inChamber, shownSize } from '../e2e/files';
 import { errorMessage } from '../session';
 import { formatNumber, t } from '../i18n';
+import { isDocument } from '../documents';
+import { OPEN_DOCUMENT, type FolderRef, type OpenDocument } from '../open-document';
 
 /**
  * Shows a Data Object: images and videos inline (video with seeking, via
  * range requests with a download token), everything else, and media above
  * the preview limit, as a download. The file is read under the room it was
- * listed in (`room`), never under the one its metadata names.
+ * listed in (`room`), never under the one its metadata names. A document (a name ending in .md) goes to the
+ * Documents pane instead, unless `asFile` says it is shown as a file (it was too large or no UTF-8 there):
+ * `folders` are the folders it is opened from, if known (see open-document.ts).
  */
-export async function openPreview(metadata: Metadata, room: string): Promise<void> {
+export async function openPreview(
+  metadata: Metadata, room: string, options: { folders?: FolderRef[]; asFile?: boolean } = {},
+): Promise<void> {
+  if (!options.asFile && metadata.typeName !== 'folder' && isDocument(metadata.dataName)) {
+    document.dispatchEvent(new CustomEvent<OpenDocument>(OPEN_DOCUMENT, {
+      detail: { metadata, room, folders: options.folders ?? null },
+    }));
+    return;
+  }
   const body = h('div', { class: 'preview-body' }, h('p', { class: 'muted' }, t('Loading…')));
   const close = h('button', { class: 'icon', 'aria-label': t('Close'), onclick: () => dialog.close() }, '✕');
   // With progress, also on the button, as the files pane may be hidden.

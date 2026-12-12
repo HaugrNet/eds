@@ -7,12 +7,12 @@ import { read, write } from './settings';
  * other (column), with the panes as leaves. Panes that aren't in the tree
  * are hidden. Phones show one pane at a time instead.
  */
-export type PaneId = 'rooms' | 'chat' | 'files' | 'calendar' | 'plans' | 'location';
+export type PaneId = 'rooms' | 'chat' | 'files' | 'documents' | 'calendar' | 'plans' | 'location';
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export type Split = { dir: 'row' | 'column'; children: LayoutNode[]; sizes: number[] };
 export type LayoutNode = { pane: PaneId } | Split;
 
-export const PANES: PaneId[] = ['rooms', 'chat', 'files', 'calendar', 'plans', 'location'];
+export const PANES: PaneId[] = ['rooms', 'chat', 'files', 'documents', 'calendar', 'plans', 'location'];
 
 /** The panes of features a room may have beside chat and files; they show when asked for. */
 export const FEATURE_PANES: PaneId[] = ['calendar', 'plans', 'location'];
@@ -22,7 +22,8 @@ const FORMER_PANES = ['server'];
 
 export function paneName(pane: PaneId): string {
   const names: Record<PaneId, string> = {
-    rooms: t('Rooms and users'), chat: t('Chat'), files: t('Files'), calendar: t('Calendar'), plans: t('Plans'), location: t('Location'),
+    rooms: t('Rooms and users'), chat: t('Chat'), files: t('Files'), documents: t('Documents'),
+    calendar: t('Calendar'), plans: t('Plans'), location: t('Location'),
   };
   return names[pane];
 }
@@ -194,6 +195,11 @@ export function togglePane(node: LayoutNode, pane: PaneId): LayoutNode {
     // Then at the edge.
   }
   return pane === 'rooms' ? normalize({ dir: 'row', children: [leaf('rooms'), node], sizes: [0.22, 0.78] }) : addPane(node, pane);
+}
+
+/** Shows the pane if it is hidden (where it was, or at the right); a pane which is shown stays as it is. */
+export function showPane(node: LayoutNode, pane: PaneId): LayoutNode {
+  return panesIn(node).includes(pane) ? node : togglePane(node, pane);
 }
 
 /** Puts the rooms pane away, or brings it back. */

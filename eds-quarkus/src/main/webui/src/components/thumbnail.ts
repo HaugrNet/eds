@@ -1,6 +1,7 @@
 import type { Metadata } from '../api';
 import { h } from '../dom';
 import { isImage, isVideo, thumbnailView } from '../media';
+import { isDocument } from '../documents';
 
 /** A thumbnail of a Data Object, listed in a room: the stored one, or an icon for its type. */
 export function thumbnail(metadata: Metadata, room: string): HTMLElement {
@@ -31,6 +32,9 @@ function icon(metadata: Metadata): string {
   }
   if (isVideo(metadata)) {
     return '🎞';
+  }
+  if (isDocument(metadata.dataName)) {
+    return '📝';
   }
   return '📄';
 }

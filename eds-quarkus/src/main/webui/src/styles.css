@@ -671,6 +671,7 @@ dialog.preview h2 { font-size: 1rem; margin: 0; overflow: hidden; text-overflow:
   eds-app[data-view="rooms"] .panes .rooms-pane,
   eds-app[data-view="chat"] .panes .chat-pane,
   eds-app[data-view="files"] .panes .files-pane,
+  eds-app[data-view="documents"] .panes .documents-pane,
   eds-app[data-view="calendar"] .panes .calendar-pane,
   eds-app[data-view="plans"] .panes .plans-pane,
   eds-app[data-view="location"] .panes .location-pane { display: flex; }
@@ -1009,3 +1010,59 @@ eds-call-panel { bottom: 44px; }
   eds-call-panel.in-call { inset: 0; width: auto; background: var(--bg, var(--surface)); padding: 12px; align-content: start; overflow: auto; }
   eds-call-panel.in-call .call-box { border: 0; box-shadow: none; padding: 0; }
 }
+
+/*
+ * Documents (R-DOCS-1): a header row which wraps, the surface, and a line of status. The read view is a centred
+ * column of at most 72 characters (the whole pane when it is narrower), with real heading sizes. In a narrow pane
+ * (the least is 220 px) a table scrolls inside its own box, as does a code block; nothing pushes the pane wider.
+ */
+eds-documents { min-width: 0; }
+eds-documents .doc-head {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+eds-documents .doc-head[hidden] { display: none; }
+eds-documents .doc-name { flex: 1 1 8em; min-width: 0; margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+eds-documents .doc-modes { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+eds-documents .doc-modes button {
+  border-radius: 0; border-top: 0; border-bottom: 0; padding: 4px 12px; background: transparent; color: var(--text);
+}
+eds-documents .doc-modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+eds-documents .doc-head > button { padding: 4px 12px; }
+eds-documents .doc-surface { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px; }
+eds-documents .doc-status { flex: none; margin: 0; padding: 6px 12px; min-height: 1.9em; font-size: .85rem; }
+eds-documents .doc-empty { margin: 0; }
+eds-documents textarea.doc-text {
+  display: block; width: 100%; height: 100%; min-height: 8em; resize: none;
+  font-family: ui-monospace, monospace; font-size: .9rem; line-height: 1.5;
+}
+.doc-read { max-width: 72ch; margin: 0 auto; overflow-wrap: anywhere; line-height: 1.6; }
+.doc-read > :first-child { margin-top: 0; }
+.doc-read h1, .doc-read h2, .doc-read h3, .doc-read h4, .doc-read h5, .doc-read h6 {
+  font-family: var(--font-display); line-height: 1.25; margin: 1.4em 0 .5em;
+}
+.doc-read h1 { font-size: 1.75rem; }
+.doc-read h2 { font-size: 1.4rem; }
+.doc-read h3 { font-size: 1.2rem; }
+.doc-read h4, .doc-read h5, .doc-read h6 { font-size: 1.05rem; }
+.doc-read h5, .doc-read h6 { color: var(--muted); }
+.doc-read p, .doc-read ul, .doc-read ol, .doc-read pre, .doc-read blockquote, .doc-read .doc-table { margin: 0 0 1em; }
+.doc-read ul, .doc-read ol { padding-left: 1.6em; }
+.doc-read li > p { margin: 0 0 .4em; }
+.doc-read li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
+.doc-read li > input[type="checkbox"] { margin-right: .5em; vertical-align: middle; }
+.doc-read blockquote { padding: .1em 1em; border-left: 3px solid var(--border); color: var(--muted); }
+.doc-read hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
+.doc-read code { font-family: ui-monospace, monospace; font-size: .9em; background: var(--surface-2); padding: .1em .3em; border-radius: 4px; }
+.doc-read pre { overflow-x: auto; padding: 10px 12px; background: var(--surface-2); border-radius: 8px; }
+.doc-read pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
+.doc-read .doc-table { overflow-x: auto; max-width: 100%; }
+.doc-read table { border-collapse: collapse; }
+.doc-read th, .doc-read td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; vertical-align: top; }
+.doc-read th { background: var(--surface-2); }
+.doc-read [data-align="center"] { text-align: center; }
+.doc-read [data-align="right"] { text-align: right; }
+.doc-read a.doc-link, .doc-read button.doc-link { color: var(--accent); text-decoration: underline; }
+.doc-read button.doc-link { font: inherit; border: 0; padding: 0; text-align: inherit; }
+.doc-read .doc-html, .doc-read .doc-plain { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .9em; }
+.doc-read .doc-image { color: var(--muted); font-style: italic; }

@@ -654,6 +654,17 @@ not valid UTF-8, is a download, as before. A byte order mark is dropped when rea
   (`markdown-worker.ts`, `worker-src 'self'`) which `markdown.ts` terminates after 3 seconds: the parse is then
   "too complex", and a parse over 2 seconds is treated the same. The page's thread is never held.
 
+The Documents pane (`components/document-pane.ts`, `eds-documents`) shows one document of the room at a time. It is
+a pane like the others (`PaneId` `documents`, in `PANES`, not a feature pane: every member of a room has it, as
+with the files; on a phone it is a tab of its own). A file whose name ends in `.md` is opened in it from the files
+pane or a card in the chat: `openPreview` sends the event of `open-document.ts`, the app shows the pane with
+`showPane` (a pane already shown stays; `togglePane` would put it away) and the pane reads the content
+(`readContent`). A file which can't be shown there (over 512 KiB, no UTF-8, a chamber file which is not
+protected) opens as a file in the dialog, as before. The header has the name, View and Edit (Edit not for who can
+only read; Edit shows the text, as it is, until the writing follows), Download and Close document; under the
+surface a status line (`role="status"`) says quietly what happened. A document which the parser stops on is
+shown as its text. A room change closes the document. Links to other files of the room are text for now.
+
 ## Serving
 
 Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:

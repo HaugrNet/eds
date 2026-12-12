@@ -213,7 +213,7 @@ export class EdsFiles extends HTMLElement {
           this.path.push({ id: metadata.dataId, name: metadata.dataName ?? '' });
           void this.refresh();
         } else {
-          void openPreview(metadata, this.circle?.circleId as string);
+          void openPreview(metadata, this.circle?.circleId as string, { folders: this.path.slice(1) });
         }
       },
     }, thumbnail(metadata, this.circle?.circleId as string),

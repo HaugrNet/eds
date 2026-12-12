@@ -930,5 +930,18 @@
   "You are not in this chamber, so Rune writes nothing to it.": "Du bist nicht in dieser Kammer, daher schreibt Rune nichts hinein.",
   "The chamber \"{name}\" was made, but your key for it could not be stored: {reason} Open it to finish it, or to delete it.": "Die Kammer „{name}“ wurde angelegt, aber dein Schlüssel dafür konnte nicht gespeichert werden: {reason} Öffne sie, um sie fertigzustellen oder zu löschen.",
   "The key of this chamber is no longer in memory.": "Der Schlüssel dieser Kammer ist nicht mehr im Speicher.",
-  "The link says this is a chamber, and the stone says it is a room. Rune does not take it.": "Der Link sagt, dies sei eine Kammer, und der Stein sagt, es sei ein Raum. Rune nimmt ihn nicht an."
+  "The link says this is a chamber, and the stone says it is a room. Rune does not take it.": "Der Link sagt, dies sei eine Kammer, und der Stein sagt, es sei ein Raum. Rune nimmt ihn nicht an.",
+  "Documents": "Dokumente",
+  "View or edit": "Ansicht oder Bearbeitung",
+  "Close document": "Dokument schließen",
+  "Document": "Dokument",
+  "Text of the document": "Text des Dokuments",
+  "This document is too complex to show formatted. Its text is shown as it is.": "Dieses Dokument ist zu umfangreich, um es formatiert darzustellen. Sein Text wird unverändert gezeigt.",
+  "Done": "Erledigt",
+  "Not done": "Offen",
+  "Image: {alt}": "Bild: {alt}",
+  "Image": "Bild",
+  "Open the document from the files pane to follow its links.": "Öffne das Dokument aus den Dateien, um seinen Links zu folgen.",
+  "Part of this document is shown as text, not formatted.": "Ein Teil dieses Dokuments wird als Text gezeigt, nicht formatiert.",
+  "No document is open. Open a Markdown file (.md) from the files.": "Kein Dokument geöffnet. Öffne eine Markdown-Datei (.md) aus den Dateien."
 }

@@ -36,6 +36,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -43,13 +44,16 @@ import java.util.Set;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -181,6 +185,7 @@ public class SocketHub {
     private static final String NOT_AUTHENTICATED = "Not authenticated";
     private static final String TOO_MANY_WAITING = "Too many connections wait for AUTH";
     private static final String SESSION_EXPIRED = "The Session has expired.";
+    private static final String TOO_MANY_CONNECTIONS = "Too many connections";
 
     private final FeatureBean features;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
@@ -204,6 +209,12 @@ public class SocketHub {
     private final long closeTimeoutMillis;
     private final Clock clock;
     private final long authTimeoutMillis;
+    /** What all connections hold unsent, and what each Member's hold. */
+    private final UnsentBudget unsent;
+    /** The Members which have connections after AUTH, and how many: nothing is kept for a Member without one. */
+    private final Map<String, Integer> places = new ConcurrentHashMap<>();
+    /** When the closing of a connection for the budget was last logged above DEBUG. */
+    private final AtomicLong budgetLogged = new AtomicLong(Long.MIN_VALUE);
     /** Where the frames are handled, each connection's in order. */
     private final Executor frameWork;
     /** The virtual threads of the frames, if no Executor was given. */
@@ -219,6 +230,7 @@ public class SocketHub {
         this.frameWork = null;
         this.ownWork = null;
         this.peers = null;
+        this.unsent = null;
     }
 
     @Inject
@@ -245,12 +257,19 @@ public class SocketHub {
 
     private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
                       final Peers peers) {
-        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, 0, 0);
+        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers,
+                UnsentBudget.forHeap(Runtime.getRuntime().maxMemory()));
     }
 
     /** For the tests of the limits: the budget of unsent characters of the stone and the share of one Member. */
     SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
               final Peers peers, final long budget, final long share) {
+        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, new UnsentBudget(budget, share));
+    }
+
+    private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
+                      final long authTimeoutMillis, final Executor work, final Peers peers, final UnsentBudget unsent) {
+        this.unsent = unsent;
         this.peers = peers;
         this.features = features;
         this.closeTimeoutMillis = closeTimeoutMillis;
@@ -274,6 +293,7 @@ public class SocketHub {
             ownWork.shutdown();
         }
         for (final Client client : clients.values()) {
+            leave(client);
             client.dispose();
         }
         clients.clear();
@@ -310,27 +330,27 @@ public class SocketHub {
 
     /** What all connections hold unsent, for the tests. */
     long unsentHeld() {
-        return 0;
+        return unsent.held();
     }
 
     /** What the connections of a Member hold unsent, for the tests. */
     long unsentOf(final String memberId) {
-        return 0;
+        return unsent.heldBy(memberId);
     }
 
     /** Whether a count went below zero at any moment, for the tests. */
     boolean unsentUnderflowed() {
-        return false;
+        return unsent.underflowed();
     }
 
     /** The places of a Member after AUTH which are taken, for the tests. */
     int placesTaken(final String memberId) {
-        return 0;
+        return places.getOrDefault(memberId, 0);
     }
 
     /** The Members which hold a place or unsent characters, for the tests. */
     int membersKept() {
-        return 0;
+        return places.size() + unsent.members();
     }
 
     /**
@@ -368,7 +388,7 @@ public class SocketHub {
                     Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis), TimeUnit.MILLISECONDS);
             return;
         }
-        final Client client = new Client(connection, this::overloaded, frameWork, clock);
+        final Client client = new Client(this, connection, this::overloaded, frameWork, clock);
         clients.put(connection.id(), client);
         if (admission.evicted() != null) {
             // The place of the connection of a source which holds many: it is closed, and the one which came is let in.
@@ -425,6 +445,7 @@ public class SocketHub {
         final Client client = clients.remove(connectionId);
         if (client != null) {
             stopWaiting(client);
+            leave(client);
             gone(client);
             client.dispose();
         }
@@ -661,7 +682,9 @@ public class SocketHub {
         for (final Client client : List.copyOf(clients.values())) {
             if (clients.remove(client.connection.id()) != null) {
                 stopWaiting(client);
+                leave(client);
                 gone(client);
+                client.discardUnsent();
                 closeNow(client, SocketConnection.TRY_AGAIN_LATER, "The stone lost contact with the other stones, try again");
             }
         }
@@ -1019,6 +1042,23 @@ public class SocketHub {
         final byte[] token = decode(frame.getToken());
         final long changes = memberChanges.get();
         final FeatureManager.Identity identity = features.identify(token);
+        final String memberId = identity.memberId();
+        if (memberId == null) {
+            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "The Session has no Member.");
+        }
+        if (!takePlace(client, memberId)) {
+            LOGGER.debug("Socket connection {} of Member {} refused: {}.", client.connection.id(), memberId,
+                    TOO_MANY_CONNECTIONS);
+            drop(client, frame.getRef(), ReturnCode.SERVICE_BUSY, "At most " + MAX_CONNECTIONS_PER_MEMBER
+                    + " connections of one Member are open at once on this stone; close one and try again",
+                    TOO_MANY_CONNECTIONS);
+            return;
+        }
+        // The connection may have been closed meanwhile, by its peer: the place is given back, as closed() does too.
+        if (clients.get(client.connection.id()) != client) {
+            leave(client);
+            return;
+        }
         client.token.set(token);
         client.identity.set(identity);
         stopWaiting(client);
@@ -1353,14 +1393,26 @@ public class SocketHub {
         drop(client, null, returnCode, message);
     }
 
-    /** Closes a connection, after telling it why; the answer names a frame, if one is given. */
     private void drop(final Client client, final String ref, final ReturnCode returnCode, final String message) {
+        drop(client, ref, returnCode, message, null);
+    }
+
+    /**
+     * Closes a connection, after telling it why; the answer names a frame, if one is given, and so does the close
+     * reason, if one is given.
+     */
+    private void drop(final Client client, final String ref, final ReturnCode returnCode, final String message,
+                      final String why) {
         if (clients.remove(client.connection.id()) != null) {
             stopWaiting(client);
+            leave(client);
             gone(client);
-            client.send(error(ref, returnCode, message));
+            // What waits is not sent: the ERROR frame is, and the close behind it.
+            client.discardUnsent();
+            client.sendForced(error(ref, returnCode, message));
             final int code = closeCode(returnCode);
-            final String reason = (code == SocketConnection.POLICY_VIOLATION) ? NOT_AUTHENTICATED : "The stone failed, try again later";
+            final String reason = (why != null) ? why : (code == SocketConnection.POLICY_VIOLATION)
+                    ? NOT_AUTHENTICATED : "The stone failed, try again later";
             client.closeAfterSends(code, reason);
             forceAfterTimeout(client, code, reason);
         }
@@ -1401,17 +1453,98 @@ public class SocketHub {
      * and never what it sent.
      */
     private void refuse(final Client client, final int code, final String reason, final String cause) {
+        refuse(client, code, reason, cause, true);
+    }
+
+    private void refuse(final Client client, final int code, final String reason, final String cause,
+                        final boolean warn) {
         if (clients.remove(client.connection.id()) != null) {
             stopWaiting(client);
+            leave(client);
             gone(client);
+            // What waits stops counting at once; the frame in the hands of the library stays until its send returns.
+            client.discardUnsent();
             final String id = client.connection.id();
             if (client.identity() == null) {
                 // Before AUTH anyone could fill the log with it.
                 LOGGER.debug("{} the socket connection {} before its AUTH, it is closed.", cause, id);
-            } else {
+            } else if (warn) {
                 LOGGER.warn("{} the socket connection {}, it is closed.", cause, id);
+            } else {
+                LOGGER.debug("{} the socket connection {}, it is closed.", cause, id);
             }
             closeNow(client, code, reason);
+        }
+    }
+
+    // =========================================================================
+    // The connections of a Member, and what waits unsent (R9-HTTP-5)
+    // =========================================================================
+
+    /** Takes a place of the Member for the connection, unless the Member has all it may have. */
+    private boolean takePlace(final Client client, final String memberId) {
+        final boolean[] taken = {false};
+        places.compute(memberId, (id, now) -> {
+            final int open = (now == null) ? 0 : now;
+            if (open >= MAX_CONNECTIONS_PER_MEMBER) {
+                return now;
+            }
+            taken[0] = true;
+            return open + 1;
+        });
+        if (taken[0]) {
+            client.placed.set(memberId);
+        }
+        return taken[0];
+    }
+
+    /** Gives back the place of the connection, if it has one: once, whichever way the connection ends. */
+    private void leave(final Client client) {
+        final String memberId = client.placed.getAndSet(null);
+        if (memberId != null) {
+            places.compute(memberId, (id, now) -> ((now == null) || (now <= 1)) ? null : now - 1);
+        }
+    }
+
+    /**
+     * Counts a frame of an authenticated connection against its Member and the stone. If the stone has no room, the
+     * connection which holds most unsent is closed to make some, unless that is the one which sends; if there is
+     * still none, or the Member's share is full, the one which sends is the one which is closed (the caller).
+     */
+    private boolean charge(final Client client, final String memberId, final long length) {
+        UnsentBudget.Take took = unsent.take(memberId, length);
+        if ((took == UnsentBudget.Take.STONE_FULL) && (length <= unsent.budget())) {
+            final Client largest = largest();
+            if ((largest != null) && (largest != client) && (largest.sentCharacters() > client.sentCharacters())) {
+                budgetFull(largest);
+                took = unsent.take(memberId, length);
+            }
+        }
+        return took == UnsentBudget.Take.TAKEN;
+    }
+
+    /** The connection which holds most unsent; a snapshot, which may change as it is read. */
+    private Client largest() {
+        Client found = null;
+        long most = 0;
+        for (final Client client : clients.values()) {
+            final long held = client.sentCharacters();
+            if (held > most) {
+                found = client;
+                most = held;
+            }
+        }
+        return found;
+    }
+
+    /** The stone's budget for what waits is full: the largest holder is closed, and said once a minute at most. */
+    private void budgetFull(final Client holder) {
+        refuse(holder, SocketConnection.TRY_AGAIN_LATER, "Too much is waiting",
+                "The budget of what waits was full for", false);
+        final long now = clock.millis();
+        final long last = budgetLogged.get();
+        if (((last == Long.MIN_VALUE) || (now - last >= 60_000)) && budgetLogged.compareAndSet(last, now)) {
+            LOGGER.info("The unsent budget was full: a connection was closed.");
         }
     }
 
@@ -1500,9 +1633,13 @@ public class SocketHub {
         private final SocketConnection connection;
         private final Consumer<Client> overloaded;
         private final SerialExecutor handler;
-        private final ExecutorService sender;
+        private final ThreadPoolExecutor sender;
+        private final BlockingQueue<Runnable> queue = new LinkedBlockingQueue<>();
         private final Backlog received = new Backlog();
         private final Backlog sent = new Backlog();
+        private final SocketHub hub;
+        /** The Member whose place the connection holds, if it holds one. */
+        private final AtomicReference<String> placed = new AtomicReference<>();
         private final AtomicBoolean reported = new AtomicBoolean(false);
         private final AtomicBoolean closed = new AtomicBoolean(false);
         /** The transport was forced shut (or is being): once. */
@@ -1528,13 +1665,16 @@ public class SocketHub {
         private final AtomicReference<byte[]> token = new AtomicReference<>();
         private final AtomicReference<FeatureManager.Identity> identity = new AtomicReference<>();
 
-        private Client(final SocketConnection connection, final Consumer<Client> overloaded, final Executor work, final Clock clock) {
+        private Client(final SocketHub hub, final SocketConnection connection, final Consumer<Client> overloaded,
+                       final Executor work, final Clock clock) {
+            this.hub = hub;
             this.connection = connection;
             this.overloaded = overloaded;
             this.signals = new Budget(SIGNAL_BURST, SIGNAL_RATE, clock);
             this.entries = new Budget(ENTRY_BURST, ENTRY_RATE, clock);
             this.handler = new SerialExecutor(work);
-            this.sender = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("eds-socket-send-" + connection.id()).factory());
+            this.sender = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, queue,
+                    Thread.ofVirtual().name("eds-socket-send-" + connection.id()).factory());
         }
 
         /** A copy of the Session token, as each request clears the one it is given. */
@@ -1567,15 +1707,91 @@ public class SocketHub {
         }
 
         private void send(final SocketFrame frame) {
-            sendText(SocketCodec.write(frame));
+            sendText(SocketCodec.write(frame), false);
+        }
+
+        /** Sends a frame whatever the budget says: what tells a connection why it is closed. */
+        private void sendForced(final SocketFrame frame) {
+            sendText(SocketCodec.write(frame), true);
         }
 
         private void sendText(final String text) {
+            sendText(text, false);
+        }
+
+        /**
+         * Queues a frame. The frame of an authenticated connection is counted against its Member and the stone
+         * before it is queued, and given back once, by the {@link Counted} which carries it.
+         */
+        private void sendText(final String text, final boolean forced) {
             final int length = text.length();
-            if (!sent.add(length, MAX_PENDING_SENT)) {
+            final FeatureManager.Identity who = identity();
+            final String memberId = (who == null) ? null : who.memberId();
+            if (!sent.add(length, hub.unsent.connectionLimit())) {
                 overflow();
-            } else if (!execute(sender, sent.counted(length, () -> transmit(text)))) {
+                return;
+            }
+            if (memberId != null) {
+                if (forced) {
+                    hub.unsent.force(memberId, length);
+                } else if (!hub.charge(this, memberId, length)) {
+                    sent.remove(length);
+                    overflow();
+                    return;
+                }
+            }
+            final Counted frame = new Counted(length, memberId, () -> transmit(text));
+            if (!execute(sender, frame)) {
+                frame.discard();
+            }
+        }
+
+        /** What this connection holds unsent: queued, or in the hands of the library. */
+        private long sentCharacters() {
+            return sent.characters.get();
+        }
+
+        /** The frames which have not started are discarded, and given back. */
+        private void discardUnsent() {
+            final List<Runnable> waiting = new ArrayList<>();
+            queue.drainTo(waiting);
+            waiting.forEach(Client::discard);
+        }
+
+        private static void discard(final Runnable task) {
+            if (task instanceof Counted frame) {
+                frame.discard();
+            }
+        }
+
+        /** A frame which waits to be sent, counted in the backlog of its connection, and, if it has one, its Member. */
+        private final class Counted implements Runnable {
+
+            private final int length;
+            private final String memberId;
+            private final Runnable task;
+
+            private Counted(final int length, final String memberId, final Runnable task) {
+                this.length = length;
+                this.memberId = memberId;
+                this.task = task;
+            }
+
+            @Override
+            public void run() {
+                try {
+                    task.run();
+                } finally {
+                    discard();
+                }
+            }
+
+            /** Gives back what the frame counted: whoever takes it out of the queue, or runs it, does so once. */
+            private void discard() {
                 sent.remove(length);
+                if (memberId != null) {
+                    hub.unsent.give(memberId, length);
+                }
             }
         }
 
@@ -1647,7 +1863,7 @@ public class SocketHub {
             shown.clear();
             checked.clear();
             handler.shutdown();
-            sender.shutdownNow();
+            sender.shutdownNow().forEach(Client::discard);
         }
     }
 

@@ -43,7 +43,10 @@ never the same agent.
 ### L0: the ticket (the why)
 
 Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
-can name. It has:
+can name. A ticket comes from a bug or from a feature request, and from nothing else
+(owner, 2026-12-12). A new build of a release because a dependency or a container has a
+vulnerability is neither: it makes no new version and needs no ticket (the SBOM run, rule 11
+of `REQUIREMENTS.md`, reads it). It has:
 
 - **Why**: one paragraph, in terms of the users (small groups, usually fewer than 50
   trusted people; the promise is that whoever runs the server sees only ciphertext).

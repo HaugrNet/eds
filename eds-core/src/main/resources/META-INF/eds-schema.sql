@@ -392,8 +392,8 @@ CREATE INDEX key_circle_idx ON eds_keys (circle_id);
 --       may also manage the Circle itself, meaning adding or revoking Members'
 --       access to the Circle and changing the Trust Level of a Member.
 --   A Member can only belong to a Circle with Access to the Key. the actual Key
--- is stored with the relation and not within the Key table. For Guests, the Key
--- stored is simply "Not Applicable".
+-- is stored with the relation and not within the Key table. Every Trust Level holds
+-- one; the default "Not Applicable" of the column is never written.
 --   While the Circle Secret is rotated (PLAN.md, Crypto C6), the row also
 -- holds the retiring secret, wrapped as before, so the objects which are not
 -- yet re-encrypted can be read: previous_key_id and previous_circle_key.

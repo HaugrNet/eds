@@ -79,6 +79,11 @@ final class UnsentBudget {
         return budget;
     }
 
+    /** The most characters the connections of one Member may hold. */
+    long share() {
+        return share;
+    }
+
     /**
      * What one connection may hold unsent: the limit of a connection, lowered to half the budget where the budget
      * is below twice that limit.

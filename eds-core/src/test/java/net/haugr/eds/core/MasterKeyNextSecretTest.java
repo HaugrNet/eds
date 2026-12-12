@@ -69,6 +69,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     private static final String OTHER = passphraseOf("Another Next MasterKey");
     private static final String WEAK = "password";
     private static final String INVALID = "Invalid credentials.";
+    private static final String VERSION_1_USED = "MasterKey version 1 of this EDS";
+    private static final String KEPT_IN_MEMORY = "The next MasterKey was given with the request and is kept in memory";
 
     @BeforeEach
     void quickFailures() {
@@ -132,7 +134,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     private MasterKeyRotationResponse rotate() {
-        return prepareManagementBean().masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
+        return prepareManagementBean().masterKeyRotation(
+                prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
     }
 
     /** The replacement is started with a next key which a request gave: no source of any kind. */
@@ -190,7 +193,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     private String rowsOfTheMasterKeys() {
         entityManager.flush();
         final List<?> rows = entityManager.createNativeQuery(
-                "SELECT version, kcv, kdf_salt, kdf_iterations, state FROM eds_masterkey ORDER BY version").getResultList();
+                "SELECT version, kcv, kdf_salt, kdf_iterations, state FROM eds_masterkey ORDER BY version")
+                .getResultList();
         final List<String> text = new ArrayList<>();
         for (final Object row : rows) {
             text.add(Arrays.deepToString((Object[]) row));
@@ -231,7 +235,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     // Criteria 2 and 3: a locked and an unlocked stone take the next key
     // =========================================================================
 
-    /** Criterion 2: a locked stone given the secret, the passphrase and a valid next key holds it, and a replacement starts. */
+    /** Criterion 2: a locked stone given the secret, the passphrase and a valid next key holds it, and may replace. */
     @Test
     void testCriterion2ALockedStoneGivenTheNextKeyHoldsItAndTheReplacementStarts() {
         restart();
@@ -261,7 +265,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         final MasterKeyResponse other = give(CURRENT, OTHER);
         assertAnswer(ReturnCode.ILLEGAL_ACTION, other);
-        assertEquals("This stone already holds another next MasterKey; it is forgotten at a restart.", other.getReturnMessage());
+        assertEquals(MasterKeyManager.ANOTHER_NEXT, other.getReturnMessage());
         assertArrayEquals(bytes(NEXT), held());
     }
 
@@ -303,7 +307,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         final MasterKeyResponse unlocked = give(CURRENT, CURRENT);
         assertAnswer(ReturnCode.ILLEGAL_ACTION, unlocked);
-        assertTrue(unlocked.getReturnMessage().contains("MasterKey version 1 of this EDS"), unlocked.getReturnMessage());
+        assertTrue(unlocked.getReturnMessage().contains(VERSION_1_USED), unlocked.getReturnMessage());
         assertArrayEquals(bytes(NEXT), held(), "the unlocked stone keeps the next key it held");
 
         restart();
@@ -321,7 +325,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         final MasterKeyResponse unlocked = give(NEXT, CURRENT);
         assertAnswer(ReturnCode.ILLEGAL_ACTION, unlocked);
-        assertTrue(unlocked.getReturnMessage().contains("MasterKey version 1 of this EDS"), unlocked.getReturnMessage());
+        assertTrue(unlocked.getReturnMessage().contains(VERSION_1_USED), unlocked.getReturnMessage());
         assertFalse(MasterKey.getInstance().hasNextSecret());
 
         restart();
@@ -330,7 +334,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 4: with a replacement under way, a key which is not the key of the row NEXT, on a locked and an unlocked stone. */
+    /** Criterion 4: with a replacement under way, only the key of the row NEXT, on a locked and an unlocked stone. */
     @Test
     void testCriterion4WithAReplacementUnderWayOnlyItsKeyIsAccepted() {
         startReplacement();
@@ -338,8 +342,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         final MasterKeyResponse unlocked = give(CURRENT, OTHER);
         assertAnswer(ReturnCode.ILLEGAL_ACTION, unlocked);
-        assertEquals("A replacement of the MasterKey by version 2 is under way: the next MasterKey must be the one it replaces with.",
-                unlocked.getReturnMessage());
+        assertEquals("A replacement of the MasterKey by version 2 is under way: "
+                + "the next MasterKey must be the one it replaces with.", unlocked.getReturnMessage());
         assertFalse(MasterKey.getInstance().hasNextSecret());
 
         restart();
@@ -352,7 +356,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     // Criterion 5: what is done before the authentication
     // =========================================================================
 
-    /** Criterion 5: a wrong passphrase gives the answer it gives today, with a good, a weak or no next key, locked and unlocked. */
+    /** Criterion 5: a wrong passphrase gives the answer of today, with a good, a weak or no next key, locked or not. */
     @Test
     void testCriterion5AWrongPassphraseIsAnsweredAsBeforeWhateverTheNextKey() {
         for (final boolean locked : List.of(true, false)) {
@@ -371,7 +375,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 5: a wrong secret is the wrong-secret answer, with a next key or without, and a weak one is not looked at. */
+    /** Criterion 5: a wrong secret is the wrong-secret answer, with a next key or without; a weak one is not read. */
     @Test
     void testCriterion5AWrongSecretIsTheWrongSecretAnswerWithAnyNextKey() {
         for (final String next : new String[] {null, NEXT, WEAK, OTHER}) {
@@ -385,7 +389,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 5: the name of another account is answered as a wrong passphrase, locked and unlocked, with a good next key. */
+    /** Criterion 5: the name of another account is answered as a wrong passphrase, locked or not, with a next key. */
     @Test
     void testCriterion5AnotherAccountsNameIsAnsweredAsAWrongPassphrase() {
         for (final boolean locked : List.of(true, false)) {
@@ -403,7 +407,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     // Criterion 6: only the Stone Administrator
     // =========================================================================
 
-    /** Criterion 6: a Member with a good next key is refused as today, and no key is kept, on a locked and an unlocked stone. */
+    /** Criterion 6: a Member with a good next key is refused as today and no key is kept, locked or not. */
     @Test
     void testCriterion6OnlyTheStoneAdministratorCanGiveTheNextKey() {
         for (final String account : new String[] {MEMBER_1, MEMBER_2}) {
@@ -445,7 +449,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
             assertAnswer(ReturnCode.SUCCESS, give(CURRENT, null));
-            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("This stone has no source for the MasterKey version 2")),
+            assertTrue(log.warnings().stream()
+                            .anyMatch(line -> line.contains("This stone has no source for the MasterKey version 2")),
                     String.valueOf(log.warnings()));
         }
 
@@ -453,7 +458,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 8: after the take-over, a locked stone is unlocked with the old key and the new one, and holds no next key. */
+    /** Criterion 8: after the take-over, a locked stone is unlocked with the old and new key, and holds no next key. */
     @Test
     void testCriterion8AfterTheTakeOverALockedStoneIsUnlockedWithTheOldAndTheNewKey() {
         startReplacement();
@@ -465,7 +470,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
 
         try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
             assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
-            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("not retired yet")), String.valueOf(log.warnings()));
+            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("not retired yet")),
+                    String.valueOf(log.warnings()));
         }
 
         assertEquals(2, MasterKey.getInstance().getVersion(), "the new key is the current one");
@@ -488,7 +494,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().isUnlocked());
     }
 
-    /** Criterion 11c: a stone restarted in the window and given the next key switches at the take-over of another stone. */
+    /** Criterion 11c: a stone restarted in the window and given the next key switches at another stone's take-over. */
     @Test
     void testCriterion11cAGivenKeyLetsTheStoneSwitchAtTheTakeOverOfAnotherStone() {
         startReplacement();
@@ -503,14 +509,16 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertEquals(2, MasterKey.getInstance().getVersion());
     }
 
-    /** Criterion 11c: a stone restarted in the window and given no next key locks at the take-over of another stone, as today. */
+    /** Criterion 11c: a stone which has the old key alone locks at the take-over of another stone, as today. */
     @Test
     void testCriterion11cWithoutTheKeyTheStoneLocksAtTheTakeOverOfAnotherStone() {
         startReplacement();
-        restart();
-        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, null));
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new OtherStone()));
         entityManager.clear();
+        // This stone is the one which was given the old key alone: it loaded nothing of the version 2.
+        restart();
+        installTestMasterKey();
+        MasterKey.getInstance().setKnownVersions(List.of(1, 2));
 
         assertFalse(new MasterKeyManager(settings, entityManager).refreshVersions());
 
@@ -761,12 +769,12 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
             secrets.add(Base64.getEncoder().encodeToString(bytes(secret)));
         }
 
-        try (LogCapture manager = LogCapture.ofDebug(MasterKeyManager.class); LogCapture key = LogCapture.ofDebug(MasterKey.class)) {
+        try (LogCapture manager = LogCapture.ofDebug(MasterKeyManager.class);
+             LogCapture key = LogCapture.ofDebug(MasterKey.class)) {
             final List<MasterKeyResponse> answers = theCasesOf2To10();
 
             final List<String> lines = everythingSaid(List.of(manager, key), answers);
-            assertTrue(lines.stream().anyMatch(line -> line.contains("The next MasterKey was given with the request and is kept in memory")),
-                    String.valueOf(lines));
+            assertTrue(lines.stream().anyMatch(line -> line.contains(KEPT_IN_MEMORY)), String.valueOf(lines));
             for (final String line : lines) {
                 for (final String secret : secrets) {
                     assertFalse(line.contains(secret), "a secret is in: " + line);

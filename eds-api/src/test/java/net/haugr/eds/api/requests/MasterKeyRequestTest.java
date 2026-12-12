@@ -173,8 +173,9 @@ final class MasterKeyRequestTest {
         alone.setNextSecret(convert("the next secret"));
         final Map<String, String> errors = alone.validate();
         assertEquals(2, errors.size());
-        assertEquals("Either the secret or the URL must be given to alter the MasterKey.", errors.get(Constants.FIELD_SECRET));
-        assertEquals("Either the secret or the URL must be given to alter the MasterKey.", errors.get(Constants.FIELD_URL));
+        final String message = "Either the secret or the URL must be given to alter the MasterKey.";
+        assertEquals(message, errors.get(Constants.FIELD_SECRET));
+        assertEquals(message, errors.get(Constants.FIELD_URL));
     }
 
     /** S1 criterion 1: an empty next secret is refused on its field, and its text holds no secret. */

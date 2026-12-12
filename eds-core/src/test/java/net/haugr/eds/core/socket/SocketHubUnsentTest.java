@@ -46,12 +46,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.LogCapture;
@@ -149,7 +151,6 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             assertTrue(over.abortOnVirtualThread.get());
             assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.connections());
             assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_2_ID));
-            Settle.settle(300);
             assertTrue(log.debugs().stream().anyMatch(line -> line.contains("Too many connections")),
                     log.debugs().toString());
             assertEquals(List.of(), log.infos());
@@ -377,8 +378,9 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         }
         signalTo(sender, MEMBER_2_ID);
 
+        // The connections leave the hub at once: one holder is gone, and only one.
+        assertEquals(5, hub.connections());
         awaitTrue(() -> holders.stream().anyMatch(holder -> holder.closes.get() > 0));
-        Settle.settle(300);
         assertEquals(1, holders.stream().mapToInt(holder -> holder.closes.get()).sum());
         assertEquals(SocketConnection.TRY_AGAIN_LATER,
                 holders.stream().filter(holder -> holder.closes.get() > 0).findFirst().orElseThrow().code.get());
@@ -588,6 +590,33 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     @Test
+    void testAFrameWhichTheStoppedSenderRejectsIsGivenBackAtOnce() {
+        // Criterion 5, the way "executor rejected": the connection closes while its COUNT is handled, so the answer
+        // finds the sender stopped. The close is made by the read of the entries, which is what a peer's close on the
+        // event loop could do at that moment.
+        final AtomicReference<String> victim = new AtomicReference<>();
+        work = new ManualWork();
+        use(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public EntryResponse count(final byte[] token, final String circleId, final String feature,
+                                       final String kind, final Long after) {
+                hub.closed(victim.get());
+                return super.count(token, circleId, feature, kind, after);
+            }
+        }, 200, clock, AUTH_MILLIS, work, new Peers(), BUDGET, BUDGET));
+        final Peer peer = joined(MEMBER_2, true);
+        victim.set(peer.id);
+
+        peer.tell(frame("COUNT", "\"feature\":\"fast\""));
+
+        assertEquals(0, hub.connections());
+        assertEquals(0, hub.placesTaken(MEMBER_2_ID));
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        assertFalse(hub.unsentUnderflowed());
+        assertEquals(0, hub.membersKept());
+    }
+
+    @Test
     void testADropDiscardsWhatWasQueuedAndStillTellsWhy() throws InterruptedException {
         // Criterion 14: the frames behind the blocked one are given back when the ERROR frame is queued.
         manual(BUDGET, BUDGET, 5000);
@@ -658,12 +687,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
         while (!condition.getAsBoolean()) {
             assertTrue(System.nanoTime() < until, "The condition did not come true.");
-            try {
-                Thread.sleep(5);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
-            }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
         }
     }
 

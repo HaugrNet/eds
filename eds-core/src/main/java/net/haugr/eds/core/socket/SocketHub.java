@@ -262,8 +262,9 @@ public class SocketHub {
     }
 
     /** For the tests of the limits: the budget of unsent characters of the stone and the share of one Member. */
-    SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
-              final Peers peers, final long budget, final long share) {
+    SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
+              final long authTimeoutMillis, final Executor work, final Peers peers, final long budget,
+              final long share) {
         this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, new UnsentBudget(budget, share));
     }
 

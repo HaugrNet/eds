@@ -183,6 +183,84 @@ export function changesOf(snapshot: TicketBody, edited: TicketBody): TicketChang
   return changes;
 }
 
+/** What the fields of the detail view say, as texts. */
+export interface FormValues {
+  title: string;
+  text: string;
+  status: string;
+  who: string;
+  labels: string;
+  doc: string;
+}
+
+/** The fields as the view shows a ticket: what it puts into them when it opens. */
+export function formValues(body: TicketBody): FormValues {
+  const { status, unknown } = statusOf(body);
+  return {
+    title: body.title, text: body.text ?? '', status: unknown ?? status, who: body.who ?? '',
+    labels: (body.labels ?? []).join(', '), doc: body.doc ?? '',
+  };
+}
+
+/**
+ * The content the fields say, over the ticket as the view opened it (null for a new ticket). A field the person did
+ * not touch, which still says what the view put into it, stays exactly as the ticket has it: another client may have
+ * written nine labels, a label over 32 characters or a text of blanks, and saving a title must not rewrite them.
+ * A field the person touched is cleaned: trimmed, the labels as `cleanLabels` makes them, an empty one taken away.
+ */
+export function formBody(snapshot: TicketBody | null, form: FormValues): TicketBody {
+  const base: TicketBody = snapshot ?? { v: 1, title: '', status: 'open' };
+  const shown = formValues(base);
+  const body: TicketBody = { ...base };
+  if (form.title !== shown.title) {
+    body.title = form.title.trim();
+  }
+  if (form.status !== shown.status) {
+    body.status = form.status;
+  }
+  const optional = (field: 'text' | 'who' | 'doc') => {
+    if (form[field] === shown[field]) {
+      return;
+    }
+    const value = field === 'text' ? form[field] : form[field].trim();
+    if (value.trim() === '') {
+      delete body[field];
+    } else {
+      body[field] = value;
+    }
+  };
+  optional('text');
+  optional('who');
+  optional('doc');
+  if (form.labels !== shown.labels) {
+    const labels = cleanLabels(form.labels);
+    if (labels.length > 0) {
+      body.labels = labels;
+    } else {
+      delete body.labels;
+    }
+  }
+  return body;
+}
+
+/**
+ * Makes `work` run once for as many asks as come before `schedule` lets it: a burst of events is one redrawing a
+ * frame, not one each. `schedule` takes the function to run later (requestAnimationFrame in the page).
+ */
+export function once(schedule: (run: () => void) => void, work: () => void): () => void {
+  let waiting = false;
+  return () => {
+    if (waiting) {
+      return;
+    }
+    waiting = true;
+    schedule(() => {
+      waiting = false;
+      work();
+    });
+  };
+}
+
 export type Rewritten = { removed: true; body: null } | { removed: false; body: TicketBody };
 
 /** The content to write for a change, made over the fresh content just read; a ticket which is gone says so. */

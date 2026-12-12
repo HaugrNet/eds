@@ -19,7 +19,7 @@ import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/remo
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import {
   MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, bodyBytes, changesOf, checkSize, cleanLabels, columns, docProblem, filterTickets, gone, mayChangeComment, mayRemove, nextStatus,
-  numberOf, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
+  formBody, formValues, numberOf, once, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
 } from '../src/features/tickets.ts';
 import { encryptedLength } from '../src/e2e/convention.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
@@ -827,6 +827,60 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('15,000 emoji are counted as bytes, not as characters', [bodyBytes(text('😀'.repeat(15000))) - bodyBytes(text('')), checkSize(text('😀'.repeat(15000)), TICKET, true).ok], [60000, true]);
   same('a line break is two bytes in JSON: 40,000 of them are over', [bodyBytes(text('\n'.repeat(40000))) - bodyBytes(text('')), checkSize(text('\n'.repeat(40000)), TICKET, false).ok], [80000, false]);
   same('a long field Rune does not know counts too, as Rune keeps it', checkSize({ ...bytes(1000), prio: 'x'.repeat(70000) }, TICKET, false).ok, false);
+  // The chunk boundary: a body of 65,536 bytes is one chunk, one byte more is two, which adds a tag of 16 bytes.
+  same('in a chamber 65,536 plain bytes are 65,606 encrypted, 65,537 are 65,623: one more tag',
+    [checkSize(bytes(65536), 70000, true).bytes, checkSize(bytes(65537), 70000, true).bytes], [65606, 65623]);
+  same('with a kind of 70,000 both fit; with a kind of 65,606 the first does and the second does not',
+    [checkSize(bytes(65536), 70000, true).ok, checkSize(bytes(65537), 70000, true).ok,
+      checkSize(bytes(65536), 65606, true).ok, checkSize(bytes(65537), 65606, true).ok], [true, true, true, false]);
+
+  // What the form says is made into a content so that a field the person did not touch stays as the snapshot has it.
+  const odd: TicketBody = {
+    v: 1, title: ' Padded title ', text: '   ', status: 'review', who: ' m:a ', doc: ' x ', prio: 3,
+    labels: ['a', 'A', 'x,y', ' padded ', '', 'l5', 'l6', 'l7', 'l8', 'l9', 'z'.repeat(40)],
+  };
+  same('the fields of a ticket as the form shows them',
+    formValues(odd), { title: ' Padded title ', text: '   ', status: 'review', who: ' m:a ', doc: ' x ',
+      labels: 'a, A, x,y,  padded , , l5, l6, l7, l8, l9, ' + 'z'.repeat(40) });
+  same('a ticket from another client, saved with nothing touched, is the same ticket', formBody(odd, formValues(odd)), odd);
+  same('and changes nothing', changesOf(odd, formBody(odd, formValues(odd))), {});
+  const titled = formBody(odd, { ...formValues(odd), title: '  New title ' });
+  same('only the title touched: the title is trimmed, every other field is as it was', [titled, changesOf(odd, titled)],
+    [{ ...odd, title: 'New title' }, { title: 'New title' }]);
+  const relabeled = formBody(odd, { ...formValues(odd), labels: 'one, One, two,, three ' });
+  same('labels touched: they are cleaned', relabeled.labels, ['one', 'two', 'three']);
+  same('a status missing in the snapshot stays missing while the field is untouched',
+    formBody({ v: 1, title: 'T' }, formValues({ v: 1, title: 'T' })), { v: 1, title: 'T' });
+  same('a new ticket: the title typed, the status open, nothing else',
+    formBody(null, { title: ' First ', text: '', status: 'open', who: '', doc: '', labels: '' }), { v: 1, title: 'First', status: 'open' });
+  same('a field emptied is taken away',
+    formBody(odd, { ...formValues(odd), who: '', doc: '', text: '' }).who, undefined);
+
+  // A burst of events asks for one redraw a frame: the work is done once for as many asks.
+  const queued: (() => void)[] = [];
+  let drawn = 0;
+  const redraw = once((run) => { queued.push(run); }, () => { drawn++; });
+  for (let index = 0; index < 500; index++) {
+    redraw();
+  }
+  same('500 asks before the frame are one scheduled run and, when it comes, one drawing', [queued.length, drawn], [1, 0]);
+  queued.shift()?.();
+  same('after the frame the work was done once', drawn, 1);
+  redraw();
+  same('and the next ask schedules again', queued.length, 1);
+
+  // 500 tickets: the columns of a board are worked out in a moment (a measure, not a limit; the drawing is unmeasured).
+  const crowd = Array.from({ length: 500 }, (_, index) => ({
+    entryId: `e${index}`, circleId: 'c', kind: 'ticket', position: index + 1, closed: false, added: `2026-12-0${(index % 9) + 1}`,
+    changed: `2026-12-1${index % 9}`, body: { v: 1 as const, title: `T${index}`, status: ['open', 'doing', 'done'][index % 3] },
+  }));
+  const startedAt = performance.now();
+  for (let round = 0; round < 500; round++) {
+    columns(crowd as never);
+  }
+  const perColumns = (performance.now() - startedAt) / 500;
+  same('the columns of 500 tickets are worked out, 500 times over, in under 10 ms each', perColumns < 10, true);
+  console.log(`  (columns of 500 tickets: ${perColumns.toFixed(3)} ms each)`);
 }
 
 if (failures.length > 0) {

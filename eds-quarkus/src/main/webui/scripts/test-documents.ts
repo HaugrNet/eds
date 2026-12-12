@@ -7,6 +7,14 @@ import {
 import {
   ContentConflict, ContentStatus, createDocument, readContent, replaceContent, type DocumentPorts, type Passed,
 } from '../src/document-io.ts';
+import { readFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+import { buildView, decodeEntities, type Dom, type ViewOptions } from '../src/document-view.ts';
+import { lexMarkdown } from '../src/markdown-lexer.ts';
+import {
+  limitTokens, makeParser, MAX_DEPTH, MAX_TOKENS, WORKER_MS, type Parsed, type Token, type WorkerLike,
+} from '../src/markdown.ts';
+import { ADDRESS, HOSTILE, MARKER, pathological } from './hostile-documents.ts';
 
 let checks = 0;
 const failures: string[] = [];
@@ -357,8 +365,305 @@ for (const chamber of [false, true]) {
     [{ problem: 'too-large' }, false]);
 }
 
+// --- 5, 6: the read view: tokens of the parser in, nodes out ------------------------------------------------------
+interface Fake { tag: string; attributes: Record<string, string>; children: Fake[]; text?: string }
+const fakeDom: Dom<Fake> = {
+  element: (tag, attributes = {}) => ({ tag, attributes: { ...attributes }, children: [] }),
+  text: (value) => ({ tag: '#text', attributes: {}, children: [], text: value }),
+  append: (parent, child) => { parent.children.push(child); },
+};
+const attributesText = (node: Fake) => Object.entries(node.attributes).map(([k, v]) => ` ${k}="${v}"`).join('');
+const serialise = (node: Fake): string => node.tag === '#text'
+  ? node.text ?? ''
+  : `<${node.tag}${attributesText(node)}>${node.children.map(serialise).join('')}</${node.tag}>`;
+/** Every node in document order, without recursion, so a very deep tree can't stop the check itself. */
+function nodesOf(root: Fake): Fake[] {
+  const found: Fake[] = [];
+  const todo = [root];
+  for (let node = todo.pop(); node; node = todo.pop()) {
+    found.push(node);
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      todo.push(node.children[i]);
+    }
+  }
+  return found;
+}
+const textOfNode = (root: Fake) => nodesOf(root).filter((n) => n.tag === '#text').map((n) => n.text).join('');
+const depthOf = (root: Fake): number => {
+  let deepest = 0;
+  const todo: [Fake, number][] = [[root, 1]];
+  for (let item = todo.pop(); item; item = todo.pop()) {
+    deepest = Math.max(deepest, item[1]);
+    for (const child of item[0].children) {
+      todo.push([child, item[1] + 1]);
+    }
+  }
+  return deepest;
+};
+
+// The only elements and attributes a view may hold, written here on purpose and not imported.
+const ALLOWED_TAGS = new Set(['div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre',
+  'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'a', 'button', 'strong', 'em', 'del', 'br', 'span',
+  'input', '#text']);
+const ALLOWED_ATTRIBUTES = new Set(['class', 'href', 'target', 'rel', 'type', 'checked', 'disabled', 'aria-label',
+  'data-path', 'data-align', 'start', 'scope']);
+
+const labels = { done: 'Done', notDone: 'Not done', image: (alt: string) => `Image: ${alt}` };
+const optionsOf = (over: Partial<ViewOptions> = {}): ViewOptions =>
+  ({ labels, relativeLinks: 'follow', folders: ['Trips'], ...over });
+const lexed = (text: string) => {
+  const result = lexMarkdown(text);
+  if ('problem' in result) {
+    throw new Error(`the lexer failed: ${result.problem}`);
+  }
+  return result;
+};
+const view = (text: string, over?: Partial<ViewOptions>) => buildView(fakeDom, lexed(text), optionsOf(over));
+const html = (text: string, over?: Partial<ViewOptions>) => serialise(view(text, over).root);
+const page = (inner: string) => `<div class="doc-read">${inner}</div>`;
+const anchor = (href: string, inner: string) =>
+  `<a href="${href}" target="_blank" rel="noopener noreferrer" class="doc-link">${inner}</a>`;
+
+same('5: a heading', html('# Title'), page('<h1>Title</h1>'));
+same('5: all six heading sizes', html('###### six'), page('<h6>six</h6>'));
+same('5: bold, italic, strike and code', html('Some **bold**, *it*, ~~gone~~ and `code <b>`.'),
+  page('<p>Some <strong>bold</strong>, <em>it</em>, <del>gone</del> and <code>code <b></code>.</p>'));
+same('5: a bullet list and an ordered list which starts at 3', html('- one\n- two\n\n3. a\n4. b'),
+  page('<ul><li>one</li><li>two</li></ul><ol start="3"><li>a</li><li>b</li></ol>'));
+same('5: a task list is checkboxes with a label, and a list in a list', html('- [ ] one\n- [x] two\n  - nested'),
+  page('<ul><li><input type="checkbox" disabled="" aria-label="Not done"></input>one</li>'
+    + '<li><input type="checkbox" disabled="" aria-label="Done" checked=""></input>two<ul><li>nested</li></ul></li>'
+    + '</ul>'));
+same('5: a loose list has paragraphs', html('- a\n\n- b\n\n  para in b'),
+  page('<ul><li><p>a</p></li><li><p>b</p><p>para in b</p></li></ul>'));
+same('5: a table, its alignment as a data attribute', html('| h1 | h2 |\n|:--|--:|\n| x | **y** |'),
+  page('<div class="doc-table"><table><thead><tr><th scope="col" data-align="left">h1</th>'
+    + '<th scope="col" data-align="right">h2</th></tr></thead><tbody><tr><td data-align="left">x</td>'
+    + '<td data-align="right"><strong>y</strong></td></tr></tbody></table></div>'));
+same('5: a quote in a quote, a code block, a rule, a hard break',
+  html('> quote\n> > deeper\n\n```js\nlet a = "<b>";\n```\n\n---\n\nline one  \nline two'),
+  page('<blockquote><p>quote</p><blockquote><p>deeper</p></blockquote></blockquote>'
+    + '<pre><code>let a = "<b>";</code></pre><hr></hr><p>line one<br></br>line two</p>'));
+same('5: character references are read, others stay as written',
+  html('a &amp; b &lt;c&gt; &#65; &#x42; &copy; &#0; \\* x'),
+  page('<p>a & b <c> A B &copy; � * x</p>'));
+same('5: decodeEntities leaves a surrogate and a number past Unicode as a replacement character',
+  decodeEntities('&#xD800;&#1114112;&#x10FFFF;'), '��\u{10FFFF}');
+same('5: a document with nothing in it', html(''), page(''));
+same('5: only blank lines', html('\n\n\n'), page(''));
+
+// Links (criterion 3 in the view) and pictures.
+same('3: an external link opens in a new tab, noopener, by the click',
+  html('[ext](https://example.org)'),
+  page('<p><a href="https://example.org/" target="_blank" rel="noopener noreferrer" class="doc-link">ext</a></p>'));
+same('3: a link to a file of the room is a button with the path in a data attribute, no href',
+  html('[rel](sub/a.md) [up](../b.md)', { folders: ['Trips', 'Fjord'] }),
+  page('<p><button type="button" class="link doc-link" data-path="["Trips","Fjord","sub","a.md"]">rel</button> '
+    + '<button type="button" class="link doc-link" data-path="["Trips","b.md"]">up</button></p>'));
+same('3: without a folder to resolve from, it is text (a chat card), and counted',
+  [html('[rel](sub/a.md)', { relativeLinks: 'text' }),
+    view('[a](x.md) [b](y.md) [c](https://e.org)', { relativeLinks: 'text' }).relativeLinks],
+  [page('<p><span class="doc-link-text">rel</span></p>'), 2]);
+same('3: a link which is not allowed is its text',
+  html('[bad](javascript:alert(1)) [data](data:text/html,x) [up](../../../x.md)'),
+  page('<p><span class="doc-link-text">bad</span> <span class="doc-link-text">data</span> '
+    + '<span class="doc-link-text">up</span></p>'));
+same('3: a link with emphasis in its text', html('[a **b**](https://example.org)'),
+  page(`<p>${anchor('https://example.org/', 'a <strong>b</strong>')}</p>`));
+same('3: an autolink', html('<https://example.org> https://auto.link'),
+  page(`<p>${anchor('https://example.org/', 'https://example.org')} `
+    + `${anchor('https://auto.link/', 'https://auto.link')}</p>`));
+same('3: a picture is its alt text, with nothing to load', html('![alt text](http://evil.invalid/x.png "t")'),
+  page('<p><span class="doc-image">Image: alt text</span></p>'));
+same('5: raw HTML is the text it is, block and inline', html('<div>x</div>\n\ninline <b>y</b>'),
+  page('<p class="doc-html"><div>x</div></p><p>inline <span class="doc-html"><b></span>y'
+    + '<span class="doc-html"></b></span></p>'));
+
+// The hostile documents: through the real lexer, into a fake document, and checked.
+for (const hostile of HOSTILE) {
+  const built = view(hostile.markdown);
+  const nodes = nodesOf(built.root);
+  const attributeNames = nodes.flatMap((n) => Object.keys(n.attributes));
+  const where = `5: hostile "${hostile.name}"`;
+  same(`${where}: only the allowed elements`, nodes.filter((n) => !ALLOWED_TAGS.has(n.tag)).map((n) => n.tag), []);
+  same(`${where}: only the allowed attributes, none of an event`,
+    attributeNames.filter((a) => !ALLOWED_ATTRIBUTES.has(a) || a.startsWith('on')), []);
+  same(`${where}: no script, iframe, style, svg, img, object, embed, form or details element`,
+    nodes.filter((n) => /^(script|iframe|style|svg|img|object|embed|form|details|link|meta|base)$/.test(n.tag)).length,
+    0);
+  const addresses = nodes.filter((n) => 'href' in n.attributes).map((n) => n.attributes.href);
+  same(`${where}: every href is http, https or mailto`, addresses.filter((a) => !/^(https?:|mailto:)/i.test(a)), []);
+  same(`${where}: an anchor is the only element with an href, and opens in a new tab`,
+    nodes.filter((n) => 'href' in n.attributes).every((n) => n.tag === 'a' && n.attributes.target === '_blank'
+      && n.attributes.rel === 'noopener noreferrer'), true);
+  same(`${where}: no src, srcset, srcdoc or style anywhere`,
+    attributeNames.filter((a) => /^(src|srcset|srcdoc|style|action|formaction|poster)$/.test(a)), []);
+  const shown = textOfNode(built.root);
+  for (const text of hostile.shown) {
+    same(`${where}: shows "${text.slice(0, 40)}" as text`, shown.includes(text), true);
+  }
+  same(`${where}: no address of the hostile host is an attribute`,
+    nodes.some((n) => Object.values(n.attributes).some((v) => v.includes(ADDRESS))), false);
+}
+same('5: the marker the documents try to set is a name no module of the view uses',
+  ['document-view.ts', 'markdown.ts', 'markdown-lexer.ts', 'markdown-parse.ts'].some(
+    (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').includes(MARKER)), false);
+
+// 6: the code of the view never gives a string of a document to a parser of HTML or to a request.
+for (const file of ['document-view.ts', 'markdown.ts', 'markdown-lexer.ts', 'markdown-parse.ts',
+  'markdown-worker.ts']) {
+  const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const forbidden of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'fetch(', 'XMLHttpRequest',
+    'new Image', 'sendBeacon', 'WebSocket', 'EventSource', 'eval(', 'new Function', 'srcdoc', 'DOMParser',
+    'createContextualFragment', 'importScripts', 'window.open', 'location.']) {
+    same(`6: ${file} never uses ${forbidden}`, source.includes(forbidden), false);
+  }
+}
+same('6: the lexer module is the only one which imports marked',
+  ['document-view.ts', 'markdown.ts', 'markdown-parse.ts', 'markdown-worker.ts', 'documents.ts', 'document-io.ts',
+    'media.ts']
+    .filter((file) => /from 'marked'/.test(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'))), []);
+same('6: and does not use its renderer, parser or hooks',
+  /\b(Parser|Renderer|marked\.parse|marked\(|use\(|walkTokens|setOptions)\b/.test(
+    readFileSync(new URL('../src/markdown-lexer.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '')), false);
+
+// The limits of the approval: nesting and the count of tokens (the parser's and the view's own).
+{
+  const deepQuote = `${'> '.repeat(100)}deep`;
+  const cut = limitTokens(lexed(deepQuote).tokens);
+  const built = buildView(fakeDom, cut, optionsOf());
+  same('5: quotes 100 deep are cut at the depth limit, the rest shown as text',
+    textOfNode(built.root).includes('deep'), true);
+  same('5: and the nodes are not deeper than the limit allows', depthOf(built.root) <= MAX_DEPTH + 4, true);
+  same('5: the view says text was left unformatted', built.unformatted, true);
+  // The view's own cap, for tokens which did not come through the cut.
+  let token: Token = {
+    type: 'paragraph', raw: 'deep', text: 'deep', tokens: [{ type: 'text', raw: 'deep', text: 'deep' }],
+  };
+  for (let i = 0; i < 200; i++) {
+    token = { type: 'blockquote', raw: `> ${token.raw}`, tokens: [token] };
+  }
+  const own = buildView(fakeDom, { tokens: [token], rest: '' }, optionsOf());
+  same('5: the view stops at the depth itself too',
+    [depthOf(own.root) <= MAX_DEPTH + 4, own.unformatted], [true, true]);
+  const many = {
+    tokens: Array.from({ length: 60000 }, (_, i) => ({ type: 'hr', raw: `---${i}\n` }) as Token), rest: '',
+  };
+  const cutMany = limitTokens(many.tokens);
+  same('5: past 50,000 tokens the rest is text',
+    [cutMany.tokens.length, cutMany.rest.length > 0, MAX_TOKENS], [50000, true, 50000]);
+  const rendered = buildView(fakeDom, many, optionsOf());
+  same('5: the view caps the count itself',
+    [nodesOf(rendered.root).length <= MAX_TOKENS + 10, rendered.unformatted], [true, true]);
+  same('5: a table with a deep cell does not break the view',
+    html(`| a |\n|---|\n| ${'*'.repeat(30)}x${'*'.repeat(30)} |`).length > 0, true);
+}
+
+// --- the parse in a worker, and pathological inputs ------------------------------------------------------------------
+function nodeWorker(): WorkerLike {
+  const worker = new Worker(new URL('./markdown-node-worker.ts', import.meta.url));
+  worker.unref();
+  const like: WorkerLike = {
+    postMessage: (message) => worker.postMessage(message),
+    terminate: () => { void worker.terminate(); },
+    onmessage: null,
+    onerror: null,
+  };
+  worker.on('message', (data) => like.onmessage?.({ data }));
+  worker.on('error', () => like.onerror?.());
+  return like;
+}
+const parse = makeParser(nodeWorker);
+const ok = (parsed: Parsed): parsed is Exclude<Parsed, { problem: unknown }> => !('problem' in parsed);
+
+{
+  const parsed = await parse('# Hello\n\nA *text*.\n');
+  same('5: the parse gives the tokens of a document',
+    ok(parsed) && parsed.tokens.map((token) => token.type), ['heading', 'space', 'paragraph']);
+  same('5: and nothing left over', ok(parsed) && parsed.rest, '');
+  same('5: a text over 512 KiB never reaches the lexer', await parse('a'.repeat(524289)), { problem: 'too-large' });
+  same('5: the parse of an empty text', await parse(''), { tokens: [], rest: '' });
+  // A worker which never answers is stopped after WORKER_MS, and the next parse gets a new one.
+  let spawned = 0;
+  let terminated = 0;
+  const silent = makeParser(() => {
+    spawned++;
+    return { postMessage: () => undefined, terminate: () => { terminated++; }, onmessage: null, onerror: null };
+  });
+  const began = performance.now();
+  same('5: a parse which takes too long is ended as slow', await silent('x'), { problem: 'slow' });
+  same('5: after the time allowed, with the worker terminated',
+    [performance.now() - began >= WORKER_MS - 50, terminated], [true, 1]);
+  await silent('y');
+  same('5: the next parse starts a new worker', spawned, 2);
+  // A worker which fails.
+  const broken = makeParser(() => ({
+    postMessage: () => { throw new Error('gone'); }, terminate: () => undefined, onmessage: null, onerror: null,
+  }));
+  same('5: a worker which can not be used is a failed parse', await broken('x'), { problem: 'failed' });
+  // A parse which answers late is slow, even if it answers.
+  let clock = 0;
+  const late = makeParser(() => {
+    const worker: WorkerLike = {
+      postMessage: (message) => {
+        clock += 2500;
+        worker.onmessage?.({ data: { id: message.id, tokens: [], rest: '' } });
+      },
+      terminate: () => undefined, onmessage: null, onerror: null,
+    };
+    return worker;
+  }, () => clock);
+  same('5: an answer after 2 seconds is slow too: the document is shown as text', await late('x'), { problem: 'slow' });
+}
+{
+  const unbounded = pathological(524288);
+  const slowest: string[] = [];
+  for (const [name, text] of Object.entries(unbounded)) {
+    let longestStall = 0;
+    let last = performance.now();
+    const watch = setInterval(() => {
+      const now = performance.now();
+      longestStall = Math.max(longestStall, now - last - 20);
+      last = now;
+    }, 20);
+    const began = performance.now();
+    const parsed = await parse(text);
+    const took = performance.now() - began;
+    clearInterval(watch);
+    checks++;
+    if (took > WORKER_MS + 1000) {
+      failures.push(`5: pathological "${name}": the parse took ${Math.round(took)} ms, past the stop`);
+    }
+    // The page is not held: what runs here is the check's own thread, which waits for the worker.
+    checks++;
+    if (longestStall > 1000) {
+      failures.push(`5: pathological "${name}": the thread was held for ${Math.round(longestStall)} ms`);
+    }
+    if (ok(parsed)) {
+      const buildBegan = performance.now();
+      const built = buildView(fakeDom, parsed, optionsOf());
+      const buildTook = performance.now() - buildBegan;
+      checks++;
+      if (buildTook > 1000) {
+        failures.push(`5: pathological "${name}": the nodes took ${Math.round(buildTook)} ms to build`);
+      }
+      checks++;
+      if (nodesOf(built.root).length > MAX_TOKENS * 6) {
+        failures.push(`5: pathological "${name}": ${nodesOf(built.root).length} nodes`);
+      }
+    }
+    if (took > 1000) {
+      slowest.push(`${name} ${Math.round(took)} ms ${ok(parsed) ? 'parsed' : parsed.problem}`);
+    }
+  }
+  console.log(`documents: parses over 1 s, in the worker, never on the page's thread: ${slowest.join('; ') || 'none'}`);
+}
+
 if (failures.length > 0) {
   console.error(`${failures.length} of ${checks} document checks failed:\n${failures.join('\n')}`);
   process.exit(1);
 }
 console.log(`documents: ${checks} checks passed.`);
+// The worker of the parse is still listening: the script ends here, it is not waited for.
+process.exit(0);

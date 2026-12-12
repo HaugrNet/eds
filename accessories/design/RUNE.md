@@ -42,7 +42,9 @@ as well. The tests of Rune: `npm test` of the web app, and the click test of its
   reaches the browser. In a chamber, Rune encrypts on the device with WebCrypto
   (`E2E.md`).
 - As few dependencies as possible ("fewer dependencies, fewer CVEs"): no UI
-  framework, no QR library, self-hosted fonts.
+  framework, no QR library, self-hosted fonts. One exception, approved by the owner
+  (2026-12-12, R-DOCS-1): `marked`, used as a lexer only, to read the Markdown of
+  documents; see "Documents".
 
 ## Words
 
@@ -610,6 +612,48 @@ As of 2026-11-17.
 - **About Rune** names the algorithms EDS uses by default (ML-KEM-1024, P-384,
   PBKDF2-HMAC-SHA512, HKDF-SHA512, AES-256-GCM) as fixed text; see "Open".
 
+## Documents
+
+Ticket `R-DOCS-1` (`tickets/rune/R-DOCS-1.md`), Stage A, built in steps; this section grows with them.
+
+A **document** is a file of a room or chamber whose name ends in `.md` (case ignored), an ordinary
+UTF-8 Markdown file (CommonMark with GitHub's tables, task lists and strike-through): stored, listed,
+moved, copied and deleted like any file, sealed with its name in a chamber, and readable in any text
+editor. The media type is not asked (browsers give none for `.md`). The most Rune reads or writes is 512 KiB
+of UTF-8 (524,288 bytes), checked after the download and again before a save; a larger file, or one which is
+not valid UTF-8, is a download, as before. A byte order mark is dropped when reading.
+
+- **The text of another Member is data, never code.** The read view (`document-view.ts`) builds
+  nodes from the tokens of the parser, from a fixed set of elements (paragraph, headings, bold, italic, strike,
+  code, code block, quote, lists, task lists, table, rule, link, hard break), with text only: no string of a
+  document is parsed as HTML (no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`), and none is an
+  address Rune requests (no fetch, XHR or `Image` on a document string). Raw HTML, block or inline, is shown as
+  the text it is; a picture is shown as its alt text and never loaded. `scripts/test-documents.ts` builds
+  the view of hostile documents (script, `onerror`, iframe, svg, style, `javascript:` and `data:` links, odd
+  spelling of schemes, character references, references, html in headings and tables) and checks the tree, and
+  scans the modules for the forbidden names.
+- **Links** (`documents.ts`, `resolveLink`): an `http`, `https` or `mailto` address opens in a new tab with
+  `rel="noopener noreferrer"`, by the click only. A relative path is followed to a file of the same room, in the
+  same folder, a sub folder, or up to the room's root with `../`; it is never given to `a.href` (a browser would
+  resolve it against Rune's address) but is a button with the path in a `data-path` attribute, answered by Rune.
+  Everything else is shown as plain text: any other scheme in any spelling, a space or control character, a path
+  from the root, a backslash, a query or a fragment, an empty segment, more than 64 segments, a way above the
+  root. Each segment is decoded after the splitting (`a%3F.md`, `Q%26A%20%231.md`).
+- **The parser** is `marked`, **as a lexer only**, the owner's exception to "as few dependencies as possible"
+  (2026-12-12; only people with write access can supply a hostile document). Conditions: its HTML renderer is
+  never used and the DOM is built from tokens with text only; the 512 KiB limit is checked before the parse; the
+  token cut (`markdown.ts`, `limitTokens`) shows nesting deeper than 32 levels and everything after 50,000
+  tokens as text; the exact version is pinned (18.3.0, a version more than 14 days old, in `dependencies` so the
+  SBOM has it), the lock file is reviewed on every update, `npm ci` is the release build, and Grype scans the Rune
+  SBOM (no finding for 18.3.0 at pinning; `npm audit` and `npm audit signatures` clean). There is no licence
+  check in the build (`sbom-record.sh`: waiting for the owner's allow list); marked is MIT and has no
+  dependencies and no install scripts. One thin module (`markdown-lexer.ts`) is the only importer of marked, so an
+  own parser can replace it. A test of pathological inputs at the limit (quotes and lists nested deeply, 10,000
+  unclosed brackets, runs of `*` and `_`, huge and wide tables, very long lines) showed that marked's lexer takes
+  2 to 3 seconds on deeply nested quotes and lists and can run out of stack, so the lexer runs in a worker
+  (`markdown-worker.ts`, `worker-src 'self'`) which `markdown.ts` terminates after 3 seconds: the parse is then
+  "too complex", and a parse over 2 seconds is treated the same. The page's thread is never held.
+
 ## Serving
 
 Defined in `PLAN.md`, Streaming ("Serving user content safely"). Rune adds:
@@ -678,7 +722,8 @@ a browser; CSP and content headers verified.
 
 Decisions (2026-11-07, the user): Quinoa, Vite and TypeScript, without a UI framework
 (plain TypeScript and Web Components; the only runtime code besides the app is the
-generated `typescript-fetch` client). Media elements use a per-object download token
+generated `typescript-fetch` client; since 2026-12-12 also `marked`, the Markdown lexer,
+see "Documents"). Media elements use a per-object download token
 (`PLAN.md`, Crypto §2a), no cookies. Thumbnails are made in the browser and stored
 encrypted; the server stays content-agnostic.
 

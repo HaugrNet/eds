@@ -1,7 +1,7 @@
 import { t } from './i18n';
 import { read, write } from './settings';
 import {
-  addPane, normalize, panesIn, removePane, valid, type Side, type Tree, type TreeSplit,
+  addPane, normalize, panesIn, removePane, restoreExact, valid, type Side, type Tree, type TreeSplit,
 } from './layout-tree';
 
 // The pure functions of the tree are in layout-tree.ts (Node can run them in a test); the names stay here.
@@ -107,10 +107,10 @@ export function togglePane(node: LayoutNode, pane: PaneId): LayoutNode {
   }
   try {
     const kept: unknown = JSON.parse(read(WITH + pane) ?? 'null');
-    if (valid(kept, new Set(), KNOWN) && panesIn(kept).includes(pane)) {
-      const rest = removePane(normalize(kept as LayoutNode), pane);
-      if (rest && JSON.stringify(rest) === JSON.stringify(node)) {
-        return normalize(kept as LayoutNode);
+    if (valid(kept, new Set(), KNOWN)) {
+      const back = restoreExact(node, kept as LayoutNode, pane);
+      if (back) {
+        return back;
       }
     }
   } catch {

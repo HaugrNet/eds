@@ -173,3 +173,23 @@ export function addPane<P extends string>(node: Tree<P>, pane: P): Tree<P> {
   }
   return { dir: 'row', children: [node, leaf(pane)], sizes: isRooms(node) ? [0.22, 0.78] : [0.65, 0.35] };
 }
+
+/** Are the trees the same: the same panes in the same places, and every size within 1e-9? */
+export function sameTree<P extends string>(a: Tree<P>, b: Tree<P>): boolean {
+  if (!isSplit(a) || !isSplit(b)) {
+    return !isSplit(a) && !isSplit(b) && a.pane === b.pane;
+  }
+  return a.dir === b.dir && a.children.length === b.children.length
+    && a.sizes.every((size, i) => Math.abs(size - b.sizes[i]) <= 1e-9)
+    && a.children.every((child, i) => sameTree(child, b.children[i]));
+}
+
+/**
+ * The kept arrangement, when the pane was put away from exactly it: `node` is the kept tree without the pane.
+ * Otherwise null.
+ */
+export function restoreExact<P extends string>(node: Tree<P>, kept: Tree<P>, pane: P): Tree<P> | null {
+  const whole = normalize(kept);
+  const rest = panesIn(whole).includes(pane) ? removePane(whole, pane) : null;
+  return rest && sameTree(rest, node) ? whole : null;
+}

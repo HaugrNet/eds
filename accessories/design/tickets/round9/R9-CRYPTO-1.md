@@ -442,3 +442,5 @@ R2 record, second review (2026-12-11; verdict "accepted once the named changes a
     `previous_circle_key`.
 14. Load test: the Trustee text in the cost paragraph; the baseline is the 2026-12-10 run of R9-AUTHZ-1.md :160, no percentage.
 15. RUNNING.md: after a repair a retry waits up to an hour or a restart.
+
+Owner decision 2026-12-12: the Trustee seal extension (criteria 19 to 21, commit 3912cb23) and the budget of 8 hours are confirmed; the extension stays.

@@ -11,9 +11,10 @@ Scope:      Rune (eds-quarkus/src/main/webui): a new feature `tickets` with a Ru
             Not the Documentation feature (R-DOCS-1, designed in parallel as ordinary `.md` room files).
 Relevance:  new feature, owner's request; no hostile Member and no promise at risk. Nothing the owner has not asked for
             is in it. The one point which touches the 2.0 freeze is the stone side: there is none (checked below).
-Budget:     proposal 21 hours (design is not counted): about 16 for the build with its tests (links and hierarchy added 4), 2 for the click script and
-            the manual steps, 3 for the documents and the review fixes. No load test (no limit, stream or HTTP change;
-            Rune only; the feature uses the socket calls every feature uses, at human speed). Gate: `npm run build`
+Budget:     **30 hours of work and about 6 of review loops, in two tickets: R-TICKETS-1a about 18 h (+3 h loops), R-TICKETS-1b about 12 h (+3 h loops)**; design not counted. This is
+            above the 4 hour default of DOD-LEVELS.md, so G2 needs the owner's word on the number: the owner approved Ticketing as a feature and said "go
+            with the recommendations" on 2026-12-12, which is general; it has NOT approved these hours (Q13/Q14 below ask). The first note's 21 h was optimistic (R2: 28 to 35;
+            the click script and the manual loop are the sinks). No load test (no limit, stream or HTTP change; Rune only). Gate: `npm run build`
             (tsc, i18n check, the three Node scripts, vite), the Chromium click script, the owner's look.
 Acceptance (to be confirmed by the owner, in the owner's words): "In a room I switch on Tickets, make a ticket with a
             title and a text, give it to someone in the room, move it from Open to In progress to Done on a board,
@@ -81,12 +82,12 @@ shows no Tickets pane to anyone (the feature is not offered; the Stone Administr
 
 Tolerated: a cycle of parents or an over-deep tree made by a race or a script (readers break it, see L2); a parent or link which points at a removed ticket; a lost update when two Members edit the same field of one ticket in the same second (the later wins, the
 earlier is told by the change event); gaps in the numbers (see the number scheme); a Member without Rune's tickets (an
-older Rune) sees the feature named in "Features" with "this app can't show it"; a Rune which can not read one ticket (damaged, unknown shape, no key) draws a different tree than the others, as that ticket's children look like roots there (the tree is each device's reading, not a stored fact); the notice "given to you" can be sent to a person by any Member with WRITE as often as they like (accepted: the pane ignores a person's own changes, and the notice is only a browser line at the person's chosen level).
+older Rune) sees the feature named in "Features" with "this app can't show it"; a Rune which can not read one ticket (damaged, unknown shape, no key) draws a different tree than the others, as that ticket's children look like roots there (the tree is each device's reading, not a stored fact); (1a-late only) the notice "given to you" can be sent to a person by any Member with WRITE as often as they like (accepted: the pane ignores what this device wrote, and the notice is only a browser line at the person's chosen level).
 
 Affected (completed after R2): Rune only: the declaration `tickets.json` (new); `features/tickets.ts` (new); `features/shapes.ts`; `features/features.ts` (the JSON import, `DECLARATIONS`
-widened to hold the kinds, `FEATURES`, the byte check in `encodeEntry`, a `bare` option in `allEntries`); `layout.ts`; `components/app.ts` (the pane, and the tab list at line about 103);
+widened in type, `FEATURES`, a `bare` option in `allEntries`; `encodeEntry` is NOT changed); `layout.ts`; `components/app.ts` (the pane, and the tab list at line about 103);
 `components/features-dialog.ts` (the `labels` record of `FeatureName`: a new member needs an entry; check every other `Record<FeatureName, …>` and switch for exhaustiveness);
-`components/stone-features.ts` if the stone settings need a label there; `components/tickets-pane.ts` (new); `src/i18n/de.json` and the other texts (the i18n check needs every new key in German);
+`components/stone-features.ts` if the stone settings need a label there; `layout.ts` (`PaneId`, `PANES`, `FEATURE_PANES`, the `paneName` record); the mobile `data-view` rules and the narrow-board rules in `styles.css`; `scripts/test-panes.ts` if it lists the panes (not read by R2: check); `components/tickets-pane.ts` (new); `src/i18n/de.json` and the other texts (the i18n check needs every new key in German);
 `styles.css`; `scripts/test-features.ts`; `scripts/test-safety.ts` (the `hasShape` vectors, about lines 165-180: rows for `tickets|ticket`, `comment`, `link`); `scripts/flow/user.ts` (the
 `offerFeature` union type, about line 179, and a step); `scripts/click/click.ts`; FEATURES.md (table, forms, sizes), RUNE.md; `FeatureConventionsTest` (the new case, and the loop `List.of("calendar",
 "plans", "calls")` at about line 170 gets "tickets"; the model is the plans assertions at lines 93-99; a test change only, no stone code), FINDINGS.md not touched. Not Tolk, not the contract.
@@ -130,13 +131,12 @@ no `close` (a closed ticket would stop its comments and hold the removal back: "
 (a ticket of a Member who left is still the group's work; the assignee shown as "someone who left"); `comment` is `about` the ticket so that a
 removed ticket takes its comments with it and a comment can never be of another feature's entry; sizes (R2, raised
 before go-live): **65536 bytes for a ticket and 16384 for a comment**, 512 for a link. The stone limits the decoded BYTES of the content
-(`FeatureManager.content`, "may have at most N bytes"), and the content is the JSON body, in a chamber plus 70 bytes of header and tag
-(`E2E.md`); JSON writes a line break or a quote as two bytes, a Chinese or Japanese character as 3 and an emoji as 4. So 12,000 characters can be
+(`FeatureManager.content`, "may have at most N bytes"), and the content is the JSON body, in a chamber longer by the header and the tags of the encryption
+(54 bytes of header and 16 of tag per 65,536-byte chunk, `encryptedLength()` in `e2e/convention.ts`: 70 for a body up to 65,536 bytes, 86 for a body up to 131,072); JSON writes a line break or a quote as two bytes, a Chinese or Japanese character as 3 and an emoji as 4. So 12,000 characters can be
 36 KB or 48 KB, and an earlier note of 16384 would have given users a 413 on a normal description. The stone accepts up to 10 MiB per kind
-(`eds.data.max.inline.size`), and a later change is only a replaced declaration, but a size is cheapest to set now. One limit, stated once: **the
-whole JSON body, as the bytes Rune writes (title, text, labels, doc, parent, and every unknown field it keeps), plus 70 in a chamber, must be at most the kind's
+(`eds.data.max.inline.size`), and a later change is only a replaced declaration, but a size is cheapest to set now. One limit, stated once: **the whole JSON body, as the bytes Rune writes (title, text, labels, doc, parent, and every unknown field it keeps), in a chamber as `encryptedLength(bytes)` of `e2e/convention.ts`, must be at most the kind's
 size**; there is no limit in characters (the earlier 12,000 and 6,000 are dropped, as is the 120-character cut of the title, which stays as a
-sensible one-line limit of 120 characters).
+sensible one-line limit of 120 characters). For `ticket` (65536) and `comment` (16384) the overhead is 70 in a chamber, one chunk each; the function, not the constant 70, is what the code uses (a kind of size 70000 would need 86 for a body above 65,536 bytes).
 
 The forms (add to FEATURES.md, "The forms of the entries"), all with `"v":1`:
 
@@ -186,9 +186,9 @@ Links and hierarchy: the two decisions
     come in or which ticket the walk starts at; a vector rotates the input and checks the tree is the same); a ticket at level 5 or deeper is drawn at its depth and marked "deep"; a `parent` which names no readable ticket
     makes the ticket a root with the mark "Parent not found" (#number not known: the text is the short id).
   - **A parent removed or not shown**: the children stay, become roots (with that mark), and keep the dead `parent` value (a removed ticket never comes back: a re-created one gets a new entry id, so the dead value stays dead;
-    Rune does not clean it, and a child opened in the dialog shows the Parent select as empty, with "was under a removed ticket"). Removing a ticket (by its author or an Administrator) silently removes the comments and the links which start at it, also those of other Members (the dialog says so and asks first, counting them); the stone keeps no log. Removing a ticket which has children asks first:
+    Rune does not clean it, and a child opened in the detail view shows the Parent select as empty, with "was under a removed ticket"). Removing a ticket (by its author or an Administrator) silently removes the comments and the links which start at it, also those of other Members (the view says so and asks first, counting them); the stone keeps no log. Removing a ticket which has children asks first:
     "It has N sub-tickets; they stay and become top-level tickets. Detach them first?" with two buttons: "Remove, they stay" and "Detach them, then remove": the second writes N changes
-    one after the other (one per child, each a counted write of the budget of 20 a second; **not atomic**: a failure in the middle leaves some children detached and the ticket not removed, and the pane says how many were done). Default
+    one after the other (one per child, each a counted write of the budget of 100 at once and 20 a second back (FEATURES.md, limits), so the pane paces them at about 15 a second and a room with more than 100 children is detached in more than one run; a `SERVICE_BUSY` in the middle is waited out once and then reported; **not atomic**: a failure in the middle leaves some children detached and the ticket not removed, and the pane says how many were done). Default
     "Remove, they stay". A parent of a status Done with open children is allowed (a note on the
     card: "2 of 5 sub-tickets done"); no rule couples the statuses in v1.
   - **Concurrent change of a `parent`** by two Members: the later wins, as for every field (the patch keeps the other fields).
@@ -213,7 +213,7 @@ Links and hierarchy: the two decisions
   - No links across rooms in v1 (Q7): the entry id of another room is not readable in this room (`decodeEntry` refuses what names another room),
     and a link to a room a reader is not in would leak a title or nothing. Deferred.
 - **What v1 ships**: the model (the field `parent`, the kind `link`, the forms and shape checks), the pure module (tree, cycles, depth,
-  progress, link index), and a minimal view: in the ticket dialog a "Parent" select (the room's tickets, not the ticket itself nor its
+  progress, link index), and a minimal view: in the ticket detail view a "Parent" select (the room's tickets, not the ticket itself nor its
   descendants), a "Sub-tickets" list (each with number, title, status, and a button to open; "Add sub-ticket" which opens a new ticket with its
   parent set; a count "3 of 5 done"), a "Links" list (each with its type from this ticket's side and the other ticket, and a remove button) and an "Add link"
   row (a type select, a select of the room's tickets by `#number title`). On the board and in the list view the card/row shows a small
@@ -272,34 +272,43 @@ The pane `components/tickets-pane.ts` (a `FeaturePane`, `feature = 'tickets'`, t
   later ticket).
 - **List view**: the same tickets as one table (number, title, status, assignee, labels, changed), sorted by number
   or by changed; a filter by assignee ("Mine", "Nobody", a Member), by status and by one label. The filter applies to the board too.
-- **The ticket** (a dialog on the pane, `formDialog` as plans do): title, text (textarea, the rendered text beside or below it when it
-  is read), status (select), assignee (select of the room's Members and "nobody"), labels (a text field, comma separated),
-  document (a text field with the room file path, optional), then the comments in order with a textarea "Write a comment" and
-  "Add", and for the author or an Administrator "Remove ticket" (asks first; says that its comments go with it).
-  Who may not change (READ) sees it read-only.
-- **The size is measured in one place**: `encodeEntry` in `features/features.ts` (which `addEntry` and `changeEntry` both use) takes the byte length of the
-  final JSON body, adds 70 for a chamber, compares it with the `size` of the kind from the declaration Rune brings (`DECLARATIONS` is widened to hold
-  the kinds), and throws "This is too long: N of M bytes" before anything is sent, instead of the stone's 413. It is the stone's own rule, checked earlier for
-  every feature, so it only refuses what the stone would refuse; the pane shows the byte count near a textarea once it is over 80 per cent.
+- **Layout (R2 round 2, M4)**: a pane is at least 220 px wide (`pane-geometry.ts` `MIN_WIDTH`) and on a phone one pane shows at a time (`eds-app[data-view=...]` rules in `styles.css`), so three columns side by side do not always fit. The board
+  is one container with the columns as lists: **wide** (over about 640 px of the pane's own width, by a container query, no script): three columns side by side; **narrow**: ONE column at a time with a switch of three buttons on top (Open 4, In progress 2, Done 7, each a real button with the count,
+  keyboard reachable), the chosen one remembered per device with the pane's other settings. The board's columns scroll in the pane, not the page. No inline style: classes only. Criterion 8 checks both layouts in the click script (the browser's window is resized once).
+- **The ticket** is a **detail view inside the pane**, as `plans-pane.ts` does for a plan (`showPlan`), not a `formDialog` (R2 round 2: the helper has one submit button and closes, is modal and would be stale under
+  live changes; the detail needs Save, Add comment, Remove, and per-row buttons in 1b). It shows: title, text (textarea; the rendered text when read), status (select), assignee (select of the room's Members and "nobody"),
+  labels (a text field, comma separated), document (a text field with the room file path, optional), then the comments in order with a textarea "Write a comment" and "Add", and for the author or an Administrator "Remove ticket"
+  (asks first; says that its comments go with it). A Back button returns to the board. Who may not change (READ) sees it read-only.
+  - **The snapshot**: the view remembers the ticket as it opened it. "Save" writes only what the person changed since the snapshot, over a fresh read (`patch`); so when another Member changed the status while the view was open and the
+    person saves only the title, the other's status stays (vector in criterion 2; flow test in criterion 4).
+  - **Live while open**: an event for the ticket (by another) updates the fields the person has not touched and shows "Changed by someone else" with the new values for those touched; a comment event adds the comment to the list; `removed` for the
+    ticket shows "This ticket was removed" and goes back to the board; **Save on a ticket removed meanwhile** gets the stone's 404 and shows the same message (not a failure line), the typed text staying in the field for copying.
+- **The size is measured in one place, for tickets only** (R2 round 2): a function `checkSize(body, kindSize, chamber)` in `features/tickets.ts` takes the byte length of the final JSON body, in a chamber
+  `encryptedLength(bytes)` (`e2e/convention.ts`, 54 + bytes + 16 per 65,536-byte chunk), compares it with the `size` of the kind in Rune's own declaration (`DECLARATIONS`, widened in type only: `offerFeature` already sends
+  the whole object), and the tickets pane calls it before `addEntry`/`changeEntry`, with "This is too long: N of M bytes". **`encodeEntry` is not changed**, so the writes of chat, calendar, plans, location and calls stay exactly
+  as they are and criterion 14 holds (a generic check can follow as its own ticket; Rune's declaration can differ from the one a stone was given earlier, so a Rune-side refusal there is not always the stone's). The stone's
+  CONTENT_TOO_LARGE path stays as the last word. The pane shows the byte count near a textarea once it is over 80 per cent.
 - Writing: add a ticket = `addEntry(circleId, 'tickets', 'ticket', body)`; the number is the position of the answer. Change = read
   the ticket again (`socket.get`), apply the fields the person changed, `changeEntry`. A comment = `addEntry(..., 'comment', body, ticketId)`.
   A change refused by the stone (405, 403) is shown with its text and the board is read again.
 - It reads the room's tickets with `allEntries(circleId, 'tickets', 'ticket')` and the comments of a ticket when it is
   opened (`allEntries(..., 'comment', ticketId)`); counts on the cards: `allEntries` (features.ts) has no `bare` parameter (R2 read it: it passes `kind, about, name, after, oldestFirst, limit` only), so adding one is a change of that function and of `socket.list`'s call (about 10 lines; the socket's `LIST` has `bare`), and the pane reads the room's comments bare once on load. If R2/L3 finds that too much, the count on the card is left out in v1 and the number is shown in the open ticket only (criterion 10 goes with it).
-- Live: on `added`, `changed`, `removed` of the feature the pane reads again as the other panes do (`FeaturePane.reloadSoon`, which waits 150 ms after the last event and then calls `load()`). Cost: a removal of a ticket with 100
-  comments announces 101 events, a burst which the 150 ms debounce collapses into one reload, but the reload is of every ticket and link entry of the room. So the pane overrides `entryChanged`: for an event of kind
-  `comment` it only updates the count of that ticket (incrementing or decrementing by the event, with the full count read once at load), for `ticket` and `link` it reloads
-  after 500 ms instead of 150. The comments of one ticket are read when it is opened; a **404** there (the ticket was removed meanwhile, `FeatureManager`'s "no such entry") closes the dialog with "This ticket was removed", and
-  an add of a comment or a link whose ticket was removed at that moment gets the same 404 and says so; neither is an error shown as a failure.
+- Live (R2 round 2, M3): `FeaturePane.entryChanged` is overridden so that a single event is **applied to the loaded state**, not followed by a reload of everything: `added`/`changed` of a `ticket` or `link` replaces or inserts that entry (the stone announces
+  content only up to 16,384 Base64 characters, `Constants`; a longer one comes without content and is fetched with `completeEntry`, `features.ts`), `removed` deletes it (and, for a ticket, its comments and links from the state: the stone sends one `removed` per child, which then find nothing); a full reload
+  (`load()`) is done only at `state` (the connection came back), `feature` and when the room is opened. A burst such as 101 events for a ticket with 100 comments is thus 101 small updates, not a reload of the room. The comments of a ticket are read when it is opened (`allEntries(..., 'comment', ticketId)`); a **404** there
+  closes the view with "This ticket was removed", and an add of a comment (or, in 1b, a link) racing the removal gets the same 404 and says so; neither is shown as a failure.
+- **How many** (R2 found no cap on entries per room: `keep: all`, only the storage ceiling brakes): v1 is meant and tested for **500 tickets and 2,000 comments in a room** (a vector in the flow step reads 500 tickets and checks the board is built); beyond that it
+  still works but each full load is more round trips (pages of 200). The Done column's "Show all" is a view, not paging of the stone. A ticket text of the full 64 KiB is allowed; 200 of them are about 17 million Base64 characters in a listing against the stone's 32 MiB waiting limit for one connection:
+  an extreme, not a normal room (a ticket is 1 to 2 KB); a room which really does this is slow, not broken (the stone drops the connection to be read again, "too much waiting").
+- **The comment count on a card** (1a-late, droppable): the stone has no count per `about` (`COUNT` takes a kind and `after`), so the pane reads the room's comments bare once at load and keeps a `Set` of comment entry ids per ticket; an event adds its id to the set, so the own add (the answer of the add and the
+  `added` event for the same entry) is counted once; a `removed` deletes the id. The count is the size of the set. If this is too much for 1a, the count is left out and the open ticket shows its own list.
 - A chamber without a usable key: the pane says so, as the others (`blocked`).
 
 Notifications (what the others do: the chat has unread counts and browser notifications by the level of the person
-(`off`, `quiet`, `room`, `full`, `notifications.ts`, `announce`); the calendar and calls have `reminders.ts` for calls set for a time;
-plans, location and the other panes have none). v1: no unread count, no sound; one thing only, through the existing
-`announce`: when a ticket is added or changed so that its assignee becomes the person using this device, and the change was
-not theirs, a notification at the person's chosen level ("quiet": "A ticket in Rune"; "room": "A ticket was given to you in
-<room>"; "full": adds `#12` and the title). Only while Rune is open (as all of them); nothing for comments in v1. It is a
-small addition (about 25 lines) and may be dropped by the owner without touching anything else (Q5).
+(`off`, `quiet`, `room`, `full`, `notifications.ts`, `announce`, joined to all rooms); the calendar and calls have `reminders.ts` for calls set for a time; plans, location and the other panes have none). **v1 (1a) has none: the "given to you" notice is dropped from 1a** (R2 round 2, B1:
+the stone does not say who changed an entry, only who wrote it (`Entry.memberId` is the author), so "by another Member" can not be told, and a `FeaturePane` follows only the room that is shown). It is kept as an optional item **1a-late** with a definition that can be implemented: "a ticket whose assignee is me,
+which **this device did not write** (the pane remembers the ids of its own writes for a few seconds) and only for **the room which is shown**; shown at the level the person chose, the text of `room` only ("A ticket was given to you in <room>"; no title, so a chamber's content is not sent to a service worker); a second device of the same person is
+notified too (accepted)". What the owner sees without it: the board changes live in the open pane, and nothing outside it. Whether to build 1a-late is Q5.
 
 Chambers: the same code path (`addEntry`, `changeEntry`, `listEntries` encode and decode through `protect`/`reveal` with context
 `tickets|ticket` and `tickets|comment`). Nothing of the title, text, status, assignee, labels or comments is readable to the
@@ -334,7 +343,7 @@ Proof plan
   position of the ticket is the same before and after a change; in a chamber the stone's row holds no title. This is the proof for
   criteria 3 to 6 (the flow script uses the stone, which is the stone's own rules).
 - Chromium click script: the manual steps below as a step of `scripts/click/click.ts` (two users, a room): the board and the
-  ticket dialog are used as a person would. The coordinator can run it when the machine is free (not now: a gate run is active).
+  ticket detail view are used as a person would. The coordinator can run it when the machine is free (not now: a gate run is active).
 - Must stay green: `npm run build` (tsc, `check-i18n.mjs`, `test-e2e.ts`, `test-features.ts`, `test-safety.ts`, vite); `CalendarRulesTest`,
   `FeatureConventionsTest` (the existing cases); the click script for the other panes.
 - Cannot be a test: how the board looks (the owner's look), the Markdown rendering (R-DOCS-1's own tests), the notification (a
@@ -343,7 +352,7 @@ Proof plan
 Size: `declarations/tickets.json` (10 lines), `features/tickets.ts` (about 180 lines), `features/shapes.ts` (+8), `features/features.ts` (+4),
 `layout.ts` (+4), `components/app.ts` (+10), `features-dialog.ts` (+1), `components/tickets-pane.ts` (about 450 lines), `styles.css` (about 80),
 i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the flow step (about 60), the click step (about 60), `FeatureConventionsTest`
-(+15), FEATURES.md and RUNE.md (about 40 lines). With links and hierarchy: `tickets.ts` +120 (about 300), `tickets-pane.ts` +160 (about 610), `test-features.ts` +90, flow +40, click +30, `styles.css` +20, i18n +20 keys, the declaration 13 lines. About 1,600 lines with the tests (+`encodeEntry` check, `allEntries` bare, `test-safety`, flow type, `de.json`), nothing in the stone. The first note's "+4" for links and hierarchy was a build estimate only; the real addition is in "Estimate".
+(+15), FEATURES.md and RUNE.md (about 40 lines). With links and hierarchy: `tickets.ts` +120 (about 300), `tickets-pane.ts` +160 (about 610), `test-features.ts` +90, flow +40, click +30, `styles.css` +20, i18n +20 keys, the declaration 13 lines. About 1,600 lines with the tests (+`checkSize` (not in `encodeEntry`), `allEntries` bare, `test-safety`, flow type, `de.json`), nothing in the stone. The first note's "+4" for links and hierarchy was a build estimate only; the real addition is in "Estimate".
 
 ## Acceptance criteria
 
@@ -356,28 +365,28 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
     keeps its text; `patch` over fresh content changes only the fields given and keeps every unknown field (a body with an
     unknown `"prio":3` stays `3`); `cleanLabels` trims, drops empty and duplicates ignoring case, cuts to 8 of at most 32
     characters; `columns` puts tickets by status in order of number, Done newest first; `filterTickets` by assignee, status,
-    label; the limits of title (1 to 120 characters, no line break), `doc` (300), and the byte check `bodyBytes(body)` against 65536 (ticket) and 16384 (comment), also with 70 added for a chamber: vectors of 20,000 Chinese characters (60,000 bytes: fits, 21,846 or more does not), 15,000 emoji (60,000 bytes plus escapes: counted as bytes of the JSON, not as characters), 40,000 line breaks (each `\n` is 2 bytes: 80,000, over), a body at exactly the limit and one byte over, a body with a long unknown field that Rune keeps. Test: `scripts/test-features.ts`
+    label; the limits of title (1 to 120 characters, no line break), `doc` (300), and the byte check `bodyBytes(body)` against 65536 (ticket) and 16384 (comment), also as `encryptedLength` for a chamber: vectors of 20,000 Chinese characters (60,000 bytes: fits, 21,846 or more does not), 15,000 emoji (60,000 bytes plus escapes: counted as bytes of the JSON, not as characters), 40,000 line breaks (each `\n` is 2 bytes: 80,000, over), a body at exactly the limit and one byte over, a body with a long unknown field that Rune keeps. Snapshot vectors for `patch`: opened with status open, another Member made it doing, the person saves only the title: the saved body has status doing and the new title; the person changed the status and another did too: the person's wins for that field only; the ticket is gone at Save: a defined "removed" result, not an exception. Test: `scripts/test-features.ts`
     (new cases, listed in its own style: `same(...)`). Fails before (no module).
  3. `hasShape('tickets','ticket', …)` accepts the form of the table and refuses a number for `title`, a non-list for `labels`, a
     non-text `who`, a non-text `status`; accepts missing optional fields and unknown fields; the same for `comment`. A
     ticket whose `status` is a text Rune does not know is accepted (shown as Open). Test: `test-features.ts`.
  4. Against a real stone (the flow step, `scripts/flow`): a Member with WRITE adds a ticket and a second Member with WRITE changes its
-    status and assignee (allowed: `adders`); a Member with READ adds none (403); the second Member can not remove the first's ticket (403),
+    status and assignee (allowed: `adders`); a Member with READ adds none (403); Bob changes the status after Alice has read the ticket and before Alice saves only the title: after her save the status is Bob's and the title Alice's (the patch over a fresh read); Alice saves a ticket removed meanwhile: the stone answers 404 and the script says "removed"; the second Member can not remove the first's ticket (403),
     the Administrator can, and its comments go with it (no entry about it is left). Test: the flow script (new step; fails before:
     the feature is not offered by the stone in the script).
- 5. Two Members, on two connections, add a comment to one ticket at once: both comments are there, in order of position, none lost; two Members create a ticket
+ 5. (Guards what must stay: the stone's locking already does this, so it also passes on the unchanged stone; it fails only if the feature breaks it.) Two Members, on two connections, add a comment to one ticket at once: both comments are there, in order of position, none lost; two Members create a ticket
     at once: two entries with two different positions. A comment added at the moment the ticket is removed gets the stone's 404 and the script says so. Test: the flow script, the two requests sent without waiting for the first.
  6. The position (the number) of a ticket is the same after the ticket was changed three times, and a removed ticket's number
-    is not given to the next ticket. Test: the flow script.
+    is not given to the next ticket while the feature stays in the room. **The numbers restart at #1 if the feature is removed from the room (`DELETE`) and switched on again** (the counter is in the room's feature row): `#12` quoted in the chat earlier then names another ticket; the pane's "Remove the feature" text says so (the Features dialog's existing confirmation gets one more sentence in 1a), and it is written in FEATURES.md. Test: the flow script.
  7. In a chamber the title, text, status, assignee, labels and comments are not in the stone's database in clear: the entry's content
     read by a data request of the script is the encrypted header form (`E2E.md`), not JSON, and Rune opens it
     again with the room's key; a tampered content or one of another room is shown as "not in a form Rune knows / belongs to another
     room" and not as a ticket. Test: the flow script, the chamber step (the shape of its existing plans step), and `decodeEntry`'s
     existing refusal which this feature uses unchanged.
  8. The pane shows the three columns with the cards by status; the buttons Start, Done and Reopen move a ticket one step and the other
-    Member's board shows it in the new column without a reload; the ticket dialog saves title, text, assignee, labels and
+    Member's board shows it in the new column without a reload; the ticket detail view saves title, text, assignee, labels and
     `doc`; the list view and the filter "Mine" show what the board shows for the same filter; a ticket of an unknown form is counted
-    under the board as "not shown", the others stay. Test: the Chromium click script (new step, two users). Not a unit test.
+    under the board as "not shown", the others stay; at a pane width of 300 px (and on the phone's one-pane view) the board shows one column with the switch, and the switch moves between the three; at 900 px the three columns are side by side. Test: the Chromium click script (new step, two users). Not a unit test.
  9. The description is shown read-only as plain Markdown text: in v1 as plain text with its line breaks (no HTML from the
     text is ever put into the page: a ticket with `<img src=x onerror=…>` in its text shows that text as characters); the one
     place where R-DOCS-1's renderer is called is the function `renderText` of the pane, so the change to the real renderer is one
@@ -388,9 +397,11 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
  11. A device which is a chamber without a usable key shows the reason in the pane and no card; a room whose feature is `READONLY` reads and
      offers no add, change or comment button; a room which has not the feature shows no Tickets tab. Test: the click step (the
      read-only room and the room without the feature), and the existing `blocked` path of `FeaturePane`.
- 12. A notification is announced (at the level of the person) when a ticket is added or changed so that this person becomes the assignee
-     and the change was by another Member; none for their own changes and none for a comment. Test: the pure part (a function
-     `assignedToMe(before, after, me, by)`) in `test-features.ts`; the browser notification itself by hand (steps).
+ 12. (1a-late, droppable, Q5) A notification is announced at the level of the person, text `room` only, when a ticket of the shown room is added or changed so that its assignee is this person and **this device did not write it**; none when this device wrote
+     it, none for a comment, none for a room which is not shown. Test: the pure part (`assignedToMe(before, after, me, ownWrites)`) in `test-features.ts`; the browser notification itself by hand (steps 6). Not in 1a if dropped (then this criterion is struck).
+ 13a. Page rules: no inline `style` attribute is written (the CSP is `style-src 'self'`: classes, or CSSOM `style.setProperty` for a custom property as `calendar-pane.ts` does); a card is a real `button`, the columns are lists with a heading each, and
+     Start/Done/Reopen have an accessible name that includes the title ("Start: Buy paint"), as two cards both say "Done"; every text is a `t('literal')` with single quotes (the i18n check does not accept templates or `t(variable)`): the status and column names come from a map of literals,
+     not `t(status)`. Test: the click script (the names, no inline style) and `npm run build` (the i18n check).
  13. Documents: FEATURES.md has the new rows in "The shipped features" and "The forms of the entries" (and says the stone
      needs nothing); RUNE.md names the pane and what is deferred; the stone settings' feature list offers Tickets with its
      label. Check: read by the reviewer; `npm run build` green, which includes the i18n check (every new text in all
@@ -409,12 +420,14 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
  18. Links against a real stone: a Member with WRITE adds a link, any other Member with WRITE removes it (`remove: adders`), a READ Member adds none (403), a link can not be
      changed (405: no rule); two Members add two links to one ticket at once and both exist; two Members add the same `relates` in both directions at once: both entries exist and the class removal removes both; removing the source ticket removes the links starting at it and leaves the links pointing at it.
      Test: the flow script.
- 19. The dialog shows Parent, Sub-tickets with "n of m done" and "Add sub-ticket" (which opens a new ticket with the parent set), and Links with both ends; the card shows "under #12"
+ 19. The detail view shows Parent, Sub-tickets with "n of m done" and "Add sub-ticket" (which opens a new ticket with the parent set), and Links with both ends; the card shows "under #12"
      and "3/5"; "Top-level only" hides the children. A parent removed shows its children as top-level with "Parent not found". Test: the Chromium click script. Not a unit test.
- 20. The byte limit is one function, called by `encodeEntry`: for each vector of criterion 2 it says fits or "too long" at exactly the stone's limit (the kind's `size`
-     from the declaration, minus 70 in a chamber), for every kind of every shipped feature (a chat message of 70,001 bytes is refused as before, with the new text, and one of
-     70,000 is not), and `encodeEntry` throws before a request is made. Test: `test-features.ts` for the function; the flow script for one real 413 avoided (a ticket text of
-     60,000 bytes is accepted by the stone with the raised declaration; one over 65,536 is refused by Rune and, sent by the script directly, by the stone with CONTENT_TOO_LARGE).
+ 20. The byte limit is one function, `checkSize`, called by the tickets pane before it writes (not by `encodeEntry`): for each vector of criterion 2 it says fits or "too long" at exactly the stone's limit
+     (the kind's `size`; in a chamber `encryptedLength(bytes)` of `convention.ts`): the ticket at 65,466 plain bytes fits and at 65,467 does not in a chamber (65,536 and 65,537 in a room), the comment at 16,314 and 16,315; and a kind of size 70,000 (a vector, as
+     chat's) with a plain body of 69,920 bytes is refused in a chamber (two chunks: 54 + 69,920 + 32 = 70,006) and accepted at 69,914, which the constant 70 would have got wrong. Test: `test-features.ts` for the function; the flow script for the real stone: a ticket body of
+     60,000 bytes is accepted in a room and in a chamber, one at the boundary is accepted, one byte over is refused by the stone with CONTENT_TOO_LARGE when sent by the script directly. The writes of the other features are unchanged:
+     `encodeEntry` is not in the diff (criterion 14).
+
 
 ## Manual steps for the owner (the coordinator can not run a browser)
 
@@ -426,8 +439,7 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
  4. Open the card, choose yourself as assignee, press Save. The card shows your name. Press "Start" on the card: it moves to In progress.
  5. Log in as a second user in another browser (or private window) who is in the room: the card is there already, in In progress, no reload.
     Add the comment "I take the car on Saturday" and press Add. In your window the card says "1 comment" and the ticket shows it.
- 6. As the second user move the card to Done with "Done" and then give it to nobody. In your window both changes appear. If you have
-    switched browser notifications on (Settings, Notifications), give the ticket to yourself from the second user: your window announces it.
+ 6. As the second user move the card to Done with "Done" and then give it to nobody. In your window both changes appear. (Only if 1a-late was built: with browser notifications on, give the ticket to yourself from the second user; your window announces it, once, with no title.)
  7. As the second user try "Remove ticket" on a ticket you did not write: the button is not there (the Administrator's has it). As you (the
     Administrator) remove ticket `#1`: asked first, then it and its comment are gone; make a new one: its number is not `#1` and not any number used before (the next number is the next free position, and comments and links take positions too, so the gaps are denser than one per comment: do not expect `#2` or `#3`).
  8. Make a room with Tickets "Read-only" and see that the buttons are gone. In a chamber (one made as a chamber) make a ticket the same way.
@@ -440,7 +452,7 @@ i18n texts (about 45 keys), `scripts/test-features.ts` (about 120 lines), the fl
 Rune: `eds-quarkus/src/main/webui/src/features/declarations/tickets.json` (new), `src/features/tickets.ts` (new; tree, links, patch), `src/features/shapes.ts`,
 `src/features/features.ts` (declaration, `FEATURES`, offer), `src/layout.ts` (`PaneId`, `PANES`, `FEATURE_PANES`, label),
 `src/components/tickets-pane.ts` (new), `src/components/app.ts` (the pane, its `show`, the tab), `src/components/features-dialog.ts`
-(label), `src/notifications.ts` or the pane (the assignment notice), i18n sources and generated texts (`messages.json`/the i18n
+(label), `src/notifications.ts` or the pane (the assignment notice, 1a-late only), i18n sources and generated texts (`messages.json`/the i18n
 check), `src/styles.css`, `scripts/test-features.ts`, `scripts/flow/*` (step), `scripts/click/click.ts` (step). Stone tests:
 `eds-core/src/test/java/net/haugr/eds/core/FeatureConventionsTest.java` (one case). Documents: `accessories/design/FEATURES.md`, `RUNE.md`.
 Not Tolk: its list of feature names (`eds-cli/internal/features/features.go`) is deleted by TOLK-NEXT T3.
@@ -470,21 +482,30 @@ from the plans pane (a similar pane, about 600 lines) and the calendar tickets; 
      is in the content; that rule would be Rune's only and not the stone's)? Recommendation: every Member with WRITE.
  Q4. Comments: may a Member with READ comment? Recommendation: no (READ is "reads"); a "Reporter" with READ would need `add: READ` for the comment
      kind, a one-word change of the declaration before it goes live; say now if wanted. Also: edit of a comment by its author, yes; removal by the author and the Administrators, yes.
- Q5. The notification on "given to you": keep (about 25 lines) or leave out of v1? Recommendation: keep.
+ Q5. The notification on "given to you" (redefined: this device did not write it, the room shown only, room text only; about 40 lines): dropped from 1a, build as 1a-late or never? Recommendation: leave it out until the owner has used the board; it is the cheapest cut.
  Q6. Done tickets: stay in the Done column for good (newest 20 shown) or may an Administrator archive/remove them? Recommendation: stay; remove is
      there for the author and Administrators; no archive kind in v1 (the Done column's "Show all" is the archive).
 
-## Estimate (restated after R2)
+## Estimate (restated after both R2 rounds), the Friday cut, and the commits
 
-The first note said 21 hours (16 for the build). R2 judges that optimistic: **28 to 35 hours**, the sinks being the click script (a new step with two users, a board, a dialog, the notification) and
-the owner's manual loop (the owner says "easier to adjust once there is a picture", so expect rounds), plus the R2/R4 loops (about 6). My restatement: 30 hours of work and 6 of loops,
-**in two tickets** (recommended, so that the owner has a picture early and nothing half-built has to be undone):
-- **R-TICKETS-1a (T-1), about 18 h**: the declaration with all three kinds (`link` is declared at once, so a stone is offered one declaration; its entries are not used yet; the forms of `parent` and
-  `link` are written into FEATURES.md as reserved), the pure module without the tree and links, shapes, `encodeEntry`'s byte check, the board and list views, the ticket dialog, comments, the "given to you" notice, the click step and manual steps 1 to 8.
-- **R-TICKETS-1b (T-2), about 12 h**: the hierarchy and the links (the field `parent`, the tree functions, the Parent select, Sub-tickets, Links, the removal choice, the criteria 15 to 19 and manual step 9).
-Criteria 1 to 14 and 20 belong to T-1 (criterion 1 tests the declaration with `link`), 15 to 19 to T-2.
+The first note said 21 hours (16 for the build). Both R2s judge that optimistic: **28 to 35 hours**, the sinks being the click script (a new step with two users, a board, a detail view, two layouts) and
+the owner's manual loop (the owner says "easier to adjust once there is a picture", so expect rounds), plus the R2/R4 loops. The Budget line says the same: **30 hours of work and about 6 of loops, in two tickets**, 1a about 18 (+3), 1b about 12 (+3).
+The budget is above the default 4 hours and the owner has not approved the number (Q13, Q14).
+- **R-TICKETS-1a, about 18 h**: the declaration with all three kinds (`link` is declared at once, so a stone is offered one declaration; its entries are not used yet; the forms of `parent` and `link` are written into FEATURES.md as reserved),
+  the pure module without the tree and links, shapes, `checkSize`, the pane (board, narrow layout), the detail view, comments, the click step and manual steps 1 to 8. **1a-late** (each droppable, each its own commit, in this order): the list view and its filter,
+  the comment count on cards, the "given to you" notice.
+- **R-TICKETS-1b, about 12 h**: the hierarchy and the links (the field `parent`, the tree functions, the Parent select, Sub-tickets, Links, the removal choice, criteria 15 to 19 and manual step 9).
+Criteria 1 to 11, 13, 13a, 14 and 20 belong to 1a (criterion 1 tests the declaration with `link`; 12 is 1a-late), 15 to 19 to 1b.
 
+**What a demo after 1a shows, and does not (M5)**: it shows a board of three columns (one column at a time on a narrow pane), cards with number, title, assignee and labels, the buttons Start/Done/Reopen, a detail view with title, text, status, assignee, labels, document path and comments,
+live updates between two users, removal with its question, a chamber working the same way. It does NOT show links, parent/child, sub-ticket progress or the "Top-level only" filter: the owner asked for links and hierarchy in the same message as "something simple at first", and will look for them. Say so on the day, and that the
+stone already carries `link` and the reserved `parent` field, so the next step is no new declaration for any stone. The cut which gives a coherent first picture: 1a without 1a-late (no list view, no count on cards, no notice); the list view comes next because it is also where a filter by assignee lives.
+With 6 days to the owner's date and the click step and the R2/R4 loops inside them, 1a is tight; the cut above is what to drop first.
 
+**Commits (R2's split; each one builds green on its own)**: 1a: (1) the declaration, the `FeatureConventionsTest` case and loop entry, FEATURES.md rows (with the reserved `parent`/`link` text); no Rune code. (2) `tickets.ts` pure module, `shapes.ts`, tests in `test-features.ts` and `test-safety.ts`.
+(3) `checkSize` with `encryptedLength` and its tests (own commit). (4) the pane scaffold: `FeatureName`/`FEATURES`/`DECLARATIONS`, `layout.ts` (`PaneId`, `PANES`, `FEATURE_PANES`, `paneName`), `app.ts` (`ROOM_PANES` and the views list), `features-dialog.ts` labels, `styles.css` including the mobile `data-view` rule, `de.json`;
+an empty pane which shows the blocked and off states. (5) the board, the cards, the narrow layout, Start/Done/Reopen with `patch`. (6) the detail view, comments, removal. (7) the flow step (`flow/user.ts` union type too). (8) the click step. (9) 1a-late as three small commits.
+1b: (10) the tree module, `wouldCycle`, depth, tests. (11) the Parent select, Sub-tickets, "under #N" mark. (12) the link module, the equivalence class, tests. (13) the links UI. (14) the removal choice (detach).
 
  Q7. Links across rooms? Recommendation: no in v1 (an id of another room is not readable here; a link would need the other room's rules). Same room only.
  Q8. The link types: relates to, blocks / blocked by, duplicates / duplicated by. Enough, or add one (for example "is caused by")? Recommendation: these three; a new type is
@@ -496,7 +517,7 @@ Criteria 1 to 14 and 20 belong to T-1 (criterion 1 tests the declaration with `l
  Q12. The tree as an indented list and the board grouped by parent (not in v1): wanted soon, so that the first picture shows it? Recommendation: after the owner has looked at v1; the module already
      has the tree.
 
- Q13. Split into two tickets, R-TICKETS-1a (board, dialog, comments) and R-TICKETS-1b (hierarchy and links), with the whole declaration offered at once? Recommendation: yes.
+ Q13. Split into two tickets, R-TICKETS-1a (board, detail view, comments) and R-TICKETS-1b (hierarchy and links), with the whole declaration offered at once? Recommendation: yes.
  Q14. The sizes 65536 / 16384 (decided by the coordinator before go-live, as a replaced declaration is cheap later but the first one is the one every stone gets): confirm? Recommendation: confirm.
 
 R2 record (2026-12-12, an independent reviewer, read against the code). Verdict: nearly ready for L3 after note edits, no design change. Confirmed: the stone needs no change (the declaration
@@ -513,4 +534,22 @@ validates; `change` and `close` are optional; the limits are met; the position i
  8. LOW: done: a silent removal of others' comments and links is stated; the notice can be spammed by any Member with WRITE (accepted); criterion 16 and the numbering fixed (14 now stands before 15); criterion 5 uses
     two Members on two connections; manual step 7 says "not #1", and the gaps are denser than the first note said.
  Estimate: 21 h was optimistic; now 30 h plus 6 h loops, in two tickets (above).
-Not yet done: the R2 of this revised note (the changes of this round are the coordinator's decisions and the reviewer's findings, not independently re-read). G2: not yet.
+(Round 1 item 1 says the check is in `encodeEntry` with +70: superseded by round 2, B2.)
+
+R2 round 2 (2026-12-12, a second independent reviewer; report in the coordinator's scratchpad `r2-tickets-1.md`). Verdict: code may NOT start yet (G2 not met); no design change, the stone side is sound. I checked each finding against the code before applying it
+(`encryptedLength` in `e2e/convention.ts:449` is 54 + bytes + 16 per 65,536 chunk; `setNextPosition(1L)` at `FeatureManager.java:333`; `ROOM_PANES` and the views list in `app.ts`; `paneName` and `PANES` in `layout.ts`; the plans pane's `showPlan`; the mobile `data-view` rules in `styles.css`;
+`scripts/test-panes.ts` exists); all hold. Findings and what was done:
+ B1 (blocker): the notice needs "changed by another Member", which the stone does not tell (`Entry.memberId` is the author), and `FeaturePane` follows only the room shown. Done: dropped from 1a; kept as optional 1a-late with a definition that can be built (this device did not write it, shown room only, `room` text only); criterion 12 and Q5 redone.
+ B2 (blocker): the chamber overhead is `encryptedLength`, not a constant 70 (a 70,000-byte kind with a 69,920-byte body needs 70,006), and a check in `encodeEntry` changes every feature and contradicts criterion 14. Done: `checkSize` in `tickets.ts` with `encryptedLength`, called by the tickets pane only; `encodeEntry`
+    unchanged; criterion 20 restated with the 70,006 vector; the "+70" statements fixed.
+ M1: `formDialog` does not fit (one submit, modal, stale under live changes). Done: a detail view in the pane as plans does; the snapshot rule, live updates while open, the removed-meanwhile case on open and on Save; the snapshot vectors in criteria 2 and 4.
+ M2: Budget and Estimate disagreed and the owner has not approved hours above the 4 h default. Done: one number in both (30 h + about 6 h loops, 1a 18 / 1b 12), the Budget line says plainly that the owner's general "go with the recommendations" does not approve the hours; Q13/Q14 ask.
+ M3: reload of everything per event, comment counts, no per-room limit. Done: single events applied to the state, long content by `completeEntry`, reload only at state/feature/open; the count by a `Set` of comment ids (so the own add is counted once) and droppable; stated: tested for 500 tickets and 2,000 comments.
+ M4: three columns do not fit a 220 px pane or a phone. Done: a narrow layout with one column and a switch (criterion 8 checks both), the Affected list completed (mobile `data-view`, `paneName`, `PANES`/`FEATURE_PANES`, `test-panes.ts` to check).
+ M5: the 1a demo lacks links and hierarchy. Done: a plain statement of what 1a shows and does not, the cut (1a without 1a-late), and that the declaration already carries `link` and the reserved `parent`.
+ m1 numbers restart if the feature is removed and switched on again: documented (criterion 6, the Features dialog's confirmation, FEATURES.md). m2 the strongly-connected wording: kept (equal result, a rotation vector is the real test). m3 CSP, a11y, `t('literal')`: criterion 13a. m4 detach pacing over 100 children: stated.
+ m5 criterion 5 passes on the unchanged stone: labelled as guarding. m6 `DECLARATIONS` is a typing change only: said. m7 nothing to do. m8: this record says what was verified and what was only read.
+ What I disagreed with, or did differently: nothing in substance. Differences of choice: B1 I dropped rather than redefined for 1a (the simplest honest one; the definition is given for 1a-late); m2 kept; the "tested for 500 tickets" figure is my choice of a number, not R2's.
+ Not verified (R2's list, still open, and mine): that `FeatureDeclaration.parse` accepts the file (criterion 1 is the proof); the 404 mapping for an add about a removed ticket on the socket path; the 101-event claim (the emission code was not read); `test-panes.ts` and the pane geometry with a new pane; whether Tolk tolerates an unknown feature name;
+ whether the flow harness can send two concurrent adds; the hours.
+G2: not yet (this revision is not itself re-read by an independent reviewer; the owner's word on the hours is also missing).

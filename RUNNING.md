@@ -1975,6 +1975,13 @@ seconds. What was said meanwhile it cannot know, so when the connection is back 
 its sockets with code 1013, *try again later*; the clients read what they show again and
 reconnect, as after any failure. Requests are not affected.
 
+A socket is also closed with code 1013 for two other causes, and Rune reconnects after
+either with its back-off: the Member has 16 sockets open on this stone already (the new
+one is refused, the reason is "Too many connections"; a Member who needs more is told to
+use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
+stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
+socket which holds most is the one closed).
+
 The design, and what the channel does and does not protect against, are in
 `accessories/design/PLAN.md` (*Several stones on one database*) and
 `accessories/design/SECURITY.md`.
@@ -2080,7 +2087,9 @@ stone has no proxy in front of it, none of this applies.
 The stone keeps limits for requests nobody has authenticated by their **source**: the places
 to check passphrases (a source holds at most 25 % of them), the delay of wrong passphrases
 (by account name and source), the bytes of the bodies under way (a share of each pool), the places of the streams (shared out
-by source, then by Member), the WebSockets which wait for their AUTH (8 for one source). The
+by source, then by Member), the WebSockets which wait for their AUTH (8 for one source). A proxy
+bounds the sockets by address; what one Member's sockets hold, and what waits to be sent on all of them,
+the stone bounds itself, by Member and by memory, whatever the proxy does. The
 source is the address of the connection; an IPv6 address counts as its /64 network. Behind a
 proxy that is the proxy's address, unless the stone is told to trust the proxy
 (`EDS_TRUSTED_PROXIES`): then, and only for a connection from a listed address, the source is
@@ -2205,6 +2214,8 @@ Whichever proxy it is:
 | Bytes of the bodies under way | all clients share one share of each pool (a quarter of the small pools, half of the large one, at least two bodies of the largest class), then `503` | a share for each client |
 | Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
+| WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
+| Unsent frames of all sockets | an eighth of the heap, at least 128 Mi characters | the same |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are

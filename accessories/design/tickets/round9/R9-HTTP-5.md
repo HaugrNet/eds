@@ -1,6 +1,5 @@
 Ticket:     R9-HTTP-5: one Member can fill the heap of the stone through its authenticated socket connections
-Status:     L2 revised 2026-12-12 after the first R2 (NOT ready for L3 as first written; changes made, see the R2 record
-            at the end); G2 not passed
+Status:     L3 built 2026-12-12 (see the L3 record at the end); not yet through the gate, the load test and L4
 Why:        A Member who can read one Circle opens many connections, joins, asks with LIST and GET until the unsent
             frames of each connection are just under the limit of the connection (32 Mi characters, MAX_PENDING_SENT)
             and never reads. Nothing bounds the connections of one Member, and nothing bounds what all connections hold
@@ -399,3 +398,46 @@ the code (SocketHub at b7a0570a) and what was found:
 - F11 done: every line of this note is at most 120 columns. F12 done: the documents list has the paths and lines of
   SECURITY.md (:355, :572, :587), PLAN.md (:3967), RUNNING.md (:2207, :2083, :1975), application.properties (:112-117)
   and FINDINGS (:128, :170, :417, :524, :1202).
+
+L3 record (2026-12-12, the implementer; the commits are on the branch worktree-agent-a96dd1745b5c38723)
+Built as designed: the cap of 16 and the budget with the share of a Member. Where the diff differs from the note:
+- UnsentBudget holds the map of the Members' unsent as well (take(member, n) gives TAKEN, MEMBER_FULL or STONE_FULL;
+  force, give, held, heldBy, share, connectionLimit, forHeap): one class, one give for both counts.
+- discardUnsent() drains the queue of the sender (no interrupt) on the ways refuse, drop and lost contact; dispose()
+  does the shutdownNow and gives back what it returns. The sender is a ThreadPoolExecutor with its queue at hand,
+  instead of the Executors wrapper, so that drop() can discard what waits and still queue its ERROR frame and the
+  close behind it (shutdownNow would have refused both). The first task of a worker never waits in the queue; it is
+  run and given back in the finally, so each frame is given back once.
+- Criterion 9 and F7 disagree in the note (WARN or not): F7, the later, is built. The closing of a hog for the budget is
+  logged at DEBUG and once a minute at INFO; the closing of the sender's own connection (share or limit) is the WARN of
+  today. The line "Chosen: connections per Member 8" of the note is stale: 16 is built.
+- Criterion 4: the scan of the largest holder is not a package-private method with sizes as argument; the cases use
+  the manual executor of the tests and are deterministic as they are. The case "nothing fits at all" has no case of
+  its own: below the budget the limit of a connection (half of it) is reached first, and at the heap of a stone a frame
+  can not be larger than the budget (the guard `length <= budget` stays in charge()).
+- Criterion 5: the way "executor rejected" has no deterministic case (it needs the race of a send with a close); the
+  code path gives back at once, as the backlog did, and the randomised case on 16 connections ends at 0.
+- Criterion 16: the automated check is EdsSocketLimitTest (eds-quarkus), sized to the heap of the test stone: it holds
+  the Member to the share as the note states it (not as the stone computes it); run with the usual heap it proves
+  less (a share of 242 Mi characters), with -Xmx512m it proves the share of 32 Mi. UnsentProbe, in the package of the
+  hub in the test sources of eds-quarkus, reads the package-private counts.
+- L3 checklist of the exits (criteria 11, 12): the grep of `clients.remove` and `clients.clear` in SocketHub gives
+  closed(), lostTheOthers(), drop(), refuse() and shutdown(); each calls leave() and, through discardUnsent() or
+  dispose(), gives the unsent back.
+
+Measured (criteria 4a and 13a, printed by EdsSocketLimitTest)
+- 4a: the largest honest page which a connection lets through (100 entries of 245,000 bytes) is 32,701,491
+  characters, 97.5 % of the limit of a connection (33,554,432). An entry may be up to the inline size (10 MiB by
+  default), so a page can be larger than any limit; such a page closes the connection by its own limit, as before.
+  The floor of the budget (128 Mi characters) is 4.1 such pages; the share of a Member at the floor (32 Mi) is 1.03.
+  The design's "about 25 MiB" was low. Consequence, in SECURITY.md as accepted: at the floor a Member who asks two
+  pages of this size on two sockets at once has the second closed (1013) and reconnects.
+- 13a: after the stone decided to close a connection with a page of 32.7 million characters in a blocked send, the
+  characters were given back after 222 ms (heap 8 GB) and 373 to 379 ms (heap 512 MB): the stop of the sender ends the
+  blocked send of the JDK client's peer; it did not last the 10 s of the forced close. Whether it is the interrupt or
+  the close which frees the send is not separated by the test.
+- Flood (criteria 6, 16): one Member, 16 sockets which join, ask for 6 pages of 2.7 million characters each and never
+  read, three rounds of reconnects: the most the Member held was 32.1 million characters at -Xmx512m (share 33.6
+  million), 149.7 million at the default heap (share 253.9 million). With the limits turned off (cap 1000, budget
+  without end) the same flood at -Xmx512m held 48.1 million and failed the check of the share.
+

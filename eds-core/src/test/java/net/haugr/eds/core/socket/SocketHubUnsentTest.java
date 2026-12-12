@@ -180,8 +180,9 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         hub.closeExpired();
         awaitTrue(() -> hub.connections() == 0);
         assertEquals(0, hub.placesTaken(MEMBER_2_ID));
-        // After all connections of a Member have gone the hub keeps nothing for it.
-        assertEquals(0, hub.membersKept());
+        // After all connections of a Member have gone the hub keeps nothing for it, once the ERROR frames, which the
+        // drop queued for the peers which read, have been sent.
+        awaitTrue(() -> hub.membersKept() == 0);
         assertEquals(1, authenticatedTimes(MEMBER_2, 1).size());
     }
 

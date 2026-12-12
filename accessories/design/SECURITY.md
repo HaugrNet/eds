@@ -383,14 +383,18 @@ The socket (`SocketHub`, `FEATURES.md`) authenticates with its first frame, as a
   refused, not the old: a connection which exists keeps working, and a stolen Session can not push the real user's
   tabs off. The place is given back at the close, on every way a connection ends. Logged at DEBUG only.
 - **What waits to be sent (R9-HTTP-5):** the frames which wait for all connections of the stone together have a
-  budget of characters, an eighth of the heap and at least 128 Mi characters (a heap below 1 GB: a quarter of the
-  heap); a Member has a share of a quarter of it, which counts everything of the Member which is still held, also
-  the frame of a connection which is closed and whose send has not returned (so a Member can not cycle connections to
-  pin more than its share). A frame which does not fit the share closes its own connection (1013, "Too much is
+  budget of characters, an eighth of the heap, but at least a quarter of the heap up to 128 Mi characters (256, 512
+  MiB, 1 and 8 GiB of heap give 64 Mi, 128 Mi, 128 Mi and 1 Gi characters; a bigger heap never has less); a Member
+  has a share of a quarter of it, at least 64 Mi characters, which counts everything of the Member which is still
+  held, also the frame of a connection which is closed and whose send has not returned (so a Member can not cycle
+  connections to pin more than its share). A frame which does not fit the share closes its own connection (1013, "Too much is
   waiting"); one which does not fit the budget closes the connection which holds most unsent, not a bystander with a
   small backlog, unless it is the sender's own. What a closed connection had queued stops counting at once; the one
-  frame in the hands of the library stays counted until its send has returned, which the forced close does after 10
-  seconds at the latest (measured: about 0.2 to 0.4 seconds, the stop of the sender ends the blocked send). The limit
+  frame in the hands of the library stays counted until its send has returned. In the measurements it returned in
+  0.2 to 0.8 seconds after the stone decided to close: the graceful close, which runs on a thread of its own and is
+  not queued behind the send, frees it (the stop of the sender, which interrupts, is not what does it). The forced
+  close after 10 seconds is the backstop of the closes for a limit and the bound of drop() and of a peer which
+  ignores the close. The limit
   of one connection stays 32 Mi characters (lowered to half the budget where that is less than twice the limit).
   The closing of a connection for the budget is logged at DEBUG, and once a minute at most at INFO.
 
@@ -398,10 +402,10 @@ The socket (`SocketHub`, `FEATURES.md`) authenticates with its first frame, as a
 - What a Member can still make the stone hold is its share of the budget (a quarter), for the time a closed
   connection's blocked send takes to end, 10 seconds at most (R9-HTTP-5); with several stones on one database each
   stone has its own counts, so a Member can have 16 connections on each stone and its share of each stone's heap.
-- At the smallest budget (128 Mi characters, a share of 32 Mi) the share of a Member is about one page of the largest
+- At the smallest budget (128 Mi characters, a share of 64 Mi) the share of a Member is about two pages of the largest
   size a connection lets through (100 entries of 245,000 bytes are 32.7 million characters, measured): a Member
-  who asks two such pages on two sockets at once has the second socket closed with 1013 and reconnects; pages of the
-  usual size are not touched, and with a heap of 8 GB the share is some 240 Mi characters.
+  who asks three such pages on three sockets at once has the third socket closed with 1013 and reconnects; pages of
+  the usual size are not touched, and with a heap of 8 GB the share is some 240 Mi characters.
 - A connection which the peer abandoned without a close (half-open TCP) keeps its place until the idle timeout of 5
   minutes. The pongs which the library queues for an authenticated connection which sends pings are not counted by
   the budget (option c of R9-HTTP-4).

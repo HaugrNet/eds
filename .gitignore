@@ -51,3 +51,6 @@ eds-quarkus/src/main/webui/scripts/flow/dist/
 
 # FitNesse writes this page itself at every run
 /eds-testing/FitNesseRoot/RerunLastFailures_EDS.wiki
+
+# A Quarkus test run may write its model under a folder named by an unresolved property
+eds-quarkus/${eds.build.dir}/

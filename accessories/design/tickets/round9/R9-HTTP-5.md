@@ -214,7 +214,8 @@ Schema and model: none. Nothing is stored; both counts are in the memory of the 
 stones on one database each stone counts its own connections (as it keeps its own `clients`), so a Member can hold 8
 for each stone and the budget is for each stone's heap: said in SECURITY.md.
 
-Chosen: connections per Member 8, refuse the new one; budget of the stone, the largest holder pays.
+Chosen: connections per Member 16 (the 8 of the first draft was raised after R2 F4), refuse the new one; budget of
+the stone, the largest holder pays.
 Stop rule: if the 15 minute load test shows `socket.lost` or a socket FAILED (a user closed for the cap or the budget),
 the numbers are wrong: back to L2. If the flood of criterion 6 leaves the heap after a GC above a quarter of the heap
 (-Xmx512m), B is too high: lower the floor, not the principle.
@@ -415,11 +416,12 @@ Built as designed: the cap of 16 and the budget with the share of a Member. Wher
   the manual executor of the tests and are deterministic as they are. The case "nothing fits at all" has no case of
   its own: below the budget the limit of a connection (half of it) is reached first, and at the heap of a stone a frame
   can not be larger than the budget (the guard `length <= budget` stays in charge()).
-- Criterion 5: the way "executor rejected" has no deterministic case (it needs the race of a send with a close); the
-  code path gives back at once, as the backlog did, and the randomised case on 16 connections ends at 0.
+- Criterion 5: the way "executor rejected" has a deterministic case since round 1 of the correction: the read of the
+  entries of a COUNT closes the connection, so the answer finds the stopped sender (removing the give-back fails it).
 - Criterion 16: the automated check is EdsSocketLimitTest (eds-quarkus), sized to the heap of the test stone: it holds
   the Member to the share as the note states it (not as the stone computes it); run with the usual heap it proves
-  less (a share of 242 Mi characters), with -Xmx512m it proves the share of 32 Mi. UnsentProbe, in the package of the
+  less (a share of 242 Mi characters), with -Xmx512m it proves the share of 64 Mi (round 1 of the correction).
+  UnsentProbe, in the package of the
   hub in the test sources of eds-quarkus, reads the package-private counts.
 - L3 checklist of the exits (criteria 11, 12): the grep of `clients.remove` and `clients.clear` in SocketHub gives
   closed(), lostTheOthers(), drop(), refuse() and shutdown(); each calls leave() and, through discardUnsent() or
@@ -429,15 +431,23 @@ Measured (criteria 4a and 13a, printed by EdsSocketLimitTest)
 - 4a: the largest honest page which a connection lets through (100 entries of 245,000 bytes) is 32,701,491
   characters, 97.5 % of the limit of a connection (33,554,432). An entry may be up to the inline size (10 MiB by
   default), so a page can be larger than any limit; such a page closes the connection by its own limit, as before.
-  The floor of the budget (128 Mi characters) is 4.1 such pages; the share of a Member at the floor (32 Mi) is 1.03.
-  The design's "about 25 MiB" was low. Consequence, in SECURITY.md as accepted: at the floor a Member who asks two
-  pages of this size on two sockets at once has the second closed (1013) and reconnects.
+  The floor of the budget (128 Mi characters) is 4.1 such pages. With the first formula the share of a Member at the
+  floor (32 Mi) was 1.03 pages; the correction round (F4, F5) made it max(budget / 4, 64 Mi): 2.05 pages at the
+  floor. The design's "about 25 MiB" was low.
 - 13a: after the stone decided to close a connection with a page of 32.7 million characters in a blocked send, the
-  characters were given back after 222 ms (heap 8 GB) and 373 to 379 ms (heap 512 MB): the stop of the sender ends the
-  blocked send of the JDK client's peer; it did not last the 10 s of the forced close. Whether it is the interrupt or
-  the close which frees the send is not separated by the test.
-- Flood (criteria 6, 16): one Member, 16 sockets which join, ask for 6 pages of 2.7 million characters each and never
-  read, three rounds of reconnects: the most the Member held was 32.1 million characters at -Xmx512m (share 33.6
-  million), 149.7 million at the default heap (share 253.9 million). With the limits turned off (cap 1000, budget
-  without end) the same flood at -Xmx512m held 48.1 million and failed the check of the share.
-
+  characters were given back after 222 to 241 ms (heap 8 GB) and 373 to 771 ms (heap 512 MB); it did not last the 10 s
+  of the forced close. The reviewer's mutation M8 (dispose with shutdown() instead of shutdownNow(), so no interrupt)
+  still freed the send in 253 ms: it is the graceful close (connection.close on a virtual thread which closeNow
+  starts, not queued behind the send) which frees it, not the interrupt. The forced close after T is the backstop for
+  the refuse paths and the real bound for drop() (whose close is queued behind the sends) and for a peer which ignores
+  the close. The test measures; it does not separate the causes.
+- Flood (criteria 6, 16), round 1 of the correction, one Member, 16 sockets which join, ask for 6 pages of 2.7 million
+  characters each and never read, three rounds of reconnects: the most the Member held was 66.8 million characters at
+  -Xmx512m (share 67.1 million; asserted above half the share), 149.7 million at the default heap (share 253.9
+  million); the heap in use after the flood and a GC was 130.7 MB of 512 MB (asserted below three quarters of the
+  heap when the heap is 1 GB or less) and 128.5 MB of 8 GB. With the limits turned off (cap 1000, budget without end)
+  the first version of the flood at -Xmx512m held 48.1 million and failed the check of the share of that time (33.5
+  million). The heap criterion is met in part: it is asserted at small heaps only, and the flood does not bring the
+  stone near an OutOfMemoryError even without the limits at this size.
+- Formula (F4, F5): budget = max(heap / 8, min(heap / 4, 128 Mi)), share = max(budget / 4, 64 Mi); UnsentBudgetTest
+  asserts 256m, 512m, 1g and 8g and that a bigger heap never gets less (the first formula fell at 1 GB).

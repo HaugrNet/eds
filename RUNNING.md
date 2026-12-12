@@ -2215,7 +2215,7 @@ Whichever proxy it is:
 | Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
-| Unsent frames of all sockets | an eighth of the heap, at least 128 Mi characters | the same |
+| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are

@@ -35,6 +35,7 @@ import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
@@ -47,6 +48,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.socket.SocketHub;
 import net.haugr.eds.core.socket.UnsentProbe;
+import org.jboss.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -76,6 +78,8 @@ final class EdsSocketLimitTest {
             {"feature":"floods","version":1,"signals":0,"kinds":{\
             "big":{"add":"WRITE","size":250000}}}""";
 
+    private static final Logger LOGGER = Logger.getLogger(EdsSocketLimitTest.class);
+
     @TestHTTPResource("api/v1/socket")
     URI socketUri;
 
@@ -91,8 +95,10 @@ final class EdsSocketLimitTest {
     @Test
     void testTheSeventeenthConnectionOfAMemberIsRefused() throws Exception {
         // Criterion 1 of R9-HTTP-5, on the real endpoint.
+        final String admin = login("admin");
         final String memberId = createMember("limit-alice");
         final String session = login("limit-alice");
+        final String circleId = scene(admin, session);
         final List<Client> open = new ArrayList<>();
         try {
             for (int i = 0; i < 16; i++) {
@@ -107,9 +113,13 @@ final class EdsSocketLimitTest {
             assertEquals(1013, over.closeCode());
             assertEquals(16, UnsentProbe.places(hub, memberId));
 
-            // The sixteen work, and after one has gone a new one is accepted.
-            final Client last = open.getLast();
-            last.expect(last.send("{\"type\": \"COUNT\", \"circleId\": \"x\", \"feature\": \"floods\"}"), "ERROR");
+            // The sixteen work: each joins the Circle and counts its entries.
+            for (final Client client : open) {
+                client.expect(client.send(join(circleId)), "JOINED");
+                client.expect(client.send("{\"type\": \"COUNT\", \"circleId\": \"" + circleId
+                        + "\", \"feature\": \"floods\"}"), "COUNTED");
+            }
+            // After one has gone a new one is accepted.
             open.removeFirst().close();
             awaitTrue(() -> UnsentProbe.places(hub, memberId) == 15);
             final Client again = connect();
@@ -119,6 +129,8 @@ final class EdsSocketLimitTest {
             open.forEach(Client::close);
         }
         awaitTrue(() -> UnsentProbe.places(hub, memberId) == 0);
+        PassphraseActs.deleteCircle("limit-alice", MEMBER_CREDENTIAL, circleId);
+        as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
     }
 
@@ -136,10 +148,11 @@ final class EdsSocketLimitTest {
             final String page = reader.send(list(circleId, PAGE));
             final JsonPath json = reader.expect(page, "ENTRIES");
             assertEquals(PAGE, json.getList("entries").size());
-            System.out.println("R9-HTTP-5 4a: the largest honest page of " + PAGE + " entries of " + LARGE_CONTENT
-                    + " bytes is " + page.length() + " characters, the limit of a connection is "
-                    + (32L * 1024 * 1024) + ", the budget and the share of this stone are "
-                    + java.util.Arrays.toString(UnsentProbe.budgetAndShare()));
+            LOGGER.infof("R9-HTTP-5 4a: the largest honest page of %d entries of %d bytes is %d characters, the limit"
+                    + " of a connection is %d, the budget and the share of this stone are %s", PAGE, LARGE_CONTENT,
+                    page.length(), 32L * 1024 * 1024, Arrays.toString(UnsentProbe.budgetAndShare()));
+            // The page of the largest honest size is nearly all the limit of a connection, and within it.
+            assertTrue(page.length() > 30_000_000L);
             assertTrue(page.length() <= 32L * 1024 * 1024);
         }
 
@@ -160,9 +173,10 @@ final class EdsSocketLimitTest {
         deaf.post("{\"type\": \"SIGNAL\", \"signal\": \"" + "a".repeat((256 * 1024) + 100) + "\"}");
         awaitTrue(() -> UnsentProbe.held(hub) <= before);
         final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
-        System.out.println("R9-HTTP-5 13a: " + pinned + " characters of a page in a blocked send were given back "
-                + millis + " ms after the stone decided to close the connection (the forced close is at 10000 ms)");
-        assertTrue(millis < 20_000);
+        LOGGER.infof("R9-HTTP-5 13a: %d characters of a page in a blocked send were given back %d ms after the stone"
+                + " decided to close the connection (the forced close is at 10000 ms)", pinned, millis);
+        // Well before the forced close of 10 s: the graceful close frees the blocked send, as measured.
+        assertTrue(millis < 5_000, "given back after " + millis + " ms");
         deaf.close();
         PassphraseActs.deleteCircle("limit-pages", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
@@ -180,11 +194,12 @@ final class EdsSocketLimitTest {
         final String circleId = scene(admin, session);
         final int content = 100_000;
         addEntries(session, circleId, 20, content);
-        // The share of a Member as the design states it, not as the stone computes it: a quarter of the budget, which is
-        // an eighth of the heap and at least 128 Mi characters, or, for a heap below 1 GB, a quarter of the heap.
-        final long heap = Runtime.getRuntime().maxMemory();
-        final long budget = (heap >= (1L << 30)) ? Math.max(heap / 8, 128L << 20) : (heap / 4);
-        final long share = budget / 4;
+        // The share of a Member as the design states it, not as the stone computes it: the budget is an eighth of
+        // the heap, but at least a quarter of it up to 128 Mi characters; the share a quarter of that, at least 64 Mi.
+        final Runtime runtime = Runtime.getRuntime();
+        final long heap = runtime.maxMemory();
+        final long budget = Math.max(heap / 8, Math.min(heap / 4, 128L << 20));
+        final long share = Math.max(budget / 4, 64L << 20);
         long highest = 0;
         final List<Client> flood = new ArrayList<>();
         try {
@@ -207,12 +222,21 @@ final class EdsSocketLimitTest {
         } finally {
             flood.forEach(Client::close);
         }
-        System.out.println("R9-HTTP-5 flood: the most the Member held unsent was " + highest
-                + " characters, its share is "
-                + share + ", the budget " + budget + ", the heap " + Runtime.getRuntime().maxMemory() + " bytes");
+        LOGGER.infof("R9-HTTP-5 flood: the most the Member held unsent was %d characters, its share is %d, the budget"
+                + " %d, the heap %d bytes", highest, share, budget, heap);
+        if (heap <= (1L << 30)) {
+            // With a small heap the flood is meant to reach the share: it did, so the bound was in force.
+            assertTrue(highest > share / 2, "The flood held " + highest + " of a share of " + share);
+        }
         // Everything is given back once the connections are gone and the forced close (10 s) has come.
         awaitTrue(() -> UnsentProbe.held(hub) == 0 && UnsentProbe.heldBy(hub, memberId) == 0);
         System.gc();
+        final long used = runtime.totalMemory() - runtime.freeMemory();
+        LOGGER.infof("R9-HTTP-5 flood: the heap in use after the flood and a GC is %d of %d bytes", used, heap);
+        if (heap <= (1L << 30)) {
+            // The criterion of the heap: what the flood held is gone and the stone is not near its limit.
+            assertTrue(used < (heap / 4) * 3, "The heap in use after a GC is " + used + " of " + heap);
+        }
         PassphraseActs.deleteCircle("limit-flood", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);

@@ -1,13 +1,15 @@
-import type { Circle, Metadata } from '../api';
+import type { Circle, Metadata, SocketFrame } from '../api';
 import * as edit from '../document-edit';
 import * as where from '../document-room';
-import { ContentConflict, ContentStatus } from '../document-io';
+import { ContentStatus } from '../document-io';
+import { landing, Operations, realClock, refreshOf, saveMerged, type SavePorts, type SaveResult, type Unmergeable } from '../document-save';
+import { shiftOffset, type TextEdit, textEdits } from '../merge';
 import { buildView, pageDom, type ViewLabels } from '../document-view';
 import { h } from '../dom';
 import { download as saveFile } from '../downloads';
 import { t } from '../i18n';
 import { parseMarkdown } from '../markdown-parse';
-import { copyName, findTarget, foldedName } from '../documents';
+import { copyName, findTarget, foldedName, nameTaken } from '../documents';
 import { protectName } from '../e2e/names';
 import { listFolder } from '../folder-names';
 import { isDocument } from '../documents';
@@ -16,9 +18,19 @@ import {
   DOCUMENT_DIRTY, LEAVE_DOCUMENT, OPEN_DOCUMENT, OPEN_FOLDER, type FolderRef, type LeaveDocument, type OpenDocument,
   type OpenFolder,
 } from '../open-document';
-import { errorMessage } from '../session';
+import { errorMessage, session } from '../session';
+import { socket } from '../socket';
+import { editingContext } from '../e2e/signals';
+import { protectSignal, revealSignal } from '../e2e/rooms';
+import { usable } from '../features/features';
+import {
+  BEAT_MS, beatText, Editors, leavingDue, mayBeat, parseBeat, PRESENCE_FEATURE, SIGNAL_INTERVAL_MS, type Say,
+} from '../document-presence';
 import type { PopupSpec } from './pane-popup';
 import { openPreview } from './preview';
+
+/** More hunks than this are put into the text area as ONE replace of the span they cover: one layout, and one undo step for the whole merge (measured in the browser: separate hunks are separate undo steps). */
+const MAX_NATIVE_EDITS = 1;
 
 /** The document shown: where it came from, and what is typed of it. */
 interface Loaded {
@@ -28,12 +40,30 @@ interface Loaded {
   held: where.Held;
   /** The room's own record (for the pane's menu), where it was the room shown. */
   circle: Circle | null;
+  /** The saves and refreshes of this document, one at a time (document-save.ts). */
+  ops: Operations;
+  /** The file was deleted while open: the text is kept, and Save makes it again in its folder. */
+  deleted: boolean;
 }
 
 /** The words for a 412 and for a failed connection, which a Member can't tell apart (a save may be tried again). */
 function notSavedYet(): string {
   return t(
     'Not saved yet: others are saving at the same time (or the connection failed). Your text is kept; Save again.');
+}
+
+/** Why the version stored now can't be merged in (a save or a refresh); the Member's text is kept. */
+function unmergeableText(why: Unmergeable): string {
+  switch (why) {
+    case 'not-utf8':
+      return t('The stored version can\'t be merged in: it is not valid text (UTF-8). Your text is kept as it is.');
+    case 'too-large':
+      return t('The stored version can\'t be merged in: it is over 512 KiB. Your text is kept as it is.');
+    case 'unprotected':
+      return t('The stored version can\'t be merged in: an app which does not know chambers wrote it. Your text is kept as it is.');
+    default:
+      return t('The stored version can\'t be merged in: the stone gave no version of it. Your text is kept as it is.');
+  }
 }
 
 /**
@@ -70,24 +100,37 @@ export class EdsDocuments extends HTMLElement {
   private modes = h('div', { class: 'doc-modes', role: 'group', 'aria-label': t('View or edit') },
     this.viewButton, this.editButton);
   private saveButton = h('button', { type: 'button', hidden: true, onclick: () => void this.save() }, t('Save'));
-  private copyButton = h('button', {
-    type: 'button', class: 'secondary', hidden: true, onclick: () => void this.saveCopy(),
-  }, t('Save as a copy'));
   private downloadButton = h('button', { type: 'button', class: 'secondary', onclick: () => this.download() },
     t('Download'));
   private closeButton = h('button', { type: 'button', class: 'secondary', onclick: () => void this.requestClose() },
     t('Close document'));
   private head = h('div', { class: 'doc-head', role: 'group', 'aria-label': t('Document'), hidden: true },
-    this.name, this.modes, this.saveButton, this.copyButton, this.downloadButton, this.closeButton);
+    this.name, this.modes, this.saveButton, this.downloadButton, this.closeButton);
   private surface = h('div', { class: 'doc-surface', tabindex: '-1' });
   private status = h('p', { class: 'muted doc-status', role: 'status', 'aria-live': 'polite' });
+  /** The inline actions of a notice which asks for a choice (no dialog): under the status line. */
+  private exits = h('div', { class: 'doc-exits', hidden: true });
+  /** An input method is composing text in the text area: nothing is put into it until it ends. */
+  private composing = false;
+  private afterComposition: (() => void) | null = null;
+  /** The text area is being changed by the pane itself (a merge), not by typing. */
+  private applying = false;
+  private refreshTimer: number | undefined;
+  /** Ends the socket listeners and the expiry interval of this attachment of the pane. */
+  private attached: AbortController | null = null;
+  /** Who is editing the open document, as the signals of its room told (document-presence.ts). */
+  private editors = new Editors();
+  private beatTimer: number | undefined;
+  private beatingDoc: { room: string; dataId: string } | null = null;
+  private lastSignal: number | null = null;
+  private editorsLine = h('p', { class: 'muted doc-editors', role: 'status', 'aria-live': 'polite', hidden: true });
 
   connectedCallback(): void {
     // The pane may be put away (its tab, minimize, drag away) and come back with the text it holds: it is wired
     // once, and its guards stay while it is away. Only a logout ends them.
     if (!this.wired) {
       this.wired = true;
-      this.append(this.head, this.surface, this.status);
+      this.append(this.head, this.surface, this.status, this.editorsLine, this.exits);
       this.showEmpty();
       // One listener for every link of the page, which are buttons with a path of names.
       this.surface.addEventListener('click', (event) => {
@@ -113,6 +156,130 @@ export class EdsDocuments extends HTMLElement {
       this.drop();
       this.listening.abort();
     }, { signal });
+    // The listeners of the socket and the interval live while the pane is attached; away they end, and on the way back
+    // the document is read again (what changed meanwhile was not heard).
+    this.attached?.abort();
+    const attached = new AbortController();
+    this.attached = attached;
+    const away = attached.signal;
+    if (this.loaded) {
+      this.refreshSoon(this.loaded);
+    }
+    // Someone changed this file (or this Member did, in another pane or by the own save): the editor refreshes.
+    socket.addEventListener('files', (event) => {
+      const frame = (event as CustomEvent<SocketFrame>).detail;
+      const loaded = this.loaded;
+      if (loaded && frame.circleId === loaded.request.room && frame.dataId === loaded.request.metadata.dataId) {
+        window.clearTimeout(this.refreshTimer);
+        this.refreshTimer = window.setTimeout(() => this.refreshSoon(loaded), 400);
+      }
+    }, { signal: away });
+    // Another Member is editing this document: the line says who, while their beats keep coming.
+    socket.addEventListener('signal', (event) => {
+      void this.heard((event as CustomEvent<SocketFrame>).detail);
+    }, { signal: away });
+    // Whoever has not been heard of for the expiry goes from the line (the interval ends with the listeners).
+    const expiring = window.setInterval(() => this.showEditors(), 5000);
+    away.addEventListener('abort', () => window.clearInterval(expiring));
+  }
+
+  disconnectedCallback(): void {
+    this.attached?.abort();
+    this.attached = null;
+    window.clearTimeout(this.refreshTimer);
+  }
+
+  /** A signal of the room: if it is a beat of a Member in the open document, it is noted. */
+  private async heard(frame: SocketFrame): Promise<void> {
+    const loaded = this.loaded;
+    if (frame.feature !== PRESENCE_FEATURE || !loaded || frame.circleId !== loaded.request.room || !frame.memberId
+      || frame.memberId === session()?.memberId) {
+      return;
+    }
+    try {
+      const beat = parseBeat(await revealSignal(frame.circleId, editingContext(frame.memberId), frame.signal ?? ''));
+      if (beat && this.loaded === loaded) {
+        this.editors.hear(frame.memberId, frame.accountName ?? '', beat, Date.now());
+        this.showEditors();
+      }
+    } catch {
+      // What does not open in a chamber, or is not a beat, is ignored.
+    }
+  }
+
+  /** The line under the status: who is editing this document now. */
+  private showEditors(): void {
+    const loaded = this.loaded;
+    const names = loaded ? this.editors.who(loaded.request.metadata.dataId as string, Date.now()) : [];
+    const line = names.length === 0 ? ''
+      : names.length === 1 ? t('{names} is editing.', { names: names[0] })
+        : t('{names} are editing.', { names: names.length === 2 ? t('{names} and {last}', { names: names[0], last: names[1] })
+          : t('{names} and {last}', { names: names.slice(0, -1).join(', '), last: names[names.length - 1] }) });
+    if (this.editorsLine.textContent !== line) {
+      this.editorsLine.textContent = line;
+    }
+    this.editorsLine.hidden = line === '';
+  }
+
+  /**
+   * Keeps the beat of this Member going while they are in the text with the right to write, in a room which has the
+   * feature ON, and ends it with a last beat when they leave (if the stone would not drop that for coming too soon).
+   */
+  private syncPresence(): void {
+    const loaded = this.loaded;
+    const wanted = loaded !== null && mayBeat(this.mode === 'edit', this.canEdit(), true) ? loaded : null;
+    const same = wanted !== null && this.beatingDoc !== null && this.beatingDoc.dataId === wanted.request.metadata.dataId
+      && this.beatingDoc.room === wanted.request.room;
+    if (same || (wanted === null && this.beatingDoc === null)) {
+      return;
+    }
+    // A switch to another document says "edit" there, which replaces the old line for the others: no stop first, which
+    // would make the stone drop the beat of the new document (signals under 2 s apart are dropped).
+    this.stopBeat(wanted !== null);
+    if (wanted) {
+      this.beatingDoc = { room: wanted.request.room, dataId: wanted.request.metadata.dataId as string };
+      void this.beat('edit');
+      this.beatTimer = window.setInterval(() => void this.beat('edit'), BEAT_MS);
+    }
+  }
+
+  private stopBeat(silent = false): void {
+    window.clearInterval(this.beatTimer);
+    this.beatTimer = undefined;
+    const was = this.beatingDoc;
+    this.beatingDoc = null;
+    if (was && !silent && leavingDue(this.lastSignal, Date.now())) {
+      void this.send(was, 'stop');
+    }
+  }
+
+  private async beat(state: Say): Promise<void> {
+    if (this.beatingDoc) {
+      await this.send(this.beatingDoc, state);
+    }
+  }
+
+  /** One beat, only while the feature is ON in the room (checked each time: it may be switched off meanwhile). */
+  private async send(doc: { room: string; dataId: string }, state: Say): Promise<void> {
+    const memberId = session()?.memberId;
+    if (!memberId || !mayBeat(true, true, usable(socket.featuresOf(doc.room), PRESENCE_FEATURE, true))) {
+      return;
+    }
+    try {
+      if (state === 'edit' && this.lastSignal !== null && !leavingDue(this.lastSignal, Date.now())) {
+        // The stone drops a signal which follows another too soon: this beat waits for its turn (the pane may have moved on).
+        await realClock.sleep(SIGNAL_INTERVAL_MS - (Date.now() - this.lastSignal) + 50);
+        if (this.beatingDoc?.dataId !== doc.dataId || this.beatingDoc.room !== doc.room) {
+          return;
+        }
+      }
+      const sealed = await protectSignal(doc.room, editingContext(memberId), beatText(doc.dataId, state));
+      if (socket.signal(doc.room, PRESENCE_FEATURE, sealed)) {
+        this.lastSignal = Date.now();
+      }
+    } catch {
+      // A presence line is not worth a message: a chamber without its key, a connection gone, say nothing.
+    }
   }
 
   /**
@@ -209,7 +376,9 @@ export class EdsDocuments extends HTMLElement {
     }
     const held = where.opened(this.shown, request.room);
     const circle = held.room === this.shown.room ? this.shownCircle : null;
-    this.loaded = { request, draft: edit.fresh(text, etag, contentless), held, circle };
+    this.loaded = {
+      request, draft: edit.fresh(text, etag, contentless), held, circle, ops: new Operations(), deleted: false,
+    };
     this.mode = request.edit && this.canEdit() ? 'edit' : 'view';
     this.asText = false;
     this.status.textContent = '';
@@ -254,8 +423,9 @@ export class EdsDocuments extends HTMLElement {
     this.saveButton.disabled = !edit.canSave(loaded.draft);
     this.viewButton.setAttribute('aria-pressed', String(this.mode === 'view'));
     this.editButton.setAttribute('aria-pressed', String(this.mode === 'edit'));
-    this.copyButton.hidden = true;
     this.rendering++;
+    this.syncPresence();
+    this.showEditors();
     if (this.mode === 'edit' || this.asText) {
       this.showText(loaded);
     } else {
@@ -273,7 +443,19 @@ export class EdsDocuments extends HTMLElement {
     area.readOnly = !writing;
     area.value = loaded.draft.text;
     if (writing) {
+      area.addEventListener('compositionstart', () => {
+        this.composing = true;
+      });
+      area.addEventListener('compositionend', () => {
+        this.composing = false;
+        const later = this.afterComposition;
+        this.afterComposition = null;
+        later?.();
+      });
       area.addEventListener('input', () => {
+        if (this.applying) {
+          return;
+        }
         loaded.draft = edit.type(loaded.draft, area.value);
         this.saveButton.disabled = !edit.canSave(loaded.draft);
         this.announce();
@@ -383,73 +565,427 @@ export class EdsDocuments extends HTMLElement {
       t('No document is open. Open a Markdown file (.md) from the files.')));
   }
 
-  /** Saves the typed text with the ETag read. Whatever fails keeps the text, and says so. */
+  /** The stone's side of the open document, for the save and the refresh (document-save.ts). */
+  private ports(loaded: Loaded): SavePorts {
+    const { request } = loaded;
+    return {
+      read: () => readContent(request.metadata.dataId as string, request.room, request.metadata.circleId),
+      write: (text, ifMatch) => replaceContent(request.metadata.dataId as string, request.room, text, ifMatch),
+    };
+  }
+
+  /** Says something quietly in the status line (a live region), and takes the choices of an earlier notice away. */
+  private say(text: string): void {
+    this.status.textContent = text;
+    this.exits.hidden = true;
+    this.exits.replaceChildren();
+  }
+
+  /**
+   * Saves the typed text. A save is a save for all: if someone saved first, the stored version is read, merged with the
+   * text and written again (document-save.ts); nothing is refused and nothing typed is lost. Whatever fails keeps the
+   * text, and says so. One save runs at a time; Save while one runs does nothing.
+   */
   async save(): Promise<boolean> {
     const loaded = this.loaded;
-    const started = loaded && edit.begin(loaded.draft);
-    if (!loaded || !started) {
+    if (!loaded || !edit.canSave(loaded.draft)) {
+      return false;
+    }
+    return new Promise<boolean>((resolve) => {
+      if (!loaded.ops.save(async () => resolve(await this.saveNow(loaded)))) {
+        resolve(false);
+      }
+    });
+  }
+
+  private async saveNow(loaded: Loaded): Promise<boolean> {
+    const started = edit.begin(loaded.draft);
+    if (!started) {
       return false;
     }
     loaded.draft = started.draft;
     this.saveButton.disabled = true;
-    this.status.textContent = t('Saving…');
+    this.say(t('Saving…'));
+    const snapshot = started.send.text;
     try {
-      const answer = await replaceContent(
-        loaded.request.metadata.dataId as string, loaded.request.room, started.send.text, started.send.ifMatch);
-      if ('problem' in answer) {
-        loaded.draft = edit.failed(loaded.draft);
-        this.status.textContent = t('Not saved: the document is over 512 KiB. Your text is kept.');
-        return false;
+      if (loaded.deleted) {
+        return await this.recreate(loaded, snapshot);
       }
-      loaded.draft = edit.saved(loaded.draft, started.send.text, answer.etag);
-      this.status.textContent = t('Saved.');
-      this.announce();
-      return true;
+      const result = await saveMerged({
+        base: loaded.draft.saved, etag: loaded.draft.etag, first: loaded.draft.first, mine: snapshot,
+        lastPut: loaded.draft.lastPut, lastMine: loaded.draft.lastMine,
+      }, this.ports(loaded), realClock);
+      return await this.landed(loaded, snapshot, result);
     } catch (e) {
       loaded.draft = edit.failed(loaded.draft);
-      this.status.textContent = await this.failureText(e);
-      // Another has saved first: the text can be kept as a copy beside the document (where its folder is known).
-      this.copyButton.hidden = !(e instanceof ContentConflict) || loaded.request.folders === null;
+      this.say(await errorMessage(e));
       return false;
     } finally {
       if (this.loaded === loaded) {
         this.saveButton.disabled = !edit.canSave(loaded.draft);
+        this.announce();
       }
     }
   }
 
+  /** What the Member sees of the answer of a save; the draft is the one the save started from. */
+  private async landed(loaded: Loaded, snapshot: string, result: SaveResult): Promise<boolean> {
+    if (result.kind === 'saved') {
+      loaded.draft = edit.saved(loaded.draft, result.text, result.etag);
+      if (this.loaded !== loaded) {
+        return true;
+      }
+      if (result.text !== snapshot) {
+        this.land(loaded, snapshot, result.text);
+      }
+      const merged = result.merged;
+      this.say(merged !== null && merged.kept > 0
+        ? t('Saved; one passage was changed by someone else too: both versions are kept and marked, please look.')
+        : merged !== null && merged.editWins
+          ? t('Saved; a passage which you removed was edited by someone else and was kept.')
+          : result.text !== snapshot ? t('Saved; changes of others were merged in.') : t('Saved.'));
+      return true;
+    }
+    loaded.draft = edit.unsure(loaded.draft, result.kind === 'not-saved' ? result.lastPut : loaded.draft.lastPut, snapshot);
+    if (this.loaded !== loaded) {
+      return false;
+    }
+    switch (result.kind) {
+      case 'not-saved':
+        this.say(notSavedYet());
+        break;
+      case 'unmergeable':
+        this.say(unmergeableText(result.why));
+        break;
+      case 'size':
+        this.sizeExit(loaded);
+        break;
+      case 'too-large':
+        this.say(t('Not saved: the document is over 512 KiB. Your text is kept.'));
+        break;
+      case 'gone':
+        this.gone(loaded);
+        break;
+      default:
+        this.say(t('Not saved: you may not change this file. Your text is kept.'));
+    }
+    return false;
+  }
+
   /**
-   * Saves what is typed as a new document beside this one, named "Name (copy).md" (or "(copy 2)" and so on), for when
-   * a save is refused because another saved first. The name is free in the whole folder by the stone's fold and its
-   * sealed form fits (in a chamber); the document itself is not changed.
+   * Puts a new text into the editor (made from `snapshot`) as the buffer is now: what was typed meanwhile is merged in,
+   * and the text area is changed per hunk, so the caret and the undo entries outside the hunks are untouched.
+   * Nothing is put in while an input method is composing: it waits for the end of it.
    */
-  async saveCopy(): Promise<void> {
-    const loaded = this.loaded;
-    const folders = loaded?.request.folders;
-    if (!loaded || !folders) {
+  private land(loaded: Loaded, snapshot: string, written: string): void {
+    const area = this.surface.querySelector('textarea');
+    if (this.mode !== 'edit' || !area || area.readOnly) {
+      const { target } = landing(snapshot, written, loaded.draft.text);
+      loaded.draft = edit.type(loaded.draft, target);
+      this.render();
       return;
     }
-    this.copyButton.disabled = true;
-    try {
-      const room = loaded.request.room;
-      const folderId = folders[folders.length - 1]?.id ?? null;
-      const others = (await listFolder(room, folderId)).map((entry) => entry.dataName ?? '');
-      const folded = new Set(others.map((other) => foldedName(other)));
-      const fits = await this.fitting(room, loaded.request.metadata.dataName ?? 'document.md');
-      const name = copyName(loaded.request.metadata.dataName ?? 'document.md', (c) => folded.has(foldedName(c)), fits);
-      if (name === null) {
-        this.status.textContent = t('No free name for a copy was found.');
+    const apply = (): void => {
+      if (this.loaded !== loaded || !area.isConnected) {
         return;
       }
-      const made = await createDocument(room, folderId, name, loaded.draft.text);
-      this.status.textContent = 'problem' in made
-        ? t('Not saved: the document is over 512 KiB. Your text is kept.')
-        : t('Your text is saved as "{name}".', { name });
-      this.copyButton.hidden = !('problem' in made);
-    } catch (e) {
-      this.status.textContent = await errorMessage(e);
+      const { target, edits } = landing(snapshot, written, area.value);
+      this.writeEdits(area, edits, target);
+      loaded.draft = edit.type(loaded.draft, area.value);
+      this.saveButton.disabled = !edit.canSave(loaded.draft);
+      this.announce();
+    };
+    if (this.composing) {
+      this.afterComposition = apply;
+    } else {
+      apply();
+    }
+  }
+
+  /** The edits of a merge, last first, through the browser's own editing, so that its undo entries and caret hold. */
+  private writeEdits(area: HTMLTextAreaElement, edits: TextEdit[], target: string): void {
+    const { selectionStart, selectionEnd, scrollTop, scrollLeft } = area;
+    const focused = document.activeElement === area;
+    this.applying = true;
+    try {
+      // Every call is a layout of the whole text area: a bulk change is made in one replace of the span it covers (one
+      // undo step), the caret mapped by the hunks as for the small ones.
+      const steps: TextEdit[] = edits.length > MAX_NATIVE_EDITS && edits.length > 0
+        ? [{ start: edits[0].start, end: edits[edits.length - 1].end,
+          text: target.slice(edits[0].start, target.length - (area.value.length - edits[edits.length - 1].end)) }]
+        : edits;
+      for (let i = steps.length - 1; i >= 0; i--) {
+        const { start, end, text } = steps[i];
+        area.setSelectionRange(start, end);
+        // execCommand is the one way to keep the native undo history of a text area; where it does nothing, the text
+        // is set directly (the history of this change is then the browser's to lose).
+        const done = focused && (text === '' ? document.execCommand('delete') : document.execCommand('insertText', false, text));
+        if (!done) {
+          area.setRangeText(text, start, end, 'end');
+        }
+      }
+      if (area.value !== target) {
+        area.value = target;
+      }
+      area.setSelectionRange(shiftOffset(edits, selectionStart), shiftOffset(edits, selectionEnd));
+      // The browser scrolls to the last change it made, which is the first hunk: the Member's view stays where it was.
+      area.scrollTop = scrollTop;
+      area.scrollLeft = scrollLeft;
     } finally {
-      this.copyButton.disabled = false;
+      this.applying = false;
+    }
+  }
+
+  /** The merged document would be over the limit: not written. The Member chooses, inline. */
+  private sizeExit(loaded: Loaded): void {
+    if (loaded.request.folders === null) {
+      // Opened from a card in the chat: it has no folder to write a copy in, and the stored version is not offered, as
+      // it would discard the text here. The text stays; the Member can shorten it or download it.
+      this.say(t('The merged document would be larger than the limit. Shorten your text or download it; it can not be saved under another name from here.'));
+      return;
+    }
+    this.status.textContent = t('The merged document would be larger than the limit.');
+    this.showExits(loaded, ['another', 'stored']);
+  }
+
+  /** The inline actions of a notice (no dialog): save under another name, use the stored version. */
+  private showExits(loaded: Loaded, which: ('another' | 'stored')[]): void {
+    const buttons: HTMLElement[] = [];
+    if (which.includes('another') && loaded.request.folders !== null) {
+      buttons.push(h('button', { type: 'button', class: 'secondary', onclick: () => this.saveUnderAnotherName(loaded) },
+        t('Save under another name')));
+    }
+    if (which.includes('stored')) {
+      buttons.push(h('button', { type: 'button', class: 'secondary', onclick: () => this.askUseStored(loaded) },
+        t('Use the stored version')));
+    }
+    this.exits.replaceChildren(...buttons);
+    this.exits.hidden = buttons.length === 0;
+  }
+
+  /** The second step of "Use the stored version": it discards the text here, so it asks inside the status line. */
+  private askUseStored(loaded: Loaded): void {
+    this.status.textContent = t('This discards your changes here; they are saved under another name first.');
+    this.exits.replaceChildren(
+      h('button', { type: 'button', class: 'danger', onclick: () => this.useStored(loaded) }, t('Discard my changes')),
+      h('button', { type: 'button', class: 'secondary', onclick: () => this.sizeExit(loaded) }, t('Cancel')));
+  }
+
+  /** The text in the editor is written as a new file beside the document; its name, or null (the status says why). */
+  private async copyOf(loaded: Loaded, text: string): Promise<{ name: string; dataId: string; etag: string } | null> {
+    const folders = loaded.request.folders;
+    if (!folders) {
+      this.say(t('Open the document from the files pane to follow its links.'));
+      return null;
+    }
+    const room = loaded.request.room;
+    const folderId = folders[folders.length - 1]?.id ?? null;
+    const others = (await listFolder(room, folderId)).map((entry) => entry.dataName ?? '');
+    const folded = new Set(others.map((other) => foldedName(other)));
+    const own = loaded.request.metadata.dataName ?? 'document.md';
+    const fits = await this.fitting(room, own);
+    const name = copyName(own, (c) => folded.has(foldedName(c)), fits);
+    if (name === null) {
+      this.say(t('No free name for a copy was found.'));
+      return null;
+    }
+    const made = await createDocument(room, folderId, name, text);
+    if ('problem' in made) {
+      this.say(t('Not saved: the document is over 512 KiB. Your text is kept.'));
+      return null;
+    }
+    return { name, ...made };
+  }
+
+  /**
+   * "Save under another name": the text is written as a new file in the folder, and the open document becomes it. It runs
+   * as a save does (one at a time, a Save meanwhile is ignored); what was typed while the copy was made stays typed and
+   * stays unsaved: the copy is made from the text as it was when the Member asked.
+   */
+  private saveUnderAnotherName(loaded: Loaded): void {
+    this.exits.querySelectorAll('button').forEach((button) => {
+      button.disabled = true;
+    });
+    if (!loaded.ops.save(() => this.copyAndSwitch(loaded))) {
+      return;
+    }
+    this.say(t('Saving…'));
+  }
+
+  private async copyAndSwitch(loaded: Loaded): Promise<void> {
+    try {
+      const snapshot = loaded.draft.text;
+      const copy = await this.copyOf(loaded, snapshot);
+      if (copy === null || this.loaded !== loaded) {
+        return;
+      }
+      const typedSince = loaded.draft.text;
+      loaded.request = { ...loaded.request, metadata: { ...loaded.request.metadata, dataId: copy.dataId, dataName: copy.name } };
+      loaded.draft = { ...edit.fresh(snapshot, copy.etag), text: typedSince };
+      loaded.deleted = false;
+      this.render();
+      this.announce();
+      this.say(t('Your text is saved as "{name}".', { name: copy.name }));
+    } catch (e) {
+      this.say(await errorMessage(e));
+    }
+  }
+
+  /**
+   * "Use the stored version": the text here is first written as a new file, then the editor shows the stored text. What
+   * was typed after the copy was taken is not discarded: it is merged onto the stored text and stays unsaved.
+   */
+  private useStored(loaded: Loaded): void {
+    if (!loaded.ops.save(() => this.copyAndUseStored(loaded))) {
+      return;
+    }
+    this.say(t('Saving…'));
+  }
+
+  private async copyAndUseStored(loaded: Loaded): Promise<void> {
+    try {
+      const snapshot = loaded.draft.text;
+      const copy = await this.copyOf(loaded, snapshot);
+      if (copy === null || this.loaded !== loaded) {
+        return;
+      }
+      const stored = await this.ports(loaded).read();
+      if ('problem' in stored) {
+        this.say(unmergeableText(stored.problem));
+        return;
+      }
+      if (stored.unprotected || stored.etag === null) {
+        this.say(unmergeableText(stored.unprotected ? 'unprotected' : 'no-version'));
+        return;
+      }
+      const typedSince = loaded.draft.text;
+      const { target } = landing(snapshot, stored.text, typedSince);
+      loaded.draft = { ...edit.fresh(stored.text, stored.etag), text: target };
+      this.render();
+      this.announce();
+      this.say(t('Your text is saved as "{name}".', { name: copy.name }));
+    } catch (e) {
+      this.say(await errorMessage(e));
+    }
+  }
+
+  /** The file is gone from the stone: the text stays, and a Save makes the file again in its folder. */
+  private gone(loaded: Loaded): void {
+    loaded.deleted = true;
+    this.say(loaded.request.folders === null
+      ? t('Not saved: the file is gone. Your text is kept; download it to keep it.')
+      : t('This document was deleted; your text is kept. Save creates it again.'));
+    this.saveButton.disabled = false;
+  }
+
+  /** Save of a document which was deleted: it is made again in its folder, unless its name is taken now. */
+  private async recreate(loaded: Loaded, snapshot: string): Promise<boolean> {
+    const folders = loaded.request.folders;
+    if (!folders) {
+      loaded.draft = edit.failed(loaded.draft);
+      this.say(t('Not saved: the file is gone. Your text is kept; download it to keep it.'));
+      return false;
+    }
+    const room = loaded.request.room;
+    const folderId = folders[folders.length - 1]?.id ?? null;
+    const name = loaded.request.metadata.dataName ?? 'document.md';
+    const others = (await listFolder(room, folderId)).map((entry) => entry.dataName ?? '');
+    if (nameTaken(name, others)) {
+      loaded.draft = edit.failed(loaded.draft);
+      this.status.textContent = t('This document was deleted and its name is taken now; your text is kept.');
+      this.showExits(loaded, ['another']);
+      return false;
+    }
+    const made = await createDocument(room, folderId, name, snapshot);
+    if ('problem' in made) {
+      loaded.draft = edit.failed(loaded.draft);
+      this.say(t('Not saved: the document is over 512 KiB. Your text is kept.'));
+      return false;
+    }
+    loaded.request = { ...loaded.request, metadata: { ...loaded.request.metadata, dataId: made.dataId } };
+    loaded.draft = edit.saved(loaded.draft, snapshot, made.etag);
+    loaded.deleted = false;
+    this.say(t('Saved.'));
+    return true;
+  }
+
+  /** A `files` signal for this document: read what is stored, and bring the editor to it, after what runs now. */
+  private refreshSoon(loaded: Loaded): void {
+    if (this.loaded === loaded) {
+      loaded.ops.refresh(() => this.refreshNow(loaded));
+    }
+  }
+
+  private async refreshNow(loaded: Loaded): Promise<void> {
+    if (this.loaded !== loaded) {
+      return;
+    }
+    let read;
+    try {
+      read = await this.ports(loaded).read();
+    } catch (e) {
+      if (this.loaded === loaded && e instanceof ContentStatus && e.status === 404) {
+        this.gone(loaded);
+      }
+      return;
+    }
+    if (this.loaded !== loaded) {
+      return;
+    }
+    await this.refreshHeader(loaded);
+    const { draft } = loaded;
+    const outcome = refreshOf(draft.saved, draft.etag, draft.text, read,
+      draft.lastPut !== null && draft.lastMine !== null ? { put: draft.lastPut, mine: draft.lastMine } : null);
+    switch (outcome.kind) {
+      case 'same':
+        break;
+      case 'committed':
+        // A save whose answer was lost did commit: it is landed as a save would have been, not merged again.
+        loaded.draft = edit.known(draft, outcome.text, outcome.etag);
+        if (outcome.text !== outcome.mine || outcome.text !== draft.text) {
+          this.land(loaded, outcome.mine, outcome.text);
+        }
+        this.say(outcome.text === outcome.mine ? t('Saved.') : t('Saved; changes of others were merged in.'));
+        break;
+      case 'take':
+        loaded.draft = edit.known(draft, outcome.text, outcome.etag);
+        if (outcome.text !== draft.text) {
+          this.land(loaded, draft.text, outcome.text);
+          this.say(t('Updated: changed by someone else.'));
+        }
+        break;
+      case 'merge':
+        loaded.draft = edit.known(draft, outcome.theirs, outcome.etag);
+        this.land(loaded, draft.text, outcome.text);
+        this.say(outcome.merged.kept > 0
+          ? t('Changes of others were merged in; one passage was changed by someone else too: both versions are kept and marked. Your text is not saved yet.')
+          : t('Changes of others were merged in. Your text is not saved yet.'));
+        break;
+      case 'unmergeable':
+        this.say(unmergeableText(outcome.why));
+        break;
+      default:
+        this.sizeExit(loaded);
+    }
+    this.saveButton.disabled = !edit.canSave(loaded.draft);
+    this.announce();
+  }
+
+  /** A rename shows in the header: the listing of the folder says what the file is called now. */
+  private async refreshHeader(loaded: Loaded): Promise<void> {
+    const folders = loaded.request.folders;
+    if (!folders) {
+      return;
+    }
+    try {
+      const entries = await listFolder(loaded.request.room, folders[folders.length - 1]?.id ?? null);
+      const now = entries.find((entry) => entry.dataId === loaded.request.metadata.dataId);
+      if (this.loaded === loaded && now && now.dataName && now.dataName !== loaded.request.metadata.dataName) {
+        loaded.request = { ...loaded.request, metadata: { ...loaded.request.metadata, dataName: now.dataName } };
+        this.name.textContent = now.dataName;
+      }
+    } catch {
+      // The header stays as it was; the content is what matters.
     }
   }
 
@@ -467,24 +1003,6 @@ export class EdsDocuments extends HTMLElement {
       }
     }
     return (candidate) => fit.has(candidate);
-  }
-
-  private async failureText(e: unknown): Promise<string> {
-    const status = e instanceof ContentStatus ? e.status : 0;
-    switch (e instanceof ContentConflict ? 'changed' : edit.failure(status)) {
-      case 'changed':
-      case 'unavailable':
-        return notSavedYet();
-      case 'gone':
-        return t('Not saved: the file is gone. Your text is kept; download it to keep it.');
-      case 'refused':
-        return t('Not saved: you may not change this file. Your text is kept.');
-      case 'too-large':
-        return t('Not saved: the document is over 512 KiB. Your text is kept.');
-      default:
-        return e instanceof ContentStatus
-          ? t('Not saved: the stone refused it. Your text is kept.') : await errorMessage(e);
-    }
   }
 
   /** True if the document may go: it is clean, or the Member chose Save (and it worked) or Discard. */
@@ -558,9 +1076,17 @@ export class EdsDocuments extends HTMLElement {
 
   /** Lets go of the document and every reference to its text. */
   private drop(): void {
+    window.clearTimeout(this.refreshTimer);
+    this.composing = false;
+    this.afterComposition = null;
+    this.exits.hidden = true;
+    this.exits.replaceChildren();
     this.opening++;
     this.rendering++;
     this.loaded = null;
+    this.stopBeat();
+    this.editors.clear();
+    this.showEditors();
     this.asText = false;
     this.mode = 'view';
     this.head.hidden = true;

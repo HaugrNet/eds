@@ -16,6 +16,11 @@ export function passingContext(senderMemberId: string): string {
   return `location|passing|${senderMemberId}`;
 }
 
+/** The context of the beat of a Member editing a document: the sender is bound to it. */
+export function editingContext(senderMemberId: string): string {
+  return `documents|editing|${senderMemberId}`;
+}
+
 /** The text of a signal for the stone: as it is in a room; sealed in a chamber, which needs its current key. */
 export async function sealSignal(room: SignalRoom, circleId: string, context: string, plain: string, options: ContentOptions = {}): Promise<string> {
   if (room.kind === 'room') {

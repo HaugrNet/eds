@@ -1,0 +1,8 @@
+{
+  "feature": "documents",
+  "version": 1,
+  "signals": 2000,
+  "kinds": {
+    "unused": {"add": "ADMIN", "change": ["administrators"], "remove": ["administrators"], "keep": "count:1", "size": 64}
+  }
+}

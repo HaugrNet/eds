@@ -420,6 +420,7 @@ shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 | tickets | ticket | WRITE | adders | author, administrators | | all | | 65536 |
 | | comment | WRITE | author | author, administrators | | all | ticket | 16384 |
 | | link | WRITE | | adders | | all | ticket | 512 |
+| documents (signals 2000) | unused | ADMIN | administrators | administrators | | count:1 | | 64 |
 
 ### Chat
 
@@ -552,6 +553,14 @@ shared examples. Tolk uses no entry; it keeps only copies of the declarations.
 One kind, `relay` (the STUN and TURN servers of the room, only the newest kept), and signals with
 no least time between two, because setting a call up sends a burst of small signals. See
 "Presence and calls".
+
+### Documents
+
+No entries: the feature exists for its signals (least 2000 ms between two), which carry who is editing the open document
+(Rune's Documents pane, R-DOCS-1). A feature needs one kind, so it has `unused`, which only an administrator could add and
+which nothing writes. A signal is `{"doc":<data id>,"state":"edit"|"stop"}`, sent every 15 s by a Member in the text who may
+write, only while the feature is ON; no beat for 45 s means not editing. In a chamber it is sealed (context
+`documents|editing|<member id>`). The name shown is the account name the stone gives with the signal. A signal is advisory.
 
 ## The forms of the entries
 

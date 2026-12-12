@@ -478,8 +478,10 @@ The MasterKey unlocks the stone and is its kill switch. What it seals is the out
     stone wipes when it takes it out (`MasterKey.setNextSecret`), never in the database or on the disk of the stone,
     never logged and never in an answer; it is gone at a restart and cleared at the take-over (`MasterKey.switchTo`).
     The request wipes its own `secret`, `nextSecret`, credential and new credential when it is done, whatever the
-    answer (`MasterKeyRequest.wipe`), and the copies the stone makes are wiped where they are made. Outside the reach
-    of the stone, as for the `secret`: the Base64 text of the request which the parser keeps, the buffers of the TLS
+    answer (`MasterKeyRequest.wipe`; the getters return the fields themselves, so the request object is not usable
+    afterwards), and the key material the stone derives for a check and does not install is wiped where it is
+    made. Outside the reach of the stone, as for the `secret`: the Base64 text of the request which the parser keeps,
+    the buffers of the TLS
     connection, and the key of the stretch in the JCE; `nextSecret` is on that list.
   - *Before the authentication* the stone does only two things with it, and only for a locked stone: it loads the
     version of a row `NEXT` with it (a caller who knows the MasterKey already), because the reseal job seals the

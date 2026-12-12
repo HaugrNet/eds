@@ -197,7 +197,8 @@ public final class MasterKeyRequest extends Authentication {
 
     /**
      * Zeroes the secrets of the request itself: the MasterKey secret, the next one, the credential and the new
-     * credential. The stone calls it when the request is done, whatever the answer.
+     * credential. The stone calls it when the request is done, whatever the answer: a request object is not usable
+     * after {@code perform}, as its credential is zeroed too.
      */
     public void wipe() {
         for (final byte[] bytes : new byte[][] { secret, nextSecret, getCredential(), newCredential }) {

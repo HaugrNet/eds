@@ -209,7 +209,7 @@ final class MasterKeyRequestTest {
                 errors.get(Constants.FIELD_NEXT_SECRET));
     }
 
-    /** S1 criterion 11b: the four secrets of the request itself are zeroed, not copies of them. */
+    /** S1 criterion 11b: the four secrets of the request are zeroed (the getters return the fields themselves). */
     @Test
     void testWipeZeroesTheFourSecretFields() {
         final MasterKeyRequest request = new MasterKeyRequest();

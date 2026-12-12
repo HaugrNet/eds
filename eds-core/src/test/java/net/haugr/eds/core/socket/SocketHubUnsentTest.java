@@ -27,6 +27,7 @@ import jakarta.json.JsonReader;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.io.StringReader;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +36,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -122,7 +122,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     /** A hub whose frames are handled when the test says so, with the budget and the share of a Member given. */
     private void manual(final long budget, final long share, final long closeMillis) {
         work = new ManualWork();
-        use(new SocketHub(features, closeMillis, clock, AUTH_MILLIS, work, new Peers(), budget, share));
+        use(new SocketHub(features, closeMillis, clock, AUTH_MILLIS, work, new Peers(),
+                new UnsentBudget(budget, share)));
     }
 
     // =========================================================================
@@ -199,7 +200,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     @Test
-    void testTwoAuthsAtTheSameMomentWithOnePlaceLeftGiveOneReadyAndOneRefusal() throws InterruptedException {
+    void testTwoAuthsAtTheSameMomentWithOnePlaceLeftGiveOneReadyAndOneRefusal() {
         final CountDownLatch both = new CountDownLatch(2);
         final AtomicBoolean racing = new AtomicBoolean(false);
         use(new SocketHub(new FeatureBean(shared, settings) {
@@ -266,7 +267,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 }
                 return identity;
             }
-        }, 200, clock, AUTH_MILLIS, work, new Peers(), BUDGET, BUDGET));
+        }, 200, clock, AUTH_MILLIS, work, new Peers(),
+                new UnsentBudget(BUDGET, BUDGET)));
         for (int i = 0; i < SocketHub.MAX_CONNECTIONS_PER_MEMBER; i++) {
             // Between identify() and the take of the place.
             final Peer before = new Peer();
@@ -350,7 +352,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             assertTrue(bigger.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
             assertEquals(SocketConnection.TRY_AGAIN_LATER, bigger.code.get());
             assertEquals("Too much is waiting", bigger.reason);
-            assertTrue(bystander.text("SIGNAL").length() > 0);
+            assertFalse(bystander.text("SIGNAL").isEmpty());
             assertEquals(0, bystander.closes.get());
             assertEquals(0, others.stream().mapToInt(other -> other.closes.get()).sum());
             assertTrue(hub.unsentHeld() <= BUDGET);
@@ -362,7 +364,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheRequesterWhichHoldsMostIsClosedItself() throws InterruptedException {
+    void testTheRequesterWhichHoldsMostIsClosedItself() {
         // Criterion 4: when it is the largest holder (or no larger than the others), its own connection pays,
         // and nobody else: of four equal holders exactly one is closed, and the reader is not.
         manual(BUDGET, BUDGET, 200);
@@ -389,7 +391,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheShareOfAMemberRefusesItsFrameBeforeTheStoneIsFull() throws InterruptedException {
+    void testTheShareOfAMemberRefusesItsFrameBeforeTheStoneIsFull() {
         // Criterion 13: the share counts all connections of the Member.
         final long share = BUDGET / 4;
         manual(BUDGET, share, 200);
@@ -409,12 +411,12 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         assertTrue(hub.unsentOf(MEMBER_2_ID) <= share);
         // Another Member is not touched.
         signalTo(sender, MEMBER_3_ID);
-        assertTrue(reader.text("SIGNAL").length() > 0);
+        assertFalse(reader.text("SIGNAL").isEmpty());
         assertEquals(0, reader.closes.get());
     }
 
     @Test
-    void testTheFramesOfAClosedConnectionStillCountAgainstItsMemberUntilTheyAreReleased() throws InterruptedException {
+    void testTheFramesOfAClosedConnectionStillCountAgainstItsMemberUntilTheyAreReleased() {
         // Criterion 13: a Member which reconnects at once can not pin more than its share through closed connections.
         final long share = BUDGET / 4;
         manual(BUDGET, share, 6000);
@@ -460,7 +462,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testEveryWayAConnectionEndsGivesTheCharactersBackOnce() throws InterruptedException {
+    void testEveryWayAConnectionEndsGivesTheCharactersBackOnce() {
         // Criterion 5, one case for each way: the held total is 0 once the connection is gone, and was never negative.
         for (final String way : List.of("peer", "refuse", "abort", "shutdown", "send-fails", "expire")) {
             manual(BUDGET, BUDGET, 200);
@@ -501,10 +503,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         final long budget = 20_000;
         final long share = budget / 2;
         work = null;
-        use(new SocketHub(features, 100, clock, AUTH_MILLIS, null, new Peers(), budget, share));
+        use(new SocketHub(features, 100, clock, AUTH_MILLIS, null, new Peers(),
+                new UnsentBudget(budget, share)));
         final Peer sender = joined(MEMBER_1, true);
         final String[] accounts = {MEMBER_2, MEMBER_3, MEMBER_2, MEMBER_3};
-        final String[] ids = {MEMBER_2_ID, MEMBER_3_ID, MEMBER_2_ID, MEMBER_3_ID};
+        final String[] memberIds = {MEMBER_2_ID, MEMBER_3_ID, MEMBER_2_ID, MEMBER_3_ID};
         final List<Peer> peers = new CopyOnWriteArrayList<>();
         for (int i = 0; i < 16; i++) {
             final Peer hog = new Peer();
@@ -532,7 +535,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 }
             }
         });
-        final Random random = new Random(42);
+        final SecureRandom random = new SecureRandom();
         for (int i = 0; i < 600; i++) {
             final int index = random.nextInt(16);
             final Peer target = peers.get(index);
@@ -540,7 +543,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 hub.closed(target.id);
             } else {
                 sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "y".repeat(random.nextInt(600))
-                        + "\",\"to\":\"" + ids[index % 4] + "\""));
+                        + "\",\"to\":\"" + memberIds[index % 4] + "\""));
             }
         }
         // The frames of the sender are handled in order: when this one is answered, all signals have gone out.
@@ -565,7 +568,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         peers.connect(texts -> { });
         peerLinks.add(peers);
         work = new ManualWork();
-        use(new SocketHub(features, 200, clock, AUTH_MILLIS, work, peers, BUDGET, BUDGET));
+        use(new SocketHub(features, 200, clock, AUTH_MILLIS, work, peers, new UnsentBudget(BUDGET, BUDGET)));
         final Peer sender = joined(MEMBER_1, true);
         final Peer victim = joined(MEMBER_2, false);
         signalTo(sender, MEMBER_2_ID);
@@ -581,7 +584,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
         manual(BUDGET, BUDGET, 200);
         final Peer first = joined(MEMBER_1, true);
-        final Peer second = joined(MEMBER_2, false);
+        joined(MEMBER_2, false);
         signalTo(first, MEMBER_2_ID);
         assertEquals(1, hub.placesTaken(MEMBER_2_ID));
         hub.shutdown();
@@ -603,7 +606,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 hub.closed(victim.get());
                 return super.count(token, circleId, feature, kind, after);
             }
-        }, 200, clock, AUTH_MILLIS, work, new Peers(), BUDGET, BUDGET));
+        }, 200, clock, AUTH_MILLIS, work, new Peers(),
+                new UnsentBudget(BUDGET, BUDGET)));
         final Peer peer = joined(MEMBER_2, true);
         victim.set(peer.id);
 

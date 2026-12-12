@@ -366,7 +366,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * @param rows Every MasterKey of the database
      * @throws EDSException if it is too weak, or is the key of a version this EDS used
      */
-    private void checkNext(final byte[] next, final List<MasterKeyEntity> rows) {
+    private static void checkNext(final byte[] next, final List<MasterKeyEntity> rows) {
         verifyEntropy("Next MasterKey secret", next);
         final MasterKeyEntity used = versionOf(next,
                 rows.stream().filter(row -> row.getState() != MasterKeyState.NEXT).toList());

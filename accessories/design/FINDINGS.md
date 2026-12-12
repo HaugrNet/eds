@@ -42,7 +42,7 @@ These sharpen the design; the rows named are where the tree does not yet match t
 
 ## The review of 2026-12-10 (round 9)
 
-Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 62 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
+Twelve reviewers, each with one area and no knowledge of this file or of `REVIEW.md`: cryptography and the two rotations; authentication, Sessions and accounts; Circles, data and features; persistence and the peers; REST and streaming; the socket and the Quarkus layer; Rune's keys and Session; Rune's panes and features; Tolk's core; Tolk's commands and TUI; build, operations and supply chain; and an audit of what the documents and the website say against the code. The coordinator matched every finding against the 141 rows by reading both, and read the code again for the findings which weigh most (the column "Checked" of the Overview says which). 63 rows are new (the Info rows each hold a number of small items); 34 rows which existed were found again or touched and carry a note ("2026-12-10:" in the status).
 
 What was run: the socket finding (R9-HTTP-4) against a stone-only JAR built from a copy of the tree; the conversion of a time on H2 for R9-DATA-1; several Tolk findings against `internal/fakestone` in a copy; `go vet` and `go test -race` on a copy of Tolk. Everything else was read, not run. No finding was run on PostgreSQL, on two stones, or in a browser.
 
@@ -100,14 +100,14 @@ One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are 
 |---|---|---|---|---|---|
 | Critical | 0 | 0 | 0 | 0 | 0 |
 | High | 3 | 0 | 0 | 0 | 3 |
-| Medium | 15 | 0 | 8 | 14 | 37 |
-| Low | 32 | 17 | 7 | 43 | 99 |
+| Medium | 14 | 0 | 8 | 14 | 36 |
+| Low | 34 | 17 | 7 | 43 | 101 |
 | Info | 12 | 3 | 4 | 42 | 61 |
-| **Total** | 62 | 20 | 19 | 99 | 200 |
+| **Total** | 63 | 20 | 19 | 99 | 201 |
 
 | Scope | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |
 |---|---|---|---|---|---|
-| The stone | 28 | 14 | 9 | 72 | 123 |
+| The stone | 29 | 14 | 9 | 72 | 124 |
 | Chambers | 7 | 0 | 0 | 0 | 7 |
 | Rune | 10 | 2 | 1 | 8 | 21 |
 | Tolk | 6 | 1 | 3 | 1 | 11 |
@@ -125,7 +125,6 @@ Found on 2026-12-10:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R9-HTTP-5 | Medium | Fix if cheap | plausible | Nothing bounds the authenticated socket connections of one Member or what they hold unsent together: one Member can fill the heap |
 | R9-AUTHZ-2 | Low | Owner decision | checked twice | Status keys are made and withdrawn by any account with the role ADMIN, with a Session; the documents say the Stone Administrator |
 | R9-AUTHZ-3 | Low | Fix if cheap | checked twice | The login delay overflows and switches itself off when `eds.auth.delay.base.millis` is 8590 or more |
 | R9-AUTHZ-4 | Low | Accept (proposal) | reviewer | An invalidated account can be made a Trustee again, which defeats the rule of the last Trustee |
@@ -144,6 +143,8 @@ Found on 2026-12-10:
 | R9-TEST-2 | Low | Fix if cheap | checked twice | `EdsAuthLimitTest.testFailuresAtTheSameMomentAllCount` fails on a machine of 8 cores: one of 20 wrong logins at the same moment is answered 503 where 401 is expected |
 | R9-DATA-4 | Low | Fix if cheap | checked twice | `eds_keys` has no unique key: a second row with the same Circle, algorithm and status is accepted without a word |
 | R9-TEST-3 | Low | Fix if cheap | checked twice | The helper `awaitBlocked` is copied into five race tests and polls `INFORMATION_SCHEMA.SESSIONS` on H2, which fails with an internal NullPointerException when a session closes meanwhile |
+| R10-HTTP-1 | Low | Fix if cheap | reviewer | Follow-ups of the socket cap and budget (R9-HTTP-5): no heartbeat for half-open connections; pongs of an authenticated connection are not counted; the frame string is built before the budget is asked; the honest page is not bounded by the inline size of an entry |
+| R10-TEST-1 | Low | Fix if cheap | reviewer | RotationLockOrderPostgresTest failed once ("The rotation did not start", AbstractRotationLockOrderTest:665) and was not reproduced; no JSON round-trip test of `nextSecret`; no restart test between take-over and retirement |
 | R9-HTTP-9 | Low | Fix if cheap | reviewer | The forced close of R9-HTTP-4 reaches the transport by the name of a library class: if that class is renamed in a later version, `abort()` takes the plain close silently and the stone is open to R9-HTTP-4 again |
 | R9-HTTP-10 | Low | Fix if cheap | checked twice | `SocketHub` schedules its timers on a timer which can reject after the shutdown (`RejectedExecutionException`) in the paths of `drop`, `refuse` and the abort |
 | R9-HTTP-6 | Low | Fix if cheap | plausible | An ACCESS message which is lost between two stones is never made up for, against SECURITY.md: the socket of a removed Trustee on the other stone keeps getting the entries of the Circle |
@@ -167,7 +168,7 @@ Carried over, open or partly fixed:
 | R5-AUTHZ-4 / R6-AUTHZ-3 / R8-DATA-3 | Low | Open; parked: owner question | Owner decision | A pending invitation into a Circle is deleted silently when the Circle Secret rotates; the invitee's acceptance succeeds without the Circle |
 | R5-CRYPTO-6 | Low | Open | Accept | A sealed value or seal of a MasterKey version which the database names but the stone lacks locks the whole stone, and a database writer can trigger it |
 | R5-HTTP-9 | Low | Open | Owner decision | The default minimum pace of 32 KiB/s ends downloads and uploads of clients on slow links, and the message does not say which setting to change |
-| R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4 | Low | Open **2026-12-10:** the connections per Member are R9-HTTP-5; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies). | Accept | The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted |
+| R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4 | Low | Open **2026-12-10:** the connections per Member and the unsent budget are fixed (R9-HTTP-5); what remains is R10-HTTP-1; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies). | Accept | The WebSocket accepts any `Origin`, has no limit of connections per Member after AUTH, and its read frames (GET, LIST, COUNT, JOIN) are not budgeted |
 | R5-FEAT-6 / R6-FEAT-6 | Low | Open | Accept | Signal frames have no frame-rate limit: an empty signal is free, and each signal is authenticated against the database before the interval is looked at |
 | R6-FEAT-7 | Low | Open | Owner decision | Edits, closes and removals of entries are invisible to a client which was offline: no new position, no "changed after" |
 | R8-FEAT-5 | Low | Open **2026-12-10:** see R9-FEAT-4 (a). | Owner decision | `keep: member` and `member-about` let a Member replace their entry whatever the kind says about change and remove |
@@ -414,7 +415,8 @@ Nothing here is decided; until the owner decides, the safest minimal behaviour s
 
 **New, from 2026-12-10**
 
-- **The socket (R9-HTTP-5).** R9-HTTP-4 is fixed. A cap of the connections of one Member, which R5-HTTP-11 left open?
+- **Fixed 2026-12-12: the socket cap and unsent budget (R9-HTTP-5).** 16 connections per Member (the 17th is refused with SERVICE_BUSY, close 1013) and one budget of unsent characters of the stone, shared per Member. Left as rows: R10-HTTP-1. Settings for cap and budget are for later.
+- **Decided 2026-12-12: Rune for the demo on 2026-12-18.** Order: R-CAL-3 (names in the chamber calendar), R-CAL-1 (a multi-day title once, the strip at the top), R-PANES-1 (panes scale), then R-DOCS-1 (documentation as Markdown files, 8 h spike first) and R-TICKETS-1 (ticketing, split 1a/1b; hierarchy and links). Notes: `tickets/rune/`. The owner took the designer's recommendations as the default; adjustments follow once the features can be seen. T10 (Tolk starts stones) is on hold.
 - **Decided 2026-12-10: Tolk's three tasks** (files, monitoring, configuring; R9-TOLK-9). Tolk works with no features, but with the folders and files stored in rooms (corrected by the owner, 2026-12-11). Open under it: is the code outside the tasks taken out or parked; how a file command names where a file lies, as files are stored in rooms; which settings Tolk sets and which it only explains; which checks of configuration it makes.
 - **Open design: end-to-end encryption in Tolk (owner, 2026-12-11: Tolk must work with chambers; an exception to "regular files only", because it needs the encrypted metadata too).** The refusal of chambers (T1, exit 7) is a stop-gap until the design T9 is built, not the end state. The questions of R9-E2E-3 (how a device knows that a room is a chamber) and R9-E2E-4 are its input.
 - **Decided 2026-12-10: Rune and Tolk are proofs of concept**, and the website is the page for the day 2.0 is final.
@@ -520,15 +522,6 @@ Documented limits, not defects; each is written in the document named, and the r
 The rows of 2026-12-10 in full, then the rows carried over which are open or partly fixed. An accepted row has its line in the Overview only; how it is reproduced and what would close it is in the file as it was (`git show 374ac663:accessories/design/FINDINGS.md`).
 
 ### The rows of 2026-12-10
-
-#### R9-HTTP-5: Nothing bounds the authenticated socket connections of one Member or what they hold unsent together: one Member can fill the heap
-
-- Severity: Medium; plausible: the logic was traced, the effect not shown
-- Scope: The stone; relevance: Fix if cheap
-- Where: SocketHub.java :134 (`MAX_PENDING_SENT`, 32 Mi characters a connection), :179 (`clients`: no cap per Member, Session or stone), :1497-1504
-- What: A Member with READ in one Circle opens N connections, joins, asks with LIST and GET until each backlog is just under its limit and never reads: N times 32 to 64 MB of heap, so 20 to 40 connections fill 1 to 2 GB. `application.properties` says connections are unbounded by design ("the proxy bounds them"), but a limit by address in the proxy does not bound this memory. The open part of R5-HTTP-11 (no limit of connections per Member after AUTH), with its cost.
-- Reproduction: Not run.
-- To close it: A cap of connections per Member or Session (8 to 16) and one budget of the stone for the characters waiting to be sent, as `BodyGate` has for request bodies.
 
 #### R9-AUTHZ-2: Status keys are made and withdrawn by any account with the role ADMIN, with a Session; the documents say the Stone Administrator
 
@@ -693,6 +686,24 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - What: H2 lists its sessions without a lock; a session closed meanwhile has no transaction and the view fails with `this.transaction is null`. It errored once in RotationLockOrderH2Test (rerun green). Only that class got the bounded retry; the four other copies have the same race.
 - Reproduction: Not reproduced; read from the helper and the stack of the one failure.
 - To close it: One shared helper with the bounded retry of that one H2 failure, used by all five.
+
+#### R10-HTTP-1: Follow-ups of the socket cap and budget (R9-HTTP-5): no heartbeat for half-open connections; pongs of an authenticated connection are not counted; the frame string is built before the budget is asked; the honest page is not bounded by the inline size of an entry
+
+- Severity: Low; traced by the reviewer
+- Scope: The stone; relevance: Fix if cheap
+- Where: SocketHub.java, UnsentBudget.java
+- What: The cap (16 per Member) and the unsent budget are fixed. Left, and written in SECURITY.md: a half-open connection lives until the 10 s close or TCP gives up; a hog which answers pings is not charged for them; the margin of the share (64 Mi) over an honest reader is thin; cap and budget are constants, not settings.
+- Reproduction: Not run.
+- To close it: A heartbeat; count pongs; ask the budget before building the frame; a setting if an operator needs one.
+
+#### R10-TEST-1: RotationLockOrderPostgresTest failed once ("The rotation did not start", AbstractRotationLockOrderTest:665) and was not reproduced; no JSON round-trip test of `nextSecret`; no restart test between take-over and retirement
+
+- Severity: Low; traced by the reviewer
+- Scope: The stone; relevance: Fix if cheap
+- Where: eds-core AbstractRotationLockOrderTest; eds-api MasterKeyRequest; eds-testing
+- What: One failure in a first eds-core run of S1 (the class passed alone 44/0, the suite on rerun); not run on the base, so the cause is unknown. A flaky test is a defect to be understood.
+- Reproduction: Not reproduced.
+- To close it: Understand the race (run on the base tree and the S1 tree, many times alone); add the two missing tests.
 
 #### R9-HTTP-9: The forced close of R9-HTTP-4 reaches the transport by the name of a library class: if that class is renamed in a later version, `abort()` takes the plain close silently and the stone is open to R9-HTTP-4 again
 
@@ -1207,7 +1218,7 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Where: SocketEndpoint (no origin check); SocketHub.spend (only ADD, CHANGE, REMOVE, CLOSE); SocketWorkProducer (frames run on the shared Quarkus worker pool); SessionConnection
 - Reproduction: Would be confirmed by 100 connections of one session each sending LIST frames in a loop and measuring the latency of `/circles` (not run).
 - To close it: A per-Member connection limit and a token bucket for read frames; check `Origin` against the CORS setting plus the stone's own host.
-- 2026-12-10: the connections per Member are R9-HTTP-5; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies)
+- 2026-12-10: the connections per Member and the unsent budget are fixed (R9-HTTP-5); what remains is R10-HTTP-1; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies)
 
 #### R5-FEAT-6 / R6-FEAT-6: Signal frames have no frame-rate limit: an empty signal is free, and each signal is authenticated against the database before the interval is looked at
 

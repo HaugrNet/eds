@@ -15,7 +15,7 @@ def section(name, until):
 FOLDED = {'R8-HTTP-2a': 'R9-HTTP-4', 'R6-BBOX-9 / R8-BBOX-7': 'R9-DOC-1'}
 NOTES = {
  'AUTH-6 / R6-AUTHZ-2 / R8-AUTHZ-1': 'found again; SECURITY.md says "A removal or a demotion counts at once", which a pending invitation contradicts',
- 'R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4': 'the connections per Member are R9-HTTP-5; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies)',
+ 'R5-HTTP-11 / R6-HTTP-6 / R7-HTTP-1 / R7-FEAT-3 / R8-HTTP-4': 'the connections per Member and the unsent budget are fixed (R9-HTTP-5); what remains is R10-HTTP-1; the reviewer found the missing Origin check sound (the token comes in the AUTH frame, no cookies)',
  'NAMES-CHAMBER-1': 'Tolk does not encrypt the names at all (R9-E2E-1), and is not meant to work with chambers (owner; R9-TOLK-9): the Tolk half of this row closes when Tolk refuses them',
  'F4-3': 'the Tolk side is outside its three tasks (R9-TOLK-9)',
  'F4-4': 'the Tolk side is outside its three tasks (R9-TOLK-9)',

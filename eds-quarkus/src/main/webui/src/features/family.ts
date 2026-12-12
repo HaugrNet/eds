@@ -303,15 +303,17 @@ export function entersView(span: DaySpan, date: string, view: DaySpan): boolean 
 }
 
 /**
- * Whether a bar names itself on a day: where it starts, and, so the eye
- * always finds its name, on the first day shown and on the first day of a
- * month (the row after a month's separator) where it has begun earlier.
+ * Whether a bar names itself on a day: on its first day only. Where that day
+ * is above the screen, the strip at the top names it (`barsAtTop`); the name
+ * is never repeated on a 1st of a month or on the first day loaded.
  */
-export function showsTitle(span: DaySpan, date: string, view: DaySpan): boolean {
-  if (date === span.first) {
-    return true;
-  }
-  return date > span.first && date <= span.last && (date === view.first || date.endsWith('-01'));
+export function showsTitle(span: DaySpan, date: string): boolean {
+  return date === span.first;
+}
+
+/** The bars a strip at the top names: those which began above `topDay` and are not over, `first < topDay <= last`. */
+export function barsAtTop<T extends { span: DaySpan }>(bars: readonly T[], topDay: string): T[] {
+  return bars.filter((bar) => bar.span.first < topDay && topDay <= bar.span.last);
 }
 
 /** Which day of the days of an event this is, counted from 1, and how many days it has. */
@@ -411,8 +413,12 @@ export function windowMonths(window: MonthWindow): string[] {
  * view (rows taller than the view), the last row is the one.
  */
 export function monthInView(rows: { day: string; top: number }[], viewTop: number): string | undefined {
-  const row = rows.find((one) => one.top >= viewTop - 1) ?? rows[rows.length - 1];
-  return row?.day.slice(0, 7);
+  return topDayOf(rows, viewTop)?.slice(0, 7);
+}
+
+/** The day of the first row fully in view (its top at or below `viewTop`), else of the last row; none without rows. */
+export function topDayOf(rows: { day: string; top: number }[], viewTop: number): string | undefined {
+  return (rows.find((one) => one.top >= viewTop - 1) ?? rows[rows.length - 1])?.day;
 }
 
 /** Which end of the flow is near enough to be extended: -1 the start, 1 the end, 0 neither; `margin` is how near, in pixels. */

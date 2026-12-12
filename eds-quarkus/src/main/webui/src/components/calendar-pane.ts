@@ -907,7 +907,7 @@ export class EdsCalendar extends FeaturePane {
     // The caps of bars come first in a cell, then the chips of events of the day; a bar which is named on another day only runs here.
     ids.forEach((id, index) => (this.bars.get(id) ?? []).filter((bar) => bar.span.first <= date && date <= bar.span.last).forEach((bar) => {
       lines.push(...this.segments(bar, date, view, index));
-      if (showsTitle(bar.span, date, view)) {
+      if (showsTitle(bar.span, date)) {
         add(id, this.chip(bar.one, date, id === null ? namesWithoutColumn(bar.one.known.event.who, columns, people) : [], own(id), bar.span));
       }
     }));

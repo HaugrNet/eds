@@ -1,0 +1,245 @@
+/**
+ * The feature "tickets" (FEATURES.md, "Tickets"): pieces of work of a group, each with a status, a person it is
+ * given to, labels and comments, shown as a board. The forms of its entries and what Rune works out of them: the
+ * columns of the board, the filter, the change of a ticket over fresh content, the limits of the fields. Nothing
+ * here touches the page or the stone.
+ */
+import type { FeatureEntry } from './features.ts';
+import { mayRemoveEntry } from './removal.ts';
+
+export const STATUSES = ['open', 'doing', 'done'] as const;
+export type Status = typeof STATUSES[number];
+
+/**
+ * A ticket's content. Readers pass over fields they do not know and keep them when they write the ticket again
+ * (the index signature): a later version with more fields, such as the reserved `parent`, loses nothing here.
+ */
+export interface TicketBody {
+  v: 1;
+  title: string;
+  text?: string;
+  /** One of STATUSES; any other text is shown as open and kept as it is. */
+  status?: string;
+  /** The person it is given to, "m:<memberId>" (the form of the plans' person). */
+  who?: string;
+  labels?: string[];
+  /** The path of a room file. */
+  doc?: string;
+  [field: string]: unknown;
+}
+
+export interface CommentBody { v: 1; text: string }
+
+export const MAX_TITLE = 120;
+export const MAX_DOC = 300;
+export const MAX_LABELS = 8;
+export const MAX_LABEL = 32;
+
+/** The number of a ticket as people say it: `#12`, the position the stone gave the entry. */
+export function numberOf(entry: { position: number }): string {
+  return `#${entry.position}`;
+}
+
+function isStatus(value: unknown): value is Status {
+  return (STATUSES as readonly unknown[]).includes(value);
+}
+
+/** The status of a ticket: one Rune knows, or open, with the text Rune does not know alongside, to show and keep. */
+export function statusOf(body: Pick<TicketBody, 'status'>): { status: Status; unknown?: string } {
+  const raw: unknown = body.status;
+  if (isStatus(raw)) {
+    return { status: raw };
+  }
+  return typeof raw === 'string' && raw !== '' ? { status: 'open', unknown: raw } : { status: 'open' };
+}
+
+/** The status a button moves a ticket to: Start, Done, Reopen. */
+export function nextStatus(status: Status): Status {
+  return status === 'open' ? 'doing' : status === 'doing' ? 'done' : 'open';
+}
+
+// --- The fields -------------------------------------------------------------------------------
+
+/**
+ * The labels of a text of names separated by commas, or of a list: trimmed, empty ones and repeated ones (ignoring
+ * case) dropped, at most eight of at most 32 characters.
+ */
+export function cleanLabels(input: string | string[]): string[] {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const piece of typeof input === 'string' ? input.split(',') : input) {
+    const label = Array.from(piece.replace(/[\r\n]+/g, ' ').trim()).slice(0, MAX_LABEL).join('').trim();
+    const key = label.toLowerCase();
+    if (label !== '' && !seen.has(key) && labels.length < MAX_LABELS) {
+      seen.add(key);
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
+export type FieldProblem = 'empty' | 'long' | 'lines';
+
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
+
+/** Why a title will not do: empty, with a line break, or over 120 characters; null if it will. */
+export function titleProblem(title: string): FieldProblem | null {
+  const trimmed = title.trim();
+  if (trimmed === '') {
+    return 'empty';
+  }
+  if (LINE_BREAK.test(trimmed)) {
+    return 'lines';
+  }
+  return Array.from(trimmed).length > MAX_TITLE ? 'long' : null;
+}
+
+/** Why a document path will not do: a line break, or over 300 characters; an empty one is none, which is allowed. */
+export function docProblem(doc: string): FieldProblem | null {
+  if (LINE_BREAK.test(doc)) {
+    return 'lines';
+  }
+  return Array.from(doc).length > MAX_DOC ? 'long' : null;
+}
+
+// --- Changing a ticket ----------------------------------------------------------------------------
+
+/** The fields of a ticket a person can change; null takes the field away. */
+export interface TicketChanges {
+  title?: string;
+  text?: string | null;
+  status?: string;
+  who?: string | null;
+  labels?: string[] | null;
+  doc?: string | null;
+}
+
+/** An optional field as it is stored: absent when it has nothing. */
+function nothing(value: string | string[] | null | undefined): boolean {
+  return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+}
+
+/** The content with the given changes over it; every other field, also one Rune does not know, stays as it is. */
+export function patch(fresh: TicketBody, changes: TicketChanges): TicketBody {
+  const body: TicketBody = { ...fresh };
+  for (const [field, value] of Object.entries(changes)) {
+    if (value === undefined) {
+      continue;
+    }
+    if (field !== 'title' && field !== 'status' && nothing(value)) {
+      delete body[field];
+    } else {
+      body[field] = Array.isArray(value) ? [...value] : value;
+    }
+  }
+  return body;
+}
+
+function sameLabels(a: string[] | undefined, b: string[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((label, index) => label === right[index]);
+}
+
+/** What the person changed: the fields in which the edited content differs from the content as the view opened it. */
+export function changesOf(snapshot: TicketBody, edited: TicketBody): TicketChanges {
+  const changes: TicketChanges = {};
+  if (edited.title !== snapshot.title) {
+    changes.title = edited.title;
+  }
+  if ((edited.status ?? 'open') !== (snapshot.status ?? 'open')) {
+    changes.status = edited.status ?? 'open';
+  }
+  for (const field of ['text', 'who', 'doc'] as const) {
+    const before = snapshot[field];
+    const after = edited[field];
+    if ((nothing(before) ? '' : before) !== (nothing(after) ? '' : after)) {
+      changes[field] = nothing(after) ? null : after;
+    }
+  }
+  if (!sameLabels(snapshot.labels, edited.labels)) {
+    changes.labels = nothing(edited.labels) ? null : edited.labels;
+  }
+  return changes;
+}
+
+export type Rewritten = { removed: true; body: null } | { removed: false; body: TicketBody };
+
+/** The content to write for a change, made over the fresh content just read; a ticket which is gone says so. */
+export function rewrite(fresh: TicketBody | null, changes: TicketChanges): Rewritten {
+  return fresh === null ? { removed: true, body: null } : { removed: false, body: patch(fresh, changes) };
+}
+
+// --- The board ------------------------------------------------------------------------------------
+
+type Ticket = FeatureEntry<TicketBody>;
+
+/** The tickets whose content can be read. */
+function readable(tickets: Ticket[]): (Ticket & { body: TicketBody })[] {
+  return tickets.filter((ticket): ticket is Ticket & { body: TicketBody } => ticket.body !== null);
+}
+
+function changedAt(ticket: Ticket): string {
+  return ticket.changed ?? ticket.added ?? '';
+}
+
+/** The columns of the board: in order of number, Done newest first; a status Rune does not know is in Open. */
+export function columns(tickets: Ticket[]): Record<Status, Ticket[]> {
+  const board: Record<Status, Ticket[]> = { open: [], doing: [], done: [] };
+  for (const ticket of readable(tickets)) {
+    board[statusOf(ticket.body).status].push(ticket);
+  }
+  board.open.sort((a, b) => a.position - b.position);
+  board.doing.sort((a, b) => a.position - b.position);
+  board.done.sort((a, b) => changedAt(b).localeCompare(changedAt(a)) || b.position - a.position);
+  return board;
+}
+
+export interface TicketFilter {
+  /** "mine", "nobody" or "m:<memberId>". */
+  who?: string;
+  status?: Status;
+  label?: string;
+}
+
+/** True if the ticket is given to who: "mine", "nobody" or a person. */
+function givenTo(body: TicketBody, who: string, me: string): boolean {
+  if (who === 'nobody') {
+    return nothing(body.who);
+  }
+  return body.who === (who === 'mine' ? `m:${me}` : who);
+}
+
+/** The tickets a filter lets through; a ticket which can not be read is in none. */
+export function filterTickets(tickets: Ticket[], filter: TicketFilter, me: string): Ticket[] {
+  const label = filter.label?.trim().toLowerCase();
+  return readable(tickets).filter((ticket) => {
+    const body = ticket.body;
+    if (filter.who !== undefined && !givenTo(body, filter.who, me)) {
+      return false;
+    }
+    if (filter.status !== undefined && statusOf(body).status !== filter.status) {
+      return false;
+    }
+    return !label || (body.labels ?? []).some((own) => own.toLowerCase() === label);
+  });
+}
+
+/** The tickets by number, oldest first, or by the last change, newest first. */
+export function sorted(tickets: Ticket[], by: 'number' | 'changed'): Ticket[] {
+  return [...tickets].sort(by === 'number'
+    ? (a, b) => a.position - b.position
+    : (a, b) => changedAt(b).localeCompare(changedAt(a)) || b.position - a.position);
+}
+
+// --- Who may --------------------------------------------------------------------------------------
+
+/** The author of a ticket and the administrators of the room remove it (the declaration's rule, enforced by the stone). */
+export function mayRemove(ticket: Pick<Ticket, 'memberId'>, me: string, administrator: boolean): boolean {
+  return mayRemoveEntry(ticket.memberId !== undefined && ticket.memberId === me, administrator);
+}
+
+/** Only the author of a comment changes it. */
+export function mayChangeComment(comment: Pick<FeatureEntry<unknown>, 'memberId'>, me: string): boolean {
+  return comment.memberId !== undefined && comment.memberId === me;
+}

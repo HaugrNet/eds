@@ -17,6 +17,10 @@ import { dateTimeText, clockAfter, clockMinutes, suggestedClock, clockText, date
 import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody, readPassing } from '../src/features/location.ts';
 import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/removal.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
+import {
+  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, changesOf, cleanLabels, columns, docProblem, filterTickets, mayChangeComment, mayRemove, nextStatus,
+  numberOf, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
+} from '../src/features/tickets.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
 import { namesAnotherRoom } from '../src/room-of.ts';
@@ -709,6 +713,83 @@ same('an entry of nobody is passed over', gave.size, 0);
   const points = Array.from({ length: FEW_POINTS + 1 }, (_, index) => index);
   same('a person removes all the points of their own track', pointsToRemove(points, true), points);
   same('an administrator removes the points of a track along with a position only when they are few', [pointsToRemove(points.slice(0, FEW_POINTS), false), pointsToRemove(points, false), pointsToRemove([], false)], [points.slice(0, FEW_POINTS), [], []]);
+}
+
+// --- Tickets (R-TICKETS-1) ----------------------------------------------------------------------
+{
+  const ticket = (position: number, body: Partial<TicketBody> | null, extra: Record<string, unknown> = {}) => ({
+    entryId: `e${position}`, circleId: 'c', kind: 'ticket', position, closed: false, memberId: 'alice',
+    body: body === null ? null : { v: 1, title: `T${position}`, status: 'open', ...body }, ...extra,
+  }) as never;
+  same('the number of a ticket is # and its position', [numberOf({ position: 12 }), numberOf({ position: 1 })], ['#12', '#1']);
+
+  same('a status Rune knows', [statusOf({ status: 'doing' }), statusOf({ status: 'done' })], [{ status: 'doing' }, { status: 'done' }]);
+  same('an unknown status is open, with its own text kept', statusOf({ status: 'review' }), { status: 'open', unknown: 'review' });
+  same('a missing or not textual status is open', [statusOf({}), statusOf({ status: 7 as never })], [{ status: 'open' }, { status: 'open' }]);
+  same('the buttons move a ticket one step: Start, Done, Reopen', [nextStatus('open'), nextStatus('doing'), nextStatus('done')], ['doing', 'done', 'open']);
+
+  // A change is made over fresh content: it changes the fields given and keeps all the others, also those Rune does not know.
+  const fresh: TicketBody = { v: 1, title: 'Buy paint', status: 'open', who: 'm:a', labels: ['house'], prio: 3, parent: 'p1' };
+  same('patch changes only the fields given', patch(fresh, { title: 'Buy white paint' }), { ...fresh, title: 'Buy white paint' });
+  same('patch keeps an unknown field and the reserved parent', [patch(fresh, { status: 'doing' }).prio, patch(fresh, { status: 'doing' }).parent], [3, 'p1']);
+  same('patch removes a field given as null', patch(fresh, { who: null, labels: null }), { v: 1, title: 'Buy paint', status: 'open', prio: 3, parent: 'p1' });
+  same('patch does not change the content it was given', fresh.title, 'Buy paint');
+  // The snapshot: opened as open, another Member made it doing, the person saves only the title.
+  const snapshot: TicketBody = { v: 1, title: 'Buy paint', status: 'open' };
+  const edited: TicketBody = { v: 1, title: 'Buy paint today', status: 'open' };
+  same('what the person changed since the snapshot is the title only', changesOf(snapshot, edited), { title: 'Buy paint today' });
+  const meanwhile: TicketBody = { v: 1, title: 'Buy paint', status: 'doing' };
+  same('the other Member\'s status stays, the person\'s title is saved', rewrite(meanwhile, changesOf(snapshot, edited)), { removed: false, body: { v: 1, title: 'Buy paint today', status: 'doing' } });
+  same('both changed the status: the person\'s wins for that field only',
+    rewrite({ ...meanwhile, who: 'm:b' }, changesOf(snapshot, { ...snapshot, status: 'done' })), { removed: false, body: { v: 1, title: 'Buy paint', status: 'done', who: 'm:b' } });
+  same('a ticket gone at Save is a result, not an exception', rewrite(null, { title: 'X' }), { removed: true, body: null });
+  same('nothing changed is no change', changesOf(snapshot, { ...snapshot }), {});
+  same('an empty text and no text are the same', changesOf({ ...snapshot }, { ...snapshot, text: '' }), {});
+  same('labels are compared by value', [changesOf({ ...snapshot, labels: ['a', 'b'] }, { ...snapshot, labels: ['a', 'b'] }), changesOf({ ...snapshot, labels: ['a'] }, { ...snapshot, labels: ['a', 'b'] })], [{}, { labels: ['a', 'b'] }]);
+  same('a removed assignee is a change to nobody', changesOf({ ...snapshot, who: 'm:a' }, { ...snapshot }), { who: null });
+
+  same('labels are trimmed, empty ones dropped, duplicates dropped ignoring case', cleanLabels(' House , , house, HOUSE,Car '), ['House', 'Car']);
+  same('labels are cut to eight', cleanLabels('a,b,c,d,e,f,g,h,i,j').length, MAX_LABELS);
+  same('a label is cut to 32 characters, by characters and not by halves of an emoji', [cleanLabels('x'.repeat(40))[0].length, Array.from(cleanLabels('😀'.repeat(40))[0]).length], [MAX_LABEL, MAX_LABEL]);
+  same('a line break in a label becomes a space', cleanLabels('a\nb'), ['a b']);
+  same('labels given as a list are cleaned too', cleanLabels(['a', ' a ', 'b']), ['a', 'b']);
+
+  same('the limits of the title and the document', [MAX_TITLE, MAX_DOC, MAX_LABELS, MAX_LABEL], [120, 300, 8, 32]);
+  same('a title is 1 to 120 characters on one line', [titleProblem('x'), titleProblem('x'.repeat(120)), titleProblem(''), titleProblem('   '), titleProblem('x'.repeat(121)), titleProblem('a\nb')],
+    [null, null, 'empty', 'empty', 'long', 'lines']);
+  same('120 emoji are 120 characters', titleProblem('😀'.repeat(120)), null);
+  same('a document path is at most 300 characters', [docProblem(''), docProblem('Docs/Plan.md'), docProblem('x'.repeat(300)), docProblem('x'.repeat(301)), docProblem('a\nb')], [null, null, null, 'long', 'lines']);
+
+  // The board: by status, in order of number; Done newest first.
+  const board = [
+    ticket(5, { status: 'done' }, { changed: '2026-12-01T10:00:00Z' }), ticket(2, { status: 'open' }), ticket(9, { status: 'doing' }),
+    ticket(7, { status: 'done' }, { changed: '2026-12-03T10:00:00Z' }), ticket(3, { status: 'review' }), ticket(4, { status: 'open' }),
+    ticket(8, { status: 'done' }, { added: '2026-12-02T10:00:00Z' }),
+  ];
+  const cols = columns(board);
+  same('open holds the tickets of an unknown status too, by number', cols.open.map((e) => e.position), [2, 3, 4]);
+  same('in progress', cols.doing.map((e) => e.position), [9]);
+  same('done is newest first, by the time of the last change or else of the adding', cols.done.map((e) => e.position), [7, 8, 5]);
+  same('the order of the input does not matter', columns([...board].reverse()).open.map((e) => e.position), [2, 3, 4]);
+
+  const people = [ticket(1, { who: 'm:alice', labels: ['house'] }), ticket(2, { who: 'm:bob', status: 'doing' }), ticket(3, { labels: ['House', 'car'], status: 'done' }), ticket(4, { who: 'g:Guest' })];
+  const found = (filter: Parameters<typeof filterTickets>[1]) => filterTickets(people, filter, 'alice').map((e) => e.position);
+  same('no filter shows all', found({}), [1, 2, 3, 4]);
+  same('Mine: the tickets given to me', found({ who: 'mine' }), [1]);
+  same('Nobody: the tickets given to no one', found({ who: 'nobody' }), [3]);
+  same('a Member', found({ who: 'm:bob' }), [2]);
+  same('a status', found({ status: 'done' }), [3]);
+  same('a label, ignoring case', found({ label: 'HOUSE' }), [1, 3]);
+  same('filters together', found({ label: 'house', status: 'done' }), [3]);
+  same('a ticket which can not be read is not in a filter', filterTickets([ticket(6, null)], {}, 'alice'), []);
+
+  const mixed = [ticket(1, {}, { changed: '2026-12-01T10:00:00Z' }), ticket(2, {}, { changed: '2026-12-03T10:00:00Z' }), ticket(3, {}, { added: '2026-12-02T10:00:00Z' })];
+  same('sorted by number', sorted(mixed, 'number').map((e) => e.position), [1, 2, 3]);
+  same('sorted by change, newest first', sorted(mixed, 'changed').map((e) => e.position), [2, 3, 1]);
+
+  same('the author and an administrator remove a ticket, another Member does not', [mayRemove(ticket(1, {}), 'alice', false), mayRemove(ticket(1, {}), 'bob', true), mayRemove(ticket(1, {}), 'bob', false)], [true, true, false]);
+  same('a ticket of an author who left is removed by an administrator only', [mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', true), mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', false)], [true, false]);
+  same('only the author of a comment changes it', [mayChangeComment(ticket(1, {}), 'alice'), mayChangeComment(ticket(1, {}), 'bob')], [true, false]);
 }
 
 if (failures.length > 0) {

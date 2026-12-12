@@ -580,6 +580,11 @@ async function together(admin: Browser): Promise<void> {
     await parent.see(ADMIN.name, 'eds-calendar .family-head');
     await parent.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
+    // R-CAL-3 measurement: the width of the family element (rem), the names in the head, the people of the room.
+    const measured = await parent.run<{ rem: number; heads: string[] }>(`() => { const f = document.querySelector('eds-calendar .family'); const rem = parseFloat(getComputedStyle(f).fontSize) || 16; return { rem: f.clientWidth / rem, heads: [...f.querySelectorAll('.family-head [role=columnheader]')].map((e) => e.textContent.trim()).filter(Boolean) }; }`);
+    console.log(`  R-CAL-3: family width ${measured.rem.toFixed(1)} rem, head ${JSON.stringify(measured.heads)}`);
+    await parent.see(ANNA.name, 'eds-calendar .family-head');
+    step('at the default window and preset the calendar of two members names both');
     await menu(parent, 'New event…');
     await parent.fill('Title', 'School holiday');
     await parent.tick('Day off (school holiday, bridge day)', true, form);

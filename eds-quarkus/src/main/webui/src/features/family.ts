@@ -100,6 +100,8 @@ export const MAX_PEOPLE = 5;
 /** The narrowest a column of a person or of "Other" is, in rem, and the width of the column of the day. */
 export const COLUMN_MIN_REM = 9;
 export const DAY_COLUMN_REM = 4.5;
+/** The narrowest a column is made so that two people of a room both have one: day, two people and "Other". */
+export const COLUMN_FLOOR_REM = 7;
 
 export interface Layout {
   /** How many people have a column. */
@@ -111,11 +113,14 @@ export interface Layout {
 /**
  * How many people get a column in a view of this width (in rem): as many as
  * fit beside the day and "Other", up to five, but at least one; where not
- * even two columns of the usual width fit, they are made narrower.
+ * even two columns of the usual width fit, they are made narrower. In a room
+ * of two or more people two have a column as long as two people and "Other"
+ * fit at the floor width.
  */
-export function familyLayout(widthRem: number): Layout {
+export function familyLayout(widthRem: number, peopleInRoom = 1): Layout {
   const room = Math.max(0, widthRem - DAY_COLUMN_REM);
-  const people = Math.min(MAX_PEOPLE, Math.max(1, Math.floor(room / COLUMN_MIN_REM) - 1));
+  const usual = Math.min(MAX_PEOPLE, Math.max(1, Math.floor(room / COLUMN_MIN_REM) - 1));
+  const people = peopleInRoom >= 2 && room >= 3 * COLUMN_FLOOR_REM ? Math.max(usual, 2) : usual;
   return { people, columnMin: Math.min(COLUMN_MIN_REM, room / (people + 1)) };
 }
 
@@ -135,13 +140,14 @@ export function activity(people: Person[], events: Pick<CalendarEvent, 'who'>[])
 }
 
 /**
- * The people who get a column: the most active, ties by name, up to
- * `capacity`. They are shown in the order of their names, so the columns
+ * The people who get a column: I first (if `me` is among the people), then
+ * the most active, ties by name, up to `capacity`. They are shown in the order of their names, so the columns
  * don't change places with each event.
  */
-export function chooseColumns(people: Person[], counts: Map<string, number>, capacity: number): Person[] {
+export function chooseColumns(people: Person[], counts: Map<string, number>, capacity: number, me = ''): Person[] {
+  const mine = (person: Person) => (person.memberId === me ? 1 : 0);
   return [...people]
-    .sort((a, b) => (counts.get(b.memberId) ?? 0) - (counts.get(a.memberId) ?? 0) || byName(a, b))
+    .sort((a, b) => mine(b) - mine(a) || (counts.get(b.memberId) ?? 0) - (counts.get(a.memberId) ?? 0) || byName(a, b))
     .slice(0, Math.max(0, capacity))
     .sort(byName);
 }

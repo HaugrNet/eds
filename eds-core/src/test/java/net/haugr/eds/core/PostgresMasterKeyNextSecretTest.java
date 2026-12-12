@@ -31,9 +31,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import javax.sql.DataSource;
@@ -103,9 +101,6 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
         installTestMasterKey();
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null),
                 "The URL of the PostgreSQL test database can't be parsed.");
-        // Stopped with shutdownNow() in the finally: closing would wait for a task which may be stuck.
-        @SuppressWarnings("pmd:CloseResource")
-        final ExecutorService stones = Executors.newFixedThreadPool(3);
         try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", url,
@@ -122,7 +117,8 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
             // Another stone holds the setup, so the start of the replacement waits after it has read the key it holds.
             holder.getTransaction().begin();
             new CommonDao(holder).lockSetup();
-            final Future<MasterKeyRotationResponse> start = stones.submit(() -> startTheReplacement(factory, database));
+            final CompletableFuture<MasterKeyRotationResponse> start =
+                    CompletableFuture.supplyAsync(() -> startTheReplacement(factory, database));
             assertThrows(TimeoutException.class, () -> start.get(1500, TimeUnit.MILLISECONDS), "the start waits for the setup");
 
             // Meanwhile the same key is a success, and another is refused: the stone holds one, and keeps it.
@@ -143,8 +139,6 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
             final MasterKey.Material expected = MasterKey.derive(bytes(FIRST), Base64.getDecoder().decode(next.getKdfSalt()),
                     next.getKdfIterations());
             assertEquals(expected.kcv(), next.getKcv());
-        } finally {
-            stones.shutdownNow();
         }
     }
 

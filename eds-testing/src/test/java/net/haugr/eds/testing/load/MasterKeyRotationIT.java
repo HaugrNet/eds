@@ -338,26 +338,29 @@ final class MasterKeyRotationIT {
     }
 
     /**
-     * S1: the replacement of the MasterKey with no source of the next MasterKey on either stone: they are started with the current
-     * source only, restarted with no source at all (locked), and each is given the current MasterKey and the next one by request.
-     * The replacement runs under load to the take-over and the retirement, and a stone restarted afterwards, locked, is unlocked
-     * with both keys and serves.
+     * S1: the replacement of the MasterKey with no source of the next MasterKey on either stone: they are started
+     * with the current source only, restarted with no source at all (locked), and each is given the current MasterKey
+     * and the next one by request. The replacement runs under load to the take-over and the retirement, and a stone
+     * restarted afterwards, locked, is unlocked with both keys and serves.
      */
     @Test
     void testTheMasterKeyIsReplacedWithTheNextKeyGivenByRequestAlone() throws Exception {
         final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
-        assumeTrue(!adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        assumeTrue(!adminUrl.isBlank(),
+                "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
         prepareDatabase(adminUrl);
         oldSource = newSource("rotation-old-masterkey");
         newSource = newSource("rotation-new-masterkey");
 
-        // The first start sets the database up, and the Stone Administrator claims the stone: no next source on either stone.
+        // The first start sets the database up, and the Stone Administrator claims the stone: no next source on either
+        // stone.
         final TestStone first = start("rotation-r1", 18441, 19441, oldSource, null);
         admin = login(first.url(), ADMIN, PASSPHRASE, first.claimCode());
         first.close();
         stones.remove(first);
 
-        // A restart in the middle: no source at all, so both stones are locked, and are unlocked by the requests which give both keys.
+        // A restart in the middle: no source at all, so both stones are locked, and are unlocked by the requests which
+        // give both keys.
         final TestStone one = start("rotation-r2", 18441, 19441, null, null);
         final TestStone two = start("rotation-r3", 18442, 19442, null, null);
         a = one.url();
@@ -367,7 +370,8 @@ final class MasterKeyRotationIT {
             giveTheKeys(api, oldSource, newSource);
         }
         assertFalse(isLocked(a) || isLocked(b), "both stones are unlocked by the requests");
-        took("Both stones were unlocked by requests which gave both keys, and no stone has a source of the next MasterKey");
+        took("Both stones were unlocked by requests which gave both keys, and no stone has a source of the next "
+                + "MasterKey");
 
         final List<Worker> workers = populate();
         rotateUnderLoad(workers);
@@ -375,24 +379,30 @@ final class MasterKeyRotationIT {
         assertEquals(0L, scalar(STALE_ROWS), "every sealed row is of the new version");
         took("The replacement ran to the take-over and the retirement under load, with no failed request");
 
-        // A stone restarted after it, locked, is unlocked with both keys (the old one first, as Tolk's ring has them) and serves.
+        // A stone restarted after it, locked, is unlocked with both keys (the old one first, as Tolk's ring has them)
+        // and serves.
         two.close();
         stones.remove(two);
         final TestStone again = start("rotation-r4", 18443, 19443, null, null);
         giveTheKeys(again.url(), oldSource, newSource);
         final String alice = login(again.url(), ALICE, PASSPHRASE);
-        assertArrayEquals(small, expect(request(again.url(), alice, GET, DATA_PATH + smallId + CONTENT_PATH, null), "read small").body());
-        assertArrayEquals(big, expect(request(again.url(), alice, GET, DATA_PATH + bigId + CONTENT_PATH, null), "read big").body());
+        assertArrayEquals(small, expect(request(again.url(), alice, GET, DATA_PATH + smallId + CONTENT_PATH, null),
+                "read small").body());
+        assertArrayEquals(big, expect(request(again.url(), alice, GET, DATA_PATH + bigId + CONTENT_PATH, null),
+                "read big").body());
         assertEquals(List.of(), again.errors(), "ERROR in the log of the restarted stone");
         assertEquals(List.of(), one.errors(), "ERROR in the log of the first stone");
         assertTrue(one.alive(), "The first stone stopped.");
     }
 
-    /** A restart forgets the next key: the replacement is refused again on the stone, and given the key again it starts. */
+    /**
+     * A restart forgets the next key: the replacement is refused again on the stone, and given the key again it starts.
+     */
     @Test
     void testARestartForgetsTheNextKeyGivenByRequest() throws Exception {
         final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
-        assumeTrue(!adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        assumeTrue(!adminUrl.isBlank(),
+                "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
         prepareDatabase(adminUrl);
         oldSource = newSource("rotation-old-masterkey");
         newSource = newSource("rotation-new-masterkey");
@@ -423,7 +433,8 @@ final class MasterKeyRotationIT {
 
     /** Gives the stone the current MasterKey and, if there is one, the next, in the request which unlocks it. */
     private void giveTheKeys(final String api, final Path current, final Path next) throws IOException {
-        final ObjectNode body = withPassphrase(ADMIN).put("secret", Base64.getEncoder().encodeToString(Files.readAllBytes(current)));
+        final ObjectNode body = withPassphrase(ADMIN)
+                .put("secret", Base64.getEncoder().encodeToString(Files.readAllBytes(current)));
         if (next != null) {
             body.put("nextSecret", Base64.getEncoder().encodeToString(Files.readAllBytes(next)));
         }
@@ -434,7 +445,8 @@ final class MasterKeyRotationIT {
     @Test
     void testTheMasterKeyIsReplacedWhileTwoStonesWork() throws Exception {
         final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
-        assumeTrue(!adminUrl.isBlank(), "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        assumeTrue(!adminUrl.isBlank(),
+                "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
         prepareDatabase(adminUrl);
         oldSource = newSource("rotation-old-masterkey");
         newSource = newSource("rotation-new-masterkey");
@@ -778,7 +790,8 @@ final class MasterKeyRotationIT {
         assertTrue(up, name + " didn't come up, see " + log.toAbsolutePath());
         if (source == null) {
             // The log line which says there is no source comes before the stone listens: a request waits for the port.
-            assertTrue(eventually(STONE_SECONDS, () -> isLocked(stone.url())), name + " doesn't answer as a locked stone");
+            assertTrue(eventually(STONE_SECONDS, () -> isLocked(stone.url())),
+                    name + " doesn't answer as a locked stone");
         }
         return stone;
     }

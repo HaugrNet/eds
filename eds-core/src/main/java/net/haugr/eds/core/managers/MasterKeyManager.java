@@ -825,7 +825,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private void checkGivenNext(final byte[] given) {
         final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
         checkNext(given, rows);
-        // A key which differs from the one held is refused before anything is loaded: a refused request changes nothing.
+        // A key which differs from the one held is refused before anything is loaded: a refused request changes
+        // nothing.
         final byte[] held = masterKey.getNextSecret();
         try {
             if ((held != null) && !MessageDigest.isEqual(held, given)) {

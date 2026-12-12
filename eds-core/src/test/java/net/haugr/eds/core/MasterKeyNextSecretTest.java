@@ -718,7 +718,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         final byte[] installedByTheOther = bytes(CURRENT);
 
         final MasterKeyResponse response = giveWhileTheStoredSourceIsRemoved(false, () -> {
-            final Thread other = new Thread(() -> MasterKey.getInstance().install(deriveTestKey(installedByTheOther), 1));
+            final Thread other = new Thread(
+                    () -> MasterKey.getInstance().install(deriveTestKey(installedByTheOther), 1));
             other.start();
             try {
                 other.join();
@@ -760,7 +761,8 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
      */
     private MasterKeyResponse giveWhileTheStoredSourceIsRemoved(final boolean fail, final Runnable other,
                                                                 final Runnable prepare) {
-        // A statement of the schema ends the transaction of the test: the trigger is made, and dropped, with nothing in it.
+        // A statement of the schema ends the transaction of the test: the trigger is made, and dropped, with nothing in
+        // it.
         entityManager.createNativeQuery("CREATE TRIGGER in_the_removal BEFORE DELETE ON eds_settings FOR EACH ROW "
                 + "CALL \"" + InTheRemoval.class.getName() + "\"").executeUpdate();
         InTheRemoval.fail = fail;

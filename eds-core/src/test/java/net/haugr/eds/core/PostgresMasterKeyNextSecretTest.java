@@ -53,11 +53,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>S1 criterion 11, on PostgreSQL ({@code lockSetup} is PostgreSQL only): a request which gives the next key while the
- * request which starts the replacement waits for the lock of the setup. The start has read the key the stone holds before
- * it waits (as {@code MasterKeyRotationManager} does), so the stone must never take a different key meanwhile: the same
- * key is a success, another one is refused, and the row {@code NEXT} which the start then writes is made from the key
- * which is held. It runs only with a PostgreSQL test database ({@link StoreTestDatabases}).</p>
+ * <p>S1 criterion 11, on PostgreSQL ({@code lockSetup} is PostgreSQL only): a request which gives the next key while
+ * the request which starts the replacement waits for the lock of the setup. The start has read the key the stone
+ * holds before it waits (as {@code MasterKeyRotationManager} does), so the stone must never take a different key
+ * meanwhile: the same key is a success, another one is refused, and the row {@code NEXT} which the start then writes
+ * is made from the key which is held. It runs only with a PostgreSQL test database ({@link StoreTestDatabases}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -86,7 +86,8 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
         request.setNextSecret(bytes(next));
         em.getTransaction().begin();
         try {
-            return new ManagementBean(em, new SchemaManager(database), Settings.getInstance(), null, null).masterKey(request);
+            return new ManagementBean(em, new SchemaManager(database), Settings.getInstance(), null, null)
+                    .masterKey(request);
         } finally {
             em.getTransaction().commit();
         }
@@ -108,7 +109,8 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
                 "jakarta.persistence.jdbc.password", login.getProperty("password")));
              EntityManager one = factory.createEntityManager();
              EntityManager holder = factory.createEntityManager()) {
-            // The rows of the test data are sealed with the key of the test, as a stone which has run for a while has them.
+            // The rows of the test data are sealed with the key of the test, as a stone which has run for a while has
+            // them.
             one.getTransaction().begin();
             Seals.resealAll(one);
             one.getTransaction().commit();
@@ -119,12 +121,15 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
             new CommonDao(holder).lockSetup();
             final CompletableFuture<MasterKeyRotationResponse> start =
                     CompletableFuture.supplyAsync(() -> startTheReplacement(factory, database));
-            assertThrows(TimeoutException.class, () -> start.get(1500, TimeUnit.MILLISECONDS), "the start waits for the setup");
+            assertThrows(TimeoutException.class, () -> start.get(1500, TimeUnit.MILLISECONDS),
+                    "the start waits for the setup");
 
             // Meanwhile the same key is a success, and another is refused: the stone holds one, and keeps it.
-            try (EntityManager same = factory.createEntityManager(); EntityManager other = factory.createEntityManager()) {
+            try (EntityManager same = factory.createEntityManager();
+                 EntityManager other = factory.createEntityManager()) {
                 assertEquals(ReturnCode.SUCCESS.getCode(), give(same, database, CURRENT, FIRST).getReturnCode());
-                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), give(other, database, CURRENT, SECOND).getReturnCode());
+                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(),
+                        give(other, database, CURRENT, SECOND).getReturnCode());
             }
             assertArrayEquals(bytes(FIRST), MasterKey.getInstance().getNextSecret());
 
@@ -136,15 +141,17 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
             final MasterKeyEntity next = new CommonDao(one).findNextMasterKey();
             assertNotNull(next);
             assertEquals(2, next.getVersion());
-            final MasterKey.Material expected = MasterKey.derive(bytes(FIRST), Base64.getDecoder().decode(next.getKdfSalt()),
-                    next.getKdfIterations());
+            final MasterKey.Material expected = MasterKey.derive(bytes(FIRST),
+                    Base64.getDecoder().decode(next.getKdfSalt()), next.getKdfIterations());
             assertEquals(expected.kcv(), next.getKcv());
         }
     }
 
-    private static MasterKeyRotationResponse startTheReplacement(final EntityManagerFactory factory, final DataSource database) {
+    private static MasterKeyRotationResponse startTheReplacement(final EntityManagerFactory factory,
+                                                                 final DataSource database) {
         try (EntityManager em = factory.createEntityManager()) {
-            final MasterKeyRotationRequest request = prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT);
+            final MasterKeyRotationRequest request =
+                    prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT);
             em.getTransaction().begin();
             try {
                 return new ManagementBean(em, new SchemaManager(database), Settings.getInstance(), null, null)

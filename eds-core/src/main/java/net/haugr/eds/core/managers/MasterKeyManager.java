@@ -820,16 +820,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * which is loaded if it is not; and that the stone holds no other next key.
      *
      * @param given The secret the request gives
-     * @throws EDSException if it is refused; nothing is kept
+     * @throws EDSException if it is refused; nothing is kept, and no version is loaded
      */
     private void checkGivenNext(final byte[] given) {
         final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
         checkNext(given, rows);
-        final MasterKeyEntity running = rows.stream().filter(row -> row.getState() == MasterKeyState.NEXT)
-                .findFirst().orElse(null);
-        if (running != null) {
-            checkRunning(given, running, rows);
-        }
+        // A key which differs from the one held is refused before anything is loaded: a refused request changes nothing.
         final byte[] held = masterKey.getNextSecret();
         try {
             if ((held != null) && !MessageDigest.isEqual(held, given)) {
@@ -837,6 +833,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             }
         } finally {
             wipe(held);
+        }
+        final MasterKeyEntity running = rows.stream().filter(row -> row.getState() == MasterKeyState.NEXT)
+                .findFirst().orElse(null);
+        if (running != null) {
+            checkRunning(given, running, rows);
         }
     }
 
@@ -868,6 +869,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
         final MasterKeyEntity running = dao.findNextMasterKey();
         if (running != null) {
+            // Another request may have unlocked the stone first, without this key: the keys this request tried were
+            // discarded then, and the version of the replacement must be loaded now, as the key is held.
+            checkRunning(given, running, dao.findAllMasterKeys());
             LOGGER.info("The next MasterKey was given with the request and is kept in memory: the replacement of the "
                     + "MasterKey by version {} is under way.", running.getVersion());
         } else {

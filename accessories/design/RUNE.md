@@ -375,14 +375,23 @@ As of 2026-11-17.
   column for each of up to five people, and "Other". Each column is at least 9 rem
   wide (`--family-column-min`) and they share the width; a ResizeObserver recounts
   the columns when the pane changes, down to the day, one person and "Other" on a
-  phone (horizontal scrolling was ruled out). Where not all people fit, those with
-  the most events in the month get a column (ties by name), shown in the order of
-  their names so columns don't jump; the others' events are in "Other" with their
+  phone (horizontal scrolling was ruled out). In a room of two or more people two
+  have a column down to a floor of 7 rem per column (`COLUMN_FLOOR_REM`: day, two
+  people and "Other", a family element of 25.5 rem, about 408 px; R-CAL-3,
+  2026-12-12), so the calendar in the default three-column preset at 1400 px names
+  both; narrower, one person and "Other" as before. Where not all people fit, I get
+  a column first, then those with the most events in the month (ties by name), shown
+  in the order of their names so columns don't jump; the others' events are in "Other" with their
   names on the chip (only for people without a column). An event of several people
   is in each of their columns; one of nobody, or of people without a column, in
   "Other". A birthday ("Anna's birthday", also "Geburtstag", "fødselsdag") loses
   the name in the column of that person (`chipTitle`); other titles are never
-  changed. Titles wrap at words. The people are the room's members, by member id.
+  changed. Titles wrap at words. The people are the room's members, by member id. The
+  roster is read when the room is selected and again when this device changes the
+  membership (`MEMBERSHIP_CHANGED`: someone added, removed, access changed), so an
+  open calendar names a person added meanwhile; a change made on another device shows
+  after the room is selected again (known limit, no signal from the stone for
+  members; accepted for 2.0, R-CAL-3 Q2).
   *Kinds of days* have a tint each (`--day-workday`, `--day-weekend`, `--day-off`,
   mixed from the theme's tokens, so each palette in light and dark has its own, with
   at least 4.5:1 for text and muted text on each) and a cue which is not a colour:

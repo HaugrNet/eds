@@ -31,6 +31,8 @@ export abstract class FeaturePane extends HTMLElement {
   protected body = h('div', { class: 'feature-body' });
   private listeners: AbortController | null = null;
   private generation = 0;
+  /** Counts the readings of the roster after a change of members, so an older answer never replaces a newer one. */
+  private rosterReads = 0;
   private pending: number | undefined;
 
   connectedCallback(): void {
@@ -110,6 +112,7 @@ export abstract class FeaturePane extends HTMLElement {
   /** Shows the feature of a room, or nothing without a room. */
   async show(circle: Circle | null): Promise<void> {
     const generation = ++this.generation;
+    const reads = this.rosterReads;
     this.circle = circle;
     this.circleId = circle?.circleId ?? '';
     this.state = undefined;
@@ -126,8 +129,10 @@ export abstract class FeaturePane extends HTMLElement {
       if (generation !== this.generation) {
         return;
       }
-      this.members = members;
-      this.level = members.find((member) => member.memberId === this.me())?.trustLevel;
+      // A change of members which came while this was reading has read the roster later: its answer stays.
+      const roster = reads === this.rosterReads ? members : this.members;
+      this.members = roster;
+      this.level = roster.find((member) => member.memberId === this.me())?.trustLevel;
       this.state = features.find((feature) => feature.name === this.feature)?.state;
       this.blocked = refusal(room) ?? '';
       if (this.state === undefined || this.state === FeatureState.Off) {
@@ -162,9 +167,10 @@ export abstract class FeaturePane extends HTMLElement {
   /** Reads the roster again, keeping the old one if that fails; the pane may redraw what depends on it. */
   private async refreshMembers(): Promise<void> {
     const generation = this.generation;
+    const read = ++this.rosterReads;
     try {
       const members = await listMembers(this.circleId);
-      if (generation === this.generation) {
+      if (generation === this.generation && read === this.rosterReads) {
         this.members = members;
         this.level = members.find((member) => member.memberId === this.me())?.trustLevel;
         this.membersChanged();

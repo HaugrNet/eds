@@ -2539,8 +2539,8 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
 Every request is authenticated; `login` is the only operation which starts a session.
 
 - **JSON API** (`POST /<area>/<operation>`): the body carries `accountName`, `credential`
-  (Base64 of the passphrase in UTF-8, or of the session token; at most 1024 characters
-  before authentication) and `credentialType`: `PASSPHRASE` (default), `SESSION` (the
+  (Base64 of the passphrase in UTF-8, or of the session token; at most 1024 bytes
+  decoded, checked before authentication) and `credentialType`: `PASSPHRASE` (default), `SESSION` (the
   `accountName` omitted), `INVITATION` (accepting an invitation, `updateMember`) or
   `RECOVERY` (an account recovery code, 32 bytes; `updateMember`, and the MasterKey
   request of the Stone Administrator). `claimCode` (at most 128 characters) is the one-time
@@ -3500,7 +3500,9 @@ kept wrapped, with the Trustees.
 `CASCADE`, index `trustee_circle_idx`), `key_id` (FK `eds_keys`, no cascade, index
 `trustee_key_idx`), `trust_level` VARCHAR(10); `circle_key` VARCHAR(8192) default `Not
 Applicable` (the Circle Secret wrapped to the Member's public keys, then the MasterKey,
-bound to Circle, Member and key row; a Guest has no secret); `external_key` BYTEA (the
+bound to Circle, Member and key row; every Trust Level holds one, and the default `Not
+Applicable` is never written, it is left from a Guest level which no longer exists);
+`external_key` BYTEA (the
 Member's secret in the Circle, sealed with a subkey of the Circle Secret); `previous_key_id`
 (FK `eds_keys`, index `trustee_previous_key_idx`) and `previous_circle_key` VARCHAR(8192),
 the retiring secret while a rotation runs, both covered by `row_mac` (a writer cannot cut a rotation short);

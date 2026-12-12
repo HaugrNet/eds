@@ -401,7 +401,7 @@ Found on 2026-12-10:
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
 | R9-DOC-1 / R6-BBOX-9 / R8-BBOX-7 | Medium | Owner decision | checked twice | The README promises more than the stone does: "sees only ciphertext", "every row is sealed", "the MasterKey source, removed after start", "scanned in every build" |
-| R10-DOC-1 | Low | Fix if cheap | reviewer | The documents must suffice to rebuild the stone (owner, 2026-12-12): four statements in them are wrong at HEAD and no check proves the goal |
+| R10-DOC-1 | Low | Fix if cheap | reviewer | The documents must suffice to rebuild the stone (owner, 2026-12-12): the design documents still name findings and tickets (SECURITY.md about 60 ids, PLAN.md about 19), and no check proves the goal |
 | R9-DOC-2 | Low | Fix if cheap (the TOLK.md part is closed by T0; open: SECURITY.md, PASSPHRASE.md, RUNE.md, README) | reviewer | Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients |
 
 ### The website (repository `eds-website`)
@@ -1113,14 +1113,14 @@ The rows of 2026-12-10 in full, then the rows carried over which are open or par
 - Reproduction: Read in the documents and the schema.
 - To close it: State the promise with its bounds in the README (content at rest; in a chamber also in use; what stays readable) and point to SECURITY.md; complete the list of :550; say where the MasterKey source lies by default and what that means.
 
-#### R10-DOC-1: The documents must suffice to rebuild the stone (owner, 2026-12-12): four statements in them are wrong at HEAD and no check proves the goal
+#### R10-DOC-1: The documents must suffice to rebuild the stone (owner, 2026-12-12): the design documents still name findings and tickets (SECURITY.md about 60 ids, PLAN.md about 19), and no check proves the goal
 
 - Severity: Low; traced by the reviewer
 - Scope: Documents; relevance: Fix if cheap
-- Where: REQUIREMENTS.md :425 (no document refers to a ticket; PLAN.md and SECURITY.md do), :246 (sanity check every 180 days; the job is hourly); PLAN.md :3503 (a Guest has no secret; there is no GUEST trust level), :444 and :707 (credential limit 1024 bytes) against :2542 (1024 characters)
-- What: From the round-5 report doc-gaps.md, never ledgered. Owner decision 2026-12-12: yes, the goal is that the documents can rebuild the stone. It is now an acceptance criterion in REQUIREMENTS.md (section 9).
+- Where: SECURITY.md (the tables of limits and accepted risks, :131-:707), PLAN.md; REQUIREMENTS.md :425 (no document refers to a ticket)
+- What: Corrected 2026-12-12, each checked against the code: the sanity job (hourly; 180 days is the age before an object is checked again), the Guest level (there is none; `Not Applicable` is never written), the credential limit (1024 bytes decoded, not characters). Left: the ids of findings in the design documents, which the rule (no tickets in the design documents) forbids, and which tie the accepted limits to their rows. The schema file `eds-schema.sql` :396 still says "For Guests" in a comment (code, not changed here).
 - Reproduction: Read at HEAD 2026-12-12.
-- To close it: Correct the four statements; then a check: a reviewer who has only the documents describes the stone and the differences from the code are rows.
+- To close it: Say each accepted limit in words where it stands and move the id to FINDINGS.md; then the check: a reviewer who has only the documents describes the stone and the differences from the code become rows.
 
 #### R9-DOC-2: Sentences of the design documents which the code contradicts, and status lines which say "done" of the clients
 

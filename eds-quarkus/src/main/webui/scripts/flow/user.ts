@@ -18,7 +18,8 @@ import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerpri
 import { forgetRooms, isChamberRoom, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
-import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, roomFeatures, switchFeature } from '../../src/features/features';
+import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, removeFeature, roomFeatures, switchFeature } from '../../src/features/features';
+import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
 import { viewOf } from '../../src/media';
@@ -176,7 +177,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   callsUsable: async (circleId: string) => calls.usable(circleId),
   waitInRoomCall: (circleId: string, members: string[]) =>
     until(`the call of ${circleId} with ${members.join(', ') || 'nobody'}`, () => JSON.stringify(calls.inRoomCall(circleId).sort()) === JSON.stringify([...members].sort())),
-  offerFeature: async (name: 'chat' | 'calendar' | 'location' | 'plans' | 'calls') => {
+  offerFeature: async (name: 'chat' | 'calendar' | 'location' | 'plans' | 'tickets' | 'calls') => {
     await offerFeature(name);
     return [...(await offeredFeatures()).keys()].sort();
   },
@@ -307,10 +308,35 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   bodies: async (circleId: string, feature: string, kind: string, about?: string, name?: string) => {
     await socket.join(circleId);
     return (await allEntries<object>(circleId, feature, kind, about, name)).map((entry) => ({
-      id: entry.entryId, by: entry.accountName, memberId: entry.memberId, name: entry.name, about: entry.about, closed: entry.closed,
+      id: entry.entryId, position: entry.position, by: entry.accountName, memberId: entry.memberId, name: entry.name, about: entry.about, closed: entry.closed,
       added: entry.added, changed: entry.changed, body: entry.body, problem: entry.problem,
     }));
   },
+  // A ticket as the stone has it now, as the pane reads it before a change: null if the stone has no such entry any more.
+  ticketNow: async (circleId: string, entryId: string) => {
+    await socket.join(circleId);
+    try {
+      const entry = await decodeEntry<TicketBody>(circleId, 'tickets', await socket.get(circleId, 'tickets', entryId));
+      return { position: entry.position, body: entry.body };
+    } catch (error) {
+      if (gone(error)) {
+        return null;
+      }
+      throw error;
+    }
+  },
+  // Many entries, as a script would write them, within the stone's budget of changes (100 at once, 20 more each second).
+  addMany: async (circleId: string, feature: string, kind: string, bodies: object[]) => {
+    await socket.join(circleId);
+    for (const [index, body] of bodies.entries()) {
+      if (index > 0 && index % 80 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 4500));
+      }
+      await addEntry(circleId, feature, kind, body);
+    }
+    return bodies.length;
+  },
+  removeFeatureFrom: (circleId: string, name: string) => removeFeature(circleId, name),
   // What the stone holds of a kind: the names of the entries, and how their contents start.
   held: async (circleId: string, feature: string, kind: string) => {
     const response = await api.features.getEntries({ circleId, feature, kind, oldestFirst: true });

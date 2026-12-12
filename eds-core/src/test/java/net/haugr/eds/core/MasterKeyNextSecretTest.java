@@ -46,8 +46,10 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -439,6 +441,34 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertTrue(MasterKey.getInstance().hasNextSecret());
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()), "the job goes on to the take-over");
         assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    /**
+     * Criterion 7, case (a): the replacement has sealed the row of the Stone Administrator with the version 2 already,
+     * and the stone restarted in the window. The next key must be loaded before the administrator is authenticated, or
+     * the row can't be read: a stone which loaded it later would refuse the very request which gives it.
+     */
+    @Test
+    void testCriterion7TheAdministratorRowSealedWithTheNextVersionIsReadWithTheKeyOfTheRequest() {
+        startReplacement();
+        final String before = String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow()));
+        RowSealListener.withoutCheck(() -> new MasterKeyRotationManager(settings, entityManager)
+                .rewrap(MasterKeyRotationManager.Table.MEMBERS, 2, 0, 1000));
+        entityManager.flush();
+        entityManager.clear();
+        assertFalse(before.equals(String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow()))),
+                "the row of the administrator is sealed with the version 2");
+        restart();
+
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
+
+        assertTrue(MasterKey.getInstance().isLoaded(2), "the version of the row NEXT is loaded");
+        assertTrue(MasterKey.getInstance().hasNextSecret());
+    }
+
+    private long administratorRow() {
+        return ((Number) entityManager.createNativeQuery("SELECT id FROM eds_members WHERE name = ?1")
+                .setParameter(1, Constants.ADMIN_ACCOUNT).getSingleResult()).longValue();
     }
 
     /** Criterion 7: without the next key, the stone unlocks as today, and warns that it has no key for the version. */

@@ -1,6 +1,6 @@
 import { h } from '../dom';
 import { t } from '../i18n';
-import { fractionsFromLengths, limitSplit, paneRects, type Divider } from '../pane-geometry';
+import { fractionsFromLengths, limitSplit, moved, paneRects, type Divider } from '../pane-geometry';
 import { openPopup, type OpenPopup, type PopupSpec } from './pane-popup';
 import {
   dockPane, loadLayout, movePane, PANES, paneName, panesIn, saveLayout, swapPanes, toggleRooms,
@@ -211,10 +211,15 @@ export class Workspace {
       { left: `${d.rect.x}px`, top: `${d.rect.y}px`, width: `${d.rect.w}px`, height: `${d.rect.h}px` });
     // The lengths are shared by the dividers of the split: a move of one is seen by the others.
     const lengths = d.lengths;
-    /** Makes the pane before the divider `first` long, if the limits allow. */
-    const resize = (first: number) => {
-      lengths.splice(0, lengths.length, ...limitSplit(lengths, d.at, d.at + 1, first, d.minimums, d.maximums));
+    /** Makes the pane before the divider `first` long, if the limits allow; false, and nothing changed, if not. */
+    const resize = (first: number): boolean => {
+      const next = limitSplit(lengths, d.at, d.at + 1, first, d.minimums, d.maximums);
+      if (!moved(lengths, next)) {
+        return false;
+      }
+      lengths.splice(0, lengths.length, ...next);
       d.split.sizes = fractionsFromLengths(d.split, d.seen, lengths);
+      return true;
     };
     divider.addEventListener('pointerdown', (event) => {
       event.preventDefault();
@@ -222,24 +227,30 @@ export class Workspace {
       divider.classList.add('dragging');
       const start = row ? event.clientX : event.clientY;
       const length = lengths[d.at];
+      let changed = false;
       const move = (e: PointerEvent) => {
-        resize(length + ((row ? e.clientX : e.clientY) - start));
-        this.place(false);
+        if (resize(length + ((row ? e.clientX : e.clientY) - start))) {
+          changed = true;
+          this.place(false);
+        }
       };
       const up = () => {
         divider.classList.remove('dragging');
         divider.removeEventListener('pointermove', move);
         divider.removeEventListener('pointerup', up);
         divider.removeEventListener('pointercancel', up);
-        this.set(this.layout);
+        if (changed) {
+          this.set(this.layout);
+        }
       };
       divider.addEventListener('pointermove', move);
       divider.addEventListener('pointerup', up);
       divider.addEventListener('pointercancel', up);
     });
     divider.addEventListener('dblclick', () => {
-      resize((lengths[d.at] + lengths[d.at + 1]) / 2);
-      this.set(this.layout);
+      if (resize((lengths[d.at] + lengths[d.at + 1]) / 2)) {
+        this.set(this.layout);
+      }
     });
     divider.addEventListener('keydown', (event) => {
       const back = row ? 'ArrowLeft' : 'ArrowUp';
@@ -247,9 +258,10 @@ export class Workspace {
       if (event.key === back || event.key === forward) {
         event.preventDefault();
         const step = Math.max(1, Math.round(0.03 * lengths.reduce((sum, length) => sum + length, 0)));
-        resize(lengths[d.at] + (event.key === back ? -step : step));
-        saveLayout(this.layout);
-        this.place(false);
+        if (resize(lengths[d.at] + (event.key === back ? -step : step))) {
+          saveLayout(this.layout);
+          this.place(false);
+        }
       }
     });
     this.splitters.push(divider);

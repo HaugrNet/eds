@@ -4,9 +4,15 @@
 // Run by `npm run build` and `npm test`: node scripts/test-panes.ts
 import { readFileSync } from 'node:fs';
 import {
-  fractionsFromLengths, GAP, limitSplit, MIN_HEIGHT, MIN_WIDTH, paneRects, ROOMS_MAX,
+  fractionsFromLengths, limitSplit, moved, paneRects,
   type Geometry, type GeoNode, type GeoSplit, type Rect,
 } from '../src/pane-geometry.ts';
+
+// The numbers of the rule, written here on purpose and not imported: a change of them in the module turns this red.
+const GAP = 1;
+const MIN_WIDTH = 220;
+const MIN_HEIGHT = 140;
+const ROOMS_MAX = 360;
 
 let checks = 0;
 const failures: string[] = [];
@@ -204,8 +210,14 @@ for (const [name, tree, missing, w, h, rects] of OLD) {
       [360, 260, 380]);
   same('7: a move in between is made, and the sum of the pair stays',
       limitSplit(lengths, 1, 2, 500, minimums, maximums), [220, 500, 280]);
+  // A move which changes nothing is not applied and not saved (the squeezed proportions are not written).
+  same('7: moved() tells a change from none',
+    [moved([100, 100], [100, 100]), moved([220, 400], [230, 390])], [false, true]);
   same('7: where the pair cannot hold both minimums, nothing moves',
       limitSplit([100, 100], 0, 1, 150, [220, 220], [Infinity, Infinity]), [100, 100]);
+  const squeezed = paneRects(PRESETS['three columns'], area(400, 600), everything).dividers[0];
+  same('7: in a squeezed window a drag or a key moves nothing, so nothing is saved', moved(squeezed.lengths,
+    limitSplit(squeezed.lengths, 0, 1, squeezed.lengths[0] + 20, squeezed.minimums, squeezed.maximums)), false);
 }
 {
   const tree = clone(PRESETS['three columns']) as GeoSplit;

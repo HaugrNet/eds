@@ -172,6 +172,9 @@ export function limitSplit(lengths: number[], a: number, b: number, wanted: numb
   return next;
 }
 
+/** Did a move of a divider change any length? A move which changed none is not saved. */
+export const moved = (before: number[], after: number[]): boolean => after.some((length, i) => length !== before[i]);
+
 /**
  * The sizes of the split which give the lengths shown (the inverse of the placement in paneRects), so that
  * what is saved is what the person sees. The sizes of children not shown stay, and so does the sum of all.

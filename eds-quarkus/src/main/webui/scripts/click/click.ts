@@ -1335,6 +1335,8 @@ async function together(admin: Browser): Promise<void> {
         header: top ? top.scrollWidth - top.clientWidth : null,
         account: account ? Math.round(account.getBoundingClientRect().right) : null, inner: window.innerWidth };
     }`;
+    // Weaker than criterion 11 words it: it checks the properties of the rectangles read from the DOM (tiling,
+    // minimums, the cap), not their equality with paneRects, which the page cannot import.
     for (const [width, height] of [[1000, 700], [800, 600], [1920, 1080], [1400, 900]]) {
       await anna.size(width, height);
       await anna.settle();

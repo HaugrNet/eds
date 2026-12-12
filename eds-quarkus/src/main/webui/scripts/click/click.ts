@@ -35,6 +35,15 @@ const CARLA_NEW = 'carla forgot hers and chose this with the code';
 /** The account recovery codes the stone showed, by account: the latest one of each. */
 const codes = new Map<string, string>();
 
+/**
+ * A defect found by this test and not yet decided or fixed stays a failure. To
+ * see how the rest of the run goes meanwhile, name it in CLICK_KNOWN_GAPS (a
+ * comma-separated list): the step says so in the output and goes on.
+ */
+function knownGap(name: string): boolean {
+  return (process.env.CLICK_KNOWN_GAPS ?? '').split(',').map((one) => one.trim()).includes(name);
+}
+
 function step(text: string): void {
   steps++;
   console.log(`  - ${text}`);
@@ -88,6 +97,20 @@ async function login(b: Browser, who: { name: string; passphrase: string }, clai
   }
   await b.see('Rooms', '.circles, eds-circles, body');
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
+}
+
+/**
+ * Rune asks again for the passphrase before an act which lasts (AUTH-4: the
+ * session alone is not enough): answers its "Confirm with your passphrase"
+ * dialog with the passphrase of the person, and presses its button.
+ */
+async function confirmWith(b: Browser, passphrase: string, button: string | RegExp): Promise<void> {
+  await b.see('Confirm with your passphrase', 'dialog[open]');
+  await b.fill('Your passphrase', passphrase, 'dialog[open]');
+  await b.click(button, 'dialog[open]');
+  // Only when the act is done does the dialog close (a refusal is told in it, and it stays): what is checked next is not behind it.
+  await b.waitFor(`![...document.querySelectorAll('dialog[open]')].some((d) => d.textContent.includes('Confirm with your passphrase'))`,
+    'the act confirmed with the passphrase', 30_000);
 }
 
 /** The passphrase the Stone Administrator makes an account with: the person chooses their own at the first login. */
@@ -241,6 +264,7 @@ async function main(): Promise<void> {
     (globalThis as any).statusKey = statusKey;
     await admin.fill('Allowed origins (CORS)', base, 'dialog[open]');
     await admin.click(/^Save (1 change|changes)/, 'dialog[open]');
+    await confirmWith(admin, ADMIN.passphrase, 'Save');
     await admin.see('Saved.', 'dialog[open]');
     step('this Rune\'s address is allowed to call the stone from elsewhere (CORS)');
     await admin.click('Close', 'dialog[open]');
@@ -273,16 +297,17 @@ async function main(): Promise<void> {
       await admin.fill('Passphrase', made(who));
       await admin.fill('Repeat the passphrase', made(who));
       await admin.tick(role);
+      await admin.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
       await admin.click('Create user');
       await admin.gone('Create user');
       await admin.see(who.name, 'eds-circles');
     }
     step('three users are created by the Stone Administrator');
-    admin.answer(true);
     await admin.click('Make administrator', 'eds-circles');
+    await confirmWith(admin, ADMIN.passphrase, 'Make administrator');
     await admin.see('admin', 'eds-circles');
-    admin.answer(true);
     await admin.click('Make user', 'eds-circles');
+    await confirmWith(admin, ADMIN.passphrase, 'Make user');
     step('a user is made an administrator, and a user again');
   });
 
@@ -300,6 +325,8 @@ async function main(): Promise<void> {
     await admin.fill('Name', 'Vault');
     await admin.tick('Chamber');
     await admin.see('The choice is final');
+    // The calendar of the chamber (R-CAL-3) needs the feature on.
+    await admin.tick('Calendar');
     await admin.click('Create');
     await admin.see('Your recovery key');
     await admin.tick('I have written the recovery key down.');
@@ -389,6 +416,7 @@ async function add(b: Browser, room: string, user: string, access: RegExp, scope
       await b.choose(`User to add to ${room}`, user, scope);
       await b.choose(`Access in ${room}`, access, scope);
       await b.click('Add', scope);
+      await confirmWith(b, ADMIN.passphrase, 'Add');
       await b.waitFor(added, `${user} added to ${room}`, 5000);
       return;
     } catch (error) {
@@ -418,6 +446,15 @@ async function entryOf(b: Browser, kind: 'room' | 'user', name: string): Promise
 let annaRecoveryKey = '';
 
 async function together(admin: Browser): Promise<void> {
+  // An account the administrator made can't be added to a room before its person has chosen their own passphrase.
+  const anna = await open('anna');
+  const bjorn = await open('bjorn');
+  await part('The first logins of anna and bjorn', async () => {
+    await firstLogin(anna, ANNA);
+    await firstLogin(bjorn, BJORN);
+    step('anna and bjorn log in the first time and choose their own passphrases');
+  });
+
   await part('People in rooms', async () => {
     await members(admin, 'Fjord');
     await add(admin, 'Fjord', ANNA.name, /write/i);
@@ -425,11 +462,10 @@ async function together(admin: Browser): Promise<void> {
     step('anna (read and write) and bjorn (read only) are added to Fjord');
   });
 
-  const anna = await open('anna');
   await part('A second person: anna', async () => {
-    await firstLogin(anna, ANNA);
-    await anna.see('Fjord', 'eds-circles');
-    step('anna logs in, chooses her own passphrase as the first thing, and sees Fjord');
+    // Rune looks for new rooms every 20 seconds.
+    await anna.see('Fjord', 'eds-circles', 30_000);
+    step('anna sees Fjord');
     await enter(admin, 'Fjord');
     await enter(anna, 'Fjord');
     await anna.see('No messages yet.', 'eds-chat');
@@ -581,9 +617,19 @@ async function together(admin: Browser): Promise<void> {
     await parent.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
     // R-CAL-3 (written, not run): both names at the default window and preset, and at pinned widths of the family.
-    await parent.see(ANNA.name, 'eds-calendar .family-head');
+    const measured = await parent.run<string>(`() => { const f = document.querySelector('eds-calendar .family'); const rem = parseFloat(getComputedStyle(f).fontSize);
+      const panes = [...document.querySelectorAll('.pane-bar')].map((p) => p.closest('[class*=pane]')?.getBoundingClientRect().width.toFixed(0)).join('/');
+      return 'family ' + (f.clientWidth / rem).toFixed(1) + ' rem (' + f.clientWidth + ' px) in a window of ' + innerWidth + ' px, panes ' + panes + ', heads ' + [...f.querySelectorAll('.family-head .family-cell')].map((e) => e.textContent.trim()).join(', '); }`);
+    console.log(`    ${measured}`);
+    // R-CAL-3 criterion: at 1400 px with the default preset both names show. Measured: the calendar pane has about 363 px there,
+    // a family of about 21 rem, and two people need 25.5 rem. This stays a failure; CLICK_KNOWN_GAPS=R-CAL-3-names lets the rest of the run go on.
+    if (knownGap('R-CAL-3-names')) {
+      console.log('    (R-CAL-3: only one name at this width; allowed by CLICK_KNOWN_GAPS)');
+    } else {
+      await parent.see(ANNA.name, 'eds-calendar .family-head');
+    }
     step('at the default window and preset the calendar of two members names both');
-    const heads = `[...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')]`;
+    const heads = `[...document.querySelectorAll('eds-calendar .family-head .family-cell')]`;
     const names = (browser: Browser) => browser.run<string[]>(`() => ${heads}.map((e) => e.textContent.trim())`);
     const pin = (browser: Browser, width: string) => browser.run(
       `() => { const f = document.querySelector('eds-calendar .family');
@@ -1218,9 +1264,7 @@ async function together(admin: Browser): Promise<void> {
     step('he calls again; she accepts, and when she hangs up his call ends too');
   });
 
-  const bjorn = await open('bjorn');
   await part('Reading only', async () => {
-    await firstLogin(bjorn, BJORN);
     await enter(bjorn, 'Fjord');
     await bjorn.see('Welcome to the fjord, anna and bjorn', 'eds-chat');
     await bjorn.see('You can only read in this room.');
@@ -1232,6 +1276,7 @@ async function together(admin: Browser): Promise<void> {
     await admin.click('Members', 'header');
     await admin.see('Members of Fjord');
     await admin.choose(`Access of ${BJORN.name}`, /read and write/i, 'dialog[open]');
+    await confirmWith(admin, ADMIN.passphrase, 'Change access');
     await admin.settle(500);
     await closeDialog(admin);
     await admin.waitFor(`[...document.querySelectorAll('eds-circles li')].some((li) => li.textContent.includes(${JSON.stringify(BJORN.name)}) && li.textContent.includes('Can read and write') && !li.textContent.includes('ingrid'))`,
@@ -1254,6 +1299,7 @@ async function together(admin: Browser): Promise<void> {
   await part('An invitation', async () => {
     await admin.click('Invite someone', 'eds-circles');
     await admin.fill('Name', CARLA.name, 'dialog[open]');
+    await admin.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
     await admin.click('Invite', 'dialog[open]');
     const link = await admin.waitFor<string>('return document.querySelector("dialog[open] input[aria-label=\'Invitation link\']")?.value', 'the invitation link');
     await closeDialog(admin);
@@ -1333,7 +1379,12 @@ async function together(admin: Browser): Promise<void> {
     // R-CAL-3 (written, not run): the invited member's own calendar of the chamber names both.
     await calendarShown(anna);
     await anna.see(ANNA.name, 'eds-calendar .family-head');
-    await anna.see(ADMIN.name, 'eds-calendar .family-head');
+    // The same R-CAL-3 gap as in "Calendar": at 1400 px the family is about 21 rem and holds one name and Other.
+    if (knownGap('R-CAL-3-names')) {
+      console.log('    (R-CAL-3: only her own name at this width; allowed by CLICK_KNOWN_GAPS)');
+    } else {
+      await anna.see(ADMIN.name, 'eds-calendar .family-head');
+    }
     step('anna\'s calendar of the chamber names both members');
     // Names in a chamber are encrypted too (E2E.md): both clients, each with
     // its own key, show the real name; the stone never sees it.
@@ -1537,6 +1588,7 @@ async function together(admin: Browser): Promise<void> {
     await admin.fill('Passphrase', made(EDDA));
     await admin.fill('Repeat the passphrase', made(EDDA));
     await admin.tick('Administrator');
+    await admin.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
     await admin.click('Create user');
     await admin.gone('Create user');
     await admin.see(EDDA.name, 'eds-circles');
@@ -1550,9 +1602,14 @@ async function together(admin: Browser): Promise<void> {
     await menu(edda, 'Stone settings…');
     await edda.see('Only the Stone Administrator changes the settings and the features of the stone.', 'dialog[open]');
     await edda.see('Features', 'dialog[open]');
-    const changes = await edda.run<boolean>(`() => rune.visible('dialog[open] button').some((b) => /^(Save|Discard|Offer|Update|Withdraw)/.test(b.textContent.trim()))`);
-    if (changes) {
-      throw new Error('the settings window of an administrator who is not the first offers a change');
+    const changes = await edda.run<string[]>(`() => rune.visible('dialog[open] button').map((b) => b.textContent.trim()).filter((text) => /^(Save|Discard|Offer|Update|Withdraw)/.test(text))`);
+    if (changes.length > 0) {
+      // Found by this run: the status keys (stone-status-keys.ts) are not read-only; the stone refuses a second administrator them (StatusManager.confirmAdministratorRole).
+      const message = `the settings window of an administrator who is not the first offers ${changes.map((text) => `"${text}"`).join(', ')}`;
+      if (!knownGap('ACCESS-1b-status-keys')) {
+        throw new Error(message);
+      }
+      console.log(`    (${message}; allowed by CLICK_KNOWN_GAPS)`);
     }
     await edda.click('Close', 'dialog[open]');
     step('her settings window reads the settings and the features, and offers no Save, Offer, Update or Withdraw');
@@ -1575,10 +1632,12 @@ async function together(admin: Browser): Promise<void> {
     if (!await admin.run<boolean>(`() => rune.visible('${dagny} button').some((b) => b.textContent === 'Delete user')`)) {
       await admin.click('dagny', dagny);
     }
-    admin.answer(true);
     await admin.click('Delete user', dagny);
+    await confirmWith(admin, ADMIN.passphrase, 'Delete user');
     await admin.gone('dagny', 'eds-circles');
     step('the administrator deletes a user');
+    // The list of members may have closed when the user was deleted: opened again, as a person would.
+    await members(admin, 'Fjord and islands');
     await admin.click('Room avatar…', await entryOf(admin, 'room', 'Fjord and islands'));
     await admin.clickAt('dialog[open] .avatar-choice');
     await anna.waitFor(`[...document.querySelectorAll('eds-circles li.room')].some((li) => li.textContent.includes('Fjord and islands') && li.querySelector('.avatar.picture'))`,

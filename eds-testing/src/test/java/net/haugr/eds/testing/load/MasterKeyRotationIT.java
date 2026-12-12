@@ -378,7 +378,7 @@ final class MasterKeyRotationIT {
         // A stone restarted after it, locked, is unlocked with both keys (the old one first, as Tolk's ring has them) and serves.
         two.close();
         stones.remove(two);
-        final TestStone again = start("rotation-r4", 18442, 19442, null, null);
+        final TestStone again = start("rotation-r4", 18443, 19443, null, null);
         giveTheKeys(again.url(), oldSource, newSource);
         final String alice = login(again.url(), ALICE, PASSPHRASE);
         assertArrayEquals(small, expect(request(again.url(), alice, GET, DATA_PATH + smallId + CONTENT_PATH, null), "read small").body());
@@ -776,6 +776,10 @@ final class MasterKeyRotationIT {
             return stone.ready() || (count(stone, KEY_CHECK) > 0) || (count(stone, NO_SOURCE) > 0);
         });
         assertTrue(up, name + " didn't come up, see " + log.toAbsolutePath());
+        if (source == null) {
+            // The log line which says there is no source comes before the stone listens: a request waits for the port.
+            assertTrue(eventually(STONE_SECONDS, () -> isLocked(stone.url())), name + " doesn't answer as a locked stone");
+        }
         return stone;
     }
 

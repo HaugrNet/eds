@@ -154,6 +154,156 @@ function randomTree(next: () => number): T {
     tree.restoreExact(row([leaf('chat'), leaf('plans')], [0.5, 0.5]), plain, 'files'), null);
 }
 
+// --- D3c: the relative restore, vectors V1 to V9, V11, V12 -------------------------------------------------------
+const THREE = row([leaf('rooms'), leaf('chat'), leaf('files')], [0.22, 0.43, 0.35]);
+const sameAs = (what: string, actual: T | null, expected: T | null) => {
+  checks++;
+  const ok = actual !== null && expected !== null ? tree.sameTree(actual, expected) : actual === expected;
+  if (!ok) {
+    failures.push(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+};
+/** Is the tree a good one: every pane at most once (of those named), positive sizes adding up to 1, no split of one child. */
+const problems = (node: T, known = PANES): string[] => {
+  const found: string[] = [];
+  const panes = tree.panesIn(node);
+  if (new Set(panes).size !== panes.length) {
+    found.push('a pane twice');
+  }
+  if (panes.some((pane) => !known.includes(pane))) {
+    found.push('an unknown pane');
+  }
+  const visit = (n: T) => {
+    if (tree.isSplit(n)) {
+      if (n.children.length < 2 || n.children.length !== n.sizes.length) {
+        found.push('a split of the wrong shape');
+      }
+      if (n.sizes.some((s) => !(s > 0)) || Math.abs(n.sizes.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
+        found.push(`sizes ${JSON.stringify(n.sizes)}`);
+      }
+      n.children.forEach(visit);
+    }
+  };
+  visit(node);
+  return found;
+};
+
+{
+  const R = 'rooms';
+  const back = (current: T, kept: T | null, pane: string) => tree.reinsertPane(current, kept, pane);
+  // For the cases which must give a tree: nothing is shown as a leaf of no pane, which fails the check and does not stop the run.
+  const must = (current: T, kept: T | null, pane: string): T => back(current, kept, pane) ?? leaf('(nothing)');
+  const sizes = (node: T, digits = 9): number[] | null => (tree.isSplit(node) ? node.sizes.map((s) => Math.round(s * 10 ** digits) / 10 ** digits) : null);
+  sameAs('V1: the chat comes back between the rooms and the files with its kept share',
+    back(row([leaf(R), leaf('files')], [0.22, 0.78]), THREE, 'chat'), THREE);
+  same('V1: the sizes, within 1e-9', sizes(must(row([leaf(R), leaf('files')], [0.22, 0.78]), THREE, 'chat')), [0.22, 0.43, 0.35]);
+  const top = column([leaf('chat'), row([leaf(R), leaf('files')], [0.4, 0.6])], [0.6, 0.4]);
+  sameAs('V2: the chat comes back across the top, not above the rooms only',
+    back(row([leaf(R), leaf('files')], [0.4, 0.6]), top, 'chat'), top);
+  sameAs('V3: the rooms come back at the left edge, whatever was kept',
+    back(column([leaf('chat'), leaf('files')], [0.5, 0.5]), THREE, R),
+    row([leaf(R), column([leaf('chat'), leaf('files')], [0.5, 0.5])], [0.22, 0.78]));
+  sameAs('V3: also beside a single pane', back(leaf('chat'), THREE, R), row([leaf(R), leaf('chat')], [0.22, 0.78]));
+  sameAs('V3: also with nothing kept', back(leaf('chat'), null, R), row([leaf(R), leaf('chat')], [0.22, 0.78]));
+  const withServer = row([leaf(R), leaf('server'), leaf('chat'), leaf('files')], [0.2, 0.1, 0.4, 0.3]);
+  const placed = must(row([leaf(R), leaf('files')], [0.22, 0.78]), withServer, 'chat');
+  same('V4: "server" is never a target and is not in the result', [tree.panesIn(placed), problems(placed, [...PANES, 'server'])], [[R, 'chat', 'files'], []]);
+  same('V4: the chat is beside the files, before them, with the share 0.4 / (0.4 + 0.2 + 0.3)',
+    sizes(placed, 6), [0.22, 0.444444, 0.335556]);
+  same('V5: no present sibling anywhere: nothing', back(leaf('plans'), THREE, 'chat'), null);
+  same('V6: a kept tree without the pane: nothing', back(row([leaf(R), leaf('files')], [0.22, 0.78]), row([leaf(R), leaf('files')], [0.3, 0.7]), 'chat'), null);
+  const stale = must(row([leaf(R), leaf('files')], [0.3, 0.7]), row([leaf(R), leaf('chat'), leaf('files'), leaf('tickets')], [0.2, 0.3, 0.3, 0.2]), 'chat');
+  same('V6: a stale tree with panes the current lacks: only the present count, the tree is good', [tree.panesIn(stale), problems(stale)], [[R, 'chat', 'files'], []]);
+  sameAs('V7: the neighbour is missing but in the arrangement: it counts as present, nothing else changes',
+    back(row([leaf(R), leaf('files')], [0.22, 0.78]), THREE, 'chat'), THREE);
+  // V11: the rooms keep their size where a wrap would give them a large share.
+  sameAs('V11: files back beside the rooms alone: 0.22 and 0.78, not 0.39 and 0.61', back(leaf(R), THREE, 'files'), row([leaf(R), leaf('files')], [0.22, 0.78]));
+  sameAs('V11: and before them, when the kept order was that way',
+    back(leaf(R), row([leaf('chat'), leaf(R)], [0.6, 0.4]), 'chat'), row([leaf('chat'), leaf(R)], [0.78, 0.22]));
+  // A slot in a split of the other direction is wrapped.
+  sameAs('wrap: the pane beside a slot which is in a column is wrapped with the slot in a row, in the kept proportion',
+    back(column([leaf('files'), leaf('plans')], [0.5, 0.5]), row([leaf('chat'), leaf('files')], [0.7, 0.3]), 'chat'),
+    column([row([leaf('chat'), leaf('files')], [0.7, 0.3]), leaf('plans')], [0.5, 0.5]));
+  // The share is clamped: a pane which was nearly the whole window comes back at 0.6 of the others at most.
+  const big = must(row([leaf('files'), leaf('plans')], [0.5, 0.5]), row([leaf('chat'), leaf('files'), leaf('plans')], [0.9, 0.05, 0.05]), 'chat');
+  same('clamp: at most 0.6', sizes(big, 6), [0.6, 0.2, 0.2]);
+  const small = must(row([leaf('files'), leaf('plans')], [0.5, 0.5]), row([leaf('chat'), leaf('files'), leaf('plans')], [0.01, 0.5, 0.49]), 'chat');
+  same('clamp: at least 0.15', sizes(small, 6), [0.15, 0.425, 0.425]);
+  same('a pane which is in the tree stays as it is', back(THREE, THREE, 'chat'), THREE);
+}
+
+// --- V8: hide A, hide B, show A, from the default three columns, in all six orders ---------------------------------
+{
+  const names = ['rooms', 'chat', 'files'];
+  const hideShow = (a: string, b: string) => {
+    const afterA = tree.removePane(THREE, a)!;
+    const afterB = tree.removePane(afterA, b)!;
+    return { afterA, afterB, back: tree.bringBack(afterB, THREE, a) ?? tree.addPane(afterB, a) };
+  };
+  for (const a of names) {
+    for (const b of names.filter((n) => n !== a)) {
+      const { back, afterB } = hideShow(a, b);
+      const third = names.find((n) => n !== a && n !== b)!;
+      same(`V8: hide ${a}, hide ${b}, show ${a}: a good tree of ${a} and ${third}`, [problems(back), [...tree.panesIn(back)].sort()], [[], [a, third].sort()]);
+      same(`V8: ${a} is where it was in the reading order`, tree.panesIn(back), names.filter((n) => n === a || n === third));
+      if (a !== 'rooms' && third !== 'rooms') {
+        const share = tree.isSplit(back) ? back.sizes[a === 'chat' ? 0 : 1] : NaN;
+        const kept = a === 'chat' ? 0.43 / (0.43 + 0.35) : 0.35 / (0.35 + 0.43);
+        same(`V8: ${a} has its kept share and not half`, Math.abs(share - kept) < 1e-9, true);
+      }
+      // The reverse order brings the exact arrangement back.
+      const reverse = tree.bringBack(afterB, tree.removePane(THREE, a)!, b)!;
+      const whole = tree.bringBack(reverse, THREE, a)!;
+      same(`V8: hide ${a}, hide ${b}, show ${b}, show ${a} gives the first tree`, tree.sameTree(whole, THREE), true);
+    }
+  }
+}
+
+// --- V9: the property, on random trees and orders ----------------------------------------------------------------------
+{
+  const next = random(20261213);
+  let steps = 0;
+  const bad: string[] = [];
+  for (let n = 0; n < 6000 && bad.length < 3; n++) {
+    let node = randomTree(next);
+    const away: { pane: string; kept: T }[] = [];
+    for (let step = 0; step < 10; step++) {
+      const present = tree.panesIn(node);
+      const hide = away.length < 4 && present.length > 2 && next() < 0.6;
+      steps++;
+      if (hide) {
+        const pane = present[Math.floor(next() * present.length)];
+        away.push({ pane, kept: JSON.parse(JSON.stringify(node)) });
+        node = tree.removePane(node, pane)!;
+        // Hide, then show at once, is the same tree.
+        const kept = away[away.length - 1].kept;
+        const immediate = tree.bringBack(node, kept, pane) ?? tree.addPane(node, pane);
+        if (!tree.sameTree(immediate, kept)) {
+          bad.push(`hide and show at once: ${JSON.stringify(kept)} ${pane}`);
+        }
+      } else if (away.length > 0) {
+        const { pane, kept } = away.splice(Math.floor(next() * away.length), 1)[0];
+        const before = node;
+        node = tree.bringBack(node, kept, pane) ?? tree.addPane(node, pane);
+        const found = problems(node);
+        if (found.length > 0 || [...tree.panesIn(node)].sort().join() !== [...tree.panesIn(before), pane].sort().join()
+          || tree.panesIn(node).filter((p) => p !== pane).join() !== tree.panesIn(before).join()) {
+          bad.push(`${found.join('; ') || 'panes or order'}: ${JSON.stringify(before)} + ${pane} from ${JSON.stringify(kept)} gave ${JSON.stringify(node)}`);
+        }
+      }
+    }
+  }
+  same(`V9: ${steps} random steps keep every tree good, show adds exactly the pane and keeps the others' order`, bad.slice(0, 2), []);
+}
+
+// --- V12: a kept tree from before documents and tickets existed ---------------------------------------------------------
+{
+  const old = row([leaf('rooms'), leaf('chat'), leaf('files'), leaf('calendar'), leaf('plans')], [0.2, 0.3, 0.2, 0.15, 0.15]);
+  same('V12: the pane the kept tree lacks has no sibling in it: nothing', tree.reinsertPane(THREE, old, 'documents'), null);
+  same('V12: bringBack gives nothing then, and the caller uses addPane', tree.bringBack(THREE, old, 'documents'), null);
+  same('V12: a pane it has comes back as before', problems(tree.reinsertPane(row([leaf('rooms'), leaf('chat')], [0.22, 0.78]), old, 'plans') ?? leaf('(nothing)')), []);
+}
+
 if (failures.length > 0) {
   console.error(failures.join('\n'));
   console.error(`layout-tree: ${failures.length} of ${checks} checks failed.`);

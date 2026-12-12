@@ -193,3 +193,13 @@ export function restoreExact<P extends string>(node: Tree<P>, kept: Tree<P>, pan
   const rest = panesIn(whole).includes(pane) ? removePane(whole, pane) : null;
   return rest && sameTree(rest, node) ? whole : null;
 }
+
+/** STAND-IN (R-PANES-3, commit 3): the relative restore is not written yet; the caller uses addPane. */
+export function reinsertPane<P extends string>(node: Tree<P>, kept: Tree<P> | null, pane: P): Tree<P> | null {
+  return kept === null && node === node && pane === pane ? null : null;
+}
+
+/** The pane where it was: exactly, or beside its old neighbour; null when neither can be told. */
+export function bringBack<P extends string>(node: Tree<P>, kept: Tree<P> | null, pane: P): Tree<P> | null {
+  return (kept && restoreExact(node, kept, pane)) ?? reinsertPane(node, kept, pane);
+}

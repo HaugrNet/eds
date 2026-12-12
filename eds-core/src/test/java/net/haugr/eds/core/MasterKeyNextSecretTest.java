@@ -47,6 +47,8 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.model.entities.RowSealListener;
+import net.haugr.eds.core.model.entities.SettingEntity;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
@@ -690,6 +692,49 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(tampered.isOk());
         assertFalse(MasterKey.getInstance().isUnlocked());
         assertFalse(MasterKey.getInstance().hasNextSecret());
+    }
+
+    /**
+     * Criterion 11a, the order: the next key is kept only after the unlock has succeeded. The last step of the unlock
+     * after the checks of the key, the removal of a stored source of an older stone, fails here (a trigger of the
+     * database), so a stone which kept the key right after its check would stay locked and hold it.
+     */
+    @Test
+    void testCriterion11aAFailureAfterTheCheckOfTheKeyLeavesNoKeyHeld() {
+        // A statement of the schema ends the transaction of the test: the trigger is made, and dropped, with nothing in it.
+        entityManager.createNativeQuery("CREATE TRIGGER fail_the_removal BEFORE DELETE ON eds_settings FOR EACH ROW "
+                + "CALL \"" + FailingRemoval.class.getName() + "\"").executeUpdate();
+        try {
+            final SettingEntity old = new SettingEntity();
+            old.setName(MasterKeyManager.STORED_SOURCE);
+            old.setSetting("https://keys.example.com/masterkey");
+            dao.save(old);
+            SettingsSeal.renew(dao);
+            entityManager.flush();
+            entityManager.clear();
+            restart();
+
+            final MasterKeyResponse response = give(CURRENT, NEXT);
+
+            assertFalse(response.isOk(), "the unlock failed after the check of the key");
+            assertFalse(MasterKey.getInstance().isUnlocked());
+            assertFalse(MasterKey.getInstance().hasNextSecret(), "a request which did not unlock keeps no key");
+        } finally {
+            entityManager.clear();
+            entityManager.getTransaction().rollback();
+            entityManager.getTransaction().begin();
+            entityManager.createNativeQuery("DROP TRIGGER fail_the_removal").executeUpdate();
+        }
+    }
+
+    /** The trigger of the database which makes a removal fail. */
+    public static final class FailingRemoval implements org.h2.api.Trigger {
+
+        @Override
+        public void fire(final java.sql.Connection connection, final Object[] oldRow, final Object[] newRow)
+                throws java.sql.SQLException {
+            throw new java.sql.SQLException("The removal fails, for the test.");
+        }
     }
 
     /** Criterion 11a: a locked stone whose passphrase is wrong has no key and is locked. */

@@ -1732,12 +1732,12 @@ public class SocketHub {
          */
         private void sendText(final String text, final boolean forced) {
             final int length = text.length();
-            final FeatureManager.Identity who = identity();
-            final String memberId = (who == null) ? null : who.memberId();
             if (!sent.add(length, hub.unsent.connectionLimit())) {
                 overflow();
                 return;
             }
+            final FeatureManager.Identity who = identity();
+            final String memberId = (who == null) ? null : who.memberId();
             if (memberId != null) {
                 if (forced) {
                     hub.unsent.force(memberId, length);

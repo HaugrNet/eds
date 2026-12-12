@@ -1,0 +1,872 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core.socket;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
+import jakarta.persistence.EntityManager;
+import java.io.IOException;
+import java.io.StringReader;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.FeatureBean;
+import net.haugr.eds.core.LogCapture;
+import net.haugr.eds.core.managers.FeatureManager;
+import net.haugr.eds.core.peers.Peers;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.SerializedEntityManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The limits of the socket after AUTH (R9-HTTP-5): the connections of one
+ * Member, and what all connections hold unsent. The connections are in
+ * memory; the hub and the features are the real ones, on the test
+ * database. A connection which does not read is one whose send blocks.</p>
+ *
+ * <p>In the test data, member1 administers circle1, member2 may write in
+ * it, member3 may read.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class SocketHubUnsentTest extends DatabaseSetup {
+
+    private static final long WAIT_SECONDS = 20;
+    private static final long AUTH_MILLIS = SocketHub.AUTH_TIMEOUT_SECONDS * 1000;
+    private static final long BUDGET = 40_000;
+    private static final int SIGNAL_CHARACTERS = 900;
+    private static final String FAST = """
+            {"feature": "fast", "version": 1, "signals": 0, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
+
+    private final AtomicReference<SocketHub> listening = new AtomicReference<>();
+    private final AtomicInteger ids = new AtomicInteger();
+    private final MovingClock clock = new MovingClock();
+    private final List<SocketHub> hubs = new ArrayList<>();
+    private final List<Peers> peerLinks = new ArrayList<>();
+    private EntityManager shared = null;
+    private FeatureBean features = null;
+    private SocketHub hub = null;
+    private ManualWork work = null;
+
+    @BeforeEach
+    void start() {
+        shared = SerializedEntityManager.of(entityManager);
+        features = new FeatureBean(shared, settings, event -> listening.get().featureChanged(event));
+        use(new SocketHub(features, 200, clock, AUTH_MILLIS));
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "fast", FAST).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "fast", FeatureState.ON).isOk());
+    }
+
+    @AfterEach
+    void stop() throws InterruptedException {
+        peerLinks.forEach(Peers::disconnect);
+        for (final SocketHub stopped : hubs) {
+            assertTrue(stopped.shutdownAndWait(TimeUnit.SECONDS.toMillis(WAIT_SECONDS)), "The hub's work has ended");
+        }
+    }
+
+    private void use(final SocketHub other) {
+        hubs.add(other);
+        hub = other;
+        listening.set(other);
+    }
+
+    /** A hub whose frames are handled when the test says so, with the budget and the share of a Member given. */
+    private void manual(final long budget, final long share, final long closeMillis) {
+        work = new ManualWork();
+        use(new SocketHub(features, closeMillis, clock, AUTH_MILLIS, work, new Peers(), budget, share));
+    }
+
+    // =========================================================================
+    // The connections of one Member (criteria 1 to 3)
+    // =========================================================================
+
+    @Test
+    void testTheSeventeenthConnectionOfAMemberIsRefused() throws InterruptedException {
+        // Criteria 1, 8 and 9.
+        final List<Peer> open = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            final Peer over = new Peer();
+            over.stubborn = true;
+            hub.open(over);
+            over.token = session(MEMBER_2);
+            over.auth("17");
+
+            final JsonObject refused = over.expect("ERROR");
+            assertEquals("17", refused.getString("ref"));
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getInt("returnCode"));
+            assertTrue(over.aborted.await(5, TimeUnit.SECONDS), "abort() was not called, events: " + over.events);
+            assertEquals(SocketConnection.TRY_AGAIN_LATER, over.code.get());
+            assertEquals("Too many connections", over.reason);
+            // R9-HTTP-4: forced shut as an anonymous connection, on a virtual thread, after the close.
+            assertEquals(List.of("close", "abort"), over.events);
+            assertTrue(over.abortOnVirtualThread.get());
+            assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.connections());
+            assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_2_ID));
+            Settle.settle(300);
+            assertTrue(log.debugs().stream().anyMatch(line -> line.contains("Too many connections")),
+                    log.debugs().toString());
+            assertEquals(List.of(), log.infos());
+            assertEquals(List.of(), log.warnings());
+            assertEquals(List.of(), log.errors());
+        }
+        // The sixteen work.
+        final Peer last = open.getLast();
+        last.tell(frame("JOIN", ""));
+        last.expect("JOINED");
+        last.tell(frame("COUNT", "\"feature\":\"fast\""));
+        last.expect("COUNTED");
+    }
+
+    @Test
+    void testAPlaceIsGivenBackAtEveryClose() throws InterruptedException {
+        // Criterion 2: closed by the peer, refused (the limit of a message), dropped (expired), aborted.
+        final List<Peer> open = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
+        hub.closed(open.get(0).id);
+        assertTrue(accepted(MEMBER_2, open), "after a close by the peer");
+        hub.tooBig(open.get(1).id);
+        assertTrue(open.get(1).closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(open.get(1).aborted.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(accepted(MEMBER_2, open), "after a refusal and its abort");
+        assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_2_ID));
+
+        clock.advance(Duration.ofMinutes(settings.getSessionTimeout() + 1L));
+        hub.closeExpired();
+        awaitTrue(() -> hub.connections() == 0);
+        assertEquals(0, hub.placesTaken(MEMBER_2_ID));
+        // After all connections of a Member have gone the hub keeps nothing for it.
+        assertEquals(0, hub.membersKept());
+        assertEquals(1, authenticatedTimes(MEMBER_2, 1).size());
+    }
+
+    /** Whether a new connection of the Member is accepted at once; it joins the list, as it is one of the open. */
+    private boolean accepted(final String account, final List<Peer> open) {
+        final Peer peer = new Peer();
+        hub.open(peer);
+        peer.token = session(account);
+        peer.auth(null);
+        final boolean ready = "READY".equals(peer.next().getString("type"));
+        open.add(peer);
+        return ready;
+    }
+
+    @Test
+    void testTwoAuthsAtTheSameMomentWithOnePlaceLeftGiveOneReadyAndOneRefusal() throws InterruptedException {
+        final CountDownLatch both = new CountDownLatch(2);
+        final AtomicBoolean racing = new AtomicBoolean(false);
+        use(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                final FeatureManager.Identity identity = super.identify(token);
+                if (racing.get()) {
+                    both.countDown();
+                    awaitLatch(both);
+                }
+                return identity;
+            }
+        }, 200, clock, AUTH_MILLIS));
+        authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER - 1);
+        final Peer first = new Peer();
+        final Peer second = new Peer();
+        hub.open(first);
+        hub.open(second);
+        first.token = session(MEMBER_2);
+        second.token = session(MEMBER_2);
+        racing.set(true);
+        first.auth(null);
+        second.auth(null);
+
+        final String one = first.next().getString("type");
+        final String other = second.next().getString("type");
+        assertEquals(List.of("ERROR", "READY"), List.of(one, other).stream().sorted().toList());
+        assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_2_ID));
+    }
+
+    @Test
+    void testTheCapIsOfTheMemberNotOfTheStone() {
+        // Criterion 3: two Members with sixteen each, and a refused connection takes no place.
+        final List<Peer> second = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
+        authenticatedTimes(MEMBER_3, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
+        assertEquals(2 * SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.connections());
+        final Peer over = new Peer();
+        hub.open(over);
+        over.token = session(MEMBER_2);
+        over.auth(null);
+        assertEquals("ERROR", over.next().getString("type"));
+        assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_2_ID));
+        assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.placesTaken(MEMBER_3_ID));
+
+        // The refused one took none: one close makes room for exactly one.
+        hub.closed(second.getFirst().id);
+        assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER - 1, hub.placesTaken(MEMBER_2_ID));
+        assertTrue(accepted(MEMBER_2, second));
+        assertFalse(accepted(MEMBER_2, second));
+    }
+
+    @Test
+    void testAConnectionWhichClosesWhileItAuthenticatesTakesNoPlace() {
+        // Criterion 11: the close on the event loop and the AUTH on the handler at the same moment, both interleavings.
+        final AtomicReference<Runnable> during = new AtomicReference<>();
+        work = new ManualWork();
+        use(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                final FeatureManager.Identity identity = super.identify(token);
+                final Runnable action = during.get();
+                if (action != null) {
+                    action.run();
+                }
+                return identity;
+            }
+        }, 200, clock, AUTH_MILLIS, work, new Peers(), BUDGET, BUDGET));
+        for (int i = 0; i < SocketHub.MAX_CONNECTIONS_PER_MEMBER; i++) {
+            // Between identify() and the take of the place.
+            final Peer before = new Peer();
+            hub.open(before);
+            before.token = session(MEMBER_2);
+            during.set(() -> hub.closed(before.id));
+            before.auth(null);
+            during.set(null);
+            // Between the take and the check that the connection is still there: the next ask of its ID.
+            final Peer after = new Peer();
+            hub.open(after);
+            after.token = session(MEMBER_2);
+            during.set(() -> after.onId = () -> hub.closed(after.id));
+            after.auth(null);
+            during.set(null);
+            assertEquals(0, hub.connections());
+            assertEquals(0, hub.placesTaken(MEMBER_2_ID));
+        }
+
+        assertEquals(0, hub.placesTaken(MEMBER_2_ID));
+        assertEquals(0, hub.membersKept());
+        assertEquals(1, authenticatedTimes(MEMBER_2, 1).size());
+    }
+
+    @Test
+    void testAMemberWithoutAnIdIsRefusedAsAFailedAuth() throws InterruptedException {
+        // Criterion 15.
+        use(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public FeatureManager.Identity identify(final byte[] token) {
+                return new FeatureManager.Identity(null, MEMBER_3, null);
+            }
+        }, 200, clock, AUTH_MILLIS));
+        final Peer peer = new Peer();
+        hub.open(peer);
+
+        peer.token = new byte[32];
+        peer.auth("n");
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), peer.expect("ERROR").getInt("returnCode"));
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.POLICY_VIOLATION, peer.code.get());
+        assertEquals(0, hub.membersKept());
+        assertEquals(0, hub.connections());
+    }
+
+    // =========================================================================
+    // What all connections hold unsent (criteria 4, 13)
+    // =========================================================================
+
+    @Test
+    void testTheHogIsClosedAndTheBystanderIsNot() throws InterruptedException {
+        // Criteria 4, 8 and 9: the connection which holds most pays, the one which asked gets its frame.
+        manual(BUDGET, BUDGET, 200);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer big = joined(MEMBER_2, false);
+        final Peer bigger = joined(MEMBER_2, false);
+        final Peer small = joined(MEMBER_2, false);
+        final Peer bystander = joined(MEMBER_3, true);
+        final long frame = frameLength(sender, bystander);
+        final long half = (BUDGET * 9 / 10) / (2 * frame);
+        for (int i = 0; i < half; i++) {
+            signalTo(sender, bigger, MEMBER_2_ID);
+            signalTo(sender, big, MEMBER_2_ID);
+        }
+        // One more for the one which is a little bigger: it holds most.
+        signalTo(sender, bigger, MEMBER_2_ID);
+        // The rest of the budget is the third hog's, up to what does not fit one more frame.
+        for (int guard = 0; (hub.unsentHeld() + frame <= BUDGET) && (guard < 200); guard++) {
+            signalTo(sender, small, MEMBER_2_ID);
+        }
+        assertTrue(hub.unsentHeld() <= BUDGET);
+        assertTrue(hub.unsentHeld() + frame > BUDGET, "the budget is full");
+
+        try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
+            signalTo(sender, bystander, MEMBER_3_ID);
+
+            assertTrue(bigger.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(SocketConnection.TRY_AGAIN_LATER, bigger.code.get());
+            assertEquals("Too much is waiting", bigger.reason);
+            assertEquals("SIGNAL", bystander.expect("SIGNAL").getString("type"));
+            assertEquals(0, bystander.closes.get());
+            assertEquals(0, big.closes.get());
+            assertEquals(0, small.closes.get());
+            assertTrue(hub.unsentHeld() <= BUDGET);
+            // A WARN for each would let an attacker fill the log: one INFO at most.
+            assertEquals(List.of(), log.warnings());
+            assertEquals(1, log.infos().size(), log.infos().toString());
+            assertFalse(log.infos().getFirst().contains("xxx"));
+        }
+    }
+
+    @Test
+    void testTheRequesterWhichHoldsMostIsClosedItself() throws InterruptedException {
+        // Criterion 4: when it is the largest holder (or no larger than the others), its own connection pays.
+        manual(BUDGET, BUDGET, 200);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_3, true);
+        final long frame = frameLength(sender, reader);
+        final List<Peer> holders = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            holders.add(joined(MEMBER_2, false));
+        }
+        int next = 0;
+        for (int guard = 0; (hub.unsentHeld() + frame <= BUDGET) && (guard < 200); guard++) {
+            signalTo(sender, holders.get(next++ % holders.size()), MEMBER_2_ID);
+        }
+        final Peer requester = holders.get(next % holders.size());
+        signalTo(sender, requester, MEMBER_2_ID);
+
+        assertTrue(requester.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, requester.code.get());
+        for (final Peer holder : holders) {
+            assertEquals((holder == requester) ? 1 : 0, holder.closes.get());
+        }
+        assertEquals(0, reader.closes.get());
+    }
+
+    @Test
+    void testTheShareOfAMemberRefusesItsFrameBeforeTheStoneIsFull() throws InterruptedException {
+        // Criterion 13: the share counts all connections of the Member.
+        final long share = BUDGET / 4;
+        manual(BUDGET, share, 200);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_3, true);
+        final long frame = frameLength(sender, reader);
+        final Peer first = joined(MEMBER_2, false);
+        final Peer second = joined(MEMBER_2, false);
+        for (int guard = 0; (hub.unsentOf(MEMBER_2_ID) + frame <= share) && (guard < 200); guard++) {
+            signalTo(sender, first, MEMBER_2_ID);
+        }
+        assertTrue(hub.unsentHeld() < BUDGET / 2, "the stone is far from full");
+        signalTo(sender, second, MEMBER_2_ID);
+
+        assertTrue(second.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, second.code.get());
+        assertEquals(0, first.closes.get());
+        assertTrue(hub.unsentOf(MEMBER_2_ID) <= share);
+        // Another Member is not touched.
+        signalTo(sender, reader, MEMBER_3_ID);
+        assertEquals("SIGNAL", reader.expect("SIGNAL").getString("type"));
+    }
+
+    @Test
+    void testTheFramesOfAClosedConnectionStillCountAgainstItsMemberUntilTheyAreReleased() throws InterruptedException {
+        // Criterion 13: a Member which reconnects at once can not pin more than its share through closed connections.
+        final long share = BUDGET / 4;
+        manual(BUDGET, share, 1500);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_3, true);
+        final long frame = frameLength(sender, reader);
+        long peak = 0;
+        int refusedAtOnce = 0;
+        for (int round = 0; round < 3 * (share / frame); round++) {
+            final Peer ghost = new Peer();
+            ghost.stubborn = true;
+            hub.open(ghost);
+            ghost.token = session(MEMBER_2);
+            ghost.auth(null);
+            ghost.tell(frame("JOIN", ""));
+            awaitTrue(() -> ghost.frames.stream().anyMatch(text -> text.contains("JOINED")) || (ghost.closes.get() > 0)
+                    || ghost.frames.stream().anyMatch(text -> text.contains("ERROR")));
+            if (ghost.closes.get() > 0 || !ghost.frames.stream().anyMatch(text -> text.contains("JOINED"))) {
+                refusedAtOnce++;
+            } else {
+                // From now on it does not read: the next frame is the one in the hands of the library.
+                ghost.reads = false;
+                for (int i = 0; (i < 2 * share / frame) && (ghost.closes.get() == 0); i++) {
+                    signalTo(sender, ghost, MEMBER_2_ID);
+                }
+            }
+            peak = Math.max(peak, hub.unsentOf(MEMBER_2_ID));
+            assertTrue(hub.unsentOf(MEMBER_2_ID) <= share, "the share of the Member holds");
+            assertTrue(hub.unsentHeld() <= BUDGET);
+        }
+        // The ghosts pinned frames which the share counted: the later ones were refused outright.
+        assertTrue(refusedAtOnce > 0);
+        assertTrue(peak > frame);
+
+        // After the forced close (1.5 s here) everything is given back.
+        awaitTrue(() -> hub.unsentHeld() == 0 && hub.unsentOf(MEMBER_2_ID) == 0);
+        assertFalse(hub.unsentUnderflowed());
+        // And the Member is accepted again.
+        final Peer again = joined(MEMBER_2, true);
+        signalTo(sender, again, MEMBER_2_ID);
+        assertEquals("SIGNAL", again.expect("SIGNAL").getString("type"));
+    }
+
+    // =========================================================================
+    // Exactly once (criteria 3, 5, 12, 14, 16)
+    // =========================================================================
+
+    @Test
+    void testEveryWayAConnectionEndsGivesTheCharactersBackOnce() throws InterruptedException {
+        // Criterion 5, one case for each way: the held total is 0 once the connection is gone, and was never negative.
+        for (final String way : List.of("peer", "refuse", "abort", "shutdown", "send-fails", "expire")) {
+            manual(BUDGET, BUDGET, 200);
+            final Peer sender = joined(MEMBER_1, true);
+            final Peer victim = joined(MEMBER_2, false);
+            victim.fails = "send-fails".equals(way);
+            victim.stubborn = "abort".equals(way);
+            for (int i = 0; i < 5; i++) {
+                signalTo(sender, victim, MEMBER_2_ID);
+            }
+            assertTrue(hub.unsentHeld() > 0, way);
+            switch (way) {
+                case "peer" -> hub.closed(victim.id);
+                case "refuse" -> hub.tooBig(victim.id);
+                case "expire" -> {
+                    clock.advance(Duration.ofMinutes(settings.getSessionTimeout() + 1L));
+                    hub.closeExpired();
+                }
+                case "abort" -> hub.tooBig(victim.id);
+                case "shutdown" -> hub.shutdown();
+                default -> victim.release();
+            }
+            if ("send-fails".equals(way)) {
+                hub.closed(victim.id);
+            }
+            if (!"shutdown".equals(way)) {
+                hub.closed(sender.id);
+            }
+            awaitTrue(() -> hub.unsentHeld() == 0);
+            assertFalse(hub.unsentUnderflowed(), way);
+            assertEquals(0, hub.unsentOf(MEMBER_2_ID), way);
+        }
+    }
+
+    @Test
+    void testManyConnectionsOnManyThreadsEndAtZeroAndStayWithinTheBudget() throws Exception {
+        // Criteria 5 and 16: at scale, four Members, sixteen hogs, sends and closes at random.
+        final long budget = 20_000;
+        final long share = budget / 4;
+        work = null;
+        use(new SocketHub(features, 100, clock, AUTH_MILLIS, null, new Peers(), budget, share));
+        final Peer sender = joined(MEMBER_1, true);
+        final String[] accounts = {MEMBER_2, MEMBER_3, MEMBER_2, MEMBER_3};
+        final String[] ids = {MEMBER_2_ID, MEMBER_3_ID, MEMBER_2_ID, MEMBER_3_ID};
+        final List<Peer> peers = new CopyOnWriteArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            final Peer hog = new Peer();
+            hog.stubborn = (i % 2 == 0);
+            hog.reads = false;
+            hub.open(hog);
+            hog.token = session(accounts[i % 4]);
+            hog.auth(null);
+            hog.tell(frame("JOIN", ""));
+            peers.add(hog);
+        }
+        final AtomicBoolean over = new AtomicBoolean(false);
+        final AtomicBoolean negative = new AtomicBoolean(false);
+        final Thread watcher = Thread.ofPlatform().start(() -> {
+            while (!over.get()) {
+                final long held = hub.unsentHeld();
+                if ((held < 0) || (held > budget)) {
+                    negative.set(true);
+                }
+            }
+        });
+        final Random random = new Random(42);
+        for (int i = 0; i < 600; i++) {
+            final int index = random.nextInt(16);
+            final Peer target = peers.get(index);
+            if (random.nextInt(25) == 0) {
+                hub.closed(target.id);
+            } else {
+                sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "y".repeat(random.nextInt(600))
+                        + "\",\"to\":\"" + ids[index % 4] + "\""));
+            }
+        }
+        peers.forEach(peer -> hub.closed(peer.id));
+        hub.closed(sender.id);
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        over.set(true);
+        watcher.join();
+
+        assertFalse(negative.get(), "the held total was negative or above the budget");
+        assertFalse(hub.unsentUnderflowed());
+        assertEquals(0, hub.membersKept());
+    }
+
+    @Test
+    void testLostContactAndTheStopOfTheStoneGiveThePlacesAndTheCharactersBack() throws InterruptedException {
+        // Criterion 12.
+        final Peers peers = new Peers();
+        peers.connect(texts -> { });
+        peerLinks.add(peers);
+        work = new ManualWork();
+        use(new SocketHub(features, 200, clock, AUTH_MILLIS, work, peers, BUDGET, BUDGET));
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer victim = joined(MEMBER_2, false);
+        signalTo(sender, victim, MEMBER_2_ID);
+        assertEquals(1, hub.placesTaken(MEMBER_2_ID));
+        assertTrue(hub.unsentOf(MEMBER_2_ID) > 0);
+
+        peers.gap();
+
+        assertTrue(victim.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(0, hub.connections());
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        assertEquals(0, hub.membersKept());
+
+        manual(BUDGET, BUDGET, 200);
+        final Peer first = joined(MEMBER_1, true);
+        final Peer second = joined(MEMBER_2, false);
+        signalTo(first, second, MEMBER_2_ID);
+        assertEquals(1, hub.placesTaken(MEMBER_2_ID));
+        hub.shutdown();
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        assertEquals(0, hub.membersKept());
+    }
+
+    @Test
+    void testADropDiscardsWhatWasQueuedAndStillTellsWhy() throws InterruptedException {
+        // Criterion 14: the frames behind the blocked one are given back when the ERROR frame is queued.
+        manual(BUDGET, BUDGET, 5000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer slow = new Peer();
+        slow.gate = new CountDownLatch(1);
+        hub.open(slow);
+        slow.token = session(MEMBER_2);
+        slow.auth(null);
+        slow.tell(frame("JOIN", ""));
+        work.drain();
+        for (int i = 0; i < 5; i++) {
+            signalTo(sender, slow, MEMBER_2_ID);
+        }
+        final long before = hub.unsentHeld();
+
+        clock.advance(Duration.ofMinutes(settings.getSessionTimeout() + 1L));
+        hub.closeExpired();
+
+        // Held: the frame in the hands of the peer, and the ERROR frame: not the five signals nor the JOINED frame.
+        assertTrue(hub.unsentHeld() < before / 2, hub.unsentHeld() + " of " + before);
+        slow.gate.countDown();
+        assertTrue(slow.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(SocketConnection.POLICY_VIOLATION, slow.code.get());
+        final List<String> types = slow.frames.stream().map(text -> {
+            try (JsonReader reader = Json.createReader(new StringReader(text))) {
+                return reader.readObject().getString("type");
+            }
+        }).toList();
+        assertEquals(List.of("READY", "ERROR"), types);
+        awaitTrue(() -> hub.unsentHeld() == 0);
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    private static void awaitLatch(final CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void awaitTrue(final BooleanSupplier condition) {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < until, "The condition did not come true.");
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private List<Peer> authenticatedTimes(final String account, final int times) {
+        final List<Peer> open = new ArrayList<>();
+        for (int i = 0; i < times; i++) {
+            final Peer peer = new Peer();
+            hub.open(peer);
+            peer.token = session(account);
+            peer.auth(null);
+            peer.expect("READY");
+            open.add(peer);
+        }
+        return open;
+    }
+
+    /** A connection which authenticated and joined circle1 on a hub with manual work, which reads or does not. */
+    private Peer joined(final String account, final boolean reads) {
+        final Peer peer = new Peer();
+        hub.open(peer);
+        peer.token = session(account);
+        peer.auth(null);
+        peer.expect("READY");
+        peer.reads = reads;
+        peer.tell(frame("JOIN", ""));
+        if (reads) {
+            peer.expect("JOINED");
+        }
+        return peer;
+    }
+
+    /** Sends a signal to a Member; every connection of it which joined is told. */
+    private void signalTo(final Peer sender, final Peer to, final String memberId) {
+        sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "x".repeat(SIGNAL_CHARACTERS)
+                + "\",\"to\":\"" + memberId + "\""));
+    }
+
+    /** The length of one signal frame, measured on a reader which is sent one. */
+    private long frameLength(final Peer sender, final Peer reader) {
+        sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "x".repeat(SIGNAL_CHARACTERS)
+                + "\",\"to\":\"" + MEMBER_3_ID + "\""));
+        return reader.text("SIGNAL").length();
+    }
+
+    private static String frame(final String type, final String fields) {
+        return "{\"type\":\"" + type + "\",\"circleId\":\"" + CIRCLE_1_ID + "\""
+                + (fields.isEmpty() ? "" : "," + fields) + "}";
+    }
+
+    private byte[] session(final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.LOGIN);
+        final ProcessMemberResponse response = prepareManagementBean(shared, settings).processMember(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        return response.getSession();
+    }
+
+    /** A connection in memory, which keeps what it is sent. */
+    private final class Peer implements SocketConnection {
+
+        private final String id = "peer-" + ids.incrementAndGet();
+        private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        private final CountDownLatch closed = new CountDownLatch(1);
+        private final CountDownLatch aborted = new CountDownLatch(1);
+        private final AtomicInteger code = new AtomicInteger();
+        private final AtomicInteger closes = new AtomicInteger();
+        private final AtomicBoolean abortOnVirtualThread = new AtomicBoolean(false);
+        private final List<String> events = new CopyOnWriteArrayList<>();
+        /** Whether it reads: if not, the send blocks until the close, or, if stubborn, the abort. */
+        private volatile boolean reads = true;
+        private volatile boolean stubborn = false;
+        private volatile boolean fails = false;
+        private volatile String reason = null;
+        /** The send waits for this before it returns. */
+        private volatile CountDownLatch gate = null;
+        /** Run once, when the hub next asks for the ID. */
+        private volatile Runnable onId = null;
+        private final CountDownLatch released = new CountDownLatch(1);
+        private byte[] token = null;
+
+        private void tell(final String text) {
+            hub.receive(id, text);
+            if (work != null) {
+                work.drain();
+            }
+        }
+
+        /** The AUTH frame of the connection's token, with the ref if one is given. */
+        private void auth(final String ref) {
+            tell("{\"type\":\"AUTH\"" + ((ref == null) ? "" : ",\"ref\":\"" + ref + "\"")
+                    + ",\"token\":\"" + Base64.getEncoder().encodeToString(token) + "\"}");
+        }
+
+        private void release() {
+            released.countDown();
+        }
+
+        private JsonObject expect(final String type) {
+            for (;;) {
+                final JsonObject frame = next();
+                final String found = frame.getString("type");
+                if (type.equals(found) || !("PRESENT".equals(found) || "ABSENT".equals(found))) {
+                    assertEquals(type, found, frame.toString());
+                    return frame;
+                }
+            }
+        }
+
+        /** The text of the next frame of the type, others (who came and went) passed over. */
+        private String text(final String type) {
+            for (;;) {
+                final String text = nextText();
+                if (text.contains("\"type\":\"" + type + "\"")) {
+                    return text;
+                }
+            }
+        }
+
+        private String nextText() {
+            final String text;
+            try {
+                text = frames.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            assertNotNull(text, "No frame came.");
+            return text;
+        }
+
+        private JsonObject next() {
+            final String text;
+            try {
+                text = frames.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            assertNotNull(text, "No frame came.");
+            try (JsonReader reader = Json.createReader(new StringReader(text))) {
+                return reader.readObject();
+            }
+        }
+
+        @Override
+        public String id() {
+            final Runnable action = onId;
+            if (action != null) {
+                onId = null;
+                action.run();
+            }
+            return id;
+        }
+
+        @Override
+        public void send(final String text) throws IOException {
+            final boolean block = !reads;
+            frames.add(text);
+            try {
+                if (gate != null) {
+                    awaitLatch(gate);
+                }
+                if (fails) {
+                    released.await();
+                    throw new IOException("The peer is gone.");
+                }
+                if (block && stubborn) {
+                    aborted.await(10, TimeUnit.SECONDS);
+                    throw new IOException("The connection was aborted.");
+                } else if (block) {
+                    closed.await();
+                }
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @Override
+        public void close(final int closeCode, final String text) {
+            events.add("close");
+            code.set(closeCode);
+            reason = text;
+            closes.incrementAndGet();
+            closed.countDown();
+        }
+
+        @Override
+        public void abort() {
+            events.add("abort");
+            abortOnVirtualThread.set(Thread.currentThread().isVirtual());
+            aborted.countDown();
+        }
+    }
+
+    /** A clock which the test moves forward. */
+    private static final class MovingClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(Instant.now());
+
+        private void advance(final Duration duration) {
+            now.updateAndGet(instant -> instant.plus(duration));
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    }
+
+    /** An Executor whose tasks run when the test runs them, on its thread. */
+    private static final class ManualWork implements Executor {
+
+        private final BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
+
+        @Override
+        public void execute(final Runnable task) {
+            tasks.add(task);
+        }
+
+        /** Runs the tasks until none waits, also those which they give. */
+        private void drain() {
+            for (Runnable task = tasks.poll(); task != null; task = tasks.poll()) {
+                task.run();
+            }
+        }
+    }
+}

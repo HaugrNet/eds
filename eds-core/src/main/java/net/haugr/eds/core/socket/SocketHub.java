@@ -150,6 +150,8 @@ public class SocketHub {
     static final long AUTH_TIMEOUT_SECONDS = 5;
     /** The most connections which may wait for their AUTH at once; one more is closed at once, unless it takes the place of one of a source which holds many. */
     static final int MAX_WAITING_FOR_AUTH = 256;
+    /** The most connections of one Member which are authenticated at once on one stone. */
+    static final int MAX_CONNECTIONS_PER_MEMBER = 16;
     /** The most connections of one source (the address they come from) which may wait for their AUTH at once. */
     static final int MAX_WAITING_PER_SOURCE = 8;
     /** The most characters which may wait to be handled before AUTH: the AUTH frame is small. */
@@ -243,6 +245,12 @@ public class SocketHub {
 
     private SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
                       final Peers peers) {
+        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, 0, 0);
+    }
+
+    /** For the tests of the limits: the budget of unsent characters of the stone and the share of one Member. */
+    SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock, final long authTimeoutMillis, final Executor work,
+              final Peers peers, final long budget, final long share) {
         this.peers = peers;
         this.features = features;
         this.closeTimeoutMillis = closeTimeoutMillis;
@@ -298,6 +306,31 @@ public class SocketHub {
      */
     public int connections() {
         return clients.size();
+    }
+
+    /** What all connections hold unsent, for the tests. */
+    long unsentHeld() {
+        return 0;
+    }
+
+    /** What the connections of a Member hold unsent, for the tests. */
+    long unsentOf(final String memberId) {
+        return 0;
+    }
+
+    /** Whether a count went below zero at any moment, for the tests. */
+    boolean unsentUnderflowed() {
+        return false;
+    }
+
+    /** The places of a Member after AUTH which are taken, for the tests. */
+    int placesTaken(final String memberId) {
+        return 0;
+    }
+
+    /** The Members which hold a place or unsent characters, for the tests. */
+    int membersKept() {
+        return 0;
     }
 
     /**

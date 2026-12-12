@@ -194,9 +194,101 @@ export function restoreExact<P extends string>(node: Tree<P>, kept: Tree<P>, pan
   return rest && sameTree(rest, node) ? whole : null;
 }
 
-/** STAND-IN (R-PANES-3, commit 3): the relative restore is not written yet; the caller uses addPane. */
+/** The splits above the pane in the tree, from the root down, each with the place of the branch which holds the pane. */
+function pathTo<P extends string>(node: Tree<P>, pane: P): { split: TreeSplit<P>; at: number }[] | null {
+  if (!isSplit(node)) {
+    return node.pane === pane ? [] : null;
+  }
+  for (let at = 0; at < node.children.length; at++) {
+    const below = pathTo(node.children[at], pane);
+    if (below) {
+      return [{ split: node, at }, ...below];
+    }
+  }
+  return null;
+}
+
+/** The smallest node of the tree which holds all the panes. */
+function holding<P extends string>(node: Tree<P>, panes: P[]): Tree<P> {
+  const child = isSplit(node) ? node.children.find((c) => panes.every((pane) => panesIn(c).includes(pane))) : undefined;
+  return child ? holding(child, panes) : node;
+}
+
+/** The tree with `slot` (the very node) replaced, or, when it is the split whose child is the slot, the split made anew. */
+function replacing<P extends string>(node: Tree<P>, slot: Tree<P>, by: Tree<P>): Tree<P> {
+  if (node === slot) {
+    return by;
+  }
+  return isSplit(node) ? { dir: node.dir, children: node.children.map((c) => replacing(c, slot, by)), sizes: node.sizes } : node;
+}
+
+/** The split which has the node as a child, or null for the root. */
+function parentOf<P extends string>(root: Tree<P>, node: Tree<P>): TreeSplit<P> | null {
+  if (!isSplit(root)) {
+    return null;
+  }
+  return root.children.includes(node) ? root : root.children.map((c) => parentOf(c, node)).find((p) => p !== null) ?? null;
+}
+
+/**
+ * Where a pane which was put away goes when the others were arranged anew since: beside its nearest neighbour of the
+ * arrangement it was put away from (`kept`), with its share of it. null when no place can be told (the caller
+ * then uses addPane). The rooms pane goes to the left edge, small, as it always did. The rules are in R-PANES-3 (D3c).
+ */
 export function reinsertPane<P extends string>(node: Tree<P>, kept: Tree<P> | null, pane: P): Tree<P> | null {
-  return kept === null && node === node && pane === pane ? null : null;
+  if (panesIn(node).includes(pane)) {
+    return node;
+  }
+  if (pane === 'rooms') {
+    return normalize({ dir: 'row', children: [leaf(pane), node], sizes: [0.22, 0.78] });
+  }
+  const path = kept ? pathTo(normalize(kept), pane) : null;
+  if (!path || path.length === 0) {
+    return null;
+  }
+  const current = normalize(node);
+  const here = new Set<string>(panesIn(current));
+  const presentIn = (branch: Tree<P>): P[] => panesIn(branch).filter((p) => here.has(p));
+  // The nearest present sibling: the one before first, then the one after, at distance 1, 2, ...; then one split up.
+  for (let level = path.length - 1; level >= 0; level--) {
+    const { split, at } = path[level];
+    for (let distance = 1; distance < split.children.length; distance++) {
+      for (const place of [at - distance, at + distance]) {
+        const present = place >= 0 && place < split.children.length ? presentIn(split.children[place]) : [];
+        if (present.length > 0) {
+          return placeBeside(current, holding(current, present), pane, split.dir, place < at, shareOf(path[level], presentIn));
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** The share of the room which the branch with the pane had, against its present siblings, in the split where a sibling was found (the pane's own split, unless every sibling there is gone). */
+function shareOf<P extends string>(own: { split: TreeSplit<P>; at: number }, presentIn: (branch: Tree<P>) => P[]): number {
+  const { split, at } = own;
+  const others = split.sizes.reduce((sum, size, i) => sum + (i !== at && presentIn(split.children[i]).length > 0 ? size : 0), 0);
+  return split.sizes[at] / (split.sizes[at] + others);
+}
+
+/** Puts the pane beside the slot, after it when the sibling was before the pane; the rooms pane keeps its size. */
+function placeBeside<P extends string>(root: Tree<P>, slot: Tree<P>, pane: P, dir: 'row' | 'column', after: boolean, share: number): Tree<P> {
+  const parent = parentOf(root, slot);
+  if (parent && parent.dir === dir) {
+    const takers = parent.children.map((child, i) => i).filter((i) => !isRooms(parent.children[i]));
+    const room = takers.reduce((sum, i) => sum + parent.sizes[i], 0);
+    const size = Math.min(Math.min(Math.max(share, 0.15), 0.6), 0.6 * room);
+    const sizes = parent.sizes.map((s, i) => (takers.includes(i) ? s - size * s / room : s));
+    const at = parent.children.indexOf(slot) + (after ? 1 : 0);
+    const children = [...parent.children];
+    children.splice(at, 0, leaf(pane));
+    sizes.splice(at, 0, size);
+    return normalize(replacing(root, parent, { dir, children, sizes }));
+  }
+  // The slot is wrapped, in the proportion the two had; the rooms pane keeps its own size here too.
+  const mine = isRooms(slot) ? 0.78 : share;
+  const wrapped: Tree<P> = { dir, children: after ? [slot, leaf(pane)] : [leaf(pane), slot], sizes: after ? [1 - mine, mine] : [mine, 1 - mine] };
+  return normalize(replacing(root, slot, wrapped));
 }
 
 /** The pane where it was: exactly, or beside its old neighbour; null when neither can be told. */

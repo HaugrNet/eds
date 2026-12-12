@@ -1,7 +1,8 @@
 import { t } from './i18n';
 import { read, write } from './settings';
+import type { RailEdge } from './pane-rails';
 import {
-  addPane, normalize, panesIn, removePane, restoreExact, valid, type Side, type Tree, type TreeSplit,
+  addPane, bringBack, normalize, panesIn, removePane, valid, type Tree, type TreeSplit,
 } from './layout-tree';
 
 // The pure functions of the tree are in layout-tree.ts (Node can run them in a test); the names stay here.
@@ -29,6 +30,12 @@ export const FEATURE_PANES: PaneId[] = ['calendar', 'plans', 'tickets', 'locatio
 const FORMER_PANES = ['server'];
 /** The names a kept arrangement may contain. */
 const KNOWN: string[] = (PANES as string[]).concat(FORMER_PANES);
+
+/** The rail of the window edge where a pane has its button, always: the arrangement does not change it (R-PANES-3, D1). */
+export const RAIL: Record<PaneId, RailEdge> = {
+  rooms: 'left', chat: 'left', files: 'left', documents: 'right', tickets: 'right', calendar: 'bottom', plans: 'bottom',
+  location: 'bottom',
+};
 
 export function paneName(pane: PaneId): string {
   const names: Record<PaneId, string> = {
@@ -92,9 +99,9 @@ const WITH = 'rune.layout.';
 
 /**
  * Puts a pane away, or brings it back to where it was and as large as it
- * was. When the other panes were arranged anew meanwhile, the rooms pane
- * comes back at the left edge, another pane at the right. The only pane
- * shown stays.
+ * was. When the other panes were arranged anew meanwhile, it comes back
+ * beside its old neighbour with its old share (the rooms pane at the left
+ * edge); with no neighbour left, at the right. The only pane shown stays.
  */
 export function togglePane(node: LayoutNode, pane: PaneId): LayoutNode {
   if (panesIn(node).includes(pane)) {
@@ -105,18 +112,14 @@ export function togglePane(node: LayoutNode, pane: PaneId): LayoutNode {
     write(WITH + pane, JSON.stringify(node));
     return rest;
   }
+  let kept: LayoutNode | null = null;
   try {
-    const kept: unknown = JSON.parse(read(WITH + pane) ?? 'null');
-    if (valid(kept, new Set(), KNOWN)) {
-      const back = restoreExact(node, kept as LayoutNode, pane);
-      if (back) {
-        return back;
-      }
-    }
+    const text: unknown = JSON.parse(read(WITH + pane) ?? 'null');
+    kept = valid(text, new Set(), KNOWN) ? text as LayoutNode : null;
   } catch {
-    // Then at the edge.
+    // Then without it.
   }
-  return pane === 'rooms' ? normalize({ dir: 'row', children: [leaf('rooms'), node], sizes: [0.22, 0.78] }) : addPane(node, pane);
+  return bringBack(node, kept, pane) ?? addPane(node, pane);
 }
 
 /** Shows the pane if it is hidden (where it was, or at the right); a pane which is shown stays as it is. */

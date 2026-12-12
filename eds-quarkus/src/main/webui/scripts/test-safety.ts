@@ -775,6 +775,17 @@ const refusedByWrite = (): Response => busyBody(503);
     [place.includes('Object.assign') && place.includes('paneRects('),
       /\bset\(|saveLayout\(|dispatchEvent\(|\bwrite\(/.test(place + geometry)], [true, false]);
 }
+{
+  // R-PANES-3, criterion 3: every pane has a home edge for its rail, and the table is the one of the note (D1). Node
+  // cannot load layout.ts, so the text is read.
+  const layout = readFileSync(new URL('../src/layout.ts', import.meta.url), 'utf8');
+  const panes = /export const PANES: PaneId\[\] = \[([^\]]*)\]/.exec(layout)?.[1].match(/'(\w+)'/g)?.map((name) => name.slice(1, -1)) ?? [];
+  const table = /export const RAIL: Record<PaneId, RailEdge> = \{([^}]*)\}/.exec(layout)?.[1] ?? '';
+  const edges = Object.fromEntries([...table.matchAll(/(\w+): '(\w+)'/g)].map((match) => [match[1], match[2]]));
+  same('every pane of PANES has a home edge, and no other pane has one', Object.keys(edges).sort(), [...panes].sort());
+  same('the home edges are left: rooms, chat, files; right: documents, tickets; bottom: calendar, plans, location',
+    panes.map((pane) => edges[pane]), ['left', 'left', 'left', 'right', 'bottom', 'bottom', 'right', 'bottom']);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

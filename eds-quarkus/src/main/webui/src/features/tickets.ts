@@ -5,6 +5,7 @@
  * here touches the page or the stone.
  */
 import type { FeatureEntry } from './features.ts';
+import { encryptedLength } from '../e2e/convention.ts';
 import { mayRemoveEntry } from './removal.ts';
 
 export const STATUSES = ['open', 'doing', 'done'] as const;
@@ -100,6 +101,25 @@ export function docProblem(doc: string): FieldProblem | null {
     return 'lines';
   }
   return Array.from(doc).length > MAX_DOC ? 'long' : null;
+}
+
+// --- The size ---------------------------------------------------------------------------------
+
+/** The bytes of a content as Rune writes it: the JSON body in UTF-8 (a line break or a quote is two bytes). */
+export function bodyBytes(body: object): number {
+  return new TextEncoder().encode(JSON.stringify(body)).length;
+}
+
+export interface SizeCheck { ok: boolean; bytes: number; size: number }
+
+/**
+ * Whether a content fits the size of its kind in the declaration. The stone limits the bytes it is given, which in a
+ * chamber are the encrypted ones (the header and the tags of E2E.md, by `encryptedLength`, not a constant).
+ */
+export function checkSize(body: object, kindSize: number, chamber: boolean): SizeCheck {
+  const plain = bodyBytes(body);
+  const bytes = chamber ? encryptedLength(plain) : plain;
+  return { ok: bytes <= kindSize, bytes, size: kindSize };
 }
 
 // --- Changing a ticket ----------------------------------------------------------------------------
@@ -234,7 +254,7 @@ export function sorted(tickets: Ticket[], by: 'number' | 'changed'): Ticket[] {
 
 // --- Who may --------------------------------------------------------------------------------------
 
-/** The author of a ticket and the administrators of the room remove it (the declaration's rule, enforced by the stone). */
+/** The author of a ticket and the administrators of the room remove it (the rule of the declaration). */
 export function mayRemove(ticket: Pick<Ticket, 'memberId'>, me: string, administrator: boolean): boolean {
   return mayRemoveEntry(ticket.memberId !== undefined && ticket.memberId === me, administrator);
 }

@@ -18,9 +18,10 @@ import { coordinates, distance, geoLink, isPosition, newerPassing, positionBody,
 import { FEW_POINTS, mayRemoveEntry, pointsToRemove } from '../src/features/removal.ts';
 import { MAX_PEOPLE, ROOM_CALL, RoomCalls, offers, parseServers, readMessage, relayServers, writeMessage, writeServers } from '../src/features/calls.ts';
 import {
-  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, changesOf, cleanLabels, columns, docProblem, filterTickets, mayChangeComment, mayRemove, nextStatus,
+  MAX_DOC, MAX_LABEL, MAX_LABELS, MAX_TITLE, bodyBytes, changesOf, checkSize, cleanLabels, columns, docProblem, filterTickets, mayChangeComment, mayRemove, nextStatus,
   numberOf, patch, rewrite, sorted, statusOf, titleProblem, type TicketBody,
 } from '../src/features/tickets.ts';
+import { encryptedLength } from '../src/e2e/convention.ts';
 import { apiAddress, busy, curve, fullAt, latest, level, merge } from '../src/status.ts';
 import { noteGiven, type Given } from '../src/reactions.ts';
 import { namesAnotherRoom } from '../src/room-of.ts';
@@ -790,6 +791,38 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('the author and an administrator remove a ticket, another Member does not', [mayRemove(ticket(1, {}), 'alice', false), mayRemove(ticket(1, {}), 'bob', true), mayRemove(ticket(1, {}), 'bob', false)], [true, true, false]);
   same('a ticket of an author who left is removed by an administrator only', [mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', true), mayRemove(ticket(1, {}, { memberId: undefined }), 'bob', false)], [true, false]);
   same('only the author of a comment changes it', [mayChangeComment(ticket(1, {}), 'alice'), mayChangeComment(ticket(1, {}), 'bob')], [true, false]);
+
+  // The size is the length in bytes of the JSON body Rune writes, in a chamber as it is once encrypted (E2E.md): checkSize.
+  const sizes = JSON.parse(readFileSync(new URL('../src/features/declarations/tickets.json', import.meta.url), 'utf8')).kinds;
+  const TICKET = sizes.ticket.size;
+  const COMMENT = sizes.comment.size;
+  same('the sizes of the declaration: ticket, comment, link', [TICKET, COMMENT, sizes.link.size], [65536, 16384, 512]);
+  /** A ticket body of exactly this many bytes, written the way Rune writes it. */
+  const bytes = (total: number): TicketBody => {
+    const bare = bodyBytes({ v: 1, title: 'T', status: 'open', text: '' });
+    return { v: 1, title: 'T', status: 'open', text: 'a'.repeat(total - bare) };
+  };
+  same('bodyBytes counts the bytes of the JSON, not the characters', [bodyBytes({ a: 'é' }), bodyBytes({ a: '中' }), bodyBytes({ a: '😀' }), bodyBytes({ a: '\n' })], [10, 11, 12, 10]);
+  same('the helper makes a body of the length asked for', [bodyBytes(bytes(1000)), bodyBytes(bytes(65466))], [1000, 65466]);
+  same('a room: the body is the size, so 65,536 fits and 65,537 does not',
+    [checkSize(bytes(TICKET), TICKET, false).ok, checkSize(bytes(TICKET + 1), TICKET, false).ok], [true, false]);
+  same('a chamber: the encryption adds 70, so 65,466 fits and 65,467 does not',
+    [checkSize(bytes(TICKET - 70), TICKET, true).ok, checkSize(bytes(TICKET - 69), TICKET, true).ok], [true, false]);
+  same('checkSize tells the bytes it counted and the size, for the message',
+    [checkSize(bytes(1000), TICKET, false), checkSize(bytes(1000), TICKET, true)],
+    [{ ok: true, bytes: 1000, size: TICKET }, { ok: true, bytes: 1070, size: TICKET }]);
+  same('a comment: 16,314 fits in a chamber and 16,315 does not; in a room 16,384 and 16,385',
+    [checkSize(bytes(COMMENT - 70), COMMENT, true).ok, checkSize(bytes(COMMENT - 69), COMMENT, true).ok,
+      checkSize(bytes(COMMENT), COMMENT, false).ok, checkSize(bytes(COMMENT + 1), COMMENT, false).ok], [true, false, true, false]);
+  // The overhead is encryptedLength, not a constant: a kind of 70,000 needs two chunks for a body above 65,536 bytes.
+  same('a kind of 70,000: a body of 69,920 is 70,006 once encrypted and is refused; 69,914 is accepted',
+    [encryptedLength(69920), checkSize(bytes(69920), 70000, true).ok, checkSize(bytes(69914), 70000, true).ok], [70006, false, true]);
+  same('the same body in a room fits that kind', checkSize(bytes(69920), 70000, false).ok, true);
+  const text = (value: string): TicketBody => ({ v: 1, title: 'T', status: 'open', text: value });
+  same('20,000 Chinese characters are 60,000 bytes and fit; 21,846 do not', [checkSize(text('中'.repeat(20000)), TICKET, false).ok, checkSize(text('中'.repeat(21846)), TICKET, false).ok], [true, false]);
+  same('15,000 emoji are counted as bytes, not as characters', [bodyBytes(text('😀'.repeat(15000))) - bodyBytes(text('')), checkSize(text('😀'.repeat(15000)), TICKET, true).ok], [60000, true]);
+  same('a line break is two bytes in JSON: 40,000 of them are over', [bodyBytes(text('\n'.repeat(40000))) - bodyBytes(text('')), checkSize(text('\n'.repeat(40000)), TICKET, false).ok], [80000, false]);
+  same('a long field Rune does not know counts too, as Rune keeps it', checkSize({ ...bytes(1000), prio: 'x'.repeat(70000) }, TICKET, false).ok, false);
 }
 
 if (failures.length > 0) {

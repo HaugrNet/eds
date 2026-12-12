@@ -17,7 +17,7 @@ Budget:     owner has not set one. Designer's estimate: 9 to 12 h with the revie
 Acceptance (owner's words, taken from the request): "a Copy action on any file; I pick another room; the file is there, and the original
             is still where it was; no download and no upload by me."
 
-State of this note: L1 and L2 written by the designer on 2026-12-12 from the code (HEAD 5c0f4f3c, feature/refactor). Every statement about the
+State of this note: L1 and L2 written by the designer on 2026-12-12 from the code (HEAD 5c0f4f3c, feature/refactor). Every statement about the R2 round 1 (2026-12-12, independent) is applied below: the chamber name path (no Name Key is sent anywhere), the 75-character rule, the source-text tests, and the mediums; where an older sentence disagrees, the amended criteria and design 2 rule.
 code was read in the files named. NOT run: no build, no test, no browser, no stone. Marked "to check" where behaviour depends on that.
 src/ is eds-quarkus/src/main/webui/src.
 
@@ -95,9 +95,12 @@ Must hold:
  R3. Plain room to plain room: the stone's copy; no content passes through the browser (no content request, no PUT).
  R4. Either a chamber: Rune reads the content, decrypts (from-room), seals (to-room) and uploads as Move does (no stone copy is ever sent when
      either is a chamber). Nothing plaintext stays on the device after (the staged file is released, also on an error).
- R5. A name which is taken in the target folder (the stone's fold: case; in a chamber the Name Key) does not fail the copy: Rune picks the first
-     free "stem (copy).ext", "stem (copy 2).ext", ... (same rule as documents' copyName, for every extension), tells the Member the name it
-     used ("Copied as "X""), or after 100 tries says so. A copy never overwrites.
+ R5. A name which is taken in the target folder does not fail the copy: Rune picks the first free "stem (copy).ext", "stem (copy 2).ext", ... (one rule for every extension; the
+     name must also fit the target: at most 75 characters in a room, the sealed length in a chamber). How "taken" is known differs, because it must: a ROOM target is asked (the first POST has no
+     dataName; the stone answers NAME_TAKEN, its fold is CaseFolding.of; then the next candidate), a CHAMBER target is read (no client sends a Name Key, FINDINGS R9-E2E-1, names.ts:28-36, media.ts:224-226,
+     so the stone can never answer NAME_TAKEN in a chamber): Rune lists the whole target folder, reveals the names (listFolder + revealNames, as `newDocument` does, files.ts:343-346) and uses copyName
+     over it. The Member is told the name used ("Copied as "X"", Rune's own candidate), or after 100 tries that no free name was found. A copy never overwrites in a room. In a chamber a race between two Members
+     at the same moment can make two files of one name (R9-E2E-1, as for an upload today): stated, accepted here.
  R6. Chamber to plain room is NOT done without the Member's explicit confirmation and a warning that the file becomes readable by whoever runs the
      stone (default; the owner decides Q1 whether it is refused outright instead). Plain room to chamber is allowed (it seals; nothing leaks).
      A file of a chamber which is "unprotected" (written by an app that does not know chambers) is refused as in Move.
@@ -113,6 +116,9 @@ Must hold:
 
 Must stay: Move (its destination list, texts, behaviour, the click-test step "a file is moved into the folder", chamber moves), Rename, Delete,
 Download, Share in the chat; the stone's COPY and its tests; `checkRoom`; `friendly()` texts already there; the files pane's refresh; the generated API client.
+The source-text tests which read or cut media.ts and break if `moveToRoom` is extracted or moved: test-safety.ts:596-599 (slice from `export async function moveToRoom(` to `export interface UploadProgress`, asserts
+`refuseName(` is absent: the new code must keep Move's own text in that slice, or the slice is updated with its reason), test-safety.ts:762-763 (fetchContent source, the removals paragraph), test-documents.ts:529 (lists the files
+that import marked: media.ts must not); they are updated in the same commit.
 
 Tolerated: a large copy through a chamber is as slow as an upload (a progress line is shown); a copy through a chamber is not atomic against a stone
 that dies halfway (the registration is removed in the background as Upload does; "removal can't be made without a session": the empty entry
@@ -171,18 +177,17 @@ Design
  1. media.ts. Extract the body of `moveToRoom` into a private `transferToRoom(metadata, from, to, keep: boolean, name?: string, progress?)`:
     - both plain: `keep ? api.data.postDataCopy({dataId, processDataRequest: {targetCircleId, dataName: name}}) : postDataMove(...)`; returns the new id.
     - else: unchanged (folder refusal, fetchContent, revealBlob, the unprotected refusal, `store(new File(..., name ?? metadata.dataName ...))`, release in `finally`),
-      then `if (!keep) delete`. `store` registers; when the name is taken the stone answers NAME_TAKEN, which is Rune's cue (below).
+      then `if (!keep) delete`. `store` registers the name it is given; in a chamber the name was already chosen from the listing (design 2), as the stone cannot refuse a repeated name there (no Name Key is sent).
     - `moveToRoom` = `transferToRoom(..., false)` and keeps its signature and behaviour exactly (criterion C-STAY); `copyToRoom` = `transferToRoom(..., true, name)`.
     - The chamber-to-room confirm (Q1) is asked by the dialog BEFORE it calls (it knows both rooms' kinds: `inChamber`), not inside media.ts, so media.ts stays free of UI.
- 2. The name (R5). `chooseName(metadata.dataName, taken, fits)` in a new tiny pure module `copy-name.ts` (so Node can test it; documents.ts imports from the DOM
-    side? to check; if documents.ts is Node-loadable, reuse `copyName` and fix its extension handling there instead). The rule: stem and extension are split at the last dot
-    when the extension is 1 to 8 letters or digits and the stem is not empty, else the whole name is the stem; "(copy)", "(copy 2)", ... "(copy 100)"; `fits` = the chamber's
-    sealed-length rule (as documents' New document uses it) and `refuseName`. The first attempt uses the plain old name. On NAME_TAKEN (the stone's `Another record with
-    the same name already exists.` or the Move wording, matched by `friendly`'s pattern list, not by a string compare in code) the next candidate is tried, at most 100 tries,
-    each a real request (no listing of the target folder: the target root may be big and the Member may not see all of it; the stone is the judge, case fold and Name Key
-    included). Race: two Members copying at once: the stone refuses one, the loop moves on: no overwrite.
-    In a chamber the failed `store` removes its registration (`removeLater`) and the next try waits for the removal (the `removals` map keyed by room/folder/name; the key differs by
-    candidate name, so no wait is needed; to check in the test that a failed try leaves no entry).
+ 2. The name (R5; R2 round 1, H1, H2, M1). One pure function `copyName(name, taken, fits)`, shared in documents.ts (Node-loadable, its tests kept) and made general: stem and extension are split at the last dot
+    when the extension is 1 to 8 letters or digits and the stem is not empty, else the whole name is the stem. `fits` = in a room: the candidate, after the stone's labelOf (trim, collapse of spaces), is at most 75
+    characters (Constants.MAX_NAME_LENGTH = 75; a longer one is a VERIFICATION_WARNING, not NAME_TAKEN, so the loop would die on it); in a chamber: the sealed length (checkChamberName / checkStoredName; the
+    plain limit there is 512). A name whose first candidate does not fit is skipped; none of the first hundred fits (a 75-character name has no room for " (copy)"): refusal text "The name is too long for a copy.
+    Rename the file first." (new, German too). Room target: first try sends no `dataName`; on NAME_TAKEN (the only refusal COPY gives for a taken name; ProcessDataManager.checkNameIsFree) the next candidate
+    is sent as `dataName`; each is a real request; nothing is created by a refusal. The loop recognises the refusal through an exported `isNameTaken(message)` in messages.ts, which reads the same regex as the
+    `friendly` entry (messages.json:18), because `friendly()` returns a text, not a code, and a status alone is ambiguous (404/IDENTIFICATION_WARNING is also "could not be found" and "no trustee relationship").
+    Chamber target: list the folder, then copyName(taken = folded set, fits); the fold is documents.ts's (a rare difference to CaseFolding.of is accepted: in a chamber no stone check exists anyway).
  3. file-actions.ts. In `openFileActions` add `context.writable && !folder ? action(t('Copy'), () => openCopyDialog(metadata, context)) : null` after Move. `openCopyDialog`
     is `openMoveDialog`'s sibling: factor the dialog frame (header, form, select, hint, error line, submit) out of `openMoveDialog` into `openRoomDialog({title, verb, hint, destinations, run})`
     only if it stays smaller than a copy of it (decide at coding; the stop rule applies: do not change Move's behaviour or texts). Differences: the select has only the optgroup
@@ -196,46 +201,54 @@ Design
     with the state's own text, as Move does today.
  5. After success: the dialog closes; `context.refresh()` (the source room's list is unchanged; refresh anyway, cheap); the files pane's status line "Copied to {room}" (or "Copied to {room} as {name}"), through `context.report`-like message
     (a new `context.say`? default: reuse the status line of the pane via a second optional method; to check, files.ts:178 shows the status line; the smallest change is a `done(message)` callback
-    in FileContext next to `report`). The other room's pane, if shown, updates by the stone's change announcement (socket.ts; to check that the stone announces a COPY to the target Circle:
-    `sourceCircleId` is read for the announcement of the SOURCE, ProcessDataManager.java:132; the target's announcement for a COPY/MOVE is to check in R2: if the target pane does not refresh, the
-    Member sees the file after the next refresh or when opening the room, the same as for Move today; not a regression).
- 6. messages.json + de.json: map the three target sentences and `It is not permitted to copy or move folders.`; add the new texts (Copy, Copy "{name}", Copying…, Copied to {room}, Copied to {room} as "{name}",
+    in FileContext next to `report`). The other room's pane, if shown, refreshes by the stone's announcement (verified: ShareBean.circlesOf adds the target Circle for COPY and MOVE; the chamber path's upload announces its own change).
+ 6. messages.json + de.json: map the three target sentences, `It is not permitted to copy or move folders.` and `The content of ... was deleted meanwhile.`, and add the 75-character refusal; add the new texts (Copy, Copy "{name}", Copying…, Copied to {room}, Copied to {room} as "{name}",
     the hints, the confirm, "No room where you can write", "Links to other files in this document may not work in the other room.") with German; `check-i18n` passes.
  7. RUNE.md "Files": one line (Copy, how a chamber copy works, the confirm, the document-link note, what is not offered: folders, the same room); E2E.md "stone's own copy" paragraph is
     already true (a note: Rune never calls the stone's copy with a chamber on either side).
+
+Decision on the thumbnail (R2 M2): the stone's copy keeps no thumbnail, a chamber copy makes one (store). The result for one kind of file differs by path. Decision: accepted and said in the hint, as for Move; a plain
+copy shows an icon until a thumbnail is made on a later upload. (Cheap alternative, not taken: Rune fetches the image and makes the thumbnail after a plain copy: defeats the point of no download.)
+Gate and authorization (R2 M3): the "writable" gate on the source is a UX gate, not a security one: the chamber path needs only READ in the source (it is a download) and WRITE in the target, and a read-only
+Member can download and upload anyway; the stone path needs WRITE in the source (findSourceEntity). The sheet shows Copy where the Member can write so both paths behave alike.
+Order and invariants for a chamber source (R2 M4, M5): the confirm for chamber to plain names the room kinds, the FILE NAME ("name and content become readable by whoever runs the stone") and both rooms, and is asked
+BEFORE `fetchContent` (invariant: nothing is read or staged before the answer; Cancel leaves nothing). The Q5 size threshold, if taken, is checked on the stored size from the metadata before fetchContent. The dialog
+refuses Escape while running by the pattern of keys-dialog.ts:40 (`cancel` -> preventDefault), and does not close on the backdrop (to check that openMoveDialog has none). The missing confirm of Move chamber to plain is
+a ticket of its own: the owner asked to open it as a row (a note for FINDINGS by the coordinator; this designer does not edit FINDINGS.md): after Copy ships users learn the confirm, and Move will look safe without it.
+Media type: the chamber path keeps the type only if it matches the regex at media.ts:222; otherwise it is lost (as for Move): noted.
 
 Rune-only versus stone: everything above is Rune-only. Stone/contract/model changes would come only from Q2 option b (authorization rule, test classes, FitNesse, OpenAPI text, no schema, no
 contract field), or from R9-E2E-7 (separate, decided; its effect on this ticket: none, as Rune never sends a copy across kinds). No schema, no seal format, no new field: nothing for the model freeze.
 
 Proof plan (written before code)
- - The failing cases on the unchanged code: a Node test that `copyToRoom` exists and dispatches (fails: no such export); the click-test step "Copy" (fails: no button).
+ - The failing cases on the unchanged code: Node tests of the pure helpers (copyName rule, copyTargets, needsConfirm, isNameTaken: fail, they do not exist) and the flow test of Copy (fails: no copy); the click-test step "Copy" (fails: no button).
  - Stay green: the Move click step, test-e2e, test-features, test-safety, test-documents, check-i18n, tsc, the existing flow steps.
- - Cannot be tested: the staged file storage in a real phone browser (R-COPY manual check, as Move's), a very large file (Q5), the exact moment of announcements to other tabs.
+ - Cannot be tested: the staged file storage in a real phone browser (R-COPY manual check, as Move's), a very large file (Q5), the exact moment of announcements to other tabs (the stone does announce a COPY to the target room, verified in ShareBean.circlesOf).
 
 Acceptance criteria (numbered; test in brackets)
  1. The action sheet of a file shows "Copy" for a member who can write in the room, for any media type and for a .md document; not for a folder; not in a room where
     the Member can only read (the sheet has the same gate as "Move"). [click test: Anna writer sees Copy on a file, not on a folder; a read-only Member's sheet has no Copy; the existing
     gate `context.writable`]
- 2. The Copy dialog lists only OTHER rooms in which the Member is WRITE, ADMIN or SYSOP, never this room, never a read-only room, never a room the Member is not in; with none, the text "No room
-    where you can write" and a disabled submit. [pure function `copyTargets(rooms, trustees, here)` tested in Node (test-features.ts); click test lists]
- 3. Plain to plain: Copy sends ONE request `postDataCopy` with the target room (no `targetFolderId`, so the root) and sends no content request and no PUT; the original is still in the
-    source room with the same id; the copy is in the target root with the same name and bytes. [flow test against a real stone: before/after listing; byte comparison of the content; the number of
-    `/content` requests recorded by the harness is 0]
+ 2. The Copy dialog lists only OTHER rooms in which the Member is WRITE or ADMIN (SYSOP is never granted to a Trustee, TrustLevel.java; the stone's target check takes ADMIN and WRITE only), never this room, never a read-only
+    room, never a room the Member is not in; with none, "No room where you can write" and a disabled submit. [pure `copyTargets(rooms, trustees, here)` in Node; click test]
+ 3. Plain to plain, no name clash: Copy sends ONE `postDataCopy` with the target room, no `targetFolderId` (the root) and no `dataName`, and no content request and no PUT; the original is still in the source room
+    with the same id; the copy is in the target root with the same name, media type and bytes. (With a clash: more POSTs, criterion 6.) [flow test: before/after listing; byte comparison; the harness counts `/content` requests: 0]
  4. Chamber to chamber, room to chamber and chamber to room (after the confirm): the content in the target decrypts to the original bytes; the original is untouched; the stone gets no copy request
     (the harness counts calls to `/copy`: 0); the bytes the stone stores for the target do not contain the plain text (chamber target). [flow test, three directions, a text of more than one chunk
     and a small one; test-e2e for the pure parts]
  5. Chamber to plain room asks first: cancel sends nothing (no content request, nothing in the target); "Copy anyway" copies. Plain to chamber and chamber to chamber do not ask. [click test: both
     answers; a node test of `needsConfirm(fromKind, toKind)` for the nine pairs of room / chamber / chamber-not-open]
- 6. A name which is taken (same name, and the same name in another case, in a plain target; the same name in a chamber target by the Name Key) ends as "stem (copy).ext", then "stem (copy 2).ext";
-    the name shown says so ("Copied as ..."); nothing is overwritten (the first copy's bytes are unchanged). A name without an extension ("Makefile") gives "Makefile (copy)"; "a.tar.gz"
-    gives "a.tar (copy).gz"; ".gitignore" is refused as everywhere (dot names); a name whose copy name does not fit the sealed length in a chamber is skipped; after 100 tries the Member is told. [Node
-    test vectors `copy-name` V1 to V12 below; flow test for the stone's real refusal in a room and a chamber]
- 6a. The same name is tried against the stone's real answer and not against a listing: the refusal sentence is matched through `friendly()`'s pattern so that a changed stone sentence breaks the
-    test, not production silently. [Node test: the pattern list matches the stone's two sentences (:61 and :581 of ProcessDataManager) as constants copied into the test and checked against the Java
-    text by a grep step of the test (reads the Java source; the other script tests do so for sentences already)]
- 7. A target the Member lost write access in meanwhile (access reduced to READ after the dialog loaded), a target room that no longer exists or the Member left, a file deleted meanwhile, and a
-    full stone, each ends in the dialog with the text for the case (German too); nothing remains in the target room; the dialog is usable again (the submit is enabled, the Member may choose another
-    room). [flow test: the access change by the admin user; the file deleted by a second user; the full stone is a unit test of the message mapping, not a real full stone (can not be made in the flow)]
+ 6. A name taken in the target (room: the same name, and in another case; chamber: the same name in the revealed listing) ends as "stem (copy).ext", then "stem (copy 2).ext"; the message says "Copied as X"
+    with Rune's own candidate; the first copy's bytes are unchanged; "Makefile" gives "Makefile (copy)"; "a.tar.gz" gives "a.tar (copy).gz"; ".gitignore" is refused as everywhere; a name whose candidate is over
+    75 characters in a room (or over the sealed length in a chamber) is skipped, and when none fits the Member gets the refusal text of design 2. A chamber target never relies on a stone refusal. [Node vectors V1-V13
+    below; flow test: a room target and a chamber target, each copied twice]
+ 6a. In a room the loop continues only on NAME_TAKEN: `isNameTaken` is true for the stone's sentence "Another record with the same name already exists." (ProcessDataManager.java:61) and false for "The Data Object
+    could not be found", "The member has no trustee relationship ..." (also 404) and every other answer, which end the copy with their own text. [Node test: the predicate on these sentences; the sentence is
+    read from the Java source by a grep step, as other script tests read sources]
+ 7. A target the Member lost write in meanwhile, a target the Member left, a file deleted meanwhile ("The content of ... was deleted meanwhile." and "The Data Object could not be found.", both mapped), a full stone, and a
+    busy stone (503, repeated by busy.ts) each end in the dialog with a text for the case (German too) and the dialog is usable again. Plain path: nothing is left in the target (one transaction in the stone rolls back).
+    Chamber path: the removal of the failed registration is attempted (removeLater, best effort, errors swallowed); with a lost connection an EMPTY entry with the sealed name may stay and be listed: stated, as for an
+    upload. [flow test: the access change by the admin user; the file deleted by a second user; a Node test of the mapping; the full stone is the mapping only]
  8. The unprotected file of a chamber (clear content written by another client) is refused with the Move text and nothing is created. [flow test, as the Move case if one exists; else Node
     test on `copyToRoom` with a fake backend]
  9. A copy through a chamber leaves no staged file after success, after an error and after "Cancel" of the confirm (`staging` has no `reveal.*`/`protect.*` entry). [Node test with the fake staging
@@ -244,13 +257,13 @@ Acceptance criteria (numbered; test in brackets)
     neighbour file which does not exist there is shown as "Not found" with the resolved path (no throw, no rewriting). [flow test: the bytes; click test: the dialog note, the pane shows the copy]
  11. Folders: a folder has no Copy, in the sheet and in the dialog (never offered); the stone's refusal sentence is mapped (the Member sees "Folders can't be copied or moved, only files."). [click
     test; message-mapping Node test]
- 12. Move is unchanged: the destination list, the texts, the stone move for plain rooms, the Rune path for chambers (copy then delete), and the click-test step "a file is moved into the folder", plus a
-    new flow step that moves a file between two plain rooms and between two chambers keeps passing; the refactor of `moveToRoom` into `transferToRoom` changes no text and no request. [existing tests
-    unchanged; the new flow step; the request sequence of Move recorded by a fake backend in Node and compared with the sequence before the change (golden, made on the base commit first)]
+ 12. Move is unchanged: destination list, texts, the stone move for plain rooms, the Rune path for chambers (copy then delete), the click step "a file is moved into the folder", and the request sequence of Move in a
+    new flow step (plain to plain, chamber to chamber) RECORDED ON THE BASE COMMIT FIRST and compared after the change. Node cannot load media.ts (it imports './session' and import.meta.env), so there is no Node golden;
+    the source-text tests which cut media.ts by function names are updated in the same commit and listed under Must stay (R2 H3). [flow test; test-safety.ts and test-documents.ts pass]
  13. While a copy runs the dialog can not be closed by Escape, the close button or the backdrop; after an error it can; focus is in the dialog; the error is `role=alert`; no inline style attribute
     exists in the new markup. [click test; a grep test of `style=` in the new files; CSP: the real header in the click run reports no violation]
- 14. No passphrase is asked for a copy (AUTH-4b); no request other than the three kinds above is made (token, content GET, registration POST, PUT, the stone's copy POST, the thumbnail PUT, DELETE of a failed
-    registration). [flow test records the request methods and paths for each of the cases of 3 and 4; the DELETE only in the failure case]
+ 14. No passphrase is asked for a copy (AUTH-4b); the requests are only: token, content GET, registration POST, PUT, the stone's copy POST (and its retries with a new dataName, up to 100, in a room), the listing GETs of a
+    chamber target's folder, the thumbnail PUT, the DELETE of a failed registration (failure case only). [flow test records methods and paths per case]
  15. German: every new text has an entry in de.json (a copy of the German for "Copy" is "Kopieren", for the dialog title "\"{name}\" kopieren", "Copying…" "Wird kopiert …", "Copied to {room}" "In \"{room}\" kopiert",
     "Copied to {room} as {name}" "In \"{room}\" kopiert als \"{name}\"", "No room where you can write" "Kein Raum, in dem du schreiben kannst" (the du form of the existing texts to be matched in coding)); `check-i18n`
     passes both ways. [check-i18n, run in the build]
@@ -268,11 +281,16 @@ Test vectors for the name (`copy-name`; taken = {the names listed}; fits = true 
  V7  "plan.md" -> "plan (copy).md" as documents' copyName today (same result; the shared function keeps its tests)
  V8  "x.verylongextension1" (extension over 8) -> "x.verylongextension1 (copy)"
  V9  all of 1 to 100 taken -> null; the Member is told
- V10 chamber, `fits` false for "(copy)" because the sealed name would pass the limit -> "(copy 2)" if that fits, else the next; none fits -> null
+ V10 chamber target: `taken` comes from the revealed listing (not from a stone refusal); `fits` false for "(copy)" because the sealed name would pass the limit -> "(copy 2)" if that fits, else the next; none fits -> null
  V11 "a (copy).txt", taken {"a (copy).txt"} -> "a (copy) (copy).txt" (no cleverness)
  V12 "名前.txt", taken {"名前.txt"} -> "名前 (copy).txt" (Unicode, NFC kept)
+ V13 a room name of 74 characters, "x" * 74, taken {itself}: "(copy)" would be 81 > 75, not fits -> null, refusal text "The name is too long for a copy. Rename the file first."; a 66-character name + ".txt" = 70 -> "... (copy).txt" = 77 over: null;
+     a 60-character stem + ".txt" -> "(copy)" = 70 fits. (In a chamber only the sealed length decides.)
 
 Test plan
+ - R2 round 1 added flow cases: a legacy dotted name copied into a chamber (checkChamberName refuses, the text shown, nothing created); a 74/75-character name; a source without content (the stone copies the name; the
+   chamber path's content GET may 404: the text); a file still being uploaded by someone else (an empty entry); a double click on Copy (the submit is disabled: one copy); a chamber file of key version 1 copied after a rotation;
+   a file just under the upload limit, plain to chamber (the re-seal adds bytes: the mapped message); a session that ends in the middle. Node tests are only for the pure helpers.
  - Node (scripts/test-features.ts or a new scripts/test-copy.ts as the fifth to sixth script in package.json, with `check` hooked in like test-documents): `copyName` vectors, `copyTargets`, `needsConfirm`, the
    request sequence of `copyToRoom`/`moveToRoom` against a fake `api` and fake `fetch` (the shims of scripts/flow/shims.ts, to check that media.ts can be loaded by Node: it imports './session'
    which may touch the DOM; if not loadable, the sequence is tested in the flow test and only the pure helpers in Node, as for layout.ts), the message mapping.
@@ -286,7 +304,7 @@ Test plan
 Risks
  - Move shares the function after the refactor: a change of the request sequence of Move would be a regression. Mitigation: the golden sequence recorded on the base first (criterion 12); stop rule: if the extraction is more than a
    mechanical move, copy the 25 lines instead and accept the duplication.
- - The (copy) name loop sends up to 100 failing requests in a chamber (each registers and removes): bounded and slow only in the absurd case; the stone's rate limits (HTTP4) could answer busy, which `busy.ts` already repeats.
+ - The (copy) name loop: in a plain target up to 100 refused POSTs of the stone, which create nothing (the stone refuses before it creates); busy answers are repeated by busy.ts. In a chamber target there is no loop: the names are read from a listing (H1), so a race between two Members at the same moment is unguarded until R9-E2E-1 (No client sends a Name Key) is fixed; stated, accepted for this ticket.
  - A chamber-to-plain copy is a deliberate leak with a confirm: the confirm is the only guard (Q1). A hostile page cannot click it (a native dialog from Rune's own code), but a Member can click it without reading.
  - The stone's own copy will be refused for flag differences when R9-E2E-7 is built; Rune's plain/plain path is unaffected, a chamber/room mix never reaches it.
  - A device without the staged storage holds a chamber file in memory twice (plain, then sealed): Q5; same as Move.
@@ -306,15 +324,22 @@ Estimate (designer's):
    5. flow test (six cases, two kinds of rooms, read-only member, race) and a together.ts step         2.5 h
    6. click test scenario (both languages, phone width)                                              1.25 h
    7. R2 and R4 reviews, fixes                                                                       2.5 h
-   Total 13 h without Q8's picker (+1 h) and without R-COPY-2 (folder copy: about 10 to 14 h, own ticket). Files: media.ts (about +40, -10), file-actions.ts (about +110), copy-name.ts (+40), documents.ts (-15, if shared),
-   messages.json and de.json (+20 each), RUNE.md and E2E.md (+10), scripts (+250). About 450 lines in all, none in the stone. If Q2 option b is chosen: +4 h and the stone's tests (ProcessDataManager, FitNesse, OpenAPI), and the
-   change is made before the 2.0 freeze as its own ticket.
+   Total (R2 round 1): 17 to 20 h. Added over the first estimate: the chamber listing and reveal path for names (1.5 h), the 75-character plain-length rule and its tests (0.75 h), the update of the
+   source-text tests and the flow-recorded Move baseline (1 h), `isNameTaken`, the extension rule fix in documents.ts with its tests, more flow cases (about 20 min each: chamber pair, READ member,
+   key v1 after rotation, near-limit file, no-content source, still uploading, dotted legacy name) and two review rounds with fixes (4 h, not 2.5 h). Without Q8's picker (+1 h) and without R-COPY-2 (folder copy:
+   about 10 to 14 h, own ticket). Files: media.ts (about +40, -10), file-actions.ts (about +110), copy-name.ts or documents.ts (+40), messages.json and de.json (+25 each), RUNE.md and E2E.md (+10),
+   test-safety.ts and test-documents.ts (a few slices), scripts (+300). About 500 lines, none in the stone. If Q2 option b is chosen: +4 h and the stone's tests (ProcessDataManager, FitNesse, OpenAPI),
+   as its own ticket before the 2.0 freeze.
 
 Order of work: (1) record the golden request sequence of Move on the base; (2) the pure pieces and their Node tests; (3) media.ts; (4) the dialog; (5) texts; (6) flow and click tests; (7) docs; (8) R4.
 
 Decisions needed from the owner before G1: Q1 (confirm, refuse or nothing for chamber to plain), Q2 (stone's authorization: keep, default), and, if wanted, Q4 (folder copy as R-COPY-2) and Q8 (folder picker). The rest stand
 at their defaults.
 
-What I could not verify (nothing was run): that media.ts and documents.ts load in Node (imports of session/DOM); that the stone announces a COPY to the target Circle's open panes; that no quota exists per Circle or Member besides the stone's ceiling;
-that the generated `postDataCopy` (DataApi.ts:941, exists) takes the body fields `dataName`, `targetFolderId` as written (the ProcessDataRequest model was not opened); the behaviour of private file storage on a phone with a copy of this size; the German forms (the style of
-the existing texts must be matched when written); the exact refusal wording a chamber target gives for a name clash through the Name Key (the Java text is `Another record with the same name already exists.` in both cases).
+What I could not verify (nothing was run; R2 round 1 struck the items it checked: the announcement of a COPY to the target room's panes is verified (ShareBean.circlesOf adds the
+target for COPY and MOVE), the generated client fields are verified (ProcessDataRequest.ts has targetCircleId, targetFolderId, dataName, nameKey; DataApi.ts:941 postDataCopy), and there
+is no per-circle quota (only StorageCeiling)): that documents.ts loads in Node (it does: it imports with ".ts") and media.ts does not (it imports './session' and import.meta.env), so
+only pure helpers are Node-tested; that the click harness listens for `securitypolicyviolation` (criterion 13); the staged file storage on a phone with a large copy; the German forms (the
+style of de.json must be matched); that the shown name after the stone's `labelOf` trim and space collapse equals Rune's candidate (the candidate is built so that it survives labelOf
+unchanged); that a 503 busy answer of a large plain copy is repeated by `repeatingFetch` for this call (session.ts wires every generated call through it, test-safety asserts it; the
+copy POST was not run).

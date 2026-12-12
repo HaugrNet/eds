@@ -744,6 +744,16 @@ const refusedByWrite = (): Response => busyBody(503);
     [(mediaSource.match(/removeLater\(/g) ?? []).length, (mediaSource.match(/deleteDataById\(\{ dataId \}\)\.catch/g) ?? []).length, /await removals\.get\([\s\S]*?postData\(/.test(mediaSource)], [3, 0, true]);
   same('a row of the table, and the general number, repeat at least once, as Tolk reads them too', [busy.repeats, ...busy.rows.map((row) => (row as { repeats?: number }).repeats ?? busy.repeats)].every((n) => n >= 1), true);
 }
+{
+  // R-PANES-1, criterion 8: a resize only places the panes; it does not save the arrangement or send `layout`
+  // (a guard of the text, not of the behaviour).
+  const workspace = readFileSync(new URL('../src/components/workspace.ts', import.meta.url), 'utf8');
+  const place = /\n  place\(rebuild = true\): void \{[\s\S]*?\n  \}\n/.exec(workspace)?.[0] ?? '';
+  const geometry = readFileSync(new URL('../src/pane-geometry.ts', import.meta.url), 'utf8');
+  same('placing the panes (place() and the geometry) neither saves nor tells that the layout changed',
+    [place.includes('Object.assign') && place.includes('paneRects('),
+      /\bset\(|saveLayout\(|dispatchEvent\(|\bwrite\(/.test(place + geometry)], [true, false]);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

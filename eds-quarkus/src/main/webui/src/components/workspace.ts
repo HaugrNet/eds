@@ -1,15 +1,14 @@
 import { h } from '../dom';
 import { t } from '../i18n';
+import { fractionsFromLengths, limitSplit, moved, paneRects, type Divider } from '../pane-geometry';
 import { openPopup, type OpenPopup, type PopupSpec } from './pane-popup';
-import { dockPane, isRooms, isSplit, loadLayout, movePane, PANES, paneName, panesIn, saveLayout, swapPanes, toggleRooms, type LayoutNode, type PaneId, type Side, type Split } from '../layout';
+import {
+  dockPane, loadLayout, movePane, PANES, paneName, panesIn, saveLayout, swapPanes, toggleRooms,
+  type LayoutNode, type PaneId, type Side,
+} from '../layout';
 
-/** The width of the dividers, in pixels: a thin line, the only border between two panes. */
-const GAP = 1;
 /** The width of the strip of the rooms pane put away. */
 const STRIP = 34;
-/** The smallest a pane gets by dragging a divider. */
-const MIN_WIDTH = 220;
-const MIN_HEIGHT = 140;
 /** Phones show one pane at a time, chosen in the header. */
 const PHONE = window.matchMedia('(max-width: 760px)');
 
@@ -150,9 +149,6 @@ export class Workspace {
     this.element.dispatchEvent(new CustomEvent('layout', { bubbles: true }));
   }
 
-  /** Counts the dividers while placing, when they are only moved. */
-  private next = 0;
-
   /**
    * Positions frames and dividers; on a phone, leaves it to the style sheet.
    * While a divider is dragged, the dividers are only moved, not made anew,
@@ -163,7 +159,6 @@ export class Workspace {
       this.splitters.forEach((s) => s.remove());
       this.splitters = [];
     }
-    this.next = 0;
     const shown = new Set(this.shownPanes());
     for (const [pane, frame] of this.frames) {
       frame.classList.toggle('hidden-pane', !shown.has(pane));
@@ -182,100 +177,91 @@ export class Workspace {
     const { clientWidth: w, clientHeight: hgt } = this.element;
     const left = away ? STRIP : 0;
     // Nothing of the arrangement is on the screen: the files alone.
-    this.placeNode(this.has(this.layout) ? this.layout : { pane: 'files' }, { x: left, y: 0, w: w - left, h: hgt }, rebuild);
-  }
-
-  private placeNode(node: LayoutNode, rect: Rect, rebuild: boolean): void {
-    if (!isSplit(node)) {
-      const frame = this.frames.get(node.pane)!;
-      Object.assign(frame.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
-      return;
+    const tree = this.has(this.layout) ? this.layout : { pane: 'files' };
+    const area = { x: left, y: 0, w: w - left, h: hgt };
+    const { panes, dividers } = paneRects(tree, area, (pane) => !this.missing.has(pane as PaneId));
+    for (const { pane, rect } of panes) {
+      Object.assign(this.frames.get(pane as PaneId)!.style,
+        { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
     }
-    const row = node.dir === 'row';
-    // The children with something on the screen share the place. What a missing pane leaves
-    // goes to the panes with content, in the proportion of their sizes; the rooms pane keeps its own.
-    const seen = node.children.map((child, i) => i).filter((i) => this.has(node.children[i]));
-    const total = node.sizes.reduce((sum, size) => sum + size, 0) || 1;
-    const fixed = seen.filter((i) => isRooms(node.children[i])).reduce((sum, i) => sum + node.sizes[i], 0);
-    const others = seen.reduce((sum, i) => sum + node.sizes[i], 0) - fixed;
-    const stretch = others > 0 ? (total - fixed) / others : total / (fixed || 1);
-    const factor = (i: number) => (others > 0 && isRooms(node.children[i]) ? 1 : stretch);
-    const available = ((row ? rect.w : rect.h) - GAP * (seen.length - 1)) / total;
-    let offset = row ? rect.x : rect.y;
-    seen.forEach((i, at) => {
-      const length = Math.max(0, Math.round(available * node.sizes[i] * factor(i)));
-      this.placeNode(node.children[i], row
-        ? { x: offset, y: rect.y, w: length, h: rect.h }
-        : { x: rect.x, y: offset, w: rect.w, h: length }, rebuild);
-      offset += length;
-      if (at < seen.length - 1) {
-        const place = row
-          ? { x: offset, y: rect.y, w: GAP, h: rect.h }
-          : { x: rect.x, y: offset, w: rect.w, h: GAP };
-        if (rebuild) {
-          // Between two panes with content a size counts stretched; beside the rooms pane as it is.
-          this.addSplitter(node, i, seen[at + 1], available * Math.min(factor(i), factor(seen[at + 1])), place);
-        } else {
-          const divider = this.splitters[this.next];
-          if (divider) {
-            Object.assign(divider.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.w}px`, height: `${place.h}px` });
-          }
-        }
-        this.next++;
-        offset += GAP;
+    dividers.forEach((divider, at) => {
+      if (rebuild) {
+        this.addSplitter(divider);
+      } else if (this.splitters[at]) {
+        const { x, y, w: width, h: height } = divider.rect;
+        Object.assign(this.splitters[at].style,
+          { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
       }
     });
   }
 
-  /** A divider between the children i and j of a split, which are beside each other on the screen; `available` is the length of a size of 1. */
-  private addSplitter(node: Split, i: number, j: number, available: number, rect: Rect): void {
-    const row = node.dir === 'row';
+  /**
+   * A divider between two panes which are beside each other on the screen. It moves from the lengths shown, which
+   * the limits of the panes (pane-geometry.ts) may have made other than the fractions saved; what is saved is the
+   * fractions of the lengths after the move.
+   */
+  private addSplitter(d: Divider): void {
+    const row = d.split.dir === 'row';
     const divider = h('div', {
       class: `splitter ${row ? 'vertical' : 'horizontal'}`, role: 'separator', tabindex: 0,
       'aria-orientation': row ? 'vertical' : 'horizontal',
       'aria-label': t('Divider'), title: t('Drag to resize; double-click to share equally'),
     });
-    Object.assign(divider.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.w}px`, height: `${rect.h}px` });
-    const minimum = (row ? MIN_WIDTH : MIN_HEIGHT) / Math.max(available, 1);
-    const resize = (first: number) => {
-      const pair = node.sizes[i] + node.sizes[j];
-      const low = Math.min(minimum, pair / 2);
-      node.sizes[i] = Math.min(pair - low, Math.max(low, first));
-      node.sizes[j] = pair - node.sizes[i];
+    Object.assign(divider.style,
+      { left: `${d.rect.x}px`, top: `${d.rect.y}px`, width: `${d.rect.w}px`, height: `${d.rect.h}px` });
+    // The lengths are shared by the dividers of the split: a move of one is seen by the others.
+    const lengths = d.lengths;
+    /** Makes the pane before the divider `first` long, if the limits allow; false, and nothing changed, if not. */
+    const resize = (first: number): boolean => {
+      const next = limitSplit(lengths, d.at, d.at + 1, first, d.minimums, d.maximums);
+      if (!moved(lengths, next)) {
+        return false;
+      }
+      lengths.splice(0, lengths.length, ...next);
+      d.split.sizes = fractionsFromLengths(d.split, d.seen, lengths);
+      return true;
     };
     divider.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       divider.setPointerCapture(event.pointerId);
       divider.classList.add('dragging');
       const start = row ? event.clientX : event.clientY;
-      const size = node.sizes[i];
+      const length = lengths[d.at];
+      let changed = false;
       const move = (e: PointerEvent) => {
-        resize(size + ((row ? e.clientX : e.clientY) - start) / available);
-        this.place(false);
+        if (resize(length + ((row ? e.clientX : e.clientY) - start))) {
+          changed = true;
+          this.place(false);
+        }
       };
       const up = () => {
         divider.classList.remove('dragging');
         divider.removeEventListener('pointermove', move);
         divider.removeEventListener('pointerup', up);
         divider.removeEventListener('pointercancel', up);
-        this.set(this.layout);
+        if (changed) {
+          this.set(this.layout);
+        }
       };
       divider.addEventListener('pointermove', move);
       divider.addEventListener('pointerup', up);
       divider.addEventListener('pointercancel', up);
     });
     divider.addEventListener('dblclick', () => {
-      resize((node.sizes[i] + node.sizes[j]) / 2);
-      this.set(this.layout);
+      if (resize((lengths[d.at] + lengths[d.at + 1]) / 2)) {
+        this.set(this.layout);
+      }
     });
     divider.addEventListener('keydown', (event) => {
       const back = row ? 'ArrowLeft' : 'ArrowUp';
       const forward = row ? 'ArrowRight' : 'ArrowDown';
       if (event.key === back || event.key === forward) {
         event.preventDefault();
-        resize(node.sizes[i] + (event.key === back ? -0.03 : 0.03));
-        saveLayout(this.layout);
-        this.place(false);
+        const step = Math.max(1, Math.round(0.03 * lengths.reduce((sum, length) => sum + length, 0)));
+        if (resize(lengths[d.at] + (event.key === back ? -step : step))) {
+          saveLayout(this.layout);
+          this.place(false);
+        }
       }
     });
     this.splitters.push(divider);

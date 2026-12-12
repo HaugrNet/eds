@@ -391,8 +391,9 @@ The socket (`SocketHub`, `FEATURES.md`) authenticates with its first frame, as a
   "Too much is waiting"); one which does not fit the budget closes the connection which holds most unsent, not a
   bystander with a small backlog, unless it is the sender's own. What a closed connection had queued stops counting
   at once; the one frame in the hands of the library stays counted until its send has returned. In the
-  measurements it returned in 0.2 to 0.8 seconds after the stone decided to close: the graceful close, which runs on a thread of its own and is
-  not queued behind the send, frees it (the stop of the sender, which interrupts, is not what does it). The forced
+  measurements it returned in 0.2 to 0.8 seconds after the stone decided to close: the graceful close, which runs
+  on a thread of its own and is not queued behind the send, frees it (the stop of the sender, which interrupts, is
+  not what does it). The forced
   close after 10 seconds is the backstop of the closes for a limit and the bound of drop() and of a peer which
   ignores the close. The limit
   of one connection stays 32 Mi characters (lowered to half the budget where that is less than twice the limit).

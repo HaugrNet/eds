@@ -61,17 +61,17 @@ final class UnsentBudget {
     }
 
     /**
-     * The budget of a stone with the given heap: an eighth of it, at least four times what one connection may hold
-     * (128 Mi characters), and, for a heap below 1 GB, where that would be too much, a quarter of the heap (the
-     * stone is a test or a small box). A Member has a quarter of the budget.
+     * The budget of a stone with the given heap: an eighth of it, but at least a quarter of the heap up to four
+     * times what one connection may hold (128 Mi characters), so that a small stone has a budget of some pages, and
+     * a bigger heap never has a smaller one. A Member has a quarter of the budget, but at least two connections'
+     * worth (64 Mi characters), which is about two of the largest honest pages.
      *
      * @param heapBytes The most memory the stone may use
      * @return The budget
      */
     static UnsentBudget forHeap(final long heapBytes) {
-        final long floor = 4 * SocketHub.MAX_PENDING_SENT;
-        final long budget = (heapBytes >= 1024L * 1024 * 1024) ? Math.max(heapBytes / 8, floor) : heapBytes / 4;
-        return new UnsentBudget(budget, budget / 4);
+        final long budget = Math.max(heapBytes / 8, Math.min(heapBytes / 4, 4 * SocketHub.MAX_PENDING_SENT));
+        return new UnsentBudget(budget, Math.max(budget / 4, 2 * SocketHub.MAX_PENDING_SENT));
     }
 
     /** The most characters all connections may hold. */

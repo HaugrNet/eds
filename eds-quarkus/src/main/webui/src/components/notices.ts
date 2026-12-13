@@ -19,8 +19,8 @@ function place(): HTMLElement {
   return region;
 }
 
-/** Shows a note; one with the same `key` replaces the earlier one. It goes after `seconds`, or stays with 0. Returns what closes it. */
-export function notice(text: string, actions: NoticeAction[] = [], seconds = 30, key?: string): () => void {
+/** Shows a note; one with the same `key` replaces the earlier one. It goes after `seconds`, or stays with 0; `onClose` runs when the person closes it with Close. Returns what closes it. */
+export function notice(text: string, actions: NoticeAction[] = [], seconds = 30, key?: string, onClose?: () => void): () => void {
   const element = h('div', { class: 'notice-card' });
   const close = () => element.remove();
   if (key) {
@@ -35,7 +35,7 @@ export function notice(text: string, actions: NoticeAction[] = [], seconds = 30,
     h('p', {}, text),
     h('div', { class: 'actions' },
       ...actions.map((action) => h('button', { type: 'button', class: 'small', onclick: () => { close(); action.run(); } }, action.label)),
-      h('button', { type: 'button', class: 'secondary small', onclick: close }, t('Close'))));
+      h('button', { type: 'button', class: 'secondary small', onclick: () => { close(); onClose?.(); } }, t('Close'))));
   place().append(element);
   if (seconds > 0) {
     window.setTimeout(close, seconds * 1000);

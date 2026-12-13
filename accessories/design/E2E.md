@@ -444,7 +444,9 @@ And limits of what is protected:
   shared value and the secret of the Trustee), and Rune refuses on any disagreement. A device which has made
   or joined the chamber remembers it. Against someone who writes the database, the row seal detects a
   changed `chamber` or `external_key` when the row is read (`SECURITY.md`, "What a chamber protects against").
-  The clients' list of known chambers travelling with the account is open (R9-E2E-3b).
+  For Rune this is a written limit (owner, 2026-12-13: Rune is served by the stone, so it is as honest as the stone, and it loses its browser memory often, so nothing may depend on it beyond what the stone answers; Rune and Tolk handle chambers on their own, and a passphrase prompt is an opt-in, never the default). A client which does not take its code from the stone is where the defence matters: Tolk keeps its own list of chambers in its own encrypted container, with no prompt (T9). R9-E2E-3 and R9-E2E-3b are closed for Rune on this reasoning.
+- **A key of the stone's own making, and a fresh profile.** A stone can give a Member a room key it made, and a device with an empty memory of member keys trusts every key at sight and remembers it. Both are limits for Rune (the same reasoning); the remembering of the first key seen stays. `SECURITY.md` says it.
+- **The keys of a chamber are wrapped with P-384 alone** (suite 1), while a room's keys in the stone use ML-KEM-1024 with P-384. The hybrid suite stays with PQC-1.
 - **A room never becomes a chamber** (nor the other way round): the kind is chosen at creation, so a
   device's cache of a room's kind is not out of date for that reason.
 - **Content is not bound to its Data Object.** The stone could present one file of a room in the place of
@@ -470,8 +472,9 @@ Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-
 - **The stone's own copy and move between Circles:** with the flag the stone can refuse it when either
   Circle is a chamber, by comparing two flags and not by interpreting content. Decided yes, as the ticket
   R9-E2E-7 (with the refusal of clear content in a chamber); not built.
+- **A list of the account's chambers in the vault,** so a device which has not seen a chamber learns it from the vault and not from the stone: considered, not done (owner, 2026-12-13). A replace of the vault needs the passphrase ("The rules"), so every chamber made or joined would ask for it, against the principle that Rune and Tolk handle chambers on their own and a prompt is an opt-in; the alternative, a value the Session may write, is a change of the stone. Tolk keeps its own list in its own container (T9).
 - **A signed statement of the Circle Administrator over (Circle, kind),** so a lying stone could be caught by a
-  device which has not seen the chamber: rejected for 2.0 (it would make keys compulsory for every account); it
+  device which has not seen the chamber: considered, not done, rejected for 2.0 (it would make keys compulsory for every account); it
   shares a format with the signed lists of Members above.
 - A post-quantum suite is added in the clients when browsers offer ML-KEM dependably; improvements such as
   playing a video while it is fetched, and certificate pinning, are open.

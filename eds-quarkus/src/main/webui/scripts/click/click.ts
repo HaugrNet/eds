@@ -1126,8 +1126,10 @@ async function together(admin: Browser): Promise<void> {
     await parent.type('Boat trip');
     step('the form of a new event opens with the cursor in its title');
     // In two days, or today if that is in the same month as today (the small month picks below show today's month).
-    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
+    // The day of this device, as Rune keeps it: not the UTC date of toISOString, which is yesterday for an hour after midnight in CET.
+    const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+    const soon = localDay(new Date(Date.now() + 2 * 86_400_000));
+    const today = localDay(new Date());
     const day = soon.slice(0, 7) === today.slice(0, 7) ? soon : today;
     await parent.set('Starts', day);
     await parent.set('Ends', day);
@@ -1159,7 +1161,7 @@ async function together(admin: Browser): Promise<void> {
     const names = (browser: Browser) => browser.run<string[]>(`() => ${heads}.map((e) => e.textContent.trim())`);
     const pin = (browser: Browser, width: string) => browser.run(
       `() => { const f = document.querySelector('eds-calendar .family');
-        f.style.flex = '${width ? 'none' : ''}'; f.style.width = '${width}'; }`);
+        f.style.width = '${width}'; }`);
     await pin(parent, '420px');
     await parent.waitFor(`${heads}.some((e) => e.textContent.trim() === ${JSON.stringify(ANNA.name)})`,
       'both names at 420 px');
@@ -1241,7 +1243,7 @@ async function together(admin: Browser): Promise<void> {
     }
     step('an event with a type shows its picture on the chip');
     // An event over three days is one bar in the column, not a chip on each day: a cap with the title, a line, an end.
-    const last = new Date(new Date(`${day}T12:00`).getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const last = localDay(new Date(new Date(`${day}T12:00`).getTime() + 2 * 86_400_000));
     await menu(parent, 'New event…');
     await titleFocused(parent);
     await parent.type('Camping trip');
@@ -1259,7 +1261,7 @@ async function together(admin: Browser): Promise<void> {
       throw new Error(`the camping trip is not a start, a middle and an end: ${bar}`);
     }
     step(`an event over three days is one bar with one cap with the title (${bar}), not a chip on each day`);
-    await parent.clickAt(`eds-calendar .family-row[data-day="${new Date(new Date(`${day}T12:00`).getTime() + 86_400_000).toISOString().slice(0, 10)}"] .family-day-button`);
+    await parent.clickAt(`eds-calendar .family-row[data-day="${localDay(new Date(new Date(`${day}T12:00`).getTime() + 86_400_000))}"] .family-day-button`);
     await parent.see('day 2 of 3', 'dialog.cell-focus');
     await parent.click('Close', 'dialog.cell-focus');
     step('the cell focus of the middle day says: day 2 of 3');

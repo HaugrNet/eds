@@ -2807,7 +2807,7 @@ async function together(admin: Browser): Promise<void> {
         Object.defineProperty(navigator, 'standalone', { get: () => sessionStorage.getItem('click.standalone') === '1' ? true : undefined });
         const asked = window.matchMedia.bind(window);
         window.matchMedia = (query) => (query.includes('display-mode: standalone') && sessionStorage.getItem('click.display') === '1'
-          ? Object.assign(asked('all'), { matches: true, media: query }) : asked(query));
+          ? { matches: true, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } : asked(query));
         const count = () => sessionStorage.setItem('click.persist', String(Number(sessionStorage.getItem('click.persist') ?? 0) + 1));
         const persist = navigator.storage.persist.bind(navigator.storage);
         navigator.storage.persist = () => { count(); return persist(); };` });

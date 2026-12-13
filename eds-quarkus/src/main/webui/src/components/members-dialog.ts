@@ -39,6 +39,8 @@ export function openMembersDialog(circle: Circle, administrator: boolean): void 
       return;
     }
     leave.disabled = true;
+    // Before the stone does it: a refresh of the rooms which reads meanwhile would draw the room once more and ask for what the stone then refuses.
+    document.dispatchEvent(new CustomEvent('room-leaving', { detail: circleId }));
     try {
       await removeMember(circleId, session()?.memberId as string);
       // Only that the room was left: the app closes it and reads the rooms
@@ -46,6 +48,7 @@ export function openMembersDialog(circle: Circle, administrator: boolean): void 
       document.dispatchEvent(new CustomEvent('room-left', { detail: circleId }));
       dialog.close();
     } catch (e) {
+      document.dispatchEvent(new CustomEvent('room-leave-failed', { detail: circleId }));
       status.textContent = await errorMessage(e);
       leave.disabled = false;
     }

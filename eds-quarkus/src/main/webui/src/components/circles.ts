@@ -30,6 +30,8 @@ export class EdsCircles extends HTMLElement {
   private users = h('ul', { class: 'users' });
   private selected: string | null = null;
   private generation = 0;
+  /** The rooms the user is leaving (or deleting) right now: asked of the stone, not yet answered, with the timer which gives up waiting. */
+  private leaving = new Map<string, number>();
   private status = h('p', { class: 'error small', role: 'alert' });
   private usersStatus = h('p', { class: 'error small', role: 'alert' });
   private newUser = h('button', { type: 'button', hidden: true, onclick: () => this.createUser() }, t('New user'));
@@ -63,6 +65,21 @@ export class EdsCircles extends HTMLElement {
         h('div', { class: 'pane-head' }, h('h2', { class: 'pane-title' }, t('Users')), this.newUser), this.usersStatus, this.users));
     const signal = this.listeners.signal;
     document.addEventListener(MEMBERSHIP_CHANGED, () => void this.refreshDetails(), { signal });
+    // A room is being left. A refresh which reads the rooms meanwhile (the focus after the confirm starts one) still has it, and
+    // drawing that would ask the stone for the room after the leave: no refresh is drawn until the leave is done or failed, or
+    // until 30 seconds are over (a request which hangs must not freeze the pane; its answer still closes the room).
+    this.endLeaving();
+    document.addEventListener('room-leaving', (event) => {
+      const circleId = (event as CustomEvent<string>).detail;
+      this.endLeaving(circleId);
+      this.leaving.set(circleId, window.setTimeout(() => { this.endLeaving(circleId); void this.load(); }, 30_000));
+      this.generation++;
+    }, { signal });
+    document.addEventListener('room-left', (event) => this.endLeaving((event as CustomEvent<string>).detail), { signal });
+    document.addEventListener('room-leave-failed', (event) => {
+      this.endLeaving((event as CustomEvent<string>).detail);
+      void this.load();
+    }, { signal });
     document.addEventListener('avatars-changed', () => void this.load(), { signal });
     document.addEventListener('room-renamed', () => void this.load(), { signal });
     // Rooms one was added to or removed from, and new rooms and users: looked
@@ -76,8 +93,19 @@ export class EdsCircles extends HTMLElement {
     void this.load();
   }
 
+  /** Stops waiting for the room being left, or for all of them. */
+  private endLeaving(circleId?: string): void {
+    for (const [id, timer] of [...this.leaving]) {
+      if (circleId === undefined || id === circleId) {
+        window.clearTimeout(timer);
+        this.leaving.delete(id);
+      }
+    }
+  }
+
   disconnectedCallback(): void {
     window.clearInterval(this.watch);
+    this.endLeaving();
     this.listeners.abort();
     this.rendered.abort();
   }
@@ -145,7 +173,7 @@ export class EdsCircles extends HTMLElement {
         // Then only the own rooms.
       }
     }
-    if (generation !== this.generation) {
+    if (generation !== this.generation || this.leaving.size > 0) {
       return;
     }
     // What the lists are made of; a failed look changes nothing by itself.

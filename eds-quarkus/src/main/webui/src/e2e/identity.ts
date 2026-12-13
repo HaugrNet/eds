@@ -8,6 +8,7 @@ import {
   publicKeyText, recoveryKey, sealVault, type KeyPair,
 } from './convention';
 import { random } from './bytes';
+import { askPersistence } from '../device-wiring';
 
 /**
  * The logged-in Member's keys for end-to-end encryption (E2E.md): made in
@@ -85,6 +86,7 @@ export async function loadKeys(): Promise<KeyState> {
     const scalar = await openVault(vault, key, memberId);
     pair = { privateKey: await importPrivateKey(scalar, publicPoint), publicPoint };
     scalar.fill(0);
+    void askPersistence();
     return changed('ready');
   } catch {
     // The vault was made with another account key: the Member has new keys
@@ -118,6 +120,7 @@ export async function createKeys(): Promise<string> {
   }
   const shown = recoveryKey(account);
   await keepAccountKey(memberId, await importAccountKey(account));
+  void askPersistence();
   account.fill(0);
   pair = made.pair;
   publicPoint = made.pair.publicPoint;
@@ -149,6 +152,7 @@ export async function unlockKeys(typed: string): Promise<void> {
   pair = { privateKey: await importPrivateKey(scalar, publicPoint), publicPoint };
   scalar.fill(0);
   await keepAccountKey(memberId, await importAccountKey(account));
+  void askPersistence();
   account.fill(0);
   changed('ready');
 }

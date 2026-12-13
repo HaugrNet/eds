@@ -30,6 +30,8 @@ const ANNA = { name: 'anna', passphrase: 'anna walks the fjord in winter light' 
 const BJORN = { name: 'bjorn', passphrase: 'bjorn only reads what others write' };
 const CARLA = { name: 'carla', passphrase: 'carla came in by an invitation link' };
 const ANNA_NEW = 'anna changed her passphrase to this one';
+/** Anna's passphrase when the parts of the own account did not run (CLICK_ONLY=devkey). */
+const annaNow = process.env.CLICK_ONLY === 'devkey' ? ANNA.passphrase : ANNA_NEW;
 const CARLA_NEW = 'carla forgot hers and chose this with the code';
 
 /** The account recovery codes the stone showed, by account: the latest one of each. */
@@ -53,6 +55,10 @@ async function part(name: string, run: () => Promise<void>): Promise<void> {
   }
   // CLICK_ONLY=rails: the setup, the people in their rooms, and the rails (R-PANES-3).
   if (only === 'rails' && !/^(The rails|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
+    return;
+  }
+  // CLICK_ONLY=devkey: the setup, anna's keys in the chamber, and the parts of a device which lost its storage (R-DEVKEY-1).
+  if (only === 'devkey' && !/^(Users|Rooms and a chamber|The first logins|People in rooms|A second person|A chamber|A device which lost)/.test(name) && !SETUP.test(name)) {
     return;
   }
   // CLICK_ONLY=leave: the setup, the people in their rooms, and leaving a room (R10-RUNE-2).
@@ -1916,6 +1922,10 @@ async function together(admin: Browser): Promise<void> {
     await admin.see('quarterly-secret.txt', 'eds-files');
     await anna.see('quarterly-secret.txt', 'eds-files', 30_000);
     step('a file is uploaded to the chamber; both, with their own keys, see its real name');
+    if (only === 'devkey') {
+      // The slice of R-DEVKEY-1 needs the keys and a message, not the thumbnails and previews below.
+      return;
+    }
     // A raw read of the stone's own API, bypassing Rune, must show no
     // plaintext name — only Base64url ciphertext.
     const stored = await admin.run<{ names: string[] }>(`async () => {
@@ -2776,15 +2786,146 @@ async function together(admin: Browser): Promise<void> {
 
   const phone = await open('anna-phone');
   await part('A chamber on a second device', async () => {
-    await login(phone, { name: ANNA.name, passphrase: ANNA_NEW });
+    await login(phone, { name: ANNA.name, passphrase: annaNow });
     await enter(phone, 'Vault');
     await phone.click('Enter recovery key', 'eds-chat');
+    await phone.see('Your account has keys for chambers, but this device does not hold them.', 'dialog[open]');
     await phone.fill('Recovery key', annaRecoveryKey, 'dialog[open]');
     await phone.click('Unlock', 'dialog[open]');
     await phone.see('This device has your keys.', 'dialog[open]');
     await closeDialog(phone);
     await phone.see('Only we can read this', 'eds-chat', 30_000);
     step('anna, on another device, opens the chamber with her recovery key');
+  });
+
+  // R-DEVKEY-1: a device which lost its storage; an iPhone as Chromium can pose (the agent, the touch points, a faked
+  // navigator.standalone and display mode, and a count of the persist() calls, all kept in sessionStorage so a reload keeps them).
+  await part('A device which lost its storage', async () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+    const DESKTOP = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+    const hint = /Tip for iPhone and iPad/;
+    const prepare = async (b: Browser): Promise<void> => {
+      await b.send('Emulation.setUserAgentOverride', { userAgent: IPHONE, platform: 'iPhone' });
+      await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        Object.defineProperty(navigator, 'standalone', { get: () => sessionStorage.getItem('click.standalone') === '1' ? true : undefined });
+        const asked = window.matchMedia.bind(window);
+        window.matchMedia = (query) => (query.includes('display-mode: standalone') && sessionStorage.getItem('click.display') === '1'
+          ? { matches: true, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } : asked(query));
+        const count = () => sessionStorage.setItem('click.persist', String(Number(sessionStorage.getItem('click.persist') ?? 0) + 1));
+        const persist = navigator.storage.persist.bind(navigator.storage);
+        navigator.storage.persist = () => { count(); return persist(); };` });
+      await b.size(390, 844, true);
+    };
+    const persisted = (b: Browser) => b.run<number>(`() => Number(sessionStorage.getItem('click.persist') ?? 0)`);
+    const card = (b: Browser) => b.run<string>(`() => document.querySelector('.notices .notice-card')?.textContent ?? ''`);
+    const set = (b: Browser, key: string, value: string | null) => b.run(`() => { ${value === null ? `sessionStorage.removeItem('${key}')` : `sessionStorage.setItem('${key}', '${value}')`}; }`);
+    const stored = (b: Browser) => b.run<string | null>(`() => localStorage.getItem('rune.hint.home-screen')`);
+    const quiet = async (b: Browser): Promise<void> => {
+      await b.see('Rooms', 'body', 30_000);
+      await sleep(2500);
+    };
+
+    // A fresh profile: the account has keys on the stone, this device has none.
+    const iphone = await open('anna-iphone');
+    await prepare(iphone);
+    await iphone.reload();
+    await login(iphone, { name: ANNA.name, passphrase: annaNow });
+    await iphone.see(hint, '.notices', 30_000);
+    same('the card is in a status region', await iphone.run(`() => document.querySelector('.notices .notice-card')?.closest('[role=status]') !== null`), true);
+    same('the focus did not move to the card', await iphone.run(`() => document.activeElement?.closest('.notices') ?? null`), null);
+    same('persist() is not asked while this device has no key', await persisted(iphone), 0);
+    step('anna on an iPhone, with keys on the stone and none on this device, sees the hint once, in a status region, without the focus moving, and nothing asks for persistence');
+    // The card sits at the top of the phone; no composer (at the bottom of an open chat) can lie under it. A real chat pane at 390 px is for the manual check M2.
+    const overlap = await iphone.run<{ composer: boolean; hit: boolean }>(`() => {
+      const c = document.querySelector('eds-chat .composer');
+      const n = document.querySelector('.notices .notice-card')?.getBoundingClientRect();
+      const r = c && !c.hidden ? c.getBoundingClientRect() : null;
+      return { composer: r !== null && r.height > 0, hit: !!(r && n && r.left < n.right && n.left < r.right && r.top < n.bottom && n.top < r.bottom) };
+    }`);
+    same('the card does not overlap the composer of the open chamber (a locked chamber may show none)', overlap.hit, false);
+    same('the card lies in the upper half of the phone, as far from a composer at the bottom as it can be',
+      await iphone.run(`() => document.querySelector('.notices .notice-card').getBoundingClientRect().bottom < window.innerHeight / 2`), true);
+    // The keys dialog says what the stone shows, claims no cause, and keeps its field.
+    await menu(iphone, 'Keys for chambers…');
+    await iphone.see(/Your account has keys for chambers, but this device does not hold them\. That is so on a new device, and it can happen when the browser removed the stored data of this site\./, 'dialog[open]');
+    const words = await iphone.run<string>(`() => document.querySelector('dialog[open]')?.textContent ?? ''`);
+    same('the sentence names no cause as fact', /Safari|deleted|lost/i.test(words), false);
+    await iphone.fill('Recovery key', annaRecoveryKey, 'dialog[open]');
+    await iphone.click('Unlock', 'dialog[open]');
+    await iphone.see('This device has your keys.', 'dialog[open]');
+    await closeDialog(iphone);
+    await sleep(500);
+    same('persist() is asked once the key is kept', await persisted(iphone), 1);
+    step('the keys dialog says the account has keys and this device does not, names a cause only as "can", takes the recovery key, and persist() is asked once after the key is kept');
+    // Keyboard: Tab reaches "Don't show again" and Enter closes the card and remembers it.
+    await iphone.see(hint, '.notices');
+    await iphone.run(`() => document.activeElement?.blur()`);
+    let reached = '';
+    for (let i = 0; i < 80 && !reached.includes('Don'); i++) {
+      await iphone.press('Tab');
+      reached = await iphone.run<string>(`() => document.activeElement?.closest('.notices') ? document.activeElement.textContent : ''`);
+    }
+    same('Tab reaches the button of the card', reached, 'Don\'t show again');
+    await iphone.press('Enter');
+    await iphone.gone(hint, 'body');
+    same('the hint is remembered', await stored(iphone), '1');
+    // A closed card leaves no strip over the page: the region has no height and takes no pointer. (With a safe-area inset on a real iPhone: M2.)
+    same('the closed notice region takes no space and no pointer', await iphone.run(`() => { const r = document.querySelector('.notices'); return !r || (r.getBoundingClientRect().height === 0 && (getComputedStyle(r).paddingBottom === '0px')); }`), true);
+    step('Tab reaches "Don\'t show again", Enter closes the card, and the device remembers it');
+    await iphone.reload();
+    await quiet(iphone);
+    same('no hint after a reload', await card(iphone), '');
+    same('persist() is asked once more by the new page, once only', await persisted(iphone), 2);
+    step('after a reload the hint does not return, and the new page asks for persistence once');
+    // German, and Close alone remembers too.
+    await iphone.run(`() => localStorage.removeItem('rune.hint.home-screen')`);
+    await menu(iphone, 'Language and clock…');
+    await iphone.choose('Language', /Deutsch|German|^de/);
+    await iphone.see(/Tipp für iPhone und iPad: Safari kann die gespeicherten Daten/, '.notices', 30_000);
+    same('the German card says kann and names the home screen', /noch einmal nach dem Wiederherstellungsschlüssel fragen[\s\S]*Home-Bildschirm/.test(await card(iphone)), true);
+    await iphone.click('Schließen', '.notices');
+    await iphone.gone(/Tipp für iPhone/, 'body');
+    same('Close alone remembers the hint', await stored(iphone), '1');
+    await iphone.clickAt('.account-button');
+    await iphone.click('Sprache und Uhrzeit …', '.account-menu');
+    await iphone.choose(/^Sprache/, /English|^en/);
+    await iphone.see('Rooms', 'body', 30_000);
+    step('with Rune in German the card is German; Close alone also remembers; Rune is set back to English');
+    // The same person where no hint is meant.
+    const none = async (what: string): Promise<void> => {
+      await iphone.run(`() => localStorage.removeItem('rune.hint.home-screen')`);
+      await iphone.reload();
+      await quiet(iphone);
+      same(what, await card(iphone), '');
+    };
+    await set(iphone, 'click.standalone', '1');
+    await none('no hint in the home-screen app (navigator.standalone)');
+    await set(iphone, 'click.standalone', null);
+    await set(iphone, 'click.display', '1');
+    await none('no hint in display mode standalone');
+    await set(iphone, 'click.display', null);
+    await iphone.send('Emulation.setUserAgentOverride', { userAgent: DESKTOP, platform: 'Linux x86_64' });
+    await iphone.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await none('no hint on a desktop agent');
+    await iphone.send('Emulation.setUserAgentOverride', { userAgent: IPHONE, platform: 'iPhone' });
+    await iphone.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await iphone.run(`() => localStorage.removeItem('rune.hint.home-screen')`);
+    await iphone.reload();
+    await iphone.see(hint, '.notices', 30_000);
+    step('the same person gets no hint in the home-screen app, in display mode standalone, or on a desktop agent, and gets it back on the iPhone agent');
+    // A person with no keys on the iPhone: not told.
+    const bare = await open('bjorn-iphone');
+    await prepare(bare);
+    await bare.reload();
+    await login(bare, { name: BJORN.name, passphrase: BJORN.passphrase });
+    await menu(bare, 'Keys for chambers…');
+    await bare.see('Make my keys', 'dialog[open]');
+    await closeDialog(bare);
+    await sleep(2500);
+    same('no hint for a person without keys', await card(bare), '');
+    same('persist() is not asked for a person without keys', await persisted(bare), 0);
+    step('a person without keys on an iPhone gets no hint and no request for persistence');
   });
 }
 

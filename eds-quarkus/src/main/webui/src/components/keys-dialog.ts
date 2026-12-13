@@ -100,7 +100,7 @@ export function openKeysDialog(): void {
     const error = h('p', { class: 'error', role: 'alert' });
     const submit = h('button', { type: 'submit' }, t('Unlock'));
     const form = h('form', { class: 'stack' },
-      h('p', {}, t('You have keys for chambers, but this device does not have them yet. Enter your recovery key, which you wrote down when the keys were made.')),
+      h('p', {}, t('Your account has keys for chambers, but this device does not hold them. That is so on a new device, and it can happen when the browser removed the stored data of this site. Enter the recovery key you wrote down when the keys were made, or paste a device link of another device.')),
       h('label', {}, t('Recovery key'), key),
       error,
       h('div', { class: 'actions' }, submit));

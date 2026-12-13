@@ -1,7 +1,8 @@
 import type { Circle, Member } from '../api';
 import { session } from '../session';
 import { chat, offerChat, type ChatMessage } from '../chat';
-import { forgetKeys, KEYS_CHANGED, loadKeys } from '../e2e/identity';
+import { forgetKeys, KEYS_CHANGED, loadKeys, type KeyState } from '../e2e/identity';
+import { offerHomeScreenHint } from '../device-wiring';
 import { forgetRooms, isChamberRoom } from '../e2e/rooms';
 import { h } from '../dom';
 import { accessIn, hasAdministratorRole, myAccount, tendChamber } from '../account';
@@ -228,7 +229,8 @@ export class EdsApp extends HTMLElement {
     }, { signal: this.listeners.signal });
     // With the member's keys on this device, chambers open: the room shown
     // is read again.
-    document.addEventListener(KEYS_CHANGED, () => {
+    document.addEventListener(KEYS_CHANGED, (event) => {
+      offerHomeScreenHint((event as CustomEvent<KeyState>).detail);
       forgetRooms();
       void this.circlesPane.load();
       if (this.circle) {

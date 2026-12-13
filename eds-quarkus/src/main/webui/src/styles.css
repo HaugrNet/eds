@@ -365,7 +365,7 @@ eds-circles { gap: 0; }
 .account-button { background: transparent; padding: 3px; border-radius: 50%; }
 .account-button:hover, .account-button[aria-expanded="true"] { background: var(--surface-2); }
 .account-menu {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 240px; padding: 6px;
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 31; min-width: 240px; padding: 6px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 8px 24px rgb(0 0 0 / .18); display: grid; gap: 2px;
 }

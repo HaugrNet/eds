@@ -1929,6 +1929,103 @@ async function together(admin: Browser): Promise<void> {
       throw new Error(`the stored name is not the encrypted form: ${JSON.stringify(stored.names)}`);
     }
     step('the stone stored the name encrypted: its own API returns only ciphertext');
+
+    // R9-E2E-4 (d): what Rune seals for a Data Object of a chamber (the file with its id, the thumbnail with the id of its file) it opens
+    // again, for both members, in the thumbnail, the preview and the download; and a move out of the chamber and back makes a new object.
+    const vaultIds = () => admin.run<string[]>(`async () => {
+      const headers = { Authorization: 'Bearer ' + JSON.parse(sessionStorage.getItem('eds.session')).token };
+      const circles = await (await fetch('/api/v1/circles', { headers })).json();
+      const vault = circles.circles.find((c) => c.circleName === 'Vault');
+      return ((await (await fetch('/api/v1/data?circleId=' + vault.circleId, { headers })).json()).metadata || []).map((m) => m.dataId).sort();
+    }`);
+    const shown = async (b: Browser): Promise<string> => {
+      await b.waitFor('[...document.querySelectorAll("dialog[open] img")].some((i) => i.complete && i.naturalWidth === 64)', 'the picture in the preview', 30_000);
+      return b.run<string>(`async () => {
+        const image = [...document.querySelectorAll('dialog[open] img')].find((i) => i.complete && i.naturalWidth === 64);
+        // The page may not fetch a blob address (its CSP), so the picture is read from a canvas: its pixels, as r,g,b of each.
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const rgb = [];
+        for (let i = 0; i < rgba.length; i += 4) {
+          rgb.push(rgba[i], rgba[i + 1], rgba[i + 2]);
+        }
+        return rgb.join(',');
+      }`);
+    };
+    const preview = async (b: Browser, name: string): Promise<string> => {
+      await b.click(name, 'eds-files');
+      const bytes = await shown(b);
+      await closeDialog(b);
+      return bytes;
+    };
+    // The pixels of PNG (64 x 48, r = x * 4, g = y * 5, b = 140), as the page reads them from the picture it shows.
+    const PIXELS = Array.from({ length: 64 * 48 }, (_, i) => `${(i % 64) * 4},${Math.floor(i / 64) * 5},140`).join(',');
+    const before = await vaultIds();
+    await admin.files('eds-files input[type=file]', [file('vault-picture.png', PNG)]);
+    await admin.see('vault-picture.png', 'eds-files');
+    await anna.see('vault-picture.png', 'eds-files', 30_000);
+    for (const who of [admin, anna]) {
+      await who.waitFor(`[...document.querySelectorAll('eds-files .entry')].some((e) => e.textContent.includes('vault-picture.png') && e.querySelector('img')?.complete)`,
+        'the thumbnail of the picture in the chamber', 30_000);
+    }
+    step('a picture is uploaded to the chamber: its thumbnail, sealed for its file, opens for both members');
+    if ((await preview(anna, 'vault-picture.png')) !== PIXELS) {
+      throw new Error('the preview of the picture in the chamber is not the picture uploaded');
+    }
+    step('the preview of the picture in the chamber (read, opened for its own id) is the picture uploaded');
+    await anna.click('Actions for quarterly-secret.txt', 'eds-files');
+    await anna.click(/^Download$/, 'dialog[open]');
+    const secretBytes = await anna.downloaded('quarterly-secret.txt');
+    if (secretBytes.toString() !== 'Revenue up 40%. Keep it in the chamber.\n') {
+      throw new Error(`the downloaded file of the chamber is "${secretBytes.toString()}", not what was uploaded`);
+    }
+    await anna.click('Actions for vault-picture.png', 'eds-files');
+    await anna.click(/^Download$/, 'dialog[open]');
+    if (!(await anna.downloaded('vault-picture.png')).equals(PNG)) {
+      throw new Error('the downloaded picture of the chamber is not the one uploaded');
+    }
+    step('the download of files of the chamber (a text and a picture) are the bytes uploaded');
+    // Out of the chamber into a room: Rune reads and opens it for the file's id, and stores it in the room; the source is deleted.
+    await admin.click('Actions for vault-picture.png', 'eds-files');
+    await admin.click('Move', 'dialog[open]');
+    await admin.see('Move "vault-picture.png"');
+    await admin.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    await admin.choose('Destination', 'Fjord', 'dialog[open]');
+    await admin.click(/^Move$/, 'dialog[open] .actions');
+    await admin.gone('vault-picture.png', 'eds-files .files');
+    await enter(admin, 'Fjord');
+    await admin.see('vault-picture.png', 'eds-files');
+    if ((await preview(admin, 'vault-picture.png')) !== PIXELS) {
+      throw new Error('the picture moved from the chamber into the room is not the picture uploaded');
+    }
+    step('a picture is moved out of the chamber into a room: the same bytes there, and none left in the chamber');
+    // And back into the chamber: a new object, sealed for its own id and the chamber's key.
+    await admin.click('Actions for vault-picture.png', 'eds-files');
+    await admin.click('Move', 'dialog[open]');
+    await admin.see('Move "vault-picture.png"');
+    await admin.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    await admin.choose('Destination', 'Vault', 'dialog[open]');
+    await admin.click(/^Move$/, 'dialog[open] .actions');
+    await admin.gone('vault-picture.png', 'eds-files .files');
+    await enter(admin, 'Vault');
+    await admin.see('vault-picture.png', 'eds-files');
+    const after = await vaultIds();
+    const added = after.filter((id) => !before.includes(id));
+    if (after.length !== before.length + 1 || added.length !== 1) {
+      throw new Error(`the chamber holds ${after.length} objects after the move there and back, ${before.length + 1} were expected, ${added.length} of them new`);
+    }
+    if ((await preview(admin, 'vault-picture.png')) !== PIXELS) {
+      throw new Error('the picture moved back into the chamber is not the picture uploaded');
+    }
+    await anna.see('vault-picture.png', 'eds-files', 30_000);
+    if ((await preview(anna, 'vault-picture.png')) !== PIXELS) {
+      throw new Error('the picture moved back into the chamber does not open for the other member');
+    }
+    step('and back into the chamber: a new object, which opens, for both members, as the picture uploaded');
   });
 
   await part('Tickets in a chamber', () => ticketsChamber(admin, anna));

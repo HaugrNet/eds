@@ -10,6 +10,7 @@ import {
   ContentConflict, ContentStatus, createDocument, readContent, replaceContent, type DocumentPorts, type Passed,
 } from '../src/document-io.ts';
 import { readFileSync } from 'node:fs';
+import * as e2e from '../src/e2e/convention.ts';
 import * as edit from '../src/document-edit.ts';
 import * as where from '../src/document-room.ts';
 import { Worker } from 'node:worker_threads';
@@ -180,10 +181,16 @@ same('10: no answer, 502, 503 and 504 are no connection',
 same('10: 500 and 400 are a failure', [saveOutcome(500), saveOutcome(400)], ['failed', 'failed']);
 
 // --- 4: reading, replacing and creating the content, against a fake stone --------------------------------------
-/** What the fake's chamber does to content: a stand-in for sealing, so the stored bytes differ from the text. */
-const MARK = 0x79;
-const seal = (bytes: Uint8Array) => bytes.map((b) => b ^ 0x5A);
-const sealed = (text: Uint8Array) => Uint8Array.from([MARK, ...seal(text)]);
+/**
+ * What the fake's chamber does to content: the REAL convention (src/e2e/convention.ts), for the Data Object it is given
+ * (criterion 10 of R9-E2E-4 (d)): the context is `file|<id>`, the Circle is the room it is given. The salt and the nonce prefix
+ * are fixed, so the same text for the same file in the same room seals to the same bytes and the stored bytes can be compared.
+ */
+const ROOM_KEY: e2e.RoomKey = { key: new Uint8Array(32).fill(1), version: 1 };
+const KEYS = new Map([[1, ROOM_KEY.key]]);
+const FIXED = { salt: new Uint8Array(32).fill(2), noncePrefix: new Uint8Array(7).fill(3) };
+const sealedFor = (room: string, dataId: string, text: Uint8Array) => e2e.encryptContent(ROOM_KEY, room, e2e.fileContext(dataId), text, FIXED);
+const openedFor = (room: string, dataId: string, stored: Uint8Array) => e2e.decryptContent(KEYS, room, e2e.fileContext(dataId), stored);
 
 interface FakeFile { content: Uint8Array | null; etag: string | null; announced?: number }
 
@@ -192,6 +199,8 @@ function fakeStone(chamber: boolean, files: Record<string, FakeFile> = {}) {
   const stone = {
     files: new Map(Object.entries(files)),
     log: [] as string[],
+    /** The Data Objects which the chamber sealed content for, in order. */
+    sealedIds: [] as string[],
     puts: [] as { dataId: string; ifMatch: string | null; body: Uint8Array }[],
     /** Statuses to answer the next PUTs with, instead of the stone's own. */
     scripted: [] as number[],
@@ -214,19 +223,21 @@ function fakeStone(chamber: boolean, files: Record<string, FakeFile> = {}) {
         blob: async () => new Blob([file.content as Uint8Array<ArrayBuffer>]),
       };
     },
-    reveal: async (_room, stored) => {
+    reveal: async (room, dataId, stored) => {
       const raw = new Uint8Array(await stored.arrayBuffer());
       if (!chamber) {
         return passed(stored);
       }
-      // A file of a chamber which does not begin with the mark was not sealed: passed on as it is, flagged.
-      return raw.length > 0 && raw[0] === MARK
-        ? passed(new Blob([seal(raw.slice(1)) as Uint8Array<ArrayBuffer>]))
+      // A file of a chamber which does not begin with the mark of the convention was not sealed: passed on as it is, flagged.
+      // What does is opened for the Data Object asked for, or refused (an E2EError), as Rune's revealBlob does.
+      return e2e.isProtected(raw)
+        ? passed(new Blob([await openedFor(room, dataId, raw) as Uint8Array<ArrayBuffer>]))
         : passed(stored, true);
     },
-    protect: async (_room, plain) => {
+    protect: async (room, dataId, plain) => {
       const raw = new Uint8Array(await plain.arrayBuffer());
-      return chamber ? passed(new Blob([sealed(raw)])) : passed(plain);
+      stone.sealedIds.push(dataId);
+      return chamber ? passed(new Blob([await sealedFor(room, dataId, raw) as Uint8Array<ArrayBuffer>])) : passed(plain);
     },
     put: async (dataId, body, ifMatch) => {
       const raw = new Uint8Array(await body.arrayBuffer());
@@ -274,9 +285,9 @@ async function failsWith(
 
 for (const chamber of [false, true]) {
   const where = chamber ? 'a chamber' : 'a room';
-  const stored = (text: string) => (chamber ? sealed(utf8(text)) : utf8(text));
+  const stored = async (id: string, text: string, room = 'room-1') => (chamber ? await sealedFor(room, id, utf8(text)) : utf8(text));
   const stone = fakeStone(chamber, {
-    a: { content: stored('# Plan\r\n* one\n'), etag: '"v1"' },
+    a: { content: await stored('a', '# Plan\r\n* one\n'), etag: '"v1"' },
     empty: { content: null, etag: null },
   });
   const releases = () => stone.log.filter((entry) => entry === 'release').length;
@@ -292,7 +303,7 @@ for (const chamber of [false, true]) {
   same(`4: ${where}: a replace gives the new ETag`,
     await replaceContent(stone.ports, 'a', 'room-1', '# Plan\n\nNew.\n', '"v1"'), { etag: '"e1"' });
   same(`4: ${where}: it sent If-Match with the ETag read`, stone.puts[0].ifMatch, '"v1"');
-  same(`4: ${where}: it sent the text as the content`, stone.puts[0].body, stored('# Plan\n\nNew.\n'));
+  same(`4: ${where}: it sent the text as the content`, stone.puts[0].body, await stored('a', '# Plan\n\nNew.\n'));
   same(`4: ${where}: it is read back as written`,
     await readContent(stone.ports, 'a', 'room-1'), { text: '# Plan\n\nNew.\n', etag: '"e1"', unprotected: false });
   same(`4: ${where}: what was prepared for the stone is let go of`, releases(), 3);
@@ -303,7 +314,7 @@ for (const chamber of [false, true]) {
     () => replaceContent(stone.ports, 'a', 'room-1', 'Mine.', '"v1"'), ContentConflict, 412);
   same(`4: ${where}: the conflict was one request`, stone.puts.length - before, 1);
   same(`4: ${where}: the content is still what the other saved`,
-    stone.files.get('a')!.content, stored('# Plan\n\nNew.\n'));
+    stone.files.get('a')!.content, await stored('a', '# Plan\n\nNew.\n'));
   stone.scripted.push(503);
   await failsWith(`4: ${where}: a busy stone is a ContentStatus`,
     () => replaceContent(stone.ports, 'a', 'room-1', 'x', '"e1"'), ContentStatus, 503);
@@ -311,7 +322,7 @@ for (const chamber of [false, true]) {
   await failsWith(`4: ${where}: any failure is a ContentStatus`,
     () => replaceContent(stone.ports, 'a', 'room-1', 'x', '"e1"'), ContentStatus, 500);
   same(`4: ${where}: after the failures the file has its content and ETag`,
-    [stone.files.get('a')!.etag, stone.files.get('a')!.content], ['"e1"', stored('# Plan\n\nNew.\n')]);
+    [stone.files.get('a')!.etag, stone.files.get('a')!.content], ['"e1"', await stored('a', '# Plan\n\nNew.\n')]);
   same(`4: ${where}: a failed replace asks for nothing but its PUT (no DELETE, no registration)`,
     stone.log.filter((entry) => !/^(put|download|release)/.test(entry)), []);
   // The first write of a file without content has no If-Match.
@@ -327,9 +338,9 @@ for (const chamber of [false, true]) {
   // Reading what is no document.
   const over = new Uint8Array(524289).fill(0x61);
   const odd = fakeStone(chamber, {
-    big: { content: chamber ? sealed(over) : over, etag: '"b"' },
+    big: { content: chamber ? await sealedFor('r', 'big', over) : over, etag: '"b"' },
     huge: { content: Uint8Array.from([0x61]), etag: '"h"', announced: 2000000 },
-    binary: { content: chamber ? sealed(Uint8Array.from([0x61, 0xFF])) : Uint8Array.from([0x61, 0xFF]), etag: '"x"' },
+    binary: { content: chamber ? await sealedFor('r', 'binary', Uint8Array.from([0x61, 0xFF])) : Uint8Array.from([0x61, 0xFF]), etag: '"x"' },
   });
   same(`2: ${where}: over the limit once downloaded (the listing's size can be stale)`,
     await readContent(odd.ports, 'big', 'r'), { problem: 'too-large' });
@@ -370,6 +381,23 @@ for (const chamber of [false, true]) {
   same('13: a text over the limit leaves no empty file',
     [await createDocument(stone.ports, 'room-1', null, 'Big.md', 'a'.repeat(524289)), stone.files.has('new-3')],
     [{ problem: 'too-large' }, false]);
+}
+{
+  // R9-E2E-4 (d), criterion 10: in a chamber the content of a document is sealed for its Data Object, with the real convention.
+  const stone = fakeStone(true, {});
+  const made = await createDocument(stone.ports, 'room-1', null, 'Bound.md', '# Bound\n');
+  same('10: a new document is sealed with the id which the registration returned', [made, stone.sealedIds], [{ dataId: 'new-1', etag: '"e1"' }, ['new-1']]);
+  same('10: what the stone holds opens as that document, and not as another',
+    [textOf(await openedFor('room-1', 'new-1', stone.files.get('new-1')!.content!)), await openedFor('room-1', 'other', stone.files.get('new-1')!.content!).then(() => 'opened', (e) => e instanceof e2e.E2EError ? 'refused' : String(e))],
+    ['# Bound\n', 'refused']);
+  same('10: it reads back', await readContent(stone.ports, 'new-1', 'room-1'), { text: '# Bound\n', etag: '"e1"', unprotected: false });
+  same('10: a second save keeps the id and reads', [await replaceContent(stone.ports, 'new-1', 'room-1', '# Bound\n\nTwice.\n', '"e1"'), stone.sealedIds,
+    await readContent(stone.ports, 'new-1', 'room-1')], [{ etag: '"e2"' }, ['new-1', 'new-1'], { text: '# Bound\n\nTwice.\n', etag: '"e2"', unprotected: false }]);
+  // The content of another file stored at this one (a stone which serves A at the address of B): refused, nothing is read.
+  stone.files.set('b', { content: await sealedFor('room-1', 'a', utf8('The text of A.')), etag: '"b"' });
+  await failsWith('10: a document sealed for another id is refused by readContent', () => readContent(stone.ports, 'b', 'room-1'), e2e.E2EError);
+  stone.files.set('c', { content: await sealedFor('another-room', 'c', utf8('The text of another room.')), etag: '"c"' });
+  await failsWith('10: a document sealed for another Circle is refused too', () => readContent(stone.ports, 'c', 'room-1'), e2e.E2EError);
 }
 
 // --- 5, 6: the read view: tokens of the parser in, nodes out ------------------------------------------------------

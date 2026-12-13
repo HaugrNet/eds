@@ -43,10 +43,10 @@ export interface Passed {
 export interface DocumentPorts {
   /** Reads the content of a Data Object. */
   download(dataId: string): Promise<Downloaded>;
-  /** Makes what the stone stored readable: as it is in a room, decrypted in a chamber. */
-  reveal(room: string, stored: Blob): Promise<Passed>;
-  /** Makes plain content ready for the stone: as it is in a room, sealed in a chamber. */
-  protect(room: string, plain: Blob): Promise<Passed>;
+  /** Makes what the stone stored for the Data Object readable: as it is in a room, decrypted in a chamber (for that object only). */
+  reveal(room: string, dataId: string, stored: Blob): Promise<Passed>;
+  /** Makes plain content ready for the stone, for the Data Object: as it is in a room, sealed in a chamber (for that object). */
+  protect(room: string, dataId: string, plain: Blob): Promise<Passed>;
   /** `PUT /data/{id}/content` with `If-Match` if given; the status and the ETag of the answer. */
   put(dataId: string, body: Blob, ifMatch: string | null): Promise<{ status: number; etag: string | null }>;
   /** Registers a new file (the name protected in a chamber); `discard` removes that registration again, best effort. */
@@ -78,7 +78,7 @@ export async function readContent(
   if (response.length !== null && response.length > ANNOUNCED_MAX) {
     return { problem: 'too-large' };
   }
-  const passed = await ports.reveal(room, await response.blob());
+  const passed = await ports.reveal(room, dataId, await response.blob());
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await passed.blob.arrayBuffer());
@@ -104,7 +104,7 @@ export async function replaceContent(
   if ('problem' in encoded) {
     return encoded;
   }
-  const sealed = await ports.protect(room, new Blob([encoded.bytes as Uint8Array<ArrayBuffer>]));
+  const sealed = await ports.protect(room, dataId, new Blob([encoded.bytes as Uint8Array<ArrayBuffer>]));
   try {
     const answer = await ports.put(dataId, sealed.blob, ifMatch);
     if (answer.status === 412) {

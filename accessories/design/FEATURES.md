@@ -685,7 +685,12 @@ Member, which the stone also puts into the frame it passes on. A reader of a cha
 signal which opens under the key, the Circle and the context of the sender named in the frame: a
 plain one, a damaged one, one of another context or of another sender is dropped. A reader of a
 room which gets Base64 finds no JSON and drops it. The context has no version of its own: a later
-form gets a new context name. `vectors.json` (`passing`) holds one position sealed with fixed salt
+form gets a new context name. The first word of a context says what the content is (`E2E.md`,
+"Content"), so the words **`file`, `thumbnail` and `name` are reserved**: no feature is called one
+of them, or its contexts `<feature>|<kind>` could be taken for the content of a file (`file|<id>`),
+a thumbnail (`thumbnail|<id>`) or a name (`name`). A test of Rune (`scripts/test-features.ts`) fails
+over a declaration in `src/features/declarations/` with one of these names; whoever brings
+declarations of their own (Tolk) does the same test over them. `vectors.json` (`passing`) holds one position sealed with fixed salt
 and nonce prefix; Rune reproduces it.
 
 - **Still visible** to the stone in a chamber: that a Member reports, when (one signal every 5

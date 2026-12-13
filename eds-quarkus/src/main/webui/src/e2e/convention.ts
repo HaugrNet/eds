@@ -456,6 +456,42 @@ export function isProtected(start: Uint8Array): boolean {
   return start.length >= MAGIC.length && equal(start.subarray(0, MAGIC.length), MAGIC);
 }
 
+/**
+ * What the content of a Data Object is, for the context it is sealed with: the content of the file with this ID, or
+ * the thumbnail of the file with this ID (the thumbnail's own ID is made by the stone after the sealing, so the
+ * FILE's is what a thumbnail is bound to). The callers pass this, never a context string, so the form is written
+ * in one place and an empty context can't be passed.
+ */
+export type ObjectKind = { file: string } | { thumbnailOf: string };
+
+function lowerId(id: string): string {
+  if (typeof id !== 'string' || id === '') {
+    // A caller without the ID of the object must not seal or open: that is a fault of the caller, not damaged content.
+    throw new Error('A content is sealed and opened for the ID of its Data Object, which is missing.');
+  }
+  return id.toLowerCase();
+}
+
+/** The context of the content of the file with this ID: `file|<id>`, the ID in lower case. */
+export function fileContext(dataId: string): string {
+  return `file|${lowerId(dataId)}`;
+}
+
+/** The context of the thumbnail of the file with this ID: `thumbnail|<id of the file>`, in lower case. */
+export function thumbnailContext(fileDataId: string): string {
+  return `thumbnail|${lowerId(fileDataId)}`;
+}
+
+/** The context of a kind of Data Object content. */
+export function contextOf(kind: ObjectKind): string {
+  return 'file' in kind ? fileContext(kind.file) : thumbnailContext(kind.thumbnailOf);
+}
+
+/** Whether the ID which the stone's answer names is the one which was asked for (lower case; false if absent or empty). */
+export function sameDataId(listed: string | undefined, asked: string): boolean {
+  return listed !== undefined && listed !== '' && listed.toLowerCase() === asked.toLowerCase();
+}
+
 /** Seals the chunks of one content, in their order; the last one is told as such. */
 export interface ContentWriter {
   /** What the content starts with. */
@@ -467,7 +503,7 @@ export interface ContentWriter {
 /**
  * Starts the encryption of a file, a thumbnail or an entry of a feature, chunk
  * by chunk, so a large file needn't be in memory. The context says what it
- * is: empty for a file, "thumbnail", or "<feature>|<kind>".
+ * is: "file|<id>" for a file, "thumbnail|<id of the file>", "name" or "<feature>|<kind>".
  */
 export async function contentWriter(room: RoomKey, circleId: string, context: string, options: ContentOptions = {}): Promise<ContentWriter> {
   const chunkSize = options.chunkSize ?? CHUNK_SIZE;

@@ -31,6 +31,6 @@ export function offerHomeScreenHint(keys: KeysKnown): void {
   }
   const remember = () => dismissHint(local);
   notice(
-    t('Tip for iPhone and iPad: Safari may remove the stored data of a site that you did not open for a week. Rune may then ask for your recovery key again. Add Rune to your home screen (Share, then "Add to Home Screen") and this happens much less. The app on the home screen has its own storage: you enter the recovery key there once.'),
+    t('Tip for iPhone and iPad: Safari may remove the stored data of a site you did not open for a week, and Rune may then ask for your recovery key again. Add Rune to your home screen (Share, then "Add to Home Screen") to avoid that. The app there has its own storage: you enter the recovery key there once.'),
     [{ label: t('Don\'t show again'), run: remember }], 0, 'home-screen', remember);
 }

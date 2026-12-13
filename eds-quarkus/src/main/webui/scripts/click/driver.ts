@@ -195,7 +195,7 @@ export class Browser {
       void c.send('Page.handleJavaScriptDialog', {
         accept: answer !== false,
         ...(typeof answer === 'string' ? { promptText: answer } : {}),
-      }, this.session);
+      }, this.session).catch(() => undefined);
     }));
     // Downloads go into the profile, named by their ID, and are told when complete.
     c.on('Browser.downloadWillBegin', (params) => {
@@ -328,9 +328,43 @@ export class Browser {
     await this.waitFor(`Date.now() - (window.__changed ?? 0) >= ${quiet}`, 'the page to hold still', longest).catch(() => undefined);
   }
 
-  private async mouse(point: { x: number; y: number }): Promise<void> {
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
-      await this.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+  /** Double-clicks the middle of the element a selector finds first among the visible ones. */
+  async doubleClickAt(selector: string): Promise<void> {
+    await this.settle();
+    const point = await this.waitFor<{ x: number; y: number }>(
+      `return rune.pointOf(rune.visible(${JSON.stringify(selector)})[0])`, `an element ${selector}`);
+    await this.mouse(point, 2);
+  }
+
+  /**
+   * Drags the first visible element a selector finds, held at its middle, to the middle of the one `to` finds (or to
+   * a point), in a few moves, and lets go there: how a bar of a pane is dragged onto another pane or an edge.
+   */
+  async drag(selector: string, to: string | { x: number; y: number }): Promise<void> {
+    await this.settle();
+    const from = await this.waitFor<{ x: number; y: number }>(
+      `return rune.pointOf(rune.visible(${JSON.stringify(selector)})[0])`, `an element ${selector}`);
+    const end = typeof to === 'string'
+      ? await this.waitFor<{ x: number; y: number }>(`return rune.pointOf(rune.visible(${JSON.stringify(to)})[0])`, `an element ${to}`)
+      : to;
+    const at = (type: string, point: { x: number; y: number }) => this.send('Input.dispatchMouseEvent',
+      { type, x: point.x, y: point.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'mouse' });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y, pointerType: 'mouse' });
+    await at('mousePressed', from);
+    for (let i = 1; i <= 6; i++) {
+      await at('mouseMoved', { x: from.x + (end.x - from.x) * i / 6, y: from.y + (end.y - from.y) * i / 6 });
+      await sleep(40);
+    }
+    await at('mouseReleased', end);
+    await sleep(150);
+  }
+
+  private async mouse(point: { x: number; y: number }, clicks = 1): Promise<void> {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+    for (let count = 1; count <= clicks; count++) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await this.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: count, pointerType: 'mouse' });
+      }
     }
     await sleep(120);
   }

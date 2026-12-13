@@ -238,26 +238,45 @@ button.grip { background: transparent; color: inherit; padding: 2px 6px; margin:
 button.grip:hover, button.grip[aria-expanded="true"], button.grip:focus-visible { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); opacity: 1; }
 .panes.moving-pane, .panes.moving-pane .pane-bar { cursor: grabbing; }
 /*
- * The rooms pane is put away with the « on its bar. Away, it is a strip at
- * the left edge with its name upright, and its » brings it back.
+ * The « on the rooms bar puts the rooms pane away, as its button on the left rail does.
  */
-.pane-minimize {
+.pane-minimize, .pane-maximize {
   flex: none; width: 24px; height: 22px; padding: 0; border-radius: 5px; background: transparent; color: inherit;
   display: grid; place-items: center; cursor: pointer; font-size: 1rem; line-height: 1;
 }
-.pane-minimize:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
-.pane-minimize:disabled { opacity: .3; cursor: default; }
-.rooms-strip {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 34px; padding: 8px 0; border-radius: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 10px;
-  background: color-mix(in srgb, var(--text) 11%, var(--bg)); color: var(--muted); border-right: 1px solid var(--border);
-  font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; cursor: pointer;
+.pane-minimize:hover:not(:disabled), .pane-maximize:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.pane-minimize:disabled, .pane-maximize:disabled { opacity: .3; cursor: default; }
+.pane-maximize { font-size: .95rem; }
+.pane-maximize[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+/*
+ * The rails (R-PANES-3): a bar of 34 px at the left, the right and the bottom edge, with a button for each pane at its
+ * home edge. The Workspace sets the height of the side rails (the area is inset by the rails, RAIL_SIZE in pane-rails.ts).
+ * On the side the name is upright, read from the bottom up, as on the spine of a book; a pane on the screen is bright,
+ * one which is away is muted (the colour, not the opacity, so the text stays readable).
+ */
+.rail {
+  position: absolute; z-index: 3; display: flex; gap: 6px; background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .06em;
 }
-.rooms-strip[hidden] { display: none; }
-.rooms-strip:hover, .rooms-strip:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 16%, var(--bg)); }
-.rooms-strip .strip-open { font-size: 1rem; line-height: 1; }
-/* Upright, read from the bottom up, as on the spine of a book. */
-.rooms-strip .strip-name { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.rail[hidden] { display: none; }
+.rail-left, .rail-right { top: 0; width: 34px; flex-direction: column; align-items: stretch; padding: 6px 6px; overflow: hidden; }
+.rail-left { left: 0; border-right: 1px solid var(--border); }
+.rail-right { right: 0; border-left: 1px solid var(--border); }
+.rail-bottom { left: 0; right: 0; bottom: 0; height: 34px; flex-direction: row; align-items: stretch; padding: 6px 6px; border-top: 1px solid var(--border); overflow: hidden; }
+.rail-button {
+  flex: none; min-width: 0; min-height: 0; padding: 8px 0; border-radius: 5px; background: transparent; color: inherit;
+  font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; justify-content: center; overflow: hidden;
+}
+.rail-bottom .rail-button { padding: 0 12px; }
+.rail-button:hover:not(:disabled), .rail-button:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 14%, transparent); }
+.rail-button[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.rail-button:disabled { opacity: 1; cursor: default; }
+.rail-button.missing { text-decoration: line-through; text-decoration-thickness: 2px; }
+.rail-button .dirty-mark { color: var(--accent); font-size: .8em; }
+.rail-left .dirty-mark, .rail-right .dirty-mark { margin-top: 4px; }
+.rail-bottom .dirty-mark { margin-left: 6px; }
+.rail-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-left .rail-name, .rail-right .rail-name { writing-mode: vertical-rl; transform: rotate(180deg); }
 .panes.moving-pane .pane > :not(.pane-bar) { pointer-events: none; }
 /*
  * Two levels, and two kinds of room. The rooms pane is where one chooses
@@ -662,7 +681,7 @@ dialog.preview h2 { font-size: 1rem; margin: 0; overflow: hidden; text-overflow:
   /* One pane at a time, chosen with the tabs; the layout is for desktops. */
   .panes { display: grid; grid-template-columns: minmax(0, 1fr); }
   .panes .pane, .panes .pane.hidden-pane { position: static; display: none; border: 0; border-radius: 0; }
-  .pane-bar:not(.has-menu), .room-picker, .rooms-strip { display: none !important; }
+  .pane-bar:not(.has-menu), .room-picker, .rail, .pane-maximize { display: none !important; }
   /* A pane with a pop-up keeps a slim bar on a phone: the grip is the way to the menu. */
   .pane-bar.has-menu { cursor: default; }
   .pane-bar.has-menu .pane-mark { display: none; }

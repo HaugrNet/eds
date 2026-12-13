@@ -337,14 +337,18 @@ for (const [name, tree, missing, w, h, rects] of OLD) {
   same('7a: documents is a room pane of the app',
     /ROOM_PANES: PaneId\[\] = \['chat', 'files', 'documents', /.test(app), true);
   same('7a: every room has it, as it has the files', /pane === 'files' \|\| pane === 'documents'/.test(app), true);
+  // (R-PANES-3, 5c: the app shows the pane through the workspace, which ends a maximise and uses showPane of layout.ts.)
   same('7a: the app opens a document by showing the pane, not by toggling it',
-    /showPane\(this\.workspace\.current\(\), 'documents'\)/.test(app), true);
+    /this\.workspace\.show\('documents'\)/.test(app), true);
   same('7a: the workspace is given the pane', /documents: this\.documentsPane/.test(app), true);
   same('7a: on a phone it shows alone',
     /data-view="documents"\] \.panes \.documents-pane/.test(source('styles.css')), true);
   // The saved arrangement without it stays valid: every pane in the tree is checked against PANES, which only grew.
+  // (R-PANES-3, D3b: `valid` moved to layout-tree.ts, which checks against the names it is given; layout.ts gives PANES and FORMER_PANES.)
   same('7a: a saved arrangement is read against PANES',
-    /\(PANES as string\[\]\)\.concat\(FORMER_PANES\)\.includes\(n\.pane\)/.test(layout), true);
+    [/known\.includes\(n\.pane\)/.test(source('layout-tree.ts')),
+      /KNOWN: string\[\] = \(PANES as string\[\]\)\.concat\(FORMER_PANES\)/.test(layout), /valid\(parsed, new Set\(\), KNOWN\)/.test(layout)],
+    [true, true, true]);
 }
 
 if (failures.length > 0) {

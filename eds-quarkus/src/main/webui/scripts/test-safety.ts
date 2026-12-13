@@ -775,6 +775,77 @@ const refusedByWrite = (): Response => busyBody(503);
     [place.includes('Object.assign') && place.includes('paneRects('),
       /\bset\(|saveLayout\(|dispatchEvent\(|\bwrite\(/.test(place + geometry)], [true, false]);
 }
+{
+  // R-PANES-3, criterion 3: every pane has a home edge for its rail, and the table is the one of the note (D1). Node
+  // cannot load layout.ts, so the text is read.
+  const layout = readFileSync(new URL('../src/layout.ts', import.meta.url), 'utf8');
+  const panes = /export const PANES: PaneId\[\] = \[([^\]]*)\]/.exec(layout)?.[1].match(/'(\w+)'/g)?.map((name) => name.slice(1, -1)) ?? [];
+  const table = /export const RAIL: Record<PaneId, RailEdge> = \{([^}]*)\}/.exec(layout)?.[1] ?? '';
+  const edges = Object.fromEntries([...table.matchAll(/(\w+): '(\w+)'/g)].map((match) => [match[1], match[2]]));
+  same('every pane of PANES has a home edge, and no other pane has one', Object.keys(edges).sort(), [...panes].sort());
+  same('the home edges are left: rooms, chat, files; right: documents, tickets; bottom: calendar, plans, location',
+    panes.map((pane) => edges[pane]), ['left', 'left', 'left', 'right', 'bottom', 'bottom', 'right', 'bottom']);
+}
+{
+  // R-PANES-3: the rails are as wide in the style sheet as the area is inset in the code, and a maximise, a restore and
+  // the double-click and Escape handlers which belong to them save nothing (a guard of the text, not of the behaviour;
+  // the click test reads every key).
+  const rails = readFileSync(new URL('../src/pane-rails.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const workspace = readFileSync(new URL('../src/components/workspace.ts', import.meta.url), 'utf8');
+  const size = /export const RAIL_SIZE = (\d+);/.exec(rails)?.[1];
+  same('the rails are RAIL_SIZE wide and high in the style sheet',
+    [size, /\.rail-left, \.rail-right \{[^}]*width: (\d+)px/.exec(css)?.[1], /\.rail-bottom \{[^}]*height: (\d+)px/.exec(css)?.[1]], [size, size, size]);
+  const body = (name: string): string => new RegExp(`\\n  (?:private )?${name}\\([^)]*\\)[^{]*\\{[\\s\\S]*?\\n  \\}\\n`).exec(workspace)?.[0] ?? '';
+  const names = ['maximise', 'maximiseTo', 'restore', 'toggleMaximise', 'endMaximise', 'escape'];
+  same('every function of the maximise is found in workspace.ts', names.map((name) => body(name).length > 0), names.map(() => true));
+  const dblclick = /bar\.addEventListener\('dblclick', \(\) => \{[\s\S]*?\n    \}\);/.exec(workspace)?.[0] ?? '';
+  same('the maximise, restore, double-click and Escape code neither saves nor stores nor writes',
+    [dblclick.length > 0, /\bset\(|saveLayout\(|\bwrite\(|localStorage|writeLocal/.test(names.map(body).join('') + dblclick)], [true, false]);
+}
+{
+  // R-PANES-3, criterion 11: the text of a rail button (muted, away or missing; the text on the pressed tint) has 4.5:1
+  // to the rail in every palette of themes.css and in the default of rune-theme.css, and a missing button is struck
+  // through with no opacity (opacity lowered the muted text below 4.5:1). The rail is a few % text over the background (read from the style sheet), the
+  // pressed tint 22% accent over the rail (styles.css). Read from the style sheets, as the colours are not in the code.
+  const themes = readFileSync(new URL('../src/themes.css', import.meta.url), 'utf8');
+  const runeTheme = readFileSync(new URL('../src/rune-theme.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  type Colours = { bg: string; text: string; muted: string; accent: string };
+  const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (a: number[], b: number[], share: number): number[] => a.map((v, i) => v * share + b[i] * (1 - share));
+  const light = (c: number[]): number => {
+    const [r, g, b] = c.map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: number[], b: number[]): number => {
+    const [x, y] = [light(a), light(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  };
+  const palettes: Record<string, Colours> = {};
+  for (const match of themes.matchAll(/^:root\[data-palette="(\w+)"\](\[data-theme="dark"\])? \{([^}]*)\}/gm)) {
+    const own = (name: string): string => new RegExp(`--color-${name}: (#[0-9A-Fa-f]{6})`).exec(match[3])?.[1] ?? '';
+    palettes[`${match[1]} ${match[2] ? 'dark' : 'light'}`] = { bg: own('bg'), text: own('text'), muted: own('text-muted'), accent: own('accent') };
+  }
+  palettes['rune light'] = { bg: '#F3F0E8', text: '#1E2124', muted: '#5C6166', accent: '#A63F24' };
+  palettes['rune dark'] = { bg: '#1E2124', text: '#F3F0E8', muted: '#B9BDC1', accent: '#E3805C' };
+  same('the palettes found are the three of themes.css, light and dark, and the two of the Rune theme',
+    Object.keys(palettes).sort(), ['contrast dark', 'contrast light', 'fjord dark', 'fjord light', 'moss dark', 'moss light', 'rune dark', 'rune light']);
+  const tint = Number(/\.rail \{[^}]*color-mix\(in srgb, var\(--text\) (\d+)%, var\(--bg\)\)/.exec(css)?.[1]) / 100;
+  same('the tint of the rail is found in the style sheet', tint > 0 && tint < 0.3, true);
+  const weak = Object.entries(palettes).flatMap(([name, c]) => {
+    const rail = mix(rgb(c.text), rgb(c.bg), tint);
+    const pressed = mix(rgb(c.accent), rail, 0.22);
+    return [['away or missing', ratio(rgb(c.muted), rail)], ['pressed', ratio(rgb(c.text), pressed)]]
+      .filter(([, value]) => (value as number) < 4.5).map(([what, value]) => `${name} ${what} ${(value as number).toFixed(2)}`);
+  });
+  same('the text of a rail button has 4.5:1 to its ground in every palette', weak, []);
+  const missing = /\.rail-button\.missing \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  same('a missing rail button is struck through and has no opacity of its own', [missing.includes('line-through'), missing.includes('opacity')], [true, false]);
+  // The ring of a focused button (2 px and 2 px away) is not clipped by the rail (overflow hidden): the padding is at least 4 px.
+  const pads = [/\.rail-left, \.rail-right \{[^}]*padding: (\d+)px (\d+)px/.exec(css), /\.rail-bottom \{[^}]*padding: (\d+)px (\d+)px/.exec(css)];
+  same('the padding of the rails holds the focus ring', pads.map((m) => m === null ? 0 : Math.min(Number(m[1]), Number(m[2])) >= 4), [true, true]);
+}
 
 if (failures.length > 0) {
   console.error(failures.join('\n'));

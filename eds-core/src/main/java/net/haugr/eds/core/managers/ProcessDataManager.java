@@ -95,6 +95,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         Arrays.fill(request.getCredential(), (byte) 0);
         // Every action writes, and may wait for a row which a long upload holds: counted before the first lock.
         enterWrite();
+        // The stored bytes of every action are held until the Trustee rows are (PLAN.md, The order of the locks), and written then.
+        dao.holdStoredBytes();
         // The Circle the Data Object is in now, for the announcement of the change: read here, as DELETE and MOVE remove the
         // object, and after the count, as a query may flush and take a row before the count is made. Nothing is read for
         // a request whose Session was not verified.
@@ -114,12 +116,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
         };
-        // The last checks before the commit: the Member may still write in
-        // the Circles the request used (a large copy may take long), and what
-        // was added still fits under the storage ceiling, with what other
-        // writes committed meanwhile.
-        confirmUsedTrustees();
-        StorageCeiling.confirm(settings, dao);
+        // The checks before the commit: the Member may still write in the
+        // Circles the request used (a large copy may take long), the stored
+        // bytes are written once the Trustee rows are held, and what was added
+        // still fits under the storage ceiling, with what other writes
+        // committed meanwhile.
+        confirmTrusteesAndWriteStoredBytes(dao);
 
         return response;
     }
@@ -233,12 +235,10 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // The row of the object follows, so the content which is being written
         // as its first is seen when it is copied, and not lost with the delete.
         dao.lockObject(metadataEntity);
-        // The stored bytes of both Circles change at the end, in the order
+        // The stored bytes of both Circles are written at the end, in the order
         // of their IDs, so two moves between them can't wait for each other.
-        dao.holdStoredBytes();
         final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request, false);
         deleteMetaDataAndDataEntities(metadataEntity);
-        dao.writeStoredBytes();
 
         return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully moved from '"
                 + metadataEntity.getCircle().getName() + "' to '" + targetTrustee.getCircle().getName() + "'.");

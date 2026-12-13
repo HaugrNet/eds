@@ -1754,8 +1754,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * <p>The row is held, shared, until the commit (see
      * {@link CommonDao#holdTrusteeIfThere}): a removal or a change of the
      * level which comes now waits for this request, and one which came first
-     * is seen. So it is called under the lock of the Circle, or as the last
-     * thing a request which doesn't lock the Circle writes.</p>
+     * is seen. So it is called under the lock of the Circle, or, by a request
+     * which doesn't lock the Circle, after its content is written and before
+     * the stored bytes are (see {@link #confirmTrusteesAndWriteStoredBytes}).</p>
      *
      * @param own   The requesting Member's Trustee row, as read before
      * @param level The trust level the action needs
@@ -1875,9 +1876,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>As {@link #confirmTrustee}, for every Trustee row of the requesting
      * Member which the request used (see {@link #findTrustee}), with the
-     * level it was authorized for: the last check of a write which doesn't
-     * lock its Circles, made just before the commit. The rows are held in the
-     * order of their IDs.</p>
+     * level it was authorized for: the check of a write which doesn't lock
+     * its Circles, made once its content is written and before the stored
+     * bytes are written (see {@link #confirmTrusteesAndWriteStoredBytes}).
+     * The rows are held in the order of their IDs.</p>
      *
      * <p>The Circle Secret the request took from a row, and wrote content
      * with, must still be one of the row's as it is read anew: the current
@@ -1903,6 +1905,25 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
                 throw new EDSException(ReturnCode.SERVICE_BUSY, ROTATED_MEANWHILE);
             }
         }
+    }
+
+    /**
+     * The end of a write of content, in the order the locks are taken in (PLAN.md, The order of the locks): the Trustee
+     * rows the request used are confirmed and held (see {@link #confirmUsedTrustees}), then the stored bytes of the Circles
+     * are written, which the request held from its first change (see {@link CommonDao#holdStoredBytes()}), and the
+     * storage ceiling is confirmed last, under the lock of the schema version. A write of an entry takes the Trustee
+     * row before the stored bytes too, under the lock of its Circle; a write which held the stored bytes while it waited
+     * for the Trustee row would wait for the entry write of the same Member, which waits for the stored bytes: a
+     * deadlock on H2, where the Trustee hold is exclusive. The three writers of content end with this one call, so the
+     * order lives in one place.
+     *
+     * @param data The DAO which wrote the content, for the ceiling
+     * @throws EDSException if a Trustee row is gone, the Circle Secret was rotated meanwhile, or the ceiling is passed
+     */
+    protected final void confirmTrusteesAndWriteStoredBytes(final DataDao data) {
+        confirmUsedTrustees();
+        data.writeStoredBytes();
+        StorageCeiling.confirm(settings, data);
     }
 
     /**

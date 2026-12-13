@@ -255,14 +255,14 @@ button.grip:hover, button.grip[aria-expanded="true"], button.grip:focus-visible 
  * one which is away is muted (the colour, not the opacity, so the text stays readable).
  */
 .rail {
-  position: absolute; z-index: 3; display: flex; gap: 6px; background: color-mix(in srgb, var(--text) 11%, var(--bg));
+  position: absolute; z-index: 3; display: flex; gap: 6px; background: color-mix(in srgb, var(--text) 7%, var(--bg));
   color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .06em;
 }
 .rail[hidden] { display: none; }
-.rail-left, .rail-right { top: 0; width: 34px; flex-direction: column; align-items: stretch; padding: 6px 3px; overflow: hidden; }
+.rail-left, .rail-right { top: 0; width: 34px; flex-direction: column; align-items: stretch; padding: 6px 6px; overflow: hidden; }
 .rail-left { left: 0; border-right: 1px solid var(--border); }
 .rail-right { right: 0; border-left: 1px solid var(--border); }
-.rail-bottom { left: 0; right: 0; bottom: 0; height: 34px; flex-direction: row; align-items: stretch; padding: 3px 6px; border-top: 1px solid var(--border); overflow: hidden; }
+.rail-bottom { left: 0; right: 0; bottom: 0; height: 34px; flex-direction: row; align-items: stretch; padding: 6px 6px; border-top: 1px solid var(--border); overflow: hidden; }
 .rail-button {
   flex: none; min-width: 0; min-height: 0; padding: 8px 0; border-radius: 5px; background: transparent; color: inherit;
   font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; justify-content: center; overflow: hidden;
@@ -271,7 +271,7 @@ button.grip:hover, button.grip[aria-expanded="true"], button.grip:focus-visible 
 .rail-button:hover:not(:disabled), .rail-button:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 14%, transparent); }
 .rail-button[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .rail-button:disabled { opacity: 1; cursor: default; }
-.rail-button.missing { opacity: .75; text-decoration: line-through; }
+.rail-button.missing { text-decoration: line-through; text-decoration-thickness: 2px; }
 .rail-button .dirty-mark { color: var(--accent); font-size: .8em; }
 .rail-left .dirty-mark, .rail-right .dirty-mark { margin-top: 4px; }
 .rail-bottom .dirty-mark { margin-left: 6px; }

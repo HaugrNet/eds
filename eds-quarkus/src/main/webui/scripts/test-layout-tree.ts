@@ -304,6 +304,28 @@ const problems = (node: T, known = PANES): string[] => {
   same('V12: a pane it has comes back as before', problems(tree.reinsertPane(row([leaf('rooms'), leaf('chat')], [0.22, 0.78]), old, 'plans') ?? leaf('(nothing)')), []);
 }
 
+// --- D3c rule 3 and the climb: which sibling is the first, and what is done when the own split has none -----------------------
+{
+  const kept = row([leaf('files'), leaf('chat'), leaf('plans')], [0.3, 0.4, 0.3]);
+  // Both neighbours of the chat are present, with another pane (location) between them in the current tree.
+  const current = row([leaf('files'), leaf('location'), leaf('plans')], [0.3, 0.4, 0.3]);
+  same('D3c rule 3: the sibling before is the first: the chat comes after the files, before the location',
+    tree.panesIn(tree.reinsertPane(current, kept, 'chat') ?? leaf('(nothing)')), ['files', 'chat', 'location', 'plans']);
+  // Only the sibling after is present: the chat comes before it.
+  same('D3c rule 3: only the sibling after is present: the chat comes before it',
+    tree.panesIn(tree.reinsertPane(row([leaf('location'), leaf('plans')], [0.5, 0.5]), kept, 'chat') ?? leaf('(nothing)')), ['location', 'chat', 'plans']);
+  // The nearest first: a sibling at distance 1 after beats one at distance 2 before.
+  const far = row([leaf('files'), leaf('plans'), leaf('chat'), leaf('calendar')], [0.25, 0.25, 0.25, 0.25]);
+  same('D3c rule 3: distance 1 (after) comes before distance 2 (before)',
+    tree.panesIn(tree.reinsertPane(row([leaf('files'), leaf('calendar')], [0.5, 0.5]), far, 'chat') ?? leaf('(nothing)')), ['files', 'chat', 'calendar']);
+  // The climb: the chat had a column with the files, the files are gone, so the sibling is the rooms, one split up.
+  const nested = row([leaf('rooms'), column([leaf('chat'), leaf('files')], [0.5, 0.5])], [0.25, 0.75]);
+  const climbed = tree.reinsertPane(row([leaf('rooms'), leaf('plans')], [0.22, 0.78]), nested, 'chat');
+  same('D3c: no sibling in its own split: it climbs, and the chat comes beside the rooms, before the plans',
+    [tree.panesIn(climbed ?? leaf('(nothing)')), problems(climbed ?? leaf('(nothing)'))], [['rooms', 'chat', 'plans'], []]);
+  same('D3c: the climb keeps the rooms at 0.22', (climbed !== null && tree.isSplit(climbed)) ? Math.round(climbed.sizes[0] * 1e9) / 1e9 : null, 0.22);
+}
+
 if (failures.length > 0) {
   console.error(failures.join('\n'));
   console.error(`layout-tree: ${failures.length} of ${checks} checks failed.`);

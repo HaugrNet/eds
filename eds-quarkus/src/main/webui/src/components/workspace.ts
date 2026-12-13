@@ -58,7 +58,7 @@ export class Workspace {
   private maximizers = new Map<PaneId, HTMLButtonElement>();
   /** Which bar's button was last used or pressed, and when, and when a bar was last dragged: a double-click then is no maximise. */
   private lastControl: { pane: PaneId | null; at: number } = { pane: null, at: 0 };
-  private lastDragEnd = 0;
+  private lastDragEnd: { pane: PaneId | null; at: number } = { pane: null, at: 0 };
   /** The rails along the edges and the button of every pane on its rail, made once and updated in place. */
   private rails = new Map<RailEdge, HTMLElement>();
   private railButtons = new Map<PaneId, HTMLButtonElement>();
@@ -194,7 +194,12 @@ export class Workspace {
         'aria-orientation': edge === 'bottom' ? 'horizontal' : 'vertical',
       }, ...buttons);
       this.rails.set(edge, rail);
-      this.element.append(rail);
+      // In the order of the screen for the keyboard and a screen reader: the left rail before the panes, the others after.
+      if (edge === 'left') {
+        this.element.prepend(rail);
+      } else {
+        this.element.append(rail);
+      }
     }
   }
 
@@ -479,7 +484,7 @@ export class Workspace {
     // A double-click on the bar maximises the pane, or restores the arrangement. Not after a drag, nor on a button.
     bar.addEventListener('dblclick', () => {
       const now = Date.now();
-      if (!PHONE.matches && (this.lastControl.pane !== pane || now - this.lastControl.at >= 500) && now - this.lastDragEnd >= 800) {
+      if (!PHONE.matches && (this.lastControl.pane !== pane || now - this.lastControl.at >= 500) && (this.lastDragEnd.pane !== pane || now - this.lastDragEnd.at >= 800)) {
         this.toggleMaximise(pane);
       }
     });
@@ -512,7 +517,7 @@ export class Workspace {
         this.element.classList.remove('moving-pane');
         this.hint.hidden = true;
         if (dragging) {
-          this.lastDragEnd = Date.now();
+          this.lastDragEnd = { pane, at: Date.now() };
         }
         if (apply && !dragging && grip && withMenu) {
           this.togglePopup(grip as HTMLElement, withMenu);

@@ -426,7 +426,8 @@ export class EdsApp extends HTMLElement {
   private openView(view: View): void {
     if (ROOM_PANES.includes(view) && !PHONE.matches) {
       // Away, it comes back where it was.
-      const shown = this.workspace.isShown(view);
+      // A press while a pane is maximised only ends that: nothing else changes (R-PANES-3, criterion 28).
+      const shown = this.workspace.isShown(view) || this.workspace.isMaximised();
       this.workspace.togglePane(view);
       if (shown) {
         return;

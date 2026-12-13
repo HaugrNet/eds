@@ -1,6 +1,6 @@
 import type { Metadata } from './api';
 import { formatSize, h } from './dom';
-import { checkRoom, fetchContent } from './media';
+import { checkRoom, fetchContent, knownId } from './media';
 import { friendly } from './messages';
 import { session } from './session';
 import * as staging from './staging';
@@ -259,7 +259,8 @@ async function readable(t: Transfer): Promise<Blob> {
     const circleId = t.room;
     try {
       t.amount.textContent = tr('Decrypting…');
-      t.plain = await revealBlob(circleId, '', stored, `${t.key}.plain`);
+      // Opened for the file this transfer is of: the bytes of another Data Object are refused (R9-E2E-4 (d)).
+      t.plain = await revealBlob(circleId, { file: knownId(t.metadata) }, stored, `${t.key}.plain`);
     } catch (e) {
       throw new Fatal(e instanceof Error ? e.message : String(e));
     }

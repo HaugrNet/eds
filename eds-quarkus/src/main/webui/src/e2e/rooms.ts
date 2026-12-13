@@ -223,8 +223,8 @@ export function refusal(state: RoomState): string | null {
 
 /**
  * What goes to the stone for a content of a room: the content itself in a
- * room, encrypted in a chamber. The context says what it is: empty for a
- * file, "thumbnail", or "<feature>|<kind>".
+ * room, encrypted in a chamber. The context says what it is: "name" or
+ * "<feature>|<kind>" (the content of a file goes through protectBlob).
  */
 export async function protect(circleId: string, context: string, plain: Uint8Array): Promise<Uint8Array> {
   const state = await roomState(circleId);

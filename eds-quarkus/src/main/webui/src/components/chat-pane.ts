@@ -1,4 +1,5 @@
 import type { Circle, Metadata } from '../api';
+import { sameDataId } from '../e2e/convention';
 import { inChamber, shownSize } from '../e2e/files';
 import { protectName, revealName } from '../e2e/names';
 import { keyState } from '../e2e/identity';
@@ -817,7 +818,8 @@ export class EdsChat extends HTMLElement {
         .catch(() => null));
     }
     void this.files.get(dataId)?.then(async (metadata) => {
-      if (!metadata) {
+      // The metadata must be of the file the message names: a stone which answers with another one gets no card (R9-E2E-4 (d)).
+      if (!metadata || !sameDataId(metadata.dataId, dataId)) {
         card.replaceChildren(h('span', { class: 'muted' }, t('The shared file is no longer available.')));
         return;
       }

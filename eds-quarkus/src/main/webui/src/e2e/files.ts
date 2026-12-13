@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import * as staging from '../staging';
-import { chunkCount, contentReader, contentWriter, E2EError, isProtected, plainLength } from './convention';
+import { chunkCount, contentReader, contentWriter, contextOf, E2EError, isProtected, type ObjectKind, plainLength } from './convention';
 import { refusal, roomState } from './rooms';
 
 /**
@@ -65,10 +65,11 @@ export async function inChamber(circleId: string): Promise<boolean> {
 
 /**
  * What goes to the stone for a file of a room: the file itself in a room,
- * encrypted in a chamber. The context is empty for a file, "thumbnail" for
- * a thumbnail.
+ * encrypted in a chamber. The kind says which Data Object it is sealed for:
+ * the context is "file|<id>" for a file and "thumbnail|<id of the file>" for
+ * a thumbnail (R9-E2E-4 (d)); nothing of it is computed in a room.
  */
-export async function protectBlob(circleId: string, context: string, plain: Blob, progress?: (done: number, total: number) => void): Promise<Passed> {
+export async function protectBlob(circleId: string, kind: ObjectKind, plain: Blob, progress?: (done: number, total: number) => void): Promise<Passed> {
   const state = await roomState(circleId);
   if (state.kind === 'room') {
     return { blob: plain, release: NOTHING };
@@ -76,7 +77,7 @@ export async function protectBlob(circleId: string, context: string, plain: Blob
   if (!state.current) {
     throw new E2EError(refusal(state) ?? '');
   }
-  const writer = await contentWriter(state.current, circleId, context);
+  const writer = await contentWriter(state.current, circleId, contextOf(kind));
   const out = await sink(`protect.${Date.now()}.${++counter}`, '', plain.size);
   try {
     await out.write(writer.header);
@@ -97,7 +98,7 @@ export async function protectBlob(circleId: string, context: string, plain: Blob
  * decrypted in a chamber. `name` names the staged file, so what a reload
  * left behind is found and removed; `type` is the media type of the result.
  */
-export async function revealBlob(circleId: string, context: string, stored: Blob, name?: string, type = ''): Promise<Passed> {
+export async function revealBlob(circleId: string, kind: ObjectKind, stored: Blob, name?: string, type = ''): Promise<Passed> {
   const state = await roomState(circleId);
   if (state.kind === 'room') {
     return { blob: stored, release: NOTHING };
@@ -109,7 +110,7 @@ export async function revealBlob(circleId: string, context: string, stored: Blob
   if (state.keys.size === 0) {
     throw new E2EError(refusal(state) ?? '');
   }
-  const reader = await contentReader(state.keys, circleId, context, start);
+  const reader = await contentReader(state.keys, circleId, contextOf(kind), start);
   const out = await sink(name ?? `reveal.${Date.now()}.${++counter}`, type, stored.size);
   try {
     const count = reader.count(stored.size);

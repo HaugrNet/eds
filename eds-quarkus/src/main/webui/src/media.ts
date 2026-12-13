@@ -3,6 +3,7 @@ import { friendly } from './messages';
 import { api, BASE_PATH, session } from './session';
 import { t } from './i18n';
 import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
+import type { ObjectKind } from './e2e/convention';
 import { protectName } from './e2e/names';
 import { nameProblem, plainName } from './e2e/name-rules';
 import { repeatingFetch } from './busy';
@@ -109,7 +110,7 @@ const views = new Map<string, Promise<View>>();
  * The content is read under the room it was listed in; `named` is the room
  * which the metadata from the stone names, and it must not be another.
  */
-export async function viewOf(dataId: string, room: string, named: string | undefined, context: string, mediaType?: string): Promise<View> {
+export async function viewOf(dataId: string, room: string, named: string | undefined, kind: ObjectKind, mediaType?: string): Promise<View> {
   checkRoom({ circleId: named }, room);
   const circleId = room;
   if (!(await inChamber(circleId))) {
@@ -119,7 +120,7 @@ export async function viewOf(dataId: string, room: string, named: string | undef
   if (!response.ok) {
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }
-  const passed: Passed = await revealBlob(circleId, context, await response.blob(), undefined, mediaType ?? '');
+  const passed: Passed = await revealBlob(circleId, kind, await response.blob(), undefined, mediaType ?? '');
   const address = URL.createObjectURL(passed.blob);
   return {
     url: address,
@@ -131,15 +132,25 @@ export async function viewOf(dataId: string, room: string, named: string | undef
   };
 }
 
-/** The thumbnail of a Data Object to show; decrypted ones are kept until logout. */
-export function thumbnailView(thumbnailId: string, room: string, named: string | undefined): Promise<View> {
-  let view = views.get(thumbnailId);
+/**
+ * The thumbnail of a file to show; decrypted ones are kept until logout. In a chamber the thumbnail opens only as the
+ * thumbnail of the file `fileDataId` (the file the listing gives it to), and the cache is by that file and the
+ * thumbnail, so a stone which gives a file the thumbnail of another gets no cached picture of it.
+ */
+export function thumbnailView(fileDataId: string, thumbnailId: string, room: string, named: string | undefined): Promise<View> {
+  const key = viewKey(fileDataId, thumbnailId);
+  let view = views.get(key);
   if (!view) {
-    view = viewOf(thumbnailId, room, named, 'thumbnail', 'image/jpeg');
-    views.set(thumbnailId, view);
-    view.catch(() => views.delete(thumbnailId));
+    view = viewOf(thumbnailId, room, named, { thumbnailOf: fileDataId }, 'image/jpeg');
+    views.set(key, view);
+    view.catch(() => views.delete(key));
   }
   return view;
+}
+
+/** The key of a thumbnail in the cache: the file and the thumbnail, in lower case, as the ID of a file is in its context. */
+function viewKey(fileDataId: string, thumbnailId: string): string {
+  return `${fileDataId.toLowerCase()}|${thumbnailId.toLowerCase()}`;
 }
 
 /**
@@ -175,13 +186,22 @@ export interface UploadProgress {
  * holds in the clear (written by an app which does not know chambers) is refused.
  */
 async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: (plain: Blob) => Promise<T>): Promise<T> {
-  const response = await fetchContent(metadata.dataId as string);
+  const dataId = knownId(metadata);
+  const response = await fetchContent(dataId);
   if (!response.ok) {
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }
-  const plain = await revealBlob(fromCircleId, '', await response.blob(), undefined, metadata.mediaType ?? '');
+  const plain = await revealBlob(fromCircleId, { file: dataId }, await response.blob(), undefined, metadata.mediaType ?? '');
   return usingPassed(plain,
     () => new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.')), use);
+}
+
+/** The ID of the Data Object which the stone listed; without one nothing is sealed or opened for it (R9-E2E-4 (d)). */
+export function knownId(metadata: Metadata): string {
+  if (!metadata.dataId) {
+    throw new Error(t('The shared file is no longer available.'));
+  }
+  return metadata.dataId;
 }
 
 /** A copy of a file: its new ID and the name it got (the name of the file, or the first free "name (copy).ext"). */
@@ -348,7 +368,7 @@ async function store(file: File, circleId: string, folderId: string | undefined,
 
   let body: Passed;
   try {
-    body = await protectBlob(circleId, '', file);
+    body = await protectBlob(circleId, { file: dataId }, file);
   } catch (e) {
     // The error is shown at once; the removal runs on, asked again by the stone's busy answers (busy.ts).
     removeLater(key, dataId);
@@ -391,7 +411,7 @@ async function store(file: File, circleId: string, folderId: string | undefined,
   try {
     const thumbnail = await makeThumbnail(file);
     if (thumbnail) {
-      const sealed = await protectBlob(circleId, 'thumbnail', thumbnail);
+      const sealed = await protectBlob(circleId, { thumbnailOf: dataId }, thumbnail);
       try {
         await api.data.putThumbnail({ dataId, body: sealed.blob });
       } finally {
@@ -481,8 +501,8 @@ const documentPorts: DocumentPorts = {
       blob: () => response.blob(),
     };
   },
-  reveal: (room, stored) => revealBlob(room, '', stored),
-  protect: (room, plain) => protectBlob(room, '', plain),
+  reveal: (room, dataId, stored) => revealBlob(room, { file: dataId }, stored),
+  protect: (room, dataId, plain) => protectBlob(room, { file: dataId }, plain),
   put: async (dataId, body, ifMatch) => {
     try {
       const response = await fetch(`${BASE_PATH}/data/${encodeURIComponent(dataId)}/content`, {

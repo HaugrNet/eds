@@ -334,6 +334,32 @@ try {
   same('in a room the file goes as it is', plainFile.sent, 1000);
   same('and is read as it is', (await alice.do('getFile', room, plainFile.dataId)).sum, plainFile.sum);
 
+  step('R9-E2E-4 (d): the content of a file of a chamber opens only for its own Data Object, a thumbnail only for its own file');
+  const cannotOpen = /can't be opened: it is damaged, cut off, or not what it is presented as/;
+  const fileA = await alice.do('putFile', chamber, 'bound-a.bin', 3000);
+  const fileB = await alice.do('putFile', chamber, 'bound-b.bin', 3001);
+  same('each file reads as itself', [(await bob.do('getFile', chamber, fileA.dataId)).sum, (await bob.do('getFile', chamber, fileB.dataId)).sum], [fileA.sum, fileB.sum]);
+  yes('the bytes of B, served for the address of A, are refused with the text Rune shows', cannotOpen.test(await bob.refused('B served as A', 'getFileAs', chamber, fileB.dataId, fileA.dataId)));
+  yes('the bytes of A, served for the address of B, are refused', cannotOpen.test(await bob.refused('A served as B', 'getFileAs', chamber, fileA.dataId, fileB.dataId)));
+  same('a stone which holds the bytes of A at B (a Member with write can put them there)', await alice.do('swapContent', chamber, fileA.dataId, fileB.dataId), 200);
+  yes('the file B is then refused on read, for everybody', cannotOpen.test(await bob.refused('swapped', 'getFile', chamber, fileB.dataId)));
+  same('and the file A is untouched', (await bob.do('getFile', chamber, fileA.dataId)).sum, fileA.sum);
+  same('a stone which holds a thumbnail as the content of A', await alice.do('sealedAs', chamber, fileA.dataId, 'thumbnail', fileA.dataId, 500), 200);
+  yes('is refused: a thumbnail is not the content of its file', cannotOpen.test(await bob.refused('thumbnail as content', 'getFile', chamber, fileA.dataId)));
+  same('content sealed for the file B, put into A', await alice.do('sealedAs', chamber, fileA.dataId, 'file', fileB.dataId, 500), 200);
+  yes('is refused too: sealed for another object', cannotOpen.test(await bob.refused('sealed for B', 'getFile', chamber, fileA.dataId)));
+  const aThumbnail = await alice.do('putThumbnail', chamber, fileA.dataId);
+  const bThumbnail = await alice.do('putThumbnail', chamber, fileB.dataId);
+  same('a thumbnail opens for its own file', [await bob.do('viewThumbnail', chamber, fileA.dataId, aThumbnail), await bob.do('viewThumbnail', chamber, fileB.dataId, bThumbnail)], [300, 300]);
+  yes('the thumbnail of A, listed for B, is refused (and not shown from what A cached)', cannotOpen.test(await bob.refused('A\'s thumbnail for B', 'viewThumbnail', chamber, fileB.dataId, aThumbnail)));
+  const wrongThumbnail = await alice.do('putThumbnail', chamber, fileB.dataId, fileA.dataId);
+  yes('a thumbnail stored with B but sealed for A is refused', cannotOpen.test(await bob.refused('sealed for A, stored with B', 'viewThumbnail', chamber, fileB.dataId, wrongThumbnail)));
+  yes('the content of a file listed as its thumbnail is refused', cannotOpen.test(await bob.refused('file as thumbnail', 'viewThumbnail', chamber, fileB.dataId, fileA.dataId)));
+  const rewritten = await alice.do('sealedAs', chamber, fileB.dataId, 'file', fileB.dataId, 3001);
+  same('the file B is written again for its own id', rewritten, 200);
+  same('and reads again: the same object can have its content replaced', (await bob.do('getFile', chamber, fileB.dataId)).length, 3001);
+  same('in a room nothing of it is computed: the bytes are passed on, whatever id is held for them', (await alice.do('getFileAs', room, plainFile.dataId, fileA.dataId)).sum, plainFile.sum);
+
   step('a name which the stone would refuse in a room: a chamber refuses it in Rune, before any request, and a room is refused by the stone');
   // Marks which do not compose with the letter: the stone puts a name in normal form C first, and a plus an acute accent is one letter.
   const marked = `x${'\u{310}\u{311}\u{312}\u{313}\u{314}'}.txt`;

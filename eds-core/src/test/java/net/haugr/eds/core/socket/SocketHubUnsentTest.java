@@ -44,10 +44,10 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -83,6 +83,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     private static final long AUTH_MILLIS = SocketHub.AUTH_TIMEOUT_SECONDS * 1000;
     private static final long BUDGET = 40_000;
     private static final int SIGNAL_CHARACTERS = 900;
+    private static final int FILL_CHARACTERS = 850;
     private static final String FAST = """
             {"feature": "fast", "version": 1, "signals": 0, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
 
@@ -525,16 +526,24 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         }
         final AtomicBoolean over = new AtomicBoolean(false);
         final AtomicBoolean negative = new AtomicBoolean(false);
-        final AtomicLong highest = new AtomicLong(0);
         final Thread watcher = Thread.ofPlatform().start(() -> {
             while (!over.get()) {
                 final long held = hub.unsentHeld();
-                highest.accumulateAndGet(held, Math::max);
                 if ((held < 0) || (held > budget)) {
                     negative.set(true);
                 }
             }
         });
+        // The budget is used by a fixed volume before anything is random: one signal to each of the two Members which
+        // have connections is told to its eight connections, none of which reads (a frame of about 1,050 characters
+        // each: 8,400 for a Member, under its share of 10,000, and 16,800 in all, above half the budget of 20,000).
+        // What the random part then does, such as closing connections or having the stone close them, cannot lower
+        // what was held at this moment.
+        signalTo(sender, MEMBER_2_ID, FILL_CHARACTERS);
+        signalTo(sender, MEMBER_3_ID, FILL_CHARACTERS);
+        awaitTrue(() -> hub.unsentHeld() > budget / 2, () -> "The fill did not use half the budget: held " + hub.unsentHeld()
+                + ", Member 2 " + hub.unsentOf(MEMBER_2_ID) + ", Member 3 " + hub.unsentOf(MEMBER_3_ID));
+        assertTrue(hub.unsentHeld() <= budget, "the held total is above the budget: " + hub.unsentHeld());
         final SecureRandom random = new SecureRandom();
         for (int i = 0; i < 600; i++) {
             final int index = random.nextInt(16);
@@ -545,10 +554,16 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "y".repeat(random.nextInt(600))
                         + "\",\"to\":\"" + memberIds[index % 4] + "\""));
             }
+            // Sampled here too, so the bounds are checked at least once for every step, whatever the watcher got to run.
+            final long held = hub.unsentHeld();
+            assertTrue((held >= 0) && (held <= budget), "the held total was negative or above the budget: " + held);
         }
-        // The frames of the sender are handled in order: when this one is answered, all signals have gone out.
+        // The frames of the sender are handled in order: when this one is answered, all signals have gone out. With
+        // the budget full its answer may be refused, which closes the sender, as is its documented way; its frames
+        // before the COUNT have then been handled too, or were discarded.
         sender.tell(frame("COUNT", "\"feature\":\"fast\""));
-        sender.expect("COUNTED");
+        awaitTrue(() -> (sender.closed.getCount() == 0)
+                || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")));
         peers.forEach(peer -> hub.closed(peer.id));
         hub.closed(sender.id);
         awaitTrue(() -> hub.unsentHeld() == 0);
@@ -556,7 +571,6 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         watcher.join();
 
         assertFalse(negative.get(), "the held total was negative or above the budget");
-        assertTrue(highest.get() > budget / 2, "the budget was nearly used: " + highest.get());
         assertFalse(hub.unsentUnderflowed());
         assertEquals(0, hub.membersKept());
     }
@@ -688,9 +702,13 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     private static void awaitTrue(final BooleanSupplier condition) {
+        awaitTrue(condition, () -> "The condition did not come true.");
+    }
+
+    private static void awaitTrue(final BooleanSupplier condition, final Supplier<String> failure) {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
         while (!condition.getAsBoolean()) {
-            assertTrue(System.nanoTime() < until, "The condition did not come true.");
+            assertTrue(System.nanoTime() < until, failure);
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
         }
     }

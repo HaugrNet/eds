@@ -427,8 +427,13 @@ export function topDayOf(rows: { day: string; top: number }[], viewTop: number):
   return (rows.find((one) => one.top >= viewTop - 1) ?? rows[rows.length - 1])?.day;
 }
 
-/** Which end of the flow is near enough to be extended: -1 the start, 1 the end, 0 neither; `margin` is how near, in pixels. */
+/** Which end of the flow is near enough to be extended: -1 the start, 1 the end, 0 neither; `margin` is how near, in pixels.
+ * A flow which cannot scroll (all of it in view, e.g. squeezed out of its height limit) is near neither: growing it would
+ * only slide the window away, and nothing the person does could bring it back. */
 export function nearEdge(scrollTop: number, clientHeight: number, scrollHeight: number, margin: number): -1 | 0 | 1 {
+  if (scrollHeight <= clientHeight) {
+    return 0;
+  }
   if (scrollTop < margin) {
     return -1;
   }

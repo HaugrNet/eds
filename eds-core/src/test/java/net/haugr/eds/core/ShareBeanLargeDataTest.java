@@ -306,18 +306,25 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
 
         final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "above the ceiling", 0));
         assertTrue(registered.isOk(), registered.getReturnMessage());
+        // A request which is refused is rolled back, as the container does it: a write holds its change of the
+        // stored bytes until its Trustee row is held, so what it wrote and was refused for must not stay.
+        commit();
         final byte[] large = generateData(15_000);
         final ProcessDataResponse refused = bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), large.length, null);
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode());
         assertEquals(507, ReturnCode.INSUFFICIENT_STORAGE.getHttpCode());
+        rollBackTheRefused();
         // Without a length (a pipe), it is found while the content is read ...
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), -1, null).getReturnCode());
+        rollBackTheRefused();
         // ... or afterwards: 9.990 bytes are below the room, but not once
         // stored, with the header and the tag.
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(9_990)), -1, null).getReturnCode());
+        rollBackTheRefused();
         assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(5_000)), -1, null).isOk());
         assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(new byte[0]), 0, null).isOk());
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "inline above", 15_000)).getReturnCode());
+        rollBackTheRefused();
 
         // Replacing the 20.000 bytes with 25.000 adds only about 5.000.
         final byte[] replacement = generateData(25_000);
@@ -329,6 +336,7 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         copy.setDataId(dataId);
         copy.setTargetCircleId(CIRCLE_2_ID);
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(copy).getReturnCode());
+        rollBackTheRefused();
 
         final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         move.setAction(Action.MOVE);
@@ -369,6 +377,13 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
 
     private void commit() {
         entityManager.getTransaction().commit();
+        entityManager.getTransaction().begin();
+    }
+
+    /** What the container does with a request which is refused: its transaction is rolled back, and the next begins as committed. */
+    private void rollBackTheRefused() {
+        entityManager.getTransaction().rollback();
+        entityManager.clear();
         entityManager.getTransaction().begin();
     }
 

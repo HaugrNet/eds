@@ -564,6 +564,9 @@ public class CommonDao {
      * written first, so the hold is the last lock it takes before the commit,
      * or one it takes under the lock of the Trustee's Circle.
      *
+     * <p>The query has no join fetch of the keys (R10-DATA-2): it holds a lock, which PostgreSQL refuses on the
+     * nullable side of an outer join, and the Trustee is in the persistence context already.</p>
+     *
      * @param trustee The Trustee, as read before
      * @return Whether its row is still there; if so, the entity is as committed now
      */

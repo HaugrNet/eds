@@ -16,8 +16,10 @@
  */
 package net.haugr.eds.core.model.entities;
 
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.RowSeal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -43,26 +45,36 @@ import jakarta.persistence.PreUpdate;
 @NamedQuery(name = "trustee.findByMemberIdAndCircleId",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member.id = :mid" +
                 "  and t.circle.id = :cid")
 @NamedQuery(name = "trustee.findByNameAndCircle",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member.nameLower = :nameLower" +
                 "  and t.circle.externalId = :externalCircleId")
 @NamedQuery(name = "trustee.findByMemberId",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member.id = :mid")
 @NamedQuery(name = "trust.findByMember",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member = :member" +
                 "  and t.trustLevel in :permissions " +
                 "order by t.id asc")
 @NamedQuery(name = "trust.findByMemberAndExternalCircleId",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member = :member" +
                 "  and t.circle.externalId = :externalCircleId " +
                 "  and t.trustLevel in :permissions " +
@@ -70,26 +82,36 @@ import jakarta.persistence.PreUpdate;
 @NamedQuery(name = "trustee.findByCircleAndMember",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.circle.externalId = :ecid" +
                 "  and t.member.externalId = :emid")
 @NamedQuery(name = "trustee.findByExternalMemberId",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member.externalId = :externalMemberId " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findByExternalCircleId",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.circle.externalId = :externalCircleId " +
                 "order by lower(t.member.name) asc")
 @NamedQuery(name = "trustee.findCirclesByMember",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.member = :member " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findSharedCircles",
         query = "select t1 " +
-                "from TrusteeEntity t1," +
+                "from TrusteeEntity t1 " +
+                "left join fetch t1.previousKey " +
+                "left join fetch t1.key," +
                 "     TrusteeEntity t2 " +
                 "where t1.circle.id = t2.circle.id" +
                 "  and t1.member = :member" +
@@ -118,6 +140,8 @@ import jakarta.persistence.PreUpdate;
 @NamedQuery(name = "trustee.findByCircle",
         query = "select t " +
                 "from TrusteeEntity t " +
+                "left join fetch t.previousKey " +
+                "left join fetch t.key " +
                 "where t.circle = :circle " +
                 "order by lower(t.member.name) asc")
 @Table(name = "eds_trustees")
@@ -137,6 +161,14 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     @ManyToOne(targetEntity = KeyEntity.class, fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "key_id", referencedColumnName = "id", nullable = false)
     private KeyEntity key = null;
+
+    /**
+     * The ID of the key, as the row holds it, read with the row: what the seal covers (R10-DATA-2), so the seal is
+     * checked against the one statement which read the row, and not against a key which a second statement found or
+     * did not find.
+     */
+    @Column(name = "key_id", insertable = false, updatable = false)
+    private Long keyId = null;
 
     @Column(name = "trust_level", nullable = false)
     @Enumerated(EnumType.STRING)
@@ -159,6 +191,10 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     @ManyToOne(targetEntity = KeyEntity.class, fetch = FetchType.EAGER)
     @JoinColumn(name = "previous_key_id", referencedColumnName = "id")
     private KeyEntity previousKey = null;
+
+    /** The ID of the retiring Circle Secret, as the row holds it, like {@link #keyId}. */
+    @Column(name = "previous_key_id", insertable = false, updatable = false)
+    private Long previousKeyId = null;
 
     /** The retiring Circle Secret, wrapped as {@link #circleKey}. */
     @Column(name = "previous_circle_key")
@@ -202,6 +238,7 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
 
     public void setKey(final KeyEntity key) {
         this.key = key;
+        this.keyId = idOf(key);
     }
 
     public KeyEntity getKey() {
@@ -218,6 +255,7 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
 
     public void setPreviousKey(final KeyEntity previousKey) {
         this.previousKey = previousKey;
+        this.previousKeyId = idOf(previousKey);
     }
 
     public KeyEntity getPreviousKey() {
@@ -255,9 +293,9 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
         return RowSeal.row(TABLE, getId())
                 .number(idOf(member))
                 .number(idOf(circle))
-                .number(idOf(key))
+                .number(keyId)
                 .name(trustLevel)
-                .number(idOf(previousKey))
+                .number(previousKeyId)
                 .text(previousCircleKey);
     }
 
@@ -280,12 +318,24 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     @PostPersist
     @PreUpdate
     void sealBeforeWrite() {
+        // A key which had no ID when it was set has one now.
+        keyId = idOf(key);
+        previousKeyId = idOf(previousKey);
         RowSealListener.sign(this);
     }
 
-    /** Checks the seal of the row as it is loaded; see {@link RowSealListener}. */
+    /**
+     * Checks the seal of the row as it is loaded; see {@link RowSealListener}. Then, if the row names a previous key
+     * which the load didn't find, the rotation of the Circle ended between the statement which read the row and the
+     * one which read the key: the seal holds, but the entity doesn't match its row and mustn't reach the request,
+     * which could write it back. The request is answered busy, and nothing is counted as a failed seal.
+     */
     @PostLoad
     void checkSealAfterLoad() {
         RowSealListener.check(this);
+        if ((previousKeyId != null) && (previousKey == null) && !RowSealListener.sealing()) {
+            RowSealAlarm.overtaken(TABLE, String.valueOf(getId()));
+            throw new EDSException(ReturnCode.SERVICE_BUSY, "The Circle Secret was rotated at the same moment; try again.");
+        }
     }
 }

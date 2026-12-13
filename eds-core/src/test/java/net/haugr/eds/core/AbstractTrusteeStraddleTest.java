@@ -48,6 +48,7 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
+import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -98,7 +99,7 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
         final long failures = RowSealAlarm.failures();
 
         final Read read = straddle(target -> em -> em.createQuery(UNJOINED, TrusteeEntity.class)
-                .setParameter("circle", target.circle()).getResultList(), true);
+                .setParameter("circle", target.circle()).getResultList(), true, false);
 
         assertTrue(read.keysAsked(), "The reader never asked for a key in a statement of its own: " + read.statements());
         assertNotNull(read.failure(), "The reader got rows which don't match the committed row");
@@ -114,7 +115,7 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
         final long failures = RowSealAlarm.failures();
 
         for (final String name : List.of("trustee.findByCircle", "trustee.findByExternalCircleId", "trustee.findByMemberId")) {
-            final Read read = straddle(target -> em -> named(em, name, target).getResultList(), false);
+            final Read read = straddle(target -> em -> named(em, name, target).getResultList(), false, false);
 
             assertNull(read.failure(), name);
             assertFalse(read.keysAsked(), name + " reads a key in a statement of its own: " + read.statements());
@@ -125,6 +126,21 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
             assertTrue(read.trustees().stream().anyMatch(trustee -> trustee.getPreviousKey() != null),
                     name + " lost the retiring key of the rotation under way");
         }
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
+    /** The rows are being sealed anew (RowResealer): nothing is checked, so nothing is answered busy. */
+    @Test
+    void testARowSealedAnewIsLoadedWithoutBusyAndWithoutAlarm() throws Exception {
+        final long failures = RowSealAlarm.failures();
+
+        final Read read = straddle(target -> em -> em.createQuery(UNJOINED, TrusteeEntity.class)
+                .setParameter("circle", target.circle()).getResultList(), true, true);
+
+        assertTrue(read.keysAsked(), read.statements().toString());
+        assertNull(read.failure());
+        assertFalse(read.trustees().isEmpty());
+        assertTrue(read.trustees().stream().allMatch(trustee -> trustee.getPreviousKey() == null));
         assertEquals(failures, RowSealAlarm.failures());
     }
 
@@ -141,7 +157,7 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
      * A Circle in the middle of a rotation and a reader which loads Trustees, stopped
      * before its first statement for a key (if {@code stop}); the rotation ends, the reader goes on.
      */
-    private Read straddle(final Function<Target, Function<EntityManager, List<TrusteeEntity>>> load, final boolean stop) throws Exception {
+    private Read straddle(final Function<Target, Function<EntityManager, List<TrusteeEntity>>> load, final boolean stop, final boolean unchecked) throws Exception {
         final Target target = circleWithContent("straddled " + System.nanoTime());
         final RotationManager.Rotation rotation = beginRotation(target, settings);
         reencryptAll(rotation);
@@ -167,7 +183,13 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
                 }).openSession()) {
                     session.getTransaction().begin();
                     try {
-                        return new Read(new ArrayList<>(load.apply(target).apply(session)), null, statements, keysAsked.get());
+                        final List<TrusteeEntity> trustees = new ArrayList<>();
+                        if (unchecked) {
+                            RowSealListener.withoutCheck(() -> trustees.addAll(load.apply(target).apply(session)));
+                        } else {
+                            trustees.addAll(load.apply(target).apply(session));
+                        }
+                        return new Read(trustees, null, statements, keysAsked.get());
                     } catch (RuntimeException e) {
                         return new Read(List.of(), e, statements, keysAsked.get());
                     } finally {

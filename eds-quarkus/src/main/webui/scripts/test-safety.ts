@@ -903,8 +903,19 @@ const refusedByWrite = (): Response => busyBody(503);
   const mediaSource = source('media.ts');
   same('the thumbnail is sealed and opened for its file: its context takes the id of the file, and the cache is by file and thumbnail',
     [mediaSource.includes('{ thumbnailOf: dataId }'), mediaSource.includes('{ thumbnailOf: fileDataId }'), mediaSource.includes('viewKey(fileDataId, thumbnailId)')], [true, true, true]);
-  same('the chat card uses the metadata only if it names the file which the message names',
-    /!sameDataId\(metadata\.dataId, dataId\)/.test(source('components/chat-pane.ts')), true);
+  // The decision itself is sharedFileOf (test-e2e.ts); here that the card takes its metadata through it and from nowhere else.
+  const chat = source('components/chat-pane.ts');
+  same('the chat card gets its metadata only through sharedFileOf, and uses what it gives',
+    [chat.includes('.then((response) => sharedFileOf(response.metadata?.[0], dataId))'), /response\.metadata/.test(chat.replace('response.metadata?.[0], dataId', '')), chat.includes('if (!metadata) {')], [true, false, true]);
+  // The pages go through the functions of media.ts, which the flow runs against a stone (the flow's previewListed, thumbnailListed, revealListed, documents):
+  // that they do, and that they do not open a file themselves.
+  same('the preview, the thumbnail and the download open a file only through media.ts',
+    [source('components/preview.ts').includes('await fileView(metadata, room)'), source('components/thumbnail.ts').includes('listedThumbnail(metadata, room)'),
+      source('downloads.ts').includes('revealFor(t.metadata, circleId, stored,'), /revealBlob|viewOf|thumbnailView/.test(source('components/preview.ts') + source('components/thumbnail.ts') + source('downloads.ts'))],
+    [true, true, true, false]);
+  same('move and copy open the source through revealFor, and the real document ports give the id on',
+    [mediaSource.includes('await revealFor(metadata, fromCircleId,'), mediaSource.includes('reveal: (room, dataId, stored) => revealBlob(room, { file: dataId }, stored)'),
+      mediaSource.includes('protect: (room, dataId, plain) => protectBlob(room, { file: dataId }, plain)')], [true, true, true]);
 }
 
 if (failures.length > 0) {

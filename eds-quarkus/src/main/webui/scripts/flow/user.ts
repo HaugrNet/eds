@@ -22,7 +22,7 @@ import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerF
 import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
-import { copyToRoom, moveToRoom, thumbnailView, viewOf } from '../../src/media';
+import { copyToRoom, createDocument, fileView, listedThumbnail, moveToRoom, readContent, replaceContent, revealFor, thumbnailView, viewOf } from '../../src/media';
 import { listFolder } from '../../src/folder-names';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
@@ -87,10 +87,17 @@ function shown(message: ChatMessage): { text?: string; by?: string; damaged: boo
   };
 }
 
+// How many busy answers (503) the content PUTs of this user were answered with and tried again: the flow counts them and fails above a few, so a
+// retry can not hide a fault of the stone (an H2 deadlock on /data/{id}/content shows here).
+let busyRetries = 0;
+
 // The bytes as the content of a Data Object, as they are; the status. A busy answer (503, the stone's way to say "again") is tried again, as Rune's own requests are.
 async function putContent(dataId: string, body: Blob): Promise<number> {
   let status = 0;
   for (let attempt = 0; attempt < 4 && (attempt === 0 || status === 503); attempt++) {
+    if (attempt > 0) {
+      busyRetries++;
+    }
     const response = await fetch(`${BASE_PATH}/data/${dataId}/content`, {
       method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body,
     });
@@ -421,11 +428,9 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     }
     const registered = await api.data.postData({ processDataRequest: { circleId, dataName: sealName ? await protectName(circleId, name) : name, mediaType: 'application/octet-stream' } });
     const body = await protectBlob(circleId, { file: registered.dataId as string }, new Blob([plain]));
-    const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
-      method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: body.blob,
-    });
+    const status = await putContent(registered.dataId as string, body.blob);
     await body.release();
-    return { dataId: registered.dataId, status: response.status, sum: await sum(plain), sent: body.blob.size };
+    return { dataId: registered.dataId, status, sum: await sum(plain), sent: body.blob.size };
   },
   // A Data Object of the given name, registered as Rune's upload does: the name goes through protectName first. A refusal comes in the words Rune shows.
   nameFile: async (circleId: string, name: string) => {
@@ -474,6 +479,54 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
       throw new Error(e instanceof Error ? e.message : String(e));
     }
   },
+  // The wiring of the pages, through the functions they call (media.ts), on the metadata of the listing: the preview of a file (its size in bytes, or the refusal),
+  // the thumbnail the listing gives a file, and the stored content of `readId` made readable for the listed file `dataId` (what a download and a copy or move do).
+  previewListed: async (circleId: string, dataId: string) => {
+    const metadata = (await listFolder(circleId, null)).find((entry) => entry.dataId === dataId) ?? {};
+    const view = await fileView(metadata, circleId);
+    const length = (await (await fetch(view.url)).arrayBuffer()).byteLength;
+    await view.release();
+    return length;
+  },
+  thumbnailListed: async (circleId: string, dataId: string) => {
+    const metadata = (await api.data.getDataById({ dataId })).metadata?.[0] ?? {};
+    const view = await listedThumbnail(metadata, circleId);
+    if (!view) {
+      return null;
+    }
+    const length = (await (await fetch(view.url)).arrayBuffer()).byteLength;
+    await view.release();
+    return length;
+  },
+  revealListed: async (circleId: string, dataId: string, readId: string) => {
+    const metadata = (await listFolder(circleId, null)).find((entry) => entry.dataId === dataId) ?? {};
+    const stored = await (await fetch(`${BASE_PATH}/data/${readId}/content`, { headers: { Authorization: `Bearer ${session()?.token ?? ''}` } })).blob();
+    const passed = await revealFor(metadata, circleId, stored);
+    const length = passed.blob.size;
+    await passed.release();
+    return length;
+  },
+  // Documents through the real ports of media.ts: a new one, its text and ETag, and a save.
+  newDocument: async (circleId: string, name: string, text: string) => {
+    const made = await createDocument(circleId, null, name, text);
+    if ('problem' in made) {
+      throw new Error(made.problem);
+    }
+    return made.dataId;
+  },
+  readDocument: async (circleId: string, dataId: string) => {
+    const read = await readContent(dataId, circleId, circleId);
+    if ('problem' in read) {
+      throw new Error(read.problem);
+    }
+    return { text: read.text, etag: read.etag };
+  },
+  saveDocument: async (circleId: string, dataId: string, text: string, etag: string) => {
+    const saved = await replaceContent(dataId, circleId, text, etag);
+    return 'etag' in saved ? saved.etag : saved.problem;
+  },
+  // The number of busy answers (503) which this user's content PUTs were tried again after.
+  busyRetries: async () => busyRetries,
   // The requests this user makes, as "METHOD path" (shims.ts), from the start to the end of what a test wants to know about.
   record: async (on: boolean) => {
     recorded.on = on;

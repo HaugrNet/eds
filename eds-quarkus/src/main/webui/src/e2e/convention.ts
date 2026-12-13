@@ -492,6 +492,11 @@ export function sameDataId(listed: string | undefined, asked: string): boolean {
   return listed !== undefined && listed !== '' && listed.toLowerCase() === asked.toLowerCase();
 }
 
+/** The metadata which the stone gave for a file, only if it names the file which was asked for; null otherwise (no card is made of another file's). */
+export function sharedFileOf<T extends { dataId?: string }>(listed: T | null | undefined, asked: string): T | null {
+  return listed && sameDataId(listed.dataId, asked) ? listed : null;
+}
+
 /** Seals the chunks of one content, in their order; the last one is told as such. */
 export interface ContentWriter {
   /** What the content starts with. */

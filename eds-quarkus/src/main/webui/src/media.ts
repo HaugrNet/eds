@@ -191,7 +191,7 @@ async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: 
   if (!response.ok) {
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }
-  const plain = await revealBlob(fromCircleId, { file: dataId }, await response.blob(), undefined, metadata.mediaType ?? '');
+  const plain = await revealFor(metadata, fromCircleId, await response.blob(), undefined, metadata.mediaType ?? '');
   return usingPassed(plain,
     () => new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.')), use);
 }
@@ -199,9 +199,25 @@ async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: 
 /** The ID of the Data Object which the stone listed; without one nothing is sealed or opened for it (R9-E2E-4 (d)). */
 export function knownId(metadata: Metadata): string {
   if (!metadata.dataId) {
-    throw new Error(t('The shared file is no longer available.'));
+    throw new Error(t('The stone gave no ID for this file, so it can\'t be opened.'));
   }
   return metadata.dataId;
+}
+
+/** A file opened for the preview: in a chamber for its own ID (and for no other), under the room it was listed in. */
+export function fileView(metadata: Metadata, room: string): Promise<View> {
+  const dataId = knownId(metadata);
+  return viewOf(dataId, room, metadata.circleId, { file: dataId }, metadata.mediaType);
+}
+
+/** The thumbnail which the listing gives a file: opened as the thumbnail of THAT file; null if the listing has no ID or no thumbnail. */
+export function listedThumbnail(metadata: Metadata, room: string): Promise<View> | null {
+  return metadata.dataId && metadata.thumbnailId ? thumbnailView(metadata.dataId, metadata.thumbnailId, room, metadata.circleId) : null;
+}
+
+/** The stored content of a listed file made readable: in a chamber opened for its own ID, so the bytes of another object are refused. */
+export function revealFor(metadata: Metadata, circleId: string, stored: Blob, name?: string, type = ''): Promise<Passed> {
+  return revealBlob(circleId, { file: knownId(metadata) }, stored, name, type);
 }
 
 /** A copy of a file: its new ID and the name it got (the name of the file, or the first free "name (copy).ext"). */

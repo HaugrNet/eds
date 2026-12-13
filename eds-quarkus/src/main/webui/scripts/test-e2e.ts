@@ -157,6 +157,13 @@ same('same id, asked for in upper case', e2e.sameDataId(FILE_A, FILE_A.toUpperCa
 same('another id', e2e.sameDataId(FILE_B, FILE_A), false);
 same('absent id', e2e.sameDataId(undefined, FILE_A), false);
 same('empty id', e2e.sameDataId('', FILE_A), false);
+// Criterion 21, the decision of the chat card: the metadata of the file which the message names is used, any other is not (a card of the stone's own choice).
+const listedA = { dataId: FILE_A, dataName: 'a' };
+same('the card takes the metadata of the file asked for', e2e.sharedFileOf(listedA, FILE_A), listedA);
+same('also when the stone writes the id in upper case', e2e.sharedFileOf({ dataId: FILE_A.toUpperCase() }, FILE_A)?.dataId, FILE_A.toUpperCase());
+same('the metadata of another file is no card', e2e.sharedFileOf({ dataId: FILE_B }, FILE_A), null);
+same('metadata without an id is no card', JSON.stringify([e2e.sharedFileOf({}, FILE_A), e2e.sharedFileOf({ dataId: '' }, FILE_A)]), '[null,null]');
+same('no metadata is no card', JSON.stringify([e2e.sharedFileOf(null, FILE_A), e2e.sharedFileOf(undefined, FILE_A)]), '[null,null]');
 
 for (const vector of vectors.content) {
   const key: e2e.RoomKey = { key: fromB64u(vector.roomKey), version: vector.version };

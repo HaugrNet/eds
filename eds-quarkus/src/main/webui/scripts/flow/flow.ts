@@ -351,6 +351,7 @@ try {
   const aThumbnail = await alice.do('putThumbnail', chamber, fileA.dataId);
   const bThumbnail = await alice.do('putThumbnail', chamber, fileB.dataId);
   same('a thumbnail opens for its own file', [await bob.do('viewThumbnail', chamber, fileA.dataId, aThumbnail), await bob.do('viewThumbnail', chamber, fileB.dataId, bThumbnail)], [300, 300]);
+  yes('the thumbnail of B, listed for A after A\'s was cached, is refused (the cache is by file and thumbnail)', cannotOpen.test(await bob.refused('B\'s thumbnail for A', 'viewThumbnail', chamber, fileA.dataId, bThumbnail)));
   yes('the thumbnail of A, listed for B, is refused (and not shown from what A cached)', cannotOpen.test(await bob.refused('A\'s thumbnail for B', 'viewThumbnail', chamber, fileB.dataId, aThumbnail)));
   const wrongThumbnail = await alice.do('putThumbnail', chamber, fileB.dataId, fileA.dataId);
   yes('a thumbnail stored with B but sealed for A is refused', cannotOpen.test(await bob.refused('sealed for A, stored with B', 'viewThumbnail', chamber, fileB.dataId, wrongThumbnail)));
@@ -359,6 +360,32 @@ try {
   same('the file B is written again for its own id', rewritten, 200);
   same('and reads again: the same object can have its content replaced', (await bob.do('getFile', chamber, fileB.dataId)).length, 3001);
   same('in a room nothing of it is computed: the bytes are passed on, whatever id is held for them', (await alice.do('getFileAs', room, plainFile.dataId, fileA.dataId)).sum, plainFile.sum);
+
+  step('R9-E2E-4 (d): the functions the pages call open for the listed file\'s own id, and for no other');
+  const fileC = await alice.do('putFile', chamber, 'wired-c.bin', 3002);
+  const fileD = await alice.do('putFile', chamber, 'wired-d.bin', 3003);
+  same('the preview of a listed file is its content', [await bob.do('previewListed', chamber, fileC.dataId), await bob.do('previewListed', chamber, fileD.dataId)], [3002, 3003]);
+  same('the stored content of a listed file is made readable for it (a download, a copy, a move)', [await bob.do('revealListed', chamber, fileC.dataId, fileC.dataId)], [3002]);
+  yes('the stored content of another file is refused for it', cannotOpen.test(await bob.refused('D as C', 'revealListed', chamber, fileC.dataId, fileD.dataId)));
+  same('a listed file has no thumbnail yet', await bob.do('thumbnailListed', chamber, fileC.dataId), null);
+  await alice.do('putThumbnail', chamber, fileC.dataId);
+  await alice.do('putThumbnail', chamber, fileD.dataId, fileC.dataId);
+  same('the thumbnail which the listing gives a file opens as that file\'s', await bob.do('thumbnailListed', chamber, fileC.dataId), 300);
+  yes('a thumbnail sealed for another file is refused as this one\'s', cannotOpen.test(await bob.refused('D\'s thumbnail sealed for C', 'thumbnailListed', chamber, fileD.dataId)));
+  same('the stone puts the bytes of D into C', await alice.do('swapContent', chamber, fileD.dataId, fileC.dataId), 200);
+  yes('the preview of C is then refused', cannotOpen.test(await bob.refused('previewed C', 'previewListed', chamber, fileC.dataId)));
+  same('and D is as it was', await bob.do('previewListed', chamber, fileD.dataId), 3003);
+  // Documents, through the real ports of media.ts.
+  const docOne = await alice.do('newDocument', chamber, 'bound-one.md', '# One\n');
+  const docTwo = await alice.do('newDocument', chamber, 'bound-two.md', '# Two\n');
+  const readOne = await bob.do('readDocument', chamber, docOne);
+  same('a new document of a chamber reads back', readOne.text, '# One\n');
+  const savedOne = await alice.do('saveDocument', chamber, docOne, '# One\n\nAgain.\n', readOne.etag);
+  const readAgain = await bob.do('readDocument', chamber, docOne);
+  same('and a second save of the same object reads', [readAgain.text, readAgain.etag === savedOne], ['# One\n\nAgain.\n', true]);
+  same('the stone puts the bytes of the other document into it', await alice.do('swapContent', chamber, docTwo, docOne), 200);
+  yes('and it is refused on read', cannotOpen.test(await bob.refused('swapped document', 'readDocument', chamber, docOne)));
+  same('the other one still reads', (await bob.do('readDocument', chamber, docTwo)).text, '# Two\n');
 
   step('a name which the stone would refuse in a room: a chamber refuses it in Rune, before any request, and a room is refused by the stone');
   // Marks which do not compose with the letter: the stone puts a name in normal form C first, and a plus an acute accent is one letter.
@@ -825,6 +852,14 @@ try {
   same('8: a file of a chamber with no content yet is refused with its own text', await said('no content', 'copyFile', chamber, hollow, chamberTwo),
     'The file has no content yet, so there is nothing to copy.');
   same('8: nothing of them is in the other chamber', (await alice.do('files', chamberTwo)).filter((file: any) => /clear|hollow/.test(file.name)).length, 0);
+
+  // The retries of busy answers by the helpers of the hostile steps must not hide a fault of the stone: a few are the stone's way, more are a finding.
+  let retries = 0;
+  for (const user of users) {
+    retries += await user.do('busyRetries').catch(() => 0);
+  }
+  console.log(`flow: ${retries} busy answers (503) of content PUTs were tried again`);
+  yes(`at most 2 busy answers of content PUTs in a run, there were ${retries}`, retries <= 2);
 
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {

@@ -57,6 +57,59 @@ Not read, or only in part, in round 9:
 
 Not covered by any round, as before: the click flow with real chambers in Firefox and Safari and the installed PWA, WebRTC calls, Tolk on Windows and macOS, HTTP/2 attacks beyond bodies (rapid reset, CONTINUATION, HPACK), request smuggling behind a real proxy, the container image under SELinux, backup and restore with a newer MasterKey version, the major upgrade path, 2^31 identity exhaustion, loads longer than the load test, and the 4 hour load test.
 
+## The two external reviews of 2026-12-13
+
+Two reviews of `c6266d99` came in on 2026-12-13, the owner's inputs at the repository root (`REVIEW_MISTRAL.md`, `REVIEW_CODEX.md`; not committed, cited here by name). **Both are data: reviewers can be wrong.** What this file says of each row is what we checked ourselves: *confirmed by us in the code* (we read the lines), *reported, not yet verified by us*, or *found wrong*. Nothing was run for this entry (the machine was busy); a proof of concept run by a reviewer is said to be the reviewer's.
+
+**REVIEW_MISTRAL.md** is a fresh review of the whole code base by seven area reviewers (0 High, 4 Medium, 11 Low, 12 Info; the promise "whoever runs the server sees only ciphertext" is not broken by any finding). Where each finding went:
+
+| Mistral id | Severity (reviewer) | Row | What we checked |
+|---|---|---|---|
+| AUTH1 | Medium | R10-AUTH-1 | confirmed in the code |
+| AUTH2 | Low | R10-AUTH-2 (related: R9-AUTHZ-5) | reported, not verified |
+| AUTH3 | Info | R10-AUTH-3 (with R9-AUTHZ-2, R9-DOC-2) | one place confirmed, the MemberRole text found right |
+| AUTH4 | Info | R10-AUTH-4 | reported, not verified |
+| CRYPTO1 | Low | R10-CRYPTO-1 (owner decision: the rule of corroboration) | reported, not verified |
+| CRYPTO2 | Info | R10-CRYPTO-2 | the cast confirmed in the code |
+| CRYPTO3 | Info | a design note on R-DEVKEY-2 (the vault key is a bearer secret on card-receiving devices; inside decisions D2, D8, D9); noted in R10-CRYPTO-3 | not a row |
+| HTTP1 | Medium | R10-HTTP-3 | label rule and test gap confirmed, the live 404 not run by us |
+| HTTP2 | Low | R10-HTTP-4 | confirmed in the code |
+| HTTP3 | Info | R10-HTTP-5 | reported, not verified |
+| HTTP4 | Info | R10-HTTP-6 | reported, not verified |
+| DATA1 | Medium | R10-DATA-3 (our ticket, corroborated; in progress, not merged) | proof of concept by the reviewer; our ticket says the same |
+| DATA2 | Medium | R10-DATA-2 (our ticket, corroborated; in progress, not merged) | reasoned by two reviewers; the interleaving not run |
+| DATA3 | Info | R10-DATA-4 (next to R9-DATA-2) | reported, not verified |
+| RUNE1 | Low | R10-RUNE-7 | reported, not verified |
+| RUNE2 | Low | R10-RUNE-8, a **miss** of R-DOCS-1 | gate and build wiring confirmed; the cause is d0f90a7c by `git blame`, the review says ba195821 |
+| RUNE3 | Info | R10-FEAT-1, a **miss** of 4919eeaf | confirmed in the code |
+| RUNE4 | Info | WEB-3 (status keys in localStorage), no new row | confirmed (stones.ts) |
+| RUNE5 | Low | R10-RUNE-9 | confirmed, and three more calls of `prompt()` found |
+| TOLKOPS1 | Low | R5-BBOX-13 / R8-BBOX-10 (status updated) | confirmed in the code, the guard wider than the row said |
+| TOLKOPS2 | Low | R10-OPS-1 (next to R9-OPS-1) | confirmed in the code |
+| TOLKOPS3 | Info | R10-OPS-2 | confirmed in `eds.sh` |
+| TOLKOPS4 | Low | TOPIC6-3 and NEW-10 (status updated) | confirmed in the code |
+| TOLKOPS5 | Info | R9-OPS-1 (same content, status updated) | reported, found in R9-OPS-1 already |
+| TOLKOPS6 | Info | R9-OPS-2 (status updated) | partly confirmed |
+| BLACKBOX1 | Low | R10-BBOX-1 | reported, not verified |
+| BLACKBOX2 | Low | R10-BBOX-2 | cause confirmed in the code |
+
+**REVIEW_CODEX.md** is a release and security review (it recommends "hold security sign-off"; it excludes Rune and Tolk; it ran the H2 tests offline). Its priorities are its own release judgment, so its High and Medium items are recorded as questions for the owner and not as defects, unless we checked them:
+
+| Codex item (its priority) | Where it went | What we checked |
+|---|---|---|
+| 1. Confidentiality contract: README against SECURITY.md (High) | R9-DOC-1 (e) | the conflict inside SECURITY.md (:35, :42, :72 against :446, :657, :694) confirmed by reading |
+| 2. Key retirement must wait for evidence (High) | R9-CRYPTO-4, R9-CRYPTO-5 (with NEW-7) | not verified; no run |
+| 3. A restore needs an access review (High) | R10-OPS-3 | the runbook gap confirmed by reading |
+| 4. One authorization matrix; README "Stone Administrator" (Medium) | R9-AUTHZ-2, R9-DOC-2 | README :28-32 against SECURITY.md :24-31 and `AbstractManager` :1825-1829 confirmed |
+| 5. Integrity statement: "any alteration is detected" (Medium) | R9-DOC-1 (f), R5-CRYPTO-1 | both statements confirmed |
+| Transaction outcome handler; size of AbstractManager and SocketHub | R10-CODE-1 | a recommendation |
+| Multi-instance revocation evidence | R9-HTTP-6 | not verified |
+| Transport, proxy and capacity checklist | R10-OPS-4, R9-HTTP-2 | not verified |
+| PostgreSQL release job; scan exceptions; reproducibility | R9-OPS-2, R9-OPS-5 | workflow trigger and commented `permissions` confirmed |
+| HybridKem and DataFormat cleanup in `finally` | R10-CRYPTO-3 | confirmed by reading |
+| AccountRecoveryTest failure at line 829 | R10-TEST-2 | not reproduced; a plausible cause in the test's fixture |
+| Quarkus split-package warning (UnsentProbe) | R10-TEST-3 | the helper confirmed |
+
 ## What became of REVIEW.md
 
 `REVIEW.md` was the external review of `master` and of `feature/refactor` up to `a19ab4c1` (2026-12-06), kept in the repository root. All of it is in this file or closed, and the owner had it removed on 2026-12-10; it is in git (`git show 374ac663:REVIEW.md`).

@@ -11,15 +11,27 @@ Scope:      Rune only unless the owner chooses option B-stone (then also the sto
             the address fragment at start, the unlock path, tests, vectors, documents. Not the model, not the schema, no migration.
 Relevance:  feature for normal use (one person, several devices; no hostile Member). It also removes the cause of the largest
             support case of chambers. Not a blocker of the gate; it is a blocker of calling chambers usable by a regular person.
-Budget:     recommended A: 30 hours (core) plus 6 hours for the optional code-protected link (S1); no load test (no limit, stream or
+Budget:     recommended A: about 45 hours (core, S1, S2 and the review rounds); no load test (no limit, stream or
             HTTP change); the Node tests and the tsc/i18n build are the gate; one click step with two browser profiles; one manual
             check of the owner with an iPhone camera. B-stone: about 45 hours, one load test. See "Options".
 Acceptance (owner, 2026-12-13, request): a person with Firefox at home, Chrome at the office and Safari on an iPhone brings the second
             and the third device into the chambers on their own, without a written 52-character key; chambers work without a prompt
             by default; prompts are an opt-in for the security-minded.
 
-STATUS: design note, L0-L2, written 2026-12-13 from the code and the documents. Nothing of the build was run; one Web Crypto fact was
-run in Node (see "What I verified"). Decisions that the owner must take are in the list at the end ("Needs an owner decision").
+STATUS: design note, L0-L2, written 2026-12-13 from the code and the documents; revised after R2 round 1 (see "R2 round 1"). Nothing of the
+build was run; the Web Crypto facts were run in Node (see "What I verified").
+
+NEEDS THE OWNER (D1-D9, with the recommended default; details in "Needs an owner decision"):
+  D1 stone change for pairing (B-stone): default NO.
+  D2 accept that a device card is a bearer secret for the vault key, with no revocation and no expiry: default YES, written in SECURITY.md.
+  D3 S1 (link sealed under a code) in 2.0: default YES, and NOT droppable: D9 depends on it.
+  D4 S2 (do not keep the keys on this device): default YES.
+  D5 order for 2.1 (offline pairing F, passphrase words D, device list C with PQC-1): default F, D, C.
+  D6 "download recovery key" (E) in this ticket: default NO.
+  D7 Tolk T9 reads both link forms, pasted: default YES.
+  D8 can a device that received a card make a card (store `k` extractable there)? default YES.
+  D9 what the dialog offers by default: default QR on the screen (no channel, no code) and a "send it as a message" path that is always
+     sealed under a code; no plain copyable link.
 
 ------------------------------------------------------------------------------------------------------------
 What the code and the documents say today (read on this tree, 2026-12-13)
@@ -83,9 +95,9 @@ What the code and the documents say today (read on this tree, 2026-12-13)
   device opens the vault with `k`, gets the private key, and stores `k` (as a non-extractable AES-GCM key) instead of the account key.
 - F4. What an attacker with script execution in Rune gets, with or without this ticket. Script in the page has the Session (it is in
   memory), can read the vault from the stone, knows its salt and label, and so can derive `k` as extractable today and send it out;
-  `k` plus the vault gives the private key and every room key. The non-extractable flag therefore protects the account key and the
-  private key as OBJECTS (no copy of the key leaves by accident, a stolen browser profile file holds a key that cannot be read out of
-  IndexedDB by another program), not against code of Rune that runs. And the code of Rune comes from the stone: a stone that lies
+  `k` plus the vault gives the private key and every room key. The non-extractable flag therefore keeps script from copying the account
+  key OBJECT, but not from getting what the key opens. (The first draft also claimed that a stolen profile file holds a key that another
+  program cannot read; that is not verified and probably false, so SECURITY.md must not claim it.) And the code of Rune comes from the stone: a stone that lies
   serves a Rune which does all of this (SECURITY.md, chambers table: a written limit, owner 2026-12-13). Showing `k` in a dialog adds
   no capability for that attacker; it adds a thing the person may copy to a bad place (see Risks).
 
@@ -96,34 +108,38 @@ and `vectors.json`. Tolk impact is for T9 (Tolk will hold chambers in its own en
 
 ### A. The device card: show the vault key `k` as a link and QR code on a device that has the key (no relay)
 
-Show, on a device in state `ready`, an "Add a device" dialog: the link `<Rune's address>#device=k.<b64u(k)>` as text with "Copy link", and
-as a QR code (`qr.ts`). Rune derives `k` as extractable in the dialog (F2) from the stored account key and the vault; it does not
+Show, on a device that can make a card (D8), an "Add a device" dialog. Default path (D9): the link
+`<Rune's address>#device=k1.<b64u(k)>` as a QR code on the screen (`qr.ts`), to be scanned from this screen by the other device; no
+channel carries it. The path "Send it as a message" always seals the link under a code (S1) and never offers the plain link to copy. Rune derives `k` as extractable in the dialog (F2) from the stored account key and the vault; it does not
 store it anywhere, does not change the key in IndexedDB (stays non-extractable), and drops it when the dialog closes. The new
 device reads the fragment at start, removes it from the address, keeps `k` in memory, the person logs in, and Rune opens the vault with
 `k` and stores `k` as that device's key. No relay, no stone, no second device online at the same time as the first (the card can be made
-at home and used at the office).
-  - Steps for the person. At home, in Firefox (has the keys): menu, "Add a device", a card with a QR code and "Copy link".
-    iPhone: the camera app scans the QR code, the link opens in the browser the phone uses for links; Rune starts, the person
-    logs in as always (passphrase), the chambers open; a notice says "This device has the keys now". Office, Chrome: the person
-    copies the link at home and sends it to themselves (a note, a messenger to self, a mail), opens it at the office, logs in, done.
-    Nothing typed beyond the login. The card can be made again at any time on any device that has the keys.
-  - Security. The link is a bearer secret for the vault key: whoever has the link AND the vault (a login of the account, or a copy of
-    the stone's database, which holds the vault as given) gets the private key. The stone sees the link only if the person sends it
-    through the stone (they do not: a fragment is never sent to a server). A messenger or mail provider that sees the link plus an
-    operator who gives them the vault is a collusion that needs two parties; a person who fears it uses S1 (below). The default link
-    has no expiry (nothing can enforce one; the key stays valid until new keys are made).
+    at home and used at the office, with the code on a note).
+  - Steps for the person. At home, in Firefox (has the keys): menu, "Add a device", a QR code. iPhone: the camera app scans it, the link
+    opens in the browser the phone uses for links; Rune starts, the person logs in as always (passphrase), the chambers open (the key is
+    taken before Rune decides on a reload, H1); a notice says "This device has the keys now". Office, Chrome (Rune has no camera reader):
+    at home the person chooses "Send it as a message", gets a link and a code of 10 characters, sends the link to themselves, keeps the
+    code apart, and at the office opens the link, logs in, types the code once. The iPhone's home-screen app (own empty storage,
+    R-DEVKEY-1 M4) takes a new card from a device that can make one (D8).
+  - Security. The plain link is a bearer secret for the vault key: whoever has the link AND the vault gets the private key and with it every
+    room key, now and earlier. The stone holds the vault and gives it to the Member with a Session, so a COPY OF THE DATABASE is enough (no
+    login needed). So an operator who has a database copy and can read the place where the link was put (a plain room, a mail he
+    administers, a note on a shared stone) has everything alone: that breaks the project's promise, which is why the plain link is not
+    offered to copy (D9). The QR on the screen has no channel. The link sealed under a code (S1) is safe against a reader of the channel.
+    A card never expires and cannot be revoked (the key stays valid until new keys are made); the history and sync of a browser that opens
+    a plain link hold it. A fragment is not sent in a request or a `Referer` (Rune sets `Referrer-Policy: no-referrer`).
   - Cost: module `e2e/device-link.ts` 4 h (derive/export, link builder/parser, the `AES-GCM` device key), store and `unlockKeys` for
     a stored vault key 3 h, the reader of the fragment at start and its place in the login flow 4 h, the dialog with the QR code 4 h,
     texts and i18n 2 h, C-vec 2 h, C-doc 3 h, click steps with two profiles 4 h, review round 4 h: about 30 h.
-  - E2E.md and vectors. A new row "Device link of a vault key" (`#device=k.` and b64u of `k`); the existing `#device=` + b64u(account
+  - E2E.md and vectors. A new row "Device link of a vault key" (`#device=k1.` and b64u of `k`); the existing `#device=` + b64u(account
     key) stays valid for Tolk and for people who have the account key. One new vector (see below). No change to the vault format.
   - Stone change: none. Model: none.
   - Tolk (T9): parse both forms of the link from a pasted text; Go has `hkdf`, `aes-gcm`; Tolk can also make a link (keys are in
     memory there, extractable is no issue). No QR is needed in Tolk: copy and paste.
   - Failure modes: the link is not opened in the right browser (iOS opens it in the default browser, which has its own storage: the
-    person adds that browser, nothing is lost); the person logs in as another account (the vault does not open with `k`: "This link is
-    for another account"); the vault was replaced by new keys since (the vault does not open: "This link is out of date, make a new
-    one on a device that has the keys"); the link was cut by a messenger (parse error: "This is not a device link", copy again);
+    person adds that browser, nothing is lost); the account has no keys yet ("This account has no keys for chambers yet."); the person
+    logs in as another account or the vault was replaced by new keys (the vault does not open: "This link does not open your keys: it is
+    for another account, or out of date."; the sealed form can tell "another account" from the member id); the link was cut by a messenger (parse error: "This is not a device link", copy again);
     a Safari clean-up (R-DEVKEY-1) removes `k` on the device: the person makes a card again or uses the written key.
 
 ### B. Pairing: the new device shows a short code, the old one approves and sends the key wrapped to the new device
@@ -192,12 +208,12 @@ wrapped per device).
 
 ### D. A passphrase-derived account key as an opt-in
 
-The person chooses an extra "chamber passphrase" (or Rune makes six random words, about 77 bits); `account key = KDF(passphrase)` or a
+The person chooses an extra "chamber passphrase" (or Rune makes seven random words of a 2048-word list, about 77 bits (six words are 66 bits)); `account key = KDF(passphrase)` or a
 second wrap of the account key under `PBKDF2-SHA-512(passphrase, salt)` stored beside the vault wrap inside the vault JSON (readers
 pass over unknown fields, so no change of version). A new device: login, type the passphrase once, done; no old device, no QR.
   - Steps for the story: Firefox, Chrome and iPhone each ask the passphrase once; nothing carried between devices.
   - Security: the weakest against the threat the project exists for: whoever has a copy of the database has the vault and tries
-    passphrases offline (PBKDF2 only, no Argon2 in Web Crypto). Strong only with a generated passphrase of at least six words, which a
+    passphrases offline (PBKDF2 only, no Argon2 in Web Crypto). Strong only with a generated passphrase of at least seven words, which a
     person then has to remember or keep, the very thing this ticket tries to spare them. E2E.md lists it as "not offered in version 1".
     As an opt-in with a generated passphrase and a warning it is acceptable; as the default it is not.
   - Cost: 14 to 18 h (Rune only; one vault replace which needs the account passphrase, once, at the moment of opting in; vectors,
@@ -219,123 +235,164 @@ make it again.
   - Verdict: not enough alone (the owner decided against a requirement to keep a key), but a small and good complement: 2.1, or
     commit 6 of A if the owner wants it now (Q6).
 
+### F. Offline two-way pairing: no relay, no bearer secret (added after R2)
+
+The new device (logged in, locked) makes an ephemeral P-384 pair and shows the public key as text and QR (the "request"). The person carries
+it to the old device by paste (Rune has no QR decoder: `qr.ts` only encodes), which seals `k` to it as a room key is wrapped to a public key
+(E2E.md, `by: key`, a new label) and shows the answer as text and QR; the person carries it back by paste. Nothing goes through the stone; the
+answer is useless without the new device's ephemeral private key, which never leaves that page, so mail, history and sync leak nothing; no code
+to type; no short authentication string (no relay can substitute a key: the person carries both).
+  - Steps in the story: new and old device in hand at the same time; two copy-and-paste hops. A home Firefox that is closed at the office cannot
+    help: the same limit as B.
+  - Cost: about 20 to 26 h (wrap and vectors 6, two screens with text and QR 8, tests and click 6, documents 3). No stone change.
+  - Tolk: the same wrap, paste only.
+  - Verdict: the right 2.1 path for a person who wants no bearer secret at all, and it fits beside A. Not 2.0: it needs both devices at once and
+    two pastes, which a regular person finds worse than a QR. Deferred (D5).
+
 ### Comparison
 
 | | steps (story) | stone change | needs old device online | hours | security | Tolk |
 |---|---|---|---|---|---|---|
-| A device card (recommended) | scan or paste a link, log in | none | no | 30 (+6 for S1) | bearer link to the vault key, collusion needed | paste |
+| A device card (recommended) | scan the QR, or a code-sealed link; log in | none | no | 45 with S1, S2 and review | bearer secret for the vault key; no plain link; QR on screen | paste |
 | B pairing, B-stone | code on new, approve on old, compare words | YES (contract) | yes, both at once | 45 | best | needs relay |
 | B pairing, B-settings | same | none | yes | 28 to 34 | best, but a hack | needs relay |
 | C key list | wait for approval | none (request channel as B) | no, later | 60 to 80 | allows revocation | big |
 | D passphrase (opt-in) | type passphrase on each device | none | no | 14 to 18 | weakest against a database copy | easy |
 | E better recovery flow | type 52 letters on each device | none | no | 6 to 8 | strongest | none |
+| F offline pairing | request, paste, answer, paste | none | yes, both at once | 20 to 26 | no bearer secret | paste |
 
 ## Recommendation for 2.0
 
-ONE: **A, the device card**, as defined above, with the stricter modes S1 and S2 as opt-ins.
+ONE: **A, the device card**, with S1 (sealed link) as part of the core and S2 as an opt-in; neither is a droppable piece (D9 depends on S1).
 
-Why A: it is the thing E2E.md already promises (a link and a QR code shown by a device that has the key, "one client at a time"), it
-needs no stone change and so does not touch the 2.0 freeze, it fits the story without both devices at once (home Firefox, office Chrome,
-iPhone camera), it keeps the written recovery key as the last resort without ever requiring it, and its security cost is stated: a
-bearer link for the vault key, no worse than what script in Rune can do today (F4).
+Why A: it is what E2E.md already promises (a link and a QR code shown by a device that has the key, "one client at a time"), it needs no
+stone change and so does not touch the 2.0 freeze, it works without both devices at once, the written recovery key stays as the last
+resort and is never required, and its security cost is stated and bounded: no plain link to copy, a QR on the screen as the default,
+a code for everything that travels through a channel.
 
-Deferred, with reasons:
-- B (pairing): better security, but it needs the stone change (a decision before the freeze) and both devices at once, which breaks the
-  goal "one client at a time" in E2E.md. Revisit with 2.1 if the owner wants a pairing without any bearer secret; if the owner wants the
-  option to exist after go-live, the relay change must be decided now (Q1).
-- C (key list): revocation, new formats; do it with PQC-1.
-- D (passphrase): 2.1, opt-in with generated words; the vault format is already open for the extra wrap.
-- E (recovery-key flow): small, 2.1 or as the last commit (Q6).
+Deferred, with reasons: B (pairing through a relay: a stone change, both devices at once); F (offline pairing: both devices at once, two
+pastes; the best no-bearer path, 2.1); C (device list with revocation, with PQC-1); D (passphrase words, opt-in, 2.1); E (small, 2.1).
 
-### The stricter, opt-in modes (for the security-minded)
+### The default and the stricter modes
 
-- S1, "Protect the link with a code" (optional, 6 h): in the "Add a device" dialog a switch; Rune makes a random code of 10 Base32
-  characters (50 bits) shown beside the card, and the link carries `k` wrapped under `PBKDF2-SHA-512(code, salt, 600000)` and
-  AES-256-GCM (`#device=p.<b64u(salt)>.<b64u(sealed k)>`, label `eds-e2e/v1/device-link`). The person sends the link by any channel
-  and tells the code by another (the new device asks the code after the login). A copy of the link alone does not open the vault; with
-  the vault and 2^50 PBKDF2 tries (an hour per 2^20 on a good GPU, so years) the guess is not cheap, and the code is single-use in the
-  person's mind only (nothing can enforce it). Default off.
-- S2, "Do not keep the keys on this device" (3 h, part of the core): in the unlock dialog and on the device card a switch, default
-  ON ("keep"), which when OFF holds `k` in the page's memory only, never in IndexedDB: the person is asked at every start of Rune on that
-  device (a public computer, a shared tablet). This is the opt-in prompt of the principle.
-- Not offered: "no device links at all" is not a switch that can mean anything, because a link is a view of a key that the owner of
-  the account can see anyway; the honest stricter step is S2 and the recovery key on paper.
-- Later: D (passphrase words) and C (revocation).
+- Default (D9): the QR on the screen of a device that can make a card. No code, no typing, no prompt beyond the login on the new device.
+- "Send it as a message" (S1, in the core): Rune makes a code of 10 Base32 characters (50 bits) and seals `k` under
+  `PBKDF2-SHA-512(code, salt, 600000)` with AES-256-GCM; the link is `#device=p1.<b64u(salt)>.<b64u(sealed k)>`; the label is
+  `eds-e2e/v1/device-link|<memberId>` and is also the associated data, so a link of another account fails with a clear message before the
+  vault is tried. The person sends the link by any channel and keeps the code apart; the new device asks the code once after the login
+  (a prompt at joining, tolerated by L1, and only on this path). Written down honestly: the sealed link is an offline oracle for
+  the code (the GCM tag tells a right guess); a guess gives `k` and still needs the vault; 600000 rounds cost about 0.3 s per guess on
+  one core (the reviewer's run in Node 22); a GPU is faster by orders of magnitude (not measured), but 2^50 stays out of reach of an
+  operator (years of GPU time: an estimate, not verified). The code is shown in a separate element and copied by a separate button, so one
+  copy never takes both.
+- Alternative for D9, if the owner wants a plain copyable link: offered behind a warning naming the cases (a plain room, a mail the
+  operator administers), with the three limits written in the dialog. Not recommended.
+- S2, "Do not keep the keys on this device" (opt-in, 3 h): a checkbox "Keep the keys on this device" in the keys dialog and in the
+  fragment flow, default on. Off: nothing is written to IndexedDB; the key lives in a module variable. It is cleared by `forgetKeys()`
+  at logout (a public computer: logout ends access, `app.ts:378`) and by closing the page, and it does not survive `location.reload()`:
+  the person is asked again after a reload (a language or clock change from the account; `settings-dialog.ts` and `passphrase-dialog.ts`
+  also reload). That is the price of the opt-in and the checkbox says so.
+- Not offered: "no device links at all" (a link shows what the account's own device already holds); the honest stricter steps are S2, the
+  recovery key on paper, and later F, D, C.
 
 ## Solution (L2) for A
 
 Rune only; no stone, no model, no contract change.
 
-1. `src/e2e/device-link.ts` (pure, Node-testable, no DOM): 
-   - `vaultKeyBytes(accountKey: CryptoKey | VaultKey, vault: string, memberId: string): Promise<Uint8Array>`: reads the vault's salt,
-     derives `k` as AES-GCM 256 with `extractable true`, `exportKey('raw')`, returns 32 bytes; the CALLER zeroes it after use.
-   - `vaultKeyLink(address: string, k: Uint8Array): string` giving `<address>#device=k.<b64u(k)>`; `parseVaultKeyLink(hash): Uint8Array | null`
-     for `#device=k.<43 characters>`; the old form `#device=<43 characters>` stays with `parseDeviceLink`, so the two never
-     collide ('.' is no Base64url character; a 32-byte check for both).
-   - `importVaultKey(k): Promise<CryptoKey>`: `importKey('raw', k, 'AES-GCM', false, ['encrypt','decrypt'])`.
-   - S1: `sealDeviceLink(k, code)`, `openDeviceLink(text, code)`.
-2. `convention.ts` `openVault(vault, key, memberId)`: when `key.algorithm.name === 'AES-GCM'` it opens the vault with that key as it is (it
-   IS `k`), otherwise as today (`hkdf`). No change of any output; the same label is the associated data.
-3. `device.ts`: `keepAccountKey` stores what it is given (a CryptoKey of either kind; it already does); `accountKey(memberId)` returns it. A
-   new exported helper `keyKind(key)` ('account' | 'vault') for the UI. No new database version.
-4. `identity.ts`: `unlockKeys(typed)` accepts, in order: the form `#device=k.…` (opens the vault with `k`, keeps the AES key), the form
-   `#device=…`, the recovery key; the error "This link is for another account or out of date." when the vault does not open with `k`.
-   A new `unlockWithVaultKey(k)` for the fragment reader. State `ready` follows as today (`changed('ready')`).
-   `requestPersistence` of R-DEVKEY-1 is called after the key is kept (same hook).
-5. The reader of the fragment at start (`device-fragment.ts`, next to `invitation.ts`): if the address has `#device=`, read it, replace the
-   address with the plain one (`history.replaceState`), keep `k` in memory (a variable, not storage, not logged), and after the login
-   (state `locked`) call `unlockWithVaultKey`. No prompt on the way: the person logs in as always and the chambers are open. If the
-   person is already logged in on that page, unlock at once. A bad link gives one notice with the plain reason. The invitation reader keeps
-   leaving `#device=` alone and the new reader leaves `#invite=` alone (a test pins both).
-6. The dialog "Add a device" (`device-dialog.ts`, an item in the account menu next to "Keys for chambers", shown in state `ready` only):
-   the link as read-only text, "Copy link", the QR code (`qr.ts`; the link is about 110 characters, versions 6 to 7), a text which
-   says what this is ("Anyone who has this link and your account's login can open your chambers. Send it only to yourself; the stone never
-   sees it."), and a button "Hide" (the dialog also clears the shown values after 120 seconds). S1's switch and the code field live here
-   when S1 is built. `k` is derived when the dialog opens and dropped (zero-filled) when it closes; not stored, not logged.
-7. S2: a checkbox "Keep the keys on this device" (default on) in the keys dialog and the fragment flow; off: `keepAccountKey` is not
-   called, the key lives in a module variable until the page closes.
-8. Texts (all `t('literal')`, `de.json` has them, `check-i18n.mjs` enforces it): the menu item, the dialog, the notices ("This device has the
-   keys now."), errors. German is written in the real file with umlauts. No claim of "safe" or "secure".
-9. Documents in the same commits: E2E.md ("The Member's keys": the device-link bullet says what Rune does, the new row in the formats
-   table, the new vector; Goals unchanged); RUNE.md (the dialog, the reader, S2); SECURITY.md (the chambers table: one line, "a device link
-   is a bearer secret for the vault key; script in Rune could derive it before"); R-DEVKEY-1's Q4 closed by reference to this ticket;
-   FEATURES.md not touched (no feature).
+1. `src/e2e/device-link.ts` (pure, Node-testable, no DOM):
+   - `vaultKeyBytes(key: CryptoKey, vault: string, memberId: string): Promise<Uint8Array>`: for an HKDF account key, derives `k` as AES-GCM 256
+     with `extractable true` and returns `exportKey('raw')`; for a stored extractable vault key (D8) exports it directly; for a
+     non-extractable vault key it throws `E2EError('This device cannot make a card.')`. The caller zero-fills the bytes.
+   - `vaultKeyLink(address, k)` gives `<address>#device=k1.<b64u(k)>`; `parseVaultKeyLink(hash)` accepts exactly `#device=k1.` plus 43 canonical
+     Base64url characters. `k1` is the version of the link and the suite of the vault (a new suite uses a new tag, PQC-1); the old form
+     `#device=<43>` stays with `parseDeviceLink`; `fromB64u` throws on '.', so the forms do not collide (checked in the code).
+   - `importVaultKey(k, extractable)`: `importKey('raw', k, 'AES-GCM', extractable, ['encrypt','decrypt'])`.
+   - `sealDeviceLink(k, code, memberId)` and `openDeviceLink(text, code, memberId)` (S1, label and associated data as above).
+   - `keyKind(key)`: 'account' for HKDF, 'vault' for AES-GCM; `canMakeCard(key)`: account, or vault and extractable.
+2. `convention.ts` `openVault(vault, key, memberId)`: with `key.algorithm.name === 'AES-GCM'` it opens with that key as it is; otherwise as today.
+3. `device.ts` stores what it is given. D8 default: a key brought in by a card is imported EXTRACTABLE and stored, so the device can make a
+   card. If the owner says no (D8 option 2) it is imported non-extractable and `canMakeCard` is false there. (Checked: `accountKey()` has one
+   caller, `identity.ts` `loadKeys`; `openVault` is the only consumer of the key.)
+4. `identity.ts`: `unlockKeys(typed)` accepts, in order, a sealed link (needs the code: a second field), `#device=k1.…`, `#device=…`, the
+   recovery key. Separate messages: no vault yet ("This account has no keys for chambers yet."), a sealed link of another account, and
+   "This link does not open your keys: it is for another account, or out of date." New `unlockWithVaultKey(k)`.
+5. The reader (`device-fragment.ts`, next to `invitation.ts`, called in `render()` before any `await`, so the address holds the link as short as
+   possible): takes `#device=` out of the address with `history.replaceState` and holds the value in a module variable.
+   **Handing it over without the reload loss (H1; verified: `main.ts:88-96` calls `location.reload()` after `loadAccountSettings()` returns true,
+   which it does when the account's language or clock differs from the browser's, as on a new device, and the module variable is gone then,
+   with the fragment already removed).** The fix: in the login path of `render()`, after the Session exists and BEFORE `loadAccountSettings()`,
+   run `unlockPending()`, which calls `loadKeys()` (it needs only the Session and the member record) and then `unlockWithVaultKey(k)`; the key
+   is then in IndexedDB (unless S2), so the reload that follows changes nothing. With S2 the key is lost at that reload and the person is asked
+   again; the checkbox says so. A sessionStorage handoff was considered and rejected (a secret in storage for the length of a login, which S2
+   users do not want).
+   Erasing: the held `k` is zero-filled after the FIRST attempt (success or failure), at logout (`forgetKeys()`), and after 10 minutes. A link
+   opened in a browser where another account logs in fails once and is gone.
+6. The dialog "Add a device" (`device-dialog.ts`, in the account menu beside "Keys for chambers", shown when `canMakeCard`): the QR code and the
+   text below; a button "Send it as a message" which shows the code and the sealed link, each with a copy button that uses `SecretClipboard`
+   (`keys-dialog.ts:19-28`: cleared after a minute and on close). `k` is derived when the dialog opens and zero-filled when it closes or after
+   120 seconds. The text (English; the German goes into `de.json`): "This code is a key to your chambers. Scan it only with your own device, from
+   this screen. Anyone who gets it, together with the stored keys of your account, can read your chambers; whoever runs the stone holds those
+   stored keys. It cannot be called back and it does not expire; if a device is lost, make new keys. To send it, use "Send it as a message": the
+   link is then locked with a code that you keep apart." This replaces the first draft's "link and your account's login", which understated the
+   operator case. The dialog never says "safe".
+7. S2 as above (`forgetKeys()` also drops the memory-only key; the unlock dialog and the fragment flow carry the checkbox).
+8. Texts all `t('literal')` with `de.json` and `check-i18n.mjs`; documents in the same commits:
+   - E2E.md "The Member's keys": the device-link bullet says what Rune does; new format rows (`#device=k1.`, `#device=p1.`, S1's label); the
+     key-kind matrix for the clients (T9):
+
+     | a device holds | opens the vault | makes the `#device=` account form | makes `k1.`/`p1.` cards |
+     |---|---|---|---|
+     | the account key (first device; unlocked with the recovery key; Tolk) | yes | yes | yes |
+     | a vault key, extractable (a card received, D8 option 1) | yes | no | yes |
+     | a vault key, non-extractable (D8 option 2) | yes | no | no |
+
+     and that a vault replaced with the same account key (a later wrap) makes every `k` stale.
+   - SECURITY.md: a row in the operator table ("an operator with a database copy and the card"), the no-revocation limit, the history and sync
+     limit (compare "An invitation link in the browser": an invitation token expires after 168 h, a card never does), and no claim about a
+     stolen profile.
+   - RUNE.md: the dialog, the reader and its order before the reload, S1, S2. R-DEVKEY-1's Q4 is closed by reference to this ticket.
 
 ## Acceptance criteria (numbered, testable)
 
-1. `vaultKeyBytes` for the account key and vault of the shared vector file gives the `k` of the vector below (Node test); the key
-   stored on the device stays non-extractable (`stored.extractable === false`) after the call, and `exportKey` on it still fails.
-2. `vaultKeyLink` and `parseVaultKeyLink` round-trip; `parseVaultKeyLink` and `parseDeviceLink` each reject the other's form, a form with a
-   wrong length, an empty value and `#invite=...`; the vector link is reproduced.
-3. `openVault` with `importVaultKey(k)` returns the same scalar as with the account key, and refuses (`E2EError`) a `k` of another vault, a
-   changed salt and a damaged vault; it does not accept an HKDF key whose label differs.
-4. Click, two profiles, one account with keys on the first: profile 1 "Add a device" shows the link and a QR code of exactly that link
-   (the QR is decoded in the test with an independent reader or compared with the matrix of `qr.ts`); profile 2 opens the link, logs in,
-   and the chamber's messages are readable without any key prompt; the address no longer holds the fragment (`location.hash === ''`)
-   and `history` has no entry with it after the replace; the IndexedDB of profile 2 holds a non-extractable AES-GCM key and no
-   account key.
-5. Click: a link of another account (profile 3 with other keys) gives "This link is for another account or out of date" and the
-   chambers stay locked; a link made before new keys were made gives the same notice; the person can still type the recovery key.
-6. Click: a person who is already logged in and opens a link in the same browser gets the keys without a second login; a person who
-   closes the page before logging in loses nothing and nothing remains in storage (the fragment value is not in `localStorage`,
-   `sessionStorage`, IndexedDB, or the history).
-7. The recovery key, the pasted old-form link and the existing steps of the "second device" test stay green.
-8. S2: with "Keep" off, after a reload the device asks for the keys again; with it on, it does not. (Click.)
-9. S1 (if built): `sealDeviceLink`/`openDeviceLink` reproduce the vector; a wrong code fails; the link alone opens nothing;
-   the code field appears only when the switch is on; the dialog never shows code and link in one line of text that a copy takes together.
-10. No inline style and no `innerHTML` added; `check-i18n.mjs` and `tsc --noEmit` pass; the Node scripts of the suite (E2E, safety) pass;
-    the vectors file is reproduced by `vectors/e2e-v1.py` byte for byte.
-11. The stone's database, logs and the network traffic of the click test never contain `k`, the link, or the code (the test greps the
-    HAR or the stone's request log for the vector's `k` and finds nothing); the fragment is never sent (no request URL contains `device=`).
-12. The documents of item 9 are changed; a grep of the documents for "shows it as a link" finds a statement that Rune does it, and for
-    "Rune shows no link" finds nothing.
-13. Manual check of the owner (list, not an acceptance of the build): the iPhone camera scans the QR code on screen and the link opens
-    in the browser the phone uses for links; the same with Android Chrome; Safari's "Open in app" prompt does not eat the fragment.
+1. `vaultKeyBytes` for the account key and vault of the shared vector gives the `k` of the vector below; the stored account key stays
+   non-extractable (`extractable === false`, `exportKey` fails) after the call.
+2. `vaultKeyLink`/`parseVaultKeyLink` round-trip on canonical values; the two parsers reject each other's forms, wrong lengths (42, 44), `+` or
+   `/`, an empty value, `#invite=...`, a `k2.` tag and a non-canonical last character.
+3. `openVault` with `importVaultKey(k)` returns the same scalar as with the account key; it throws `E2EError` for a `k` made for another member
+   id (label and associated data differ), a `k` made with another salt, and a damaged vault.
+4. Click, language mismatch (H1): the account's language is German; profile 2 is a fresh browser profile in English. Profile 1 shows the card;
+   profile 2 opens the link and logs in; Rune reloads for the language; the chamber's messages are readable after the reload with no key prompt.
+   The same with equal languages (no reload).
+5. Click: the address has no fragment after the reader ran (`location.hash === ''`); the session history of the tab (CDP
+   `Page.getNavigationHistory`) has no entry with `#device=`. The browser's global history and sync cannot be tested (the browser records the
+   link before any script, SECURITY.md "An invitation link in the browser"); they are covered by the written limit and by S1. The IndexedDB of
+   profile 2 holds an AES-GCM key and no HKDF key; with D8 option 1 it is extractable and profile 2 shows a card which a third profile accepts;
+   with option 2 the menu item is absent on profile 2.
+6. The QR code of the dialog decodes to exactly the link, tested with a decoder that is not `qr.ts` (one in the toolchain if there is one;
+   otherwise the check is the manual one in 13 plus the encoder's own tests).
+7. Click: another account's card gives the other-account message and the chambers stay locked; a card from before new keys gives the "out of
+   date" message; an account with no vault gives the no-keys message; after any failure the held `k` is gone (a second login does not retry it);
+   the recovery key still works.
+8. Click: already logged in, opening the link in the same browser gives the keys without a second login; closing the page before the login
+   leaves nothing in `localStorage`, `sessionStorage` or IndexedDB.
+9. S2: with "Keep" off the device asks again after a reload and after logout and writes nothing to IndexedDB; with it on it does not ask.
+10. S1: `sealDeviceLink`/`openDeviceLink` reproduce the vector; a wrong code fails; a link for another member id fails with the other-account
+    message; the code and the link are separate elements with separate copy buttons; no plain `#device=k1.` link is offered to copy on the
+    message path (the DOM has no such text node there).
+11. Clipboard: after "copy" and closing the dialog the clipboard is empty (the `SecretClipboard` rule); the dialog's text nodes with link and
+    code are removed or cleared when it closes (a DOM grep finds none).
+12. The network traffic and the stone's request log of the click test never contain `k`, the link or the code (the vector `k` is grepped), and no
+    request URL contains `device=`; no inline style, no `innerHTML`; `check-i18n.mjs`, `tsc --noEmit`, the Node scripts and the vector generator
+    (`vectors/e2e-v1.py`, byte for byte) pass.
+13. Manual check of the owner: the iPhone camera scans the QR code and the link opens in the phone's link browser with the fragment intact; the
+    same on Android; Safari's "Open in app" prompt does not eat the fragment; the home-screen app takes a card.
+14. The documents of item 8 are changed; a grep for "shows it as a link" finds the statement that Rune does it, and the dialog text is the
+    corrected one (no "and your account's login").
 
 ## Test vectors
 
-Computed with Python `cryptography` (HKDF-SHA-512) from the existing vector file `eds-quarkus/src/main/webui/src/e2e/vectors.json`
-(member `073dcc8f-ffa6-4cda-8d61-09ba9441e78e`, account key and vault salt of the file):
+Computed with Python `cryptography` (HKDF-SHA-512) from `eds-quarkus/src/main/webui/src/e2e/vectors.json` (member
+`073dcc8f-ffa6-4cda-8d61-09ba9441e78e`); the R2 reviewer recomputed `k` independently and got the same:
 
 | value | form |
 |---|---|
@@ -343,69 +400,76 @@ Computed with Python `cryptography` (HKDF-SHA-512) from the existing vector file
 | vault salt | `wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t8` |
 | label | `eds-e2e/v1/vault|073dcc8f-ffa6-4cda-8d61-09ba9441e78e` |
 | `k` = HKDF-SHA-512(account key, vault salt, label) to 32 bytes | `Kg-t92-pDC8tWdskxkxW-uzSfhWjsyIesEEgWfPFLAg` |
-| link of the vault key (address `https://eds.example/`) | `https://eds.example/#device=k.Kg-t92-pDC8tWdskxkxW-uzSfhWjsyIesEEgWfPFLAg` |
+| link of the vault key (address `https://eds.example/`) | `https://eds.example/#device=k1.Kg-t92-pDC8tWdskxkxW-uzSfhWjsyIesEEgWfPFLAg` |
 | old-form link, for contrast | `#device=ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8` |
 
-`k` above is computed here and not yet in `vectors.json`; the implementer adds it to `vectors/e2e-v1.py` (key `vaultKey`, `vaultKeyLink`)
-and regenerates; the S1 vector (code, salt, nonce, sealed link) is made the same way by the implementer. Negative vectors: the link with
-`k.` and 42 characters, with 44 characters, with `+` or `/`, and `#device=k.` empty must all parse to null.
+`k` and the link are not yet in `vectors.json`; the implementer adds `vaultKey` and `vaultKeyLink` to `vectors/e2e-v1.py`, regenerates, and
+makes the S1 vector (code, salt, nonce, sealed link) the same way. Negative vectors as in criterion 2.
 
 ## Risks and what could be wrong with this note
 
-- The link is a bearer secret. A person who posts it in a group chat gives the vault key to everyone there; with the vault (a login or a
-  database copy) they then hold the private key and can read every chamber of the person. The dialog says so, hides after 120 seconds,
-  and S1 exists; nothing can revoke a link (see next point).
-- No revocation: a lost phone that had the key keeps it. Today's answer is the same with the written key: make new keys (a new
-  account key, a new pair, Administrators repair the room keys) and every card is out of date. Only C can remove one device. The owner
-  may call that acceptable for 2.0 (family, no hostile Member) and say so in SECURITY.md.
-- A device that holds `k` instead of the account key cannot make a new vault with the same account key. Nothing in the code does that
-  today (a vault is made only with new keys); if a later feature re-wraps the vault (passphrase wrap D, key rotation), cards must be
-  re-made. Said in E2E.md.
-- Safari's seven-day rule (R-DEVKEY-1) deletes `k` too: a card makes the way back easy again (scan again) but still needs the old
-  device or the written key. R-DEVKEY-1's hint stays valid; its text "the recovery key as written down or a device link" now names a
-  thing Rune can make.
-- iOS opens a scanned link in the default browser; a person who uses Chrome on the iPhone adds that browser separately (each browser
-  has its own storage). The fragment survives a redirect only when the page keeps it; the reader runs before any redirect (checked by
-  the click test only for Chromium).
-- The link in the address bar of the new device is recorded by browser history, sync and address suggestions before the page can
-  remove it, like the invitation link (SECURITY.md "An invitation link in the browser"). A link is more valuable than an invitation
-  token (it is not single-use). S1 avoids this: with a code the link in the history opens nothing. Without S1 the history of the new device holds the
-  working link, which the dialog says; one more reason for S1 for the security-minded.
-- A lying stone that serves a changed Rune gets the link when the dialog shows it. This is the written limit for Rune (SECURITY.md).
-- B and C are not costed with a prototype; the hour figures are estimates of the work shown, not measured.
-- Web Crypto F2 was run in Node 22 only; Safari and Firefox implement the same API and I assume the same result.
+- A QR on a screen can be photographed by someone beside the person; the text says "from this screen".
+- No revocation and no expiry: a lost phone that had the key keeps it; the answer is new keys (a new account key and pair, Administrators repair
+  the room keys), after which every card is out of date. Only C can remove one device. Written in SECURITY.md (D2).
+- History and sync: a scanned QR opens the link in a browser which records it before Rune removes it; S1 avoids this on the message path, the
+  QR path accepts it, as an invitation does, but a card never expires.
+- A device with `k` instead of the account key cannot make the account form; a later feature that re-wraps the vault with the same account key
+  (a passphrase wrap D) makes every `k` stale, and cards must be made again. Said in E2E.md.
+- Safari's seven-day rule (R-DEVKEY-1) removes `k` too: with D8 option 1 any other device makes a new card, with option 2 only an account-key
+  device (the first Firefox, a device unlocked with the written key). That is the reason for D8.
+- iOS opens a scanned link in the default browser; each browser and the home-screen app have their own storage.
+- A lying stone that serves a changed Rune gets the card when the dialog shows it: the written limit (SECURITY.md).
+- D8 option 1 keeps `k` as an extractable key in IndexedDB: script can read it without a Session or the vault, a small step beyond F4 (script
+  with a Session can derive `k` today).
+- The hour figures of B, C, D, F are estimates, not prototypes. `deriveKey` with `extractable true` was run in Node only.
 
 ## Estimate
 
-A core: 30 hours (`device-link.ts` and vectors 6 h, store/unlock/fragment reader 7 h, dialog and QR 4 h, S2 3 h, texts 2 h, documents 3 h,
-click steps 4 h, review 1 round 1 h); S1: 6 hours more. No load test (no limit, stream or HTTP change). One manual check on an iPhone and
-on Android (30 minutes). B-stone 45 h plus a load gate; B-settings 28 to 34 h; C 60 to 80 h; D 14 to 18 h; E 6 to 8 h.
+About 45 hours, planned as 40 plus a review allowance: module, S1 and vectors 8; store, unlock and the login-order fix against the reload (H1)
+8; the reader 3; dialog, QR and `SecretClipboard` 6; S2 3; texts and i18n 2; documents 4; click harness with two profiles and the language case
+6; R2 and code-review rounds until no finding is caused by this change 5. No load test. One manual check on an iPhone and on Android (30
+minutes). Others: B-stone 45 h plus a load gate, B-settings 28 to 34, C 60 to 80, D 14 to 18, E 6 to 8, F 20 to 26.
 
 ## Needs an owner decision
 
-- D1 (Q1). Is a stone change for pairing (B-stone) wanted at all, to be decided BEFORE the 2.0 freeze? Default: NO; build A; B in 2.1 would
-  then need a migration of the contract, which is the price of waiting (an additive frame is small, but it is a contract change).
-- D2 (Q2). Accepts the owner that Rune shows `k` (the vault key) as an extractable derivation for a moment, and that a device link is a
-  bearer secret without revocation? Default: yes, written in SECURITY.md. (No extractable account key is stored: IndexedDB keeps the
-  non-extractable key; only a derived key is extractable, in a dialog, for as long as it is open.)
-- D3 (Q3). Is S1 (code-protected link) in 2.0? Default: yes as the last commit; droppable with no effect on the rest.
-- D4 (Q4). Is S2 ("do not keep the keys on this device") in 2.0? Default: yes (the opt-in prompt of the principle).
-- D5 (Q5). Which of D (passphrase words), C (device list with revocation) and B (pairing) does the owner want first for 2.1? Default order:
-  D, then C with PQC-1, B only if a stone change is chosen.
-- D6 (Q6). Is a "Download recovery key" button (E) part of this ticket? Default: no, 2.1.
-- D7 (Q7). The link text goes to Tolk T9 as a pasted text (no QR). Default: yes, T9 reads both forms.
+- D1. A stone change for pairing (B-stone), to be decided before the 2.0 freeze? Default NO: build A; a later additive frame is a contract
+  change that would then need a migration of the contract.
+- D2. Accept that a card is a bearer secret for the vault key (QR on the screen, or the sealed link), with no revocation and no expiry, and that
+  an operator with the database and the card has everything? Default YES, written as a limit in SECURITY.md.
+- D3. S1 in 2.0? Default YES and not droppable (D9 uses it).
+- D4. S2 in 2.0? Default YES.
+- D5. Order for 2.1: F (offline pairing), D (passphrase words), C with PQC-1. Default F, D, C.
+- D6. "Download recovery key" (E) in this ticket? Default NO, 2.1.
+- D7. Tolk T9 reads both link forms and the sealed form, pasted? Default YES.
+- D8. Can a device that received a card make a card? Option 1 (default): store `k` extractable on k-only devices; this weakens the
+  non-extractability of that key, but script in Rune can derive `k` today. Story: Firefox (account key), Chrome and the iPhone's Safari get cards;
+  a Safari wipe or the home-screen app (empty storage) is fixed from ANY device with a card, and no recovery key is needed while one device is
+  left. Option 2: `k` non-extractable; only account-key devices make cards and E2E.md says so plainly (the key-kind matrix). Story: Firefox
+  mints for all; if that browser loses its data nobody can mint and everyone falls back on the written key, which is the problem of the ticket.
+- D9. What the dialog offers. Option 1 (default): the QR on the screen with no code, and a "send it as a message" path always sealed under a code;
+  no plain copy. Story: scanning needs no typing; the office Chrome gets a link and types one code once. Option 2: also a plain copyable link
+  behind a warning naming the cases. Option 3: S1 for everything (the QR also needs a code): the most protection and the most prompts. The
+  owner's principle (autonomy for regular people, prompts for the security-minded) favours option 1; option 2 breaks the promise for a person who
+  sends the link through a plain room.
+
+## R2 round 1 (applied, 2026-12-13)
+
+Verified in the code and applied: H1 (`main.ts:88-96` and `account-settings.ts:86-94`: reload on a language or clock difference; fixed by
+unlocking before the reload decision, criterion 4), H2 (a card's key is non-extractable and can neither export nor derive; D8), H3 (dialog text,
+operator row, three limits; D9; S1 no longer droppable), M1 (`SecretClipboard`), M2 (`k1.`), M3 (the profile sentence dropped), M4 (`forgetKeys()` and
+the reload), M5 (option F added; the entropy of D corrected to 11 bits a word), M6 (member id as associated data; the oracle stated), M7 (three
+messages; erasing rule), M8 (45 h), L1-L7 (criteria 3-6, 11, the key-kind matrix). Rejected: none in substance. Softened: the reviewer's GPU
+figures are quoted as estimates, not verified; criterion 6 may fall back to the manual check if the toolchain has no independent QR decoder.
 
 ## What I verified and what I could not verify
 
-Verified (read in the tree): `device.ts` (non-extractable HKDF key), `convention.ts` (`importAccountKey`, `hkdf` derives with `false`,
-`sealVault`, `openVault`, `deviceLink`, `parseDeviceLink`), `identity.ts` (`unlockKeys` and `createKeys`), the existence of `qr.ts`,
-`account-settings.ts`, `calls.ts` and `signals.ts`; E2E.md ("The Member's keys", "Repair", "The rules", "Open decisions", the formats);
-FEATURES.md (declarations, signals to one Member); SocketHub (`MAX_SIGNAL_LENGTH` 32768, `SIGNAL_BURST`/`SIGNAL_RATE`, the feature check);
-R-DEVKEY-1 (its Q4). Run in Node 22: `exportKey` on a non-extractable HKDF key fails; a derived AES-GCM key with `extractable true` exports
-32 bytes and the imported copy decrypts. The test vector `k` was computed in Python (`cryptography`).
+Verified (read in the tree): `device.ts`, `convention.ts` (`importAccountKey`, `hkdf` with `false`, `sealVault`, `openVault`, `deviceLink`,
+`parseDeviceLink`), `identity.ts` (`unlockKeys`, `createKeys`, `loadKeys`, `forgetKeys`), `main.ts:88-96` and `account-settings.ts:86-94` (the
+reload), `keys-dialog.ts:19-28` (`SecretClipboard`), `app.ts:378` (`forgetKeys` at logout), `qr.ts`, the invitation reader, E2E.md, FEATURES.md,
+SocketHub, R-DEVKEY-1. Run in Node 22: `exportKey` on a non-extractable HKDF key fails; a derived AES-GCM key with `extractable true` exports 32
+bytes and the imported copy decrypts; (the reviewer) a non-extractable imported `k` can be neither exported nor used for `deriveKey`; the vector `k`
+was computed in Python and recomputed by the reviewer.
 
-Could not verify: any behaviour in Safari, Firefox, Chrome or on an iPhone (no device; `deriveKey` with `extractable true` is the standard
-behaviour, not tested there); the iOS camera's handling of the QR code and of the fragment; Android; whether the stone's `settings` can carry
-a protocol (B-settings is reasoned, not tried); the hours of B, C, D (estimates); that no other part of Rune assumes that the key in
-IndexedDB is an HKDF key (`accountKey()` callers were not all read; the implementer greps for them); the German texts by a native eye; any
-build or test of the tree (none run for this note); the policy of messengers for links with fragments.
+Could not verify: any behaviour in Safari, Firefox, Chrome, iOS or Android (no device); the iOS camera and the fragment; GPU speed against S1;
+the hours of B, C, D, F; the German texts by a native eye; any build or test of the tree; messenger policy for links with fragments; whether the
+browser profile holds the bytes of a non-extractable key (believed, not verified).

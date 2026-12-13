@@ -2,7 +2,7 @@
 // examples (src/features/plans-examples.json, made by vectors/plans-v1.py),
 // the calendar's iCalendar and repeating, and the location's distances.
 //   node scripts/test-features.ts
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { amountText, balances, confirms, minor, parts, settle } from '../src/features/plans.ts';
 import { addDays, callsDue, hasYear, yearNumber, yearProblem, pictureType, EVENT_TYPES, entryName, instant, occurrences, parseCalendar, parseEvent, wallIn, writeCalendar, writeEvent, type CalendarEvent } from '../src/features/calendar.ts';
 import { ACTIVITY, EVENT, KINDS, kindFor, mayAddInCell, mayAddKind, mayChange, savePlan, whoChoices } from '../src/features/calendar-kinds.ts';
@@ -885,6 +885,19 @@ same('an entry of nobody is passed over', gave.size, 0);
   const perColumns = (performance.now() - startedAt) / 500;
   same('the columns of 500 tickets are worked out, 500 times over, in under 10 ms each', perColumns < 10, true);
   console.log(`  (columns of 500 tickets: ${perColumns.toFixed(3)} ms each)`);
+}
+
+// --- R9-E2E-4 (d), criterion 23: the first word of a context says what the content is, so no feature is called file, thumbnail or name ---------
+{
+  const RESERVED = ['file', 'thumbnail', 'name'];
+  const folder = new URL('../src/features/declarations/', import.meta.url);
+  const clashes = (declarations: { file: string; feature: string }[]) => declarations.filter((d) => RESERVED.includes(d.feature.toLowerCase()) || RESERVED.includes(d.file.replace(/\.json$/, '').toLowerCase())).map((d) => d.file);
+  const declared = readdirSync(folder).filter((file) => file.endsWith('.json')).map((file) => ({ file, feature: JSON.parse(readFileSync(new URL(file, folder), 'utf8')).feature as string }));
+  same('the declarations were found', declared.length >= 7, true);
+  same('no declaration of Rune names a feature file, thumbnail or name', clashes(declared), []);
+  same('the check refuses such a name, in any case, and by the name of the file too',
+    clashes([{ file: 'x.json', feature: 'File' }, { file: 'thumbnail.json', feature: 'photos' }, { file: 'y.json', feature: 'name' }, { file: 'ok.json', feature: 'files' }]), ['x.json', 'thumbnail.json', 'y.json']);
+  same('no feature name of a declaration contains the separator of a context', declared.some((d) => d.feature.includes('|')), false);
 }
 
 if (failures.length > 0) {

@@ -51,7 +51,7 @@ enum LockSql {
     COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
     LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION,
     DELETE_SESSIONS_OF_MEMBER,
-    INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY;
+    INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY, LOCK_TRUSTEE_OF_MEMBER1;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -194,6 +194,8 @@ enum LockSql {
             // What a database writer does to the key rows (R9-CRYPTO-1): a row without a seal, and a changed algorithm.
             case INSERT_KEY_ROW -> "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', ?)";
             case CHANGE_ALGORITHM_OF_KEY -> "UPDATE eds_keys SET algorithm = 'PBE_GCM_256' WHERE id = ?";
+            // The row a removal of the Trustee, or a hold of the Trustee row which a write ends with, waits for (exclusive on both databases).
+            case LOCK_TRUSTEE_OF_MEMBER1 -> "SELECT t.id FROM eds_trustees t JOIN eds_members m ON m.id = t.member_id WHERE t.circle_id = ? AND m.name_lower = 'member1' FOR UPDATE";
             default -> throw new IllegalStateException("The statement is database specific: " + name());
         };
     }

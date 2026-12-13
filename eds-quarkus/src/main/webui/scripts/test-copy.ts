@@ -115,4 +115,19 @@ for (const [says, text] of [
 }
 same('the text for a name no longer says 75 for a file (the stone takes 512 for files)', table.messages.some((entry) => /75 characters/.test(entry.text)), false);
 
+// Criteria 4, 5, 13 (guards of the text, not of the behaviour; the behaviour is in scripts/flow and scripts/click).
+const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+const media = source('media.ts');
+const copying = media.slice(media.indexOf('export async function copyToRoom('), media.indexOf('async function tryingNames('));
+const stonePath = copying.slice(0, copying.indexOf('if (from && '));
+same('4: the stone\'s copy is sent only when neither room is a chamber', [stonePath.includes('postDataCopy('), copying.slice(stonePath.length).includes('postDataCopy(')], [true, false]);
+same('4: and the stone\'s copy is called nowhere else', (media.match(/postDataCopy\(/g) ?? []).length, 1);
+same('4: a copy through the browser never deletes the original', copying.includes('deleteDataById'), false);
+const dialog = source('components/copy-dialog.ts');
+same('13: no inline style in the dialog (CSP)', [/style\s*[:=]/.test(dialog), dialog.includes('.style'), dialog.includes('innerHTML')], [false, false, false]);
+same('13: Escape is refused only while a copy runs, and there is no handler on the backdrop', [/addEventListener\('cancel', \(event\) => \{\s*if \(running\) \{\s*event\.preventDefault\(\)/.test(dialog), dialog.includes("'click', (event) => { if (event.target === dialog")], [true, false]);
+same('5: the question is asked before anything is read (before copyToRoom)', dialog.indexOf('needsConfirm(') < dialog.indexOf('await copyToRoom('), true);
+same('5: the question has Cancel in focus, and Escape is its Cancel', [dialog.includes('autofocus: true'), dialog.includes('cancel.focus()')], [true, true]);
+same('14: no passphrase is asked for a copy', [dialog, copying].map((text) => /passphrase|Passphrase/.test(text)), [false, false]);
+
 console.log(`test-copy: ${count} checks passed.`);

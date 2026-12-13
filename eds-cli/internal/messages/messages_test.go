@@ -16,7 +16,7 @@ func TestFriendly(t *testing.T) {
 		"Only its author may edit a message.":                                        "Only the author can edit a message.",
 		"The content is larger than the allowed 2147483648 bytes.":                   "The file is larger than the stone allows (2.0 GB).",
 		"The Credential is too weak. Use more characters.":                           "The passphrase is too weak. Use more characters.",
-		"The name of the Data Object is invalid, it must be shorter.":                "The name is empty or too long (at most 75 characters).",
+		"The name of the Data Object is invalid, it must be shorter.":                "The name is empty or too long.",
 		"No Circle was found, and the Data Objects of the Circle stay.":              "No room was found, and the files of the room stay.",
 		"Something EDS says that the table doesn't know.":                            "Something EDS says that the table doesn't know.",
 		"It is only permitted to add a Trustee when authenticating with Passphrase.": "This needs your passphrase.",

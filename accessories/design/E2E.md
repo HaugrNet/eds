@@ -472,6 +472,7 @@ Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-
 - **The stone's own copy and move between Circles:** with the flag the stone can refuse it when either
   Circle is a chamber, by comparing two flags and not by interpreting content. Decided yes, as the ticket
   R9-E2E-7 (with the refusal of clear content in a chamber); not built.
+  Until it is built Rune never sends the stone's copy (or move) with a chamber on either side: the Copy action (R-COPY-1) and Move go through the browser in that case.
 - **A list of the account's chambers in the vault,** so a device which has not seen a chamber learns it from the vault and not from the stone: considered, not done (owner, 2026-12-13). A replace of the vault needs the passphrase ("The rules"), so every chamber made or joined would ask for it, against the principle that Rune and Tolk handle chambers on their own and a prompt is an opt-in; the alternative, a value the Session may write, is a change of the stone. Tolk keeps its own list in its own container (T9).
 - **A signed statement of the Circle Administrator over (Circle, kind),** so a lying stone could be caught by a
   device which has not seen the chamber: considered, not done, rejected for 2.0 (it would make keys compulsory for every account); it

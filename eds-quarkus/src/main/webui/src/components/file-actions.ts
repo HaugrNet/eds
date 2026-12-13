@@ -1,5 +1,6 @@
 import type { Circle, Metadata } from '../api';
 import { moveToRoom, refuseName } from '../media';
+import { openCopyDialog } from './copy-dialog';
 import { myRooms } from '../account';
 import { chat } from '../chat';
 import { download, isPaused } from '../downloads';
@@ -15,13 +16,15 @@ export interface FileContext {
   writable: boolean;
   /** Reports a problem in the files pane. */
   report: (message: string) => void;
+  /** Tells the Member what was done, in the files pane (after the list is loaded again). */
+  done: (message: string) => void;
   /** Reloads the files pane. */
   refresh: () => Promise<void>;
 }
 
 /**
  * The actions for one file or folder, as a small sheet: share in the chat,
- * rename, move (files only; EDS doesn't move folders), delete. Only what the
+ * rename, copy and move (files only; EDS doesn't copy or move folders), delete. Only what the
  * member may do is offered.
  */
 export function openFileActions(metadata: Metadata, context: FileContext): void {
@@ -35,6 +38,7 @@ export function openFileActions(metadata: Metadata, context: FileContext): void 
       folder ? null : action(isPaused(metadata.dataId as string) ? t('Resume download') : t('Download'), () => void download(metadata, context.circle.circleId as string)),
       folder || !context.writable ? null : action(t('Share in the chat'), () => void share(metadata, context)),
       context.writable ? action(t('Rename'), () => void rename(metadata, context)) : null,
+      context.writable && !folder ? action(t('Copy'), () => openCopyDialog(metadata, context)) : null,
       context.writable && !folder ? action(t('Move'), () => openMoveDialog(metadata, context)) : null,
       context.writable ? action(folder ? t('Delete folder') : t('Delete'), () => void remove(metadata, context), 'danger') : null));
   dialog.addEventListener('close', () => dialog.remove());

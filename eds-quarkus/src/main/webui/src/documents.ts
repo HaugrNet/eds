@@ -238,25 +238,8 @@ export async function allPages<T>(
   return all;
 }
 
-/**
- * A name for a copy of a file: "Plan (copy).md", then "Plan (copy 2).md" and so on. `taken` says whether a name is
- * used in the folder (by the stone's fold, over the full listing); `fits` whether the name may be used at all (in a
- * chamber, its sealed form must fit). Null when no name of the first hundred is free.
- */
-export function copyName(
-  name: string, taken: (candidate: string) => boolean, fits: (candidate: string) => boolean = () => true,
-): string | null {
-  const dot = EXTENSION.test(name) ? name.length - 3 : name.length;
-  const stem = name.slice(0, dot);
-  const extension = name.slice(dot);
-  for (let n = 1; n <= 100; n++) {
-    const candidate = `${stem} (${n === 1 ? 'copy' : `copy ${n}`})${extension}`;
-    if (fits(candidate) && !taken(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
-}
+// The name of a copy is shared with Copy of any file (R-COPY-1): copy-name.ts.
+export { copyName } from './copy-name.ts';
 
 /** What the stone's answer to a save means; the Member sees a text of Rune's chosen by it, not the stone's sentence. */
 export type SaveOutcome = 'saved' | 'changed' | 'gone' | 'refused' | 'too-large' | 'unavailable' | 'failed';

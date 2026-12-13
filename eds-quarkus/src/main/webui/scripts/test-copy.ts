@@ -1,0 +1,96 @@
+// R-COPY-1 (accessories/design/tickets/rune/R-COPY-1.md): the pure parts of the Copy action: the name of a copy
+// (vectors V1 to V14), the rooms a file may be copied to, when the Member is asked first, and the refusal which
+// the loop of names goes on at. What needs a stone (copyToRoom) is in scripts/flow, the dialog in scripts/click.
+//   node scripts/test-copy.ts
+import { readFileSync } from 'node:fs';
+import { copyName, copyTargets, isNameTaken, needsConfirm, roomNameFits, type CopyKind } from '../src/copy-name.ts';
+import { foldedName } from '../src/documents.ts';
+
+let count = 0;
+function same(what: string, actual: unknown, expected: unknown): void {
+  count++;
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) {
+    throw new Error(`${what}\n  expected: ${e}\n  actual:   ${a}`);
+  }
+}
+
+const none = () => false;
+const folded = (...names: string[]) => (candidate: string) => names.map(foldedName).includes(foldedName(candidate));
+
+// Criterion 6, vectors V1 to V14. The first try is the plain name; the loop starts on a refusal, so the vectors begin at the first candidate.
+same('V1: a name which is free is the first candidate', copyName('notes.txt', none), 'notes (copy).txt');
+same('V2: taken: the first copy', copyName('notes.txt', folded('notes (copy).txt')), 'notes (copy 2).txt');
+same('V2 and V3 as the note has them: the plain name is taken, and the first copy',
+  [copyName('notes.txt', folded('notes.txt')), copyName('notes.txt', folded('notes.txt', 'notes (copy).txt'))], ['notes (copy).txt', 'notes (copy 2).txt']);
+same('V3: and the second', copyName('notes.txt', folded('notes (copy).txt', 'notes (copy 2).txt')), 'notes (copy 3).txt');
+same('V4: the case does not matter, and the extension keeps its case', copyName('photo.JPG', folded('photo (copy).jpg')), 'photo (copy 2).JPG');
+same('V4: a first candidate for photo.JPG', copyName('photo.JPG', none), 'photo (copy).JPG');
+same('V5: no extension: the copy comes last', copyName('Makefile', none), 'Makefile (copy)');
+same('V6: the last extension only', copyName('a.tar.gz', none), 'a.tar (copy).gz');
+same('V7: as the documents have it', copyName('plan.md', none), 'plan (copy).md');
+same('V8: an extension of more than eight characters is no extension', copyName('x.verylongextension1', none), 'x.verylongextension1 (copy)');
+same('V8: eight is one', copyName('x.abcdefgh', none), 'x (copy).abcdefgh');
+same('V8: a dot with nothing after it is no extension', copyName('x.', none), 'x. (copy)');
+same('V8: a name with a dot first has no extension (a hidden name stays whole)', copyName('.gitignore', none), '.gitignore (copy)');
+same('V8: letters and digits only', copyName('a.b-c', none), 'a.b-c (copy)');
+same('V9: all of the first hundred taken gives none', copyName('a.txt', () => true), null);
+same('V9: the hundredth is the last', copyName('a.txt', (c) => c !== 'a (copy 100).txt'), 'a (copy 100).txt');
+same('V10: a candidate which does not fit is skipped, the next which fits is used',
+  copyName('a.txt', none, (c) => c !== 'a (copy).txt'), 'a (copy 2).txt');
+same('V10: none fits gives none', copyName('a.txt', none, () => false), null);
+same('V11: no cleverness with a name which has a copy mark', copyName('a (copy).txt', none), 'a (copy) (copy).txt');
+same('V12: Unicode and its normal form are kept', copyName('名前.txt', none), '名前 (copy).txt');
+
+// V13: the stone counts UTF-16 units of the normalised name (AbstractRequest: name.length()), at most 512.
+const fits = (name: string) => copyName(name, none, roomNameFits);
+same('V13: 506 characters have no room for " (copy)"', fits(`${'x'.repeat(502)}.txt`), null);
+same('V13: 505 do', fits(`${'x'.repeat(501)}.txt`)?.length, 512);
+same('V13: and the second copy would not fit, so it is never offered', copyName(`${'x'.repeat(501)}.txt`, folded(`${'x'.repeat(501)} (copy).txt`), roomNameFits), null);
+same('V14: a character outside the BMP counts two', fits(`${'\u{1F600}'.repeat(253)}.txt`), null);
+same('V14: and 250 of them leave room', fits(`${'\u{1F600}'.repeat(250)}.txt`)?.length, 500 + 4 + 7);
+same('the length is asked of the name as the stone reads it: runs of spaces are one', roomNameFits(`${'x'.repeat(500)}${' '.repeat(40)}y`), true);
+same('an empty candidate does not fit', roomNameFits('   '), false);
+
+// Criterion 2: the rooms of the dialog.
+const rooms = [
+  { circleId: 'here', circleName: 'Here' }, { circleId: 'write', circleName: 'Write' }, { circleId: 'admin', circleName: 'Admin' },
+  { circleId: 'read', circleName: 'Read' }, { circleId: 'sysop', circleName: 'Sysop' }, { circleId: 'gone', circleName: 'Gone' },
+];
+const trustees = [
+  { circleId: 'here', trustLevel: 'WRITE' }, { circleId: 'write', trustLevel: 'WRITE' }, { circleId: 'admin', trustLevel: 'ADMIN' },
+  { circleId: 'read', trustLevel: 'READ' }, { circleId: 'sysop', trustLevel: 'SYSOP' },
+];
+same('2: only other rooms, with WRITE or ADMIN, never this one, never one without membership',
+  copyTargets(rooms as never, trustees as never, 'here').map((room) => room.circleId), ['write', 'admin']);
+same('2: none left gives an empty list', copyTargets(rooms as never, [{ circleId: 'read', trustLevel: 'READ' }] as never, 'here'), []);
+same('2: no memberships give an empty list', copyTargets(rooms as never, [], 'here'), []);
+
+// Criterion 5: asked only for a chamber into a plain room (nine pairs).
+const kinds: CopyKind[] = ['room', 'chamber', 'closed'];
+same('5: the nine pairs', kinds.flatMap((from) => kinds.map((to) => `${from}>${to}:${needsConfirm(from, to)}`)), [
+  'room>room:false', 'room>chamber:false', 'room>closed:false',
+  'chamber>room:true', 'chamber>chamber:false', 'chamber>closed:false',
+  'closed>room:false', 'closed>chamber:false', 'closed>closed:false',
+]);
+
+// Criterion 6a: the loop goes on at the stone's sentence for a taken name and at no other.
+const stone = readFileSync(new URL('../../../../../eds-core/src/main/java/net/haugr/eds/core/managers/ProcessDataManager.java', import.meta.url), 'utf8');
+const taken = /"(Another record with the same name already exists\.)"/.exec(stone)?.[1] ?? '';
+same('6a: the sentence is in the stone, as the test reads it', taken, 'Another record with the same name already exists.');
+same('6a: a taken name', isNameTaken(taken), true);
+same('6a: without the full stop', isNameTaken('Another record with the same name already exists'), true);
+for (const other of [
+  'No data could be found for the given Data Id \'abc\'.', 'The Data Object could not be found.',
+  'The member has no trustee relationship with the target Circle \'x\'.', 'Member is not permitted to perform this action for the target Circle.',
+  'It is not permitted to copy or move folders.', 'Provided FolderId \'x\' is not a folder', 'The content cannot be stored, the storage limit of EDS is reached.',
+  'The name of the copy is invalid.', '', 'Something else. Another record with the same name already exists.']) {
+  same(`6a: not a taken name: ${other}`, isNameTaken(other), false);
+}
+const table = JSON.parse(readFileSync(new URL('../src/messages.json', import.meta.url), 'utf8')) as { messages: { pattern: string; text: string }[] };
+same('6a: the predicate reads the same regular expression as the entry of the table which says "already exists"',
+  table.messages.filter((entry) => entry.text === 'A file or folder with this name already exists here.').map((entry) => entry.pattern),
+  ['^Another record with the same name already exists\\.?$']);
+
+console.log(`test-copy: ${count} checks passed.`);

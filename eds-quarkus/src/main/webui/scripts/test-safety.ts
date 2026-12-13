@@ -17,7 +17,7 @@ import { invitationFragment } from '../src/e2e/convention.ts';
 import { fromBase32 } from '../src/e2e/bytes.ts';
 import { noteGiven, tally, REACTIONS, type Given } from '../src/reactions.ts';
 import { hasShape } from '../src/features/shapes.ts';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { SecretClipboard } from '../src/secret-clipboard.ts';
 import { createGuard, NAME as LOCK_NAME, type LockManagerLike } from '../src/staging-guard.ts';
 
@@ -845,6 +845,77 @@ const refusedByWrite = (): Response => busyBody(503);
   // The ring of a focused button (2 px and 2 px away) is not clipped by the rail (overflow hidden): the padding is at least 4 px.
   const pads = [/\.rail-left, \.rail-right \{[^}]*padding: (\d+)px (\d+)px/.exec(css), /\.rail-bottom \{[^}]*padding: (\d+)px (\d+)px/.exec(css)];
   same('the padding of the rails holds the focus ring', pads.map((m) => m === null ? 0 : Math.min(Number(m[1]), Number(m[2])) >= 4), [true, true]);
+}
+
+// --- R9-E2E-4 (d), criterion 15: the content of a file is sealed and opened for a Data Object, never for a context string -------
+{
+  // `protectBlob` and `revealBlob` take the kind of object as their second argument, `viewOf` as its fourth. A string there (the old `''` or
+  // `'thumbnail'`) would seal for nothing in particular again; the type check refuses it too, and this guards the scripts which tsc does not read.
+  const folder = (path: string): string[] => readdirSync(new URL(path, import.meta.url), { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.ts') && !file.startsWith('api/') && !file.includes('node_modules')).map((file) => path + file);
+  const calls = /\b(protectBlob|revealBlob|viewOf)\(/g;
+  const argumentsOf = (text: string, from: number): string[] => {
+    const found: string[] = [];
+    let depth = 0;
+    let start = from;
+    let quote = '';
+    for (let i = from; i < text.length; i++) {
+      const c = text[i];
+      if (quote !== '') {
+        quote = c === '\\' ? (i++, quote) : c === quote ? '' : quote;
+      } else if (c === "'" || c === '"' || c === '`') {
+        quote = c;
+      } else if (c === '(' || c === '{' || c === '[') {
+        depth++;
+      } else if (c === ')' || c === '}' || c === ']') {
+        if (depth === 0) {
+          found.push(text.slice(start, i).trim());
+          return found;
+        }
+        depth--;
+      } else if (c === ',' && depth === 0) {
+        found.push(text.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    return found;
+  };
+  const literals: string[] = [];
+  let seen = 0;
+  for (const file of [...folder('../src/'), ...folder('./flow/')]) {
+    const text = readFileSync(new URL(file, import.meta.url), 'utf8');
+    for (const call of text.matchAll(calls)) {
+      const definition = /(function|async)\s+$/.test(text.slice(Math.max(0, call.index - 10), call.index));
+      const args = argumentsOf(text, call.index + call[0].length);
+      const kind = args[call[1] === 'viewOf' ? 3 : 1] ?? '';
+      seen++;
+      if (!definition && !/^[{a-zA-Z_]/.test(kind)) {
+        literals.push(`${file}: ${call[0]}${args.join(', ')})`);
+      }
+    }
+  }
+  same('no call of protectBlob, revealBlob or viewOf gives a string where the kind of object belongs', literals, []);
+  same('the calls were found (the check is not empty)', seen >= 12, true);
+  const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const room = source('e2e/files.ts');
+  same('the context is built from the kind inside protectBlob and revealBlob, and after the room is known to be a chamber',
+    [room.includes('contextOf(kind)'), room.indexOf("state.kind === 'room'") < room.indexOf('contextOf(kind)'), (room.match(/contextOf\(kind\)/g) ?? []).length], [true, true, 2]);
+  const mediaSource = source('media.ts');
+  same('the thumbnail is sealed and opened for its file: its context takes the id of the file, and the cache is by file and thumbnail',
+    [mediaSource.includes('{ thumbnailOf: dataId }'), mediaSource.includes('{ thumbnailOf: fileDataId }'), mediaSource.includes('viewKey(fileDataId, thumbnailId)')], [true, true, true]);
+  // The decision itself is sharedFileOf (test-e2e.ts); here that the card takes its metadata through it and from nowhere else.
+  const chat = source('components/chat-pane.ts');
+  same('the chat card gets its metadata only through sharedFileOf, and uses what it gives',
+    [chat.includes('.then((response) => sharedFileOf(response.metadata?.[0], dataId))'), /response\.metadata/.test(chat.replace('response.metadata?.[0], dataId', '')), chat.includes('if (!metadata) {')], [true, false, true]);
+  // The pages go through the functions of media.ts, which the flow runs against a stone (the flow's previewListed, thumbnailListed, revealListed, documents):
+  // that they do, and that they do not open a file themselves.
+  same('the preview, the thumbnail and the download open a file only through media.ts',
+    [source('components/preview.ts').includes('await fileView(metadata, room)'), source('components/thumbnail.ts').includes('listedThumbnail(metadata, room)'),
+      source('downloads.ts').includes('revealFor(t.metadata, circleId, stored,'), /revealBlob|viewOf|thumbnailView/.test(source('components/preview.ts') + source('components/thumbnail.ts') + source('downloads.ts'))],
+    [true, true, true, false]);
+  same('move and copy open the source through revealFor, and the real document ports give the id on',
+    [mediaSource.includes('await revealFor(metadata, fromCircleId,'), mediaSource.includes('reveal: (room, dataId, stored) => revealBlob(room, { file: dataId }, stored)'),
+      mediaSource.includes('protect: (room, dataId, plain) => protectBlob(room, { file: dataId }, plain)')], [true, true, true]);
 }
 
 if (failures.length > 0) {

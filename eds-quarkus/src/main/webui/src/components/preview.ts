@@ -1,7 +1,7 @@
 import type { Metadata } from '../api';
 import { formatSize, h } from '../dom';
 import { download as saveFile, isPaused } from '../downloads';
-import { isImage, isPreviewable, isVideo, PREVIEW_MAX_BYTES, viewOf, type View } from '../media';
+import { fileView, isImage, isPreviewable, isVideo, PREVIEW_MAX_BYTES, type View } from '../media';
 import { inChamber, shownSize } from '../e2e/files';
 import { errorMessage } from '../session';
 import { formatNumber, t } from '../i18n';
@@ -57,7 +57,7 @@ export async function openPreview(
     const shown = isPreviewable(metadata) && (isImage(metadata) || isVideo(metadata));
     if (shown) {
       // In a chamber the whole content is read and decrypted first.
-      view = await viewOf(metadata.dataId as string, room, metadata.circleId, '', metadata.mediaType);
+      view = await fileView(metadata, room);
       if (!dialog.open) {
         void view.release();
         return;

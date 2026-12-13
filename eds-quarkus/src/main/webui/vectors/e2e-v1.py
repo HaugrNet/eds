@@ -186,28 +186,71 @@ vectors = {
     "content": [],
 }
 
+# R9-E2E-4 (d): the content of a file in a chamber is sealed for its Data Object, the context is "file|<id>", and the
+# thumbnail of a file "thumbnail|<id of the FILE>" (E2E.md, "Content"); the id in lower case. The ids are chosen, nothing is derived.
+FILE_A = "5a1f3c7e-2b4d-4e6a-9c8b-0d1e2f3a4b5c"
+FILE_B = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4"
+CIRCLE2 = "1c0f4b9e-6a52-4d3a-8e71-5b2c9d4e7f10"
+vectors["objects"] = {"fileA": FILE_A, "fileB": FILE_B, "circle2": CIRCLE2}
+FILE = "file|" + FILE_A
+THUMBNAIL = "thumbnail|" + FILE_A
+
+# (name, context, chunk size, plain, kind of object, object id, circle)
 cases = [
-    ("empty", "", 16, b""),
-    ("partial", "", 16, b"hello chamber"),
-    ("exact multiple", "", 16, bytes(range(32))),
-    ("several chunks", "", 16, bytes(range(53))),
-    ("a thumbnail", "thumbnail", 16, b"\x89PNG not really"),
-    ("a file name", "name", 65536, "Quarterly report (Q4).pdf".encode()),
-    ("an entry of a feature", "chat|message", 65536, json.dumps({"v": 1, "text": "Hello, chamber"}, separators=(",", ":")).encode()),
-    ("an earlier key", "", 16, b"written under the first key"),
+    ("empty", FILE, 16, b"", "file", FILE_A, CIRCLE),
+    ("partial", FILE, 16, b"hello chamber", "file", FILE_A, CIRCLE),
+    ("the same plain, for file B", "file|" + FILE_B, 16, b"hello chamber", "file", FILE_B, CIRCLE),
+    ("file A, another Circle", FILE, 16, b"hello chamber", "file", FILE_A, CIRCLE2),
+    ("exact multiple", FILE, 16, bytes(range(32)), "file", FILE_A, CIRCLE),
+    ("several chunks", FILE, 16, bytes(range(53)), "file", FILE_A, CIRCLE),
+    ("a thumbnail", THUMBNAIL, 16, b"\x89PNG not really", "thumbnail", FILE_A, CIRCLE),
+    ("a file name", "name", 65536, "Quarterly report (Q4).pdf".encode(), None, None, CIRCLE),
+    ("an entry of a feature", "chat|message", 65536, json.dumps({"v": 1, "text": "Hello, chamber"}, separators=(",", ":")).encode(), None, None, CIRCLE),
+    ("an earlier key", FILE, 16, b"written under the first key", "file", FILE_A, CIRCLE),
 ]
-for name, context, chunk, plain in cases:
+for name, context, chunk, plain, kind, object_id, circle in cases:
     key, version = (room_key_1, 1) if name == "an earlier key" else (room_key_3, 3)
-    vectors["content"].append({
-        "name": name,
-        "context": context,
+    vector = {"name": name, "context": context}
+    if kind is not None:
+        vector["kind"] = kind
+        vector["objectId"] = object_id
+    if circle != CIRCLE:
+        vector["circleId"] = circle
+    vector.update({
         "version": version,
         "roomKey": b64u(key),
         "chunkSize": chunk,
         "salt": b64u(salt),
         "noncePrefix": prefix.hex(),
         "plain": b64u(plain),
-        "encrypted": b64u(content(key, version, CIRCLE, context, chunk, salt, prefix, plain)),
+        "encrypted": b64u(content(key, version, circle, context, chunk, salt, prefix, plain)),
+    })
+    vectors["content"].append(vector)
+
+# What a reader must refuse: `encrypted` tried with `context` in the Circle `circleId` is an error. The bytes are a real seal, made
+# with `sealedWith` in `sealedInCircle` (the old forms, the contexts before the id was in them, are no longer produced by Rune).
+vectors["refused"] = []
+for name, sealed_with, context, plain, sealed_in in [
+    ("the bytes of file B, tried as file A", "file|" + FILE_B, FILE, b"hello chamber", CIRCLE),
+    ("the bytes of file A, tried as file B", FILE, "file|" + FILE_B, b"hello chamber", CIRCLE),
+    ("the bytes of file A of another Circle, tried in this Circle", FILE, FILE, b"hello chamber", CIRCLE2),
+    ("the old form of a file (the empty context), tried as file A", "", FILE, b"hello chamber", CIRCLE),
+    ("the old form of a thumbnail (the context thumbnail), tried as the thumbnail of A", "thumbnail", THUMBNAIL, b"\x89PNG not really", CIRCLE),
+    ("a thumbnail of A, tried as file A", THUMBNAIL, FILE, b"hello chamber", CIRCLE),
+]:
+    vectors["refused"].append({
+        "name": name,
+        "sealedWith": sealed_with,
+        "sealedInCircle": sealed_in,
+        "context": context,
+        "circleId": CIRCLE,
+        "version": 3,
+        "roomKey": b64u(room_key_3),
+        "chunkSize": 16,
+        "salt": b64u(salt),
+        "noncePrefix": prefix.hex(),
+        "encrypted": b64u(content(room_key_3, 3, sealed_in, sealed_with, 16, salt, prefix, plain)),
+        "result": "refused",
     })
 
 # A position which is passed on and not kept, as a signal of a chamber: the
@@ -232,6 +275,8 @@ vectors["passing"] = {
 large = bytes((i * 7 + 3) % 256 for i in range(65536 * 2 + 100))
 vectors["large"] = {
     "name": "two full chunks and a rest, of 64 KiB",
+    "context": "file|" + FILE_A,
+    "objectId": FILE_A,
     "length": len(large),
     "pattern": "byte i is (i * 7 + 3) mod 256",
     "version": 3,
@@ -239,7 +284,7 @@ vectors["large"] = {
     "chunkSize": 65536,
     "salt": b64u(salt),
     "noncePrefix": prefix.hex(),
-    "sha256": hashlib.sha256(content(room_key_3, 3, CIRCLE, "", 65536, salt, prefix, large)).hexdigest(),
+    "sha256": hashlib.sha256(content(room_key_3, 3, CIRCLE, "file|" + FILE_A, 65536, salt, prefix, large)).hexdigest(),
 }
 
 target = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "e2e", "vectors.json")

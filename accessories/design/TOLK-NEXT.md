@@ -71,6 +71,19 @@ T1 can go to the front of the run. T7 and T8's L1 can run beside T2 to T5 becaus
 - T8: may Tolk compare the settings of several stones and say "these do not fit", or only report each?
 - T9: who decides E2E.md first: the sealed flag of a Circle (R9-E2E-6) is a model change and falls under the model freeze
   of the go-live (`PLAN.md`).
+- T9, what R9-E2E-4 (d) hands it (done in Rune, 2026-12-13; `E2E.md`, "Content"): (i) the content of a file is bound to its Data
+  Object: Tolk registers the object first (`POST /data`), takes the id from the answer, seals with `file|<id in lower case>` and then
+  PUTs, never with the content inline in `addData` or `updateData` (the stone makes the id in that request, so such content can not
+  carry it; the header check of R9-E2E-7 must not be read as permitting an inline sealed upload); the same for a thumbnail with the
+  FILE's id, `thumbnail|<file id>` (Tolk writes none today); (ii) the stone's own copy and move are refused for a chamber
+  (R9-E2E-7, the same chamber included), so `tolk cp` and `tolk mv` between rooms of which one is a chamber must read, open and seal
+  anew, as Rune does; (iii) the vector file changed: every content vector keeps its own full `context` (the loop reads it per
+  vector), the cases `empty`, `partial`, `exact multiple`, `several chunks`, `an earlier key` and `large` have `file|<objectId>`,
+  `a thumbnail` has `thumbnail|<objectId>`, `a file name` and `an entry of a feature` keep theirs, `objectId` is informational, and
+  the list `refused` holds bytes a reader must refuse (another file's, another Circle's, the old forms); T9 takes the contexts from
+  the file, not from memory; (iv) names and entries are not bound (the residuals in `E2E.md`, "What the stone still sees"): T9 may
+  decide for a client-chosen id (E3) which would serve both; and T9 runs the same test as Rune over the declarations it brings
+  (no feature named `file`, `thumbnail` or `name`, `FEATURES.md`).
 
 ## Documents and the ticket which changes each
 

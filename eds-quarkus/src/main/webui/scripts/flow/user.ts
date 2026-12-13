@@ -22,7 +22,7 @@ import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerF
 import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
-import { copyToRoom, moveToRoom, viewOf } from '../../src/media';
+import { copyToRoom, createDocument, fileView, listedThumbnail, moveToRoom, readContent, replaceContent, revealFor, thumbnailView, viewOf } from '../../src/media';
 import { listFolder } from '../../src/folder-names';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
@@ -85,6 +85,38 @@ function shown(message: ChatMessage): { text?: string; by?: string; damaged: boo
     edited: !!message.edited,
     reactions: [...(message.reactions ?? [])].map(([reaction, by]) => `${reaction}x${by.length}`).sort().join(' '),
   };
+}
+
+// How many busy answers (503) the content PUTs of this user were answered with and tried again: the flow counts them and fails above a few, so a
+// retry can not hide a fault of the stone (an H2 deadlock on /data/{id}/content shows here).
+let busyRetries = 0;
+
+// The bytes as the content of a Data Object, as they are; the status. A busy answer (503, the stone's way to say "again") is tried again, as Rune's own requests are.
+async function putContent(dataId: string, body: Blob): Promise<number> {
+  let status = 0;
+  for (let attempt = 0; attempt < 4 && (attempt === 0 || status === 503); attempt++) {
+    if (attempt > 0) {
+      busyRetries++;
+    }
+    const response = await fetch(`${BASE_PATH}/data/${dataId}/content`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body,
+    });
+    status = response.status;
+  }
+  return status;
+}
+
+// The content which the stone holds at `readId`, opened as the file `asId` is opened by Rune's download and preview.
+async function readFile(circleId: string, readId: string, asId: string) {
+  const response = await fetch(`${BASE_PATH}/data/${readId}/content`, { headers: { Authorization: `Bearer ${session()?.token ?? ''}` } });
+  if (!response.ok) {
+    throw new Error(`the stone answered ${response.status}`);
+  }
+  const stored = await response.blob();
+  const start = new TextDecoder('latin1').decode(await stored.slice(0, 4).arrayBuffer());
+  const passed = await revealBlob(circleId, { file: asId }, stored);
+  const plain = new Uint8Array(await passed.blob.arrayBuffer());
+  return { start, stored: stored.size, length: plain.length, sum: await sum(plain), unprotected: passed.unprotected === true };
 }
 
 async function sum(bytes: Uint8Array): Promise<string> {
@@ -238,7 +270,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   // A file as a lying stone could present it: opened in the room it was listed in, though the metadata names another one. The refusal, or null if it was not refused.
   viewForeign: async (circleId: string, namedCircleId: string) => {
     try {
-      const view = await viewOf('no-such-file', circleId, namedCircleId, '');
+      const view = await viewOf('no-such-file', circleId, namedCircleId, { file: 'no-such-file' });
       await view.release();
       return null;
     } catch (e) {
@@ -395,12 +427,10 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
       plain[i] = (i * 31 + length) & 0xff;
     }
     const registered = await api.data.postData({ processDataRequest: { circleId, dataName: sealName ? await protectName(circleId, name) : name, mediaType: 'application/octet-stream' } });
-    const body = await protectBlob(circleId, '', new Blob([plain]));
-    const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
-      method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: body.blob,
-    });
+    const body = await protectBlob(circleId, { file: registered.dataId as string }, new Blob([plain]));
+    const status = await putContent(registered.dataId as string, body.blob);
     await body.release();
-    return { dataId: registered.dataId, status: response.status, sum: await sum(plain), sent: body.blob.size };
+    return { dataId: registered.dataId, status, sum: await sum(plain), sent: body.blob.size };
   },
   // A Data Object of the given name, registered as Rune's upload does: the name goes through protectName first. A refusal comes in the words Rune shows.
   nameFile: async (circleId: string, name: string) => {
@@ -412,17 +442,91 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     }
   },
   // And comes out as Rune's download and preview read it.
-  getFile: async (circleId: string, dataId: string) => {
-    const response = await fetch(`${BASE_PATH}/data/${dataId}/content`, { headers: { Authorization: `Bearer ${session()?.token ?? ''}` } });
-    if (!response.ok) {
-      throw new Error(`the stone answered ${response.status}`);
-    }
-    const stored = await response.blob();
-    const start = new TextDecoder('latin1').decode(await stored.slice(0, 4).arrayBuffer());
-    const passed = await revealBlob(circleId, '', stored);
-    const plain = new Uint8Array(await passed.blob.arrayBuffer());
-    return { start, stored: stored.size, length: plain.length, sum: await sum(plain), unprotected: passed.unprotected === true };
+  getFile: (circleId: string, dataId: string) => readFile(circleId, dataId, dataId),
+  // R9-E2E-4 (d), a stone which serves the content of one object at the address of another: the content which the stone holds at
+  // `readId` is opened as the file `asId` (the id Rune holds for the file it shows). A refusal is the text Rune shows.
+  getFileAs: (circleId: string, readId: string, asId: string) => readFile(circleId, readId, asId),
+  // What a stone (or a Member with write access) can do: the stored bytes of the file `fromId` are put into the file `toId`, as they are.
+  swapContent: async (circleId: string, fromId: string, toId: string) => {
+    const stored = await (await fetch(`${BASE_PATH}/data/${fromId}/content`, { headers: { Authorization: `Bearer ${session()?.token ?? ''}` } })).blob();
+    return putContent(toId, stored);
   },
+  // Content as a file of a chamber is sealed for the Data Object `forId` (a file) or for the thumbnail of the file `forId`, and put into `dataId` as it is.
+  sealedAs: async (circleId: string, dataId: string, kind: 'file' | 'thumbnail', forId: string, length: number) => {
+    const body = await protectBlob(circleId, kind === 'file' ? { file: forId } : { thumbnailOf: forId }, new Blob([new Uint8Array(length).fill(7)]));
+    const status = await putContent(dataId, body.blob);
+    await body.release();
+    return status;
+  },
+  // A thumbnail for the file `fileId`, sealed as Rune's upload seals it but for the file `forId` (the same file by default), stored with the file; its id.
+  putThumbnail: async (circleId: string, fileId: string, forId = fileId) => {
+    const sealed = await protectBlob(circleId, { thumbnailOf: forId }, new Blob([new Uint8Array(300).fill(9)]));
+    try {
+      await api.data.putThumbnail({ dataId: fileId, body: sealed.blob });
+    } finally {
+      await sealed.release();
+    }
+    return (await api.data.getDataById({ dataId: fileId })).metadata?.[0]?.thumbnailId;
+  },
+  // The thumbnail `thumbnailId` shown for the file `fileId`, as the lists of Rune ask for it: the number of bytes it came to, or the refusal.
+  viewThumbnail: async (circleId: string, fileId: string, thumbnailId: string) => {
+    try {
+      const view = await thumbnailView(fileId, thumbnailId, circleId, circleId);
+      const length = (await (await fetch(view.url)).arrayBuffer()).byteLength;
+      await view.release();
+      return length;
+    } catch (e) {
+      throw new Error(e instanceof Error ? e.message : String(e));
+    }
+  },
+  // The wiring of the pages, through the functions they call (media.ts), on the metadata of the listing: the preview of a file (its size in bytes, or the refusal),
+  // the thumbnail the listing gives a file, and the stored content of `readId` made readable for the listed file `dataId` (what a download and a copy or move do).
+  previewListed: async (circleId: string, dataId: string) => {
+    const metadata = (await listFolder(circleId, null)).find((entry) => entry.dataId === dataId) ?? {};
+    const view = await fileView(metadata, circleId);
+    const length = (await (await fetch(view.url)).arrayBuffer()).byteLength;
+    await view.release();
+    return length;
+  },
+  thumbnailListed: async (circleId: string, dataId: string) => {
+    const metadata = (await api.data.getDataById({ dataId })).metadata?.[0] ?? {};
+    const view = await listedThumbnail(metadata, circleId);
+    if (!view) {
+      return null;
+    }
+    const length = (await (await fetch(view.url)).arrayBuffer()).byteLength;
+    await view.release();
+    return length;
+  },
+  revealListed: async (circleId: string, dataId: string, readId: string) => {
+    const metadata = (await listFolder(circleId, null)).find((entry) => entry.dataId === dataId) ?? {};
+    const stored = await (await fetch(`${BASE_PATH}/data/${readId}/content`, { headers: { Authorization: `Bearer ${session()?.token ?? ''}` } })).blob();
+    const passed = await revealFor(metadata, circleId, stored);
+    const length = passed.blob.size;
+    await passed.release();
+    return length;
+  },
+  // Documents through the real ports of media.ts: a new one, its text and ETag, and a save.
+  newDocument: async (circleId: string, name: string, text: string) => {
+    const made = await createDocument(circleId, null, name, text);
+    if ('problem' in made) {
+      throw new Error(made.problem);
+    }
+    return made.dataId;
+  },
+  readDocument: async (circleId: string, dataId: string) => {
+    const read = await readContent(dataId, circleId, circleId);
+    if ('problem' in read) {
+      throw new Error(read.problem);
+    }
+    return { text: read.text, etag: read.etag };
+  },
+  saveDocument: async (circleId: string, dataId: string, text: string, etag: string) => {
+    const saved = await replaceContent(dataId, circleId, text, etag);
+    return 'etag' in saved ? saved.etag : saved.problem;
+  },
+  // The number of busy answers (503) which this user's content PUTs were tried again after.
+  busyRetries: async () => busyRetries,
   // The requests this user makes, as "METHOD path" (shims.ts), from the start to the end of what a test wants to know about.
   record: async (on: boolean) => {
     recorded.on = on;

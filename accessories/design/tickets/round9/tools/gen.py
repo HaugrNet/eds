@@ -1,10 +1,10 @@
 import json, re, sys, collections
 sys.path.insert(0, '.')
-import new_stone, new_clients, new_rest
+import new_stone, new_clients, new_rest, new_review
 OLD = open('./old_FINDINGS.md', encoding='utf-8').read()
 L = json.load(open('./ledger.json'))
 rows, details = L['rows'], L['details']
-NEW = new_stone.ROWS + new_clients.ROWS + new_rest.ROWS
+NEW = new_stone.ROWS + new_clients.ROWS + new_rest.ROWS + new_review.ROWS
 HEAD = open('./head.md', encoding='utf-8').read()
 
 def section(name, until):
@@ -58,6 +58,11 @@ STATUS_SET = {
 CLOSED = {'TEST-1'}   # closed with T3 (2026-12-11): the test and the TUI are deleted
 APPEND = {   # carried rows: a sentence added to the status
  'F4-3': ' **2026-12-11 (T3):** Tolk side removed with `features`; the row stays for Rune.',
+ 'R5-BBOX-13 / R8-BBOX-10': ' **2026-12-13:** REVIEW_MISTRAL.md (TOLKOPS1, Low, run by the reviewer) found it open at all four sites (eds.sh :1388, :1424; stone :1992, :2035: `printf` with `%s`, which we read again) and its guard wider than the row says: a TAB, a newline or any control character in the admin account (or the claim code) breaks the MasterKey request, answered "no answer from EDS (?)" at the claim and unlock moments; the guard (eds.sh :1337, :1381) refuses only quote and backslash. Reported and confirmed by us in the code; the run is the reviewer\'s. Close: build the body with `jq -n`, or refuse every character below 0x20 and DEL. Operations are on hold until Tolk is final (owner, 2026-12-13).',
+ 'TOPIC6-3': ' **2026-12-13:** REVIEW_MISTRAL.md TOLKOPS4 (Low): `stone check` tests the mode of the MasterKey files but not their owner (stone :1394, :1407, find -perm only; read by us), so a root-owned 0600 `masterkey.next` passes and locks the stone at the take-over; this is the remainder named here (NEW-10).',
+ 'NEW-10': ' **2026-12-13:** found again by REVIEW_MISTRAL.md TOLKOPS4 (confirmed by us in the code: stone :1394 and :1407 check the mode only); close: flag a MasterKey file whose owner is not `$(id -u)`.',
+ 'WEB-3': ' **2026-12-13:** REVIEW_MISTRAL.md RUNE4 (Info) found the status-key half again (`stones.ts` :19-33, plain localStorage under `KEY + memberId`, read by us); it survives logout and restart. Close it names: sessionStorage, or seal under the account key and clear at logout. Not a new row.',
+ 'HTTP4-7 / BLACKBOX4-10': ' **2026-12-13:** see R10-BBOX-2 (a bare 400 or 404 for malformed typed input).',
  'F4-4': ' **2026-12-11 (T3):** Tolk side removed with `features`; the row stays for Rune.',
  'ACCESS-1c': ' **2026-12-11 (T3):** the Tolk half (the room administration in the TUI) is deleted; the rest is Rune and the stone.',
 }
@@ -85,7 +90,7 @@ out = [HEAD.rstrip('\n'), '']
 cnt = collections.Counter(); scnt = collections.Counter()
 for n in NEW: cnt[(n['sev'], 'New')] += 1; scnt[(n['scope'], 'New')] += 1
 for r in carried: cnt[(r['severity'], state(r))] += 1; scnt[(r['scope'], state(r))] += 1
-out += ['## Counts', '', 'One row is one flaw. "New" are the rows of 2026-12-10, all open; the others are carried over from the file as it was at `374ac663`.', '',
+out += ['## Counts', '', 'One row is one flaw. "New" are the rows of 2026-12-10 and of the reviews of 2026-12-13 (REVIEW_MISTRAL.md, REVIEW_CODEX.md), which are not fixed; the others are carried over from the file as it was at `374ac663`.', '',
         '| Severity | New (open) | Carried, open | Carried, partly fixed | Accepted | Total |', '|---|---|---|---|---|---|']
 tot = collections.Counter()
 for s in ['Critical', 'High', 'Medium', 'Low', 'Info']:
@@ -106,7 +111,7 @@ for key, name in SCOPES:
     out += [f'### {name}', '']
     new = sorted([n for n in NEW if n['scope'] == key], key=lambda n: SEV[n['sev']])
     if new:
-        out += ['Found on 2026-12-10:', '', '| ID | Severity | Relevance | Checked | Title |', '|---|---|---|---|---|']
+        out += ['Found on 2026-12-10 and 2026-12-13:', '', '| ID | Severity | Relevance | Checked | Title |', '|---|---|---|---|---|']
         for n in new:
             i = n['id'] + ''.join(' / ' + k for k, t in FOLDED.items() if t == n['id'])
             out.append(f"| {i} | {n['sev']} | {n['rel']} | {VSHORT[n['v']]} | {cell(n['title'])} |")
@@ -141,7 +146,7 @@ out += ['## Parked work', '', 'Kept as it was written. The branch `iteration/rou
 out += ['## Known limits', '', section('Known limits', 'Details'), '']
 
 # ---- details
-out += ['## Details', '', 'The rows of 2026-12-10 in full, then the rows carried over which are open or partly fixed. An accepted row has its line in the Overview only; how it is reproduced and what would close it is in the file as it was (`git show 374ac663:accessories/design/FINDINGS.md`).', '', '### The rows of 2026-12-10', '']
+out += ['## Details', '', 'The rows of 2026-12-10 and 2026-12-13 in full, then the rows carried over which are open or partly fixed. An accepted row has its line in the Overview only; how it is reproduced and what would close it is in the file as it was (`git show 374ac663:accessories/design/FINDINGS.md`).', '', '### The rows of 2026-12-10 and 2026-12-13', '']
 for key, name in SCOPES:
     for n in sorted([n for n in NEW if n['scope'] == key], key=lambda n: SEV[n['sev']]):
         i = n['id'] + ''.join(' / ' + k for k, t in FOLDED.items() if t == n['id'])

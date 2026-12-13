@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { Browser, sleep, type Problem } from './driver.ts';
+import { Browser, sleep, type Hold, type Problem } from './driver.ts';
 
 const base = (process.argv[2] ?? 'http://localhost:8090').replace(/\/$/, '');
 const out = process.env.CLICK_OUT ?? join(process.cwd(), 'target', 'click');
@@ -53,6 +53,10 @@ async function part(name: string, run: () => Promise<void>): Promise<void> {
   }
   // CLICK_ONLY=rails: the setup, the people in their rooms, and the rails (R-PANES-3).
   if (only === 'rails' && !/^(The rails|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
+    return;
+  }
+  // CLICK_ONLY=leave: the setup, the people in their rooms, and leaving a room (R10-RUNE-2).
+  if (only === 'leave' && !/^(Leaving a room|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
     return;
   }
   section = name;
@@ -2681,12 +2685,65 @@ async function together(admin: Browser): Promise<void> {
     step('her settings window reads the settings and the features, and offers no Save, Offer, Update or Withdraw');
   });
 
-  await part('Leaving, removing and deleting', async () => {
-    bjorn.answer(true);
+  // R10-RUNE-2: a refresh of the rooms which STARTS after the user began to leave a room (the focus after the confirm closes
+  // starts one) but reads before the stone has done the leave still has the room. If Rune draws it, the room is expanded again
+  // and asks the stone for itself after the leave: the strict driver fails on the 404. Held here, so that the order is the bad
+  // one every time: the leave request is held, then a user is made (so that bjorn's list differs and a refresh draws), then the
+  // refresh starts (focus) and reads, then the leave is let go and its answer held, then what Rune asked for meanwhile reaches
+  // the stone (after the leave), and only then the answer of the leave reaches the page.
+  await part('Leaving a room', async () => {
+    // Fjord is the open room, as in the whole run (the short run has not opened it for bjorn).
+    if (!await bjorn.run<boolean>(`() => document.querySelector('eds-app .circle-name')?.textContent.includes('Fjord') === true`)) {
+      // His Rune looks for rooms every 20 seconds.
+      await bjorn.see('Fjord', 'eds-circles', 30_000);
+      await enter(bjorn, 'Fjord');
+    }
+    const leaving: Hold = { stage: 'request', method: 'DELETE', path: /\/circles\/[^/]+\/trustees\/[^/]+$/ };
+    const leavingAnswer: Hold = { ...leaving, stage: 'answer' };
+    const asked: Hold[] = [
+      { stage: 'request', method: 'GET', path: /\/circles\/[^/]+\/trustees$/ },
+      { stage: 'request', method: 'GET', path: /\/circles\/[^/]+$/ },
+    ];
+    // The list of members is open and has its members, before anything is held: its own requests are not the ones of the test.
     await bjorn.click('Members', 'header');
+    await bjorn.see('Leave room', 'dialog[open]');
+    await bjorn.see('anna', 'dialog[open]');
+    await bjorn.settle();
+    const held = await bjorn.holdBack([leaving, leavingAnswer, ...asked]);
+    bjorn.answer(true);
     await bjorn.click('Leave room', 'dialog[open]');
+    const leave = await held.next(leaving);
+    // Something new for bjorn to see, made while his leave is on its way: a refresh draws its list only if it differs.
+    await admin.click('New user');
+    await admin.fill('Name', 'finn');
+    await admin.fill('Passphrase', made({ passphrase: 'finn arrives while bjorn leaves' }));
+    await admin.fill('Repeat the passphrase', made({ passphrase: 'finn arrives while bjorn leaves' }));
+    await admin.tick('User');
+    await admin.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
+    await admin.click('Create user');
+    await admin.gone('Create user');
+    await admin.see('finn', 'eds-circles');
+    // bjorn's window gets the focus (back from the confirm, or from another tab): a refresh starts, and the stone still has him in Fjord.
+    await bjorn.run(`() => { window.dispatchEvent(new Event('focus')); }`);
+    await sleep(1500);
+    // Now the stone does the leave, and its answer is held: bjorn's page does not know yet. What Rune asked for meanwhile (held
+    // until now) reaches the stone after the leave, as on a slow line, and its answers come while the page still draws the room.
+    await leave.release();
+    const done = await held.next(leavingAnswer);
+    for (const hold of asked) {
+      await held.releaseNow(hold);
+    }
+    await sleep(1500);
+    await done.release();
     await bjorn.gone('Fjord', 'eds-circles');
-    step('bjorn leaves Fjord');
+    await bjorn.settle();
+    await held.releaseAll();
+    await bjorn.settle();
+    await bjorn.see('finn', 'eds-circles');
+    step('bjorn leaves Fjord while a refresh of the rooms, started after the leave began, read the room before it was done, and Rune asks for nothing of the room');
+  });
+
+  await part('Leaving, removing and deleting', async () => {
     admin.answer('Fjord and islands');
     await members(admin, 'Fjord');
     await admin.click('Rename room…', await entryOf(admin, 'room', 'Fjord'));

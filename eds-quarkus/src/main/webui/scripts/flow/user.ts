@@ -2,7 +2,7 @@
 // runs Rune's own modules, the ones without a page, and does what the main
 // thread asks. The modules are singletons, as in a browser tab, so every
 // user is a worker of its own.
-import { faults, type Faults } from './shims.ts';
+import { faults, recorded, type Faults } from './shims.ts';
 import { parentPort } from 'node:worker_threads';
 import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/api';
 import { api, base64, BASE_PATH, errorMessage, login, session, sessionEnded } from '../../src/session';
@@ -22,7 +22,8 @@ import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerF
 import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
-import { viewOf } from '../../src/media';
+import { moveToRoom, viewOf } from '../../src/media';
+import { listFolder } from '../../src/folder-names';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
 import type { CallMessage } from '../../src/features/calls';
@@ -420,6 +421,29 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     const passed = await revealBlob(circleId, '', stored);
     const plain = new Uint8Array(await passed.blob.arrayBuffer());
     return { start, stored: stored.size, length: plain.length, sum: await sum(plain), unprotected: passed.unprotected === true };
+  },
+  // The requests this user makes, as "METHOD path" (shims.ts), from the start to the end of what a test wants to know about.
+  record: async (on: boolean) => {
+    recorded.on = on;
+    recorded.calls = [];
+  },
+  recorded: async () => recorded.calls.slice(),
+  // The files of the top level of a room, with their names as Rune shows them.
+  files: async (circleId: string) => (await listFolder(circleId, null)).filter((entry) => entry.typeName !== 'folder')
+    .map((entry) => ({ id: entry.dataId, name: entry.dataName, type: entry.mediaType, size: entry.size })),
+  // A file moved to another room as the dialog of the files pane does it (the listing which finds the file is not part of it); the requests it made come back. An error comes in the words Rune shows.
+  moveFile: async (from: string, dataId: string, to: string) => {
+    const metadata = (await listFolder(from, null)).find((entry) => entry.dataId === dataId);
+    recorded.calls = [];
+    recorded.on = true;
+    try {
+      await moveToRoom(metadata ?? {}, from, to);
+      return recorded.calls.slice();
+    } catch (error) {
+      throw new Error(await errorMessage(error));
+    } finally {
+      recorded.on = false;
+    }
   },
   stored: async (circleId: string) => {
     const response = await api.features.getEntries({ circleId, feature: 'chat', kind: 'message', oldestFirst: true });

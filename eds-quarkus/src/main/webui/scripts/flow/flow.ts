@@ -667,6 +667,33 @@ try {
   yes('a file of a plain room, named as one of the chamber', /another room/.test(await alice.do('viewForeign', room, chamber) ?? ''));
   yes('named as the room it was listed in, it is not refused for that', !/another room/.test(await alice.do('viewForeign', chamber, chamber) ?? ''));
 
+  step('R-COPY-1 baseline: Move between two rooms and between two chambers goes as it did (the requests, recorded on the base commit first)');
+  const roomTwo = (await alice.do('createRoom', 'Flow room two', false)).circleId as string;
+  const chamberTwo = await alice.do('roomId', 'Flow chamber two') as string;
+  const labelled = (calls: string[], ids: Record<string, string>): string[] =>
+    calls.map((call) => Object.entries(ids).reduce((text, [name, id]) => text.replaceAll(id, name), call));
+  const moveRecorded = async (from: string, to: string, name: string, length: number): Promise<{ calls: string[]; before: string[]; after: string[]; sum: string }> => {
+    const made = await alice.do('putFile', from, name, length);
+    const calls = await alice.do('moveFile', from, made.dataId, to);
+    const moved = (await alice.do('files', to)).find((file: any) => file.name === name);
+    return {
+      calls: labelled(calls, { from, to, file: made.dataId }).map((call) => call.replace(moved?.id ?? '-', 'new')),
+      before: (await alice.do('files', from)).map((file: any) => file.name), after: (await alice.do('files', to)).map((file: any) => file.name), sum: (await alice.do('getFile', to, moved.id)).sum === made.sum ? 'same' : 'different',
+    };
+  };
+  // The requests of Move, as they were before R-COPY-1 touched media.ts (criterion 12); a state of a room which was asked before is not asked again.
+  const tokenAndContent = ['POST /api/v1/data/file/token', 'GET /api/v1/data/file/content', 'POST /api/v1/data', 'PUT /api/v1/data/new/content', 'DELETE /api/v1/data/file'];
+  const movedRooms = await moveRecorded(room, roomTwo, 'move rooms.bin', 1000);
+  same('Move, room to room: the stone moves it, nothing passes through the browser', movedRooms.calls, ['GET /api/v1/circles/to', 'POST /api/v1/data/file/move']);
+  same('and the file is there, with the same bytes, and gone from here', [movedRooms.after, movedRooms.sum], [['move rooms.bin'], 'same']);
+  const movedChambers = await moveRecorded(chamber, chamberTwo, 'move chambers.bin', 1000);
+  same('Move, chamber to chamber: read, decrypted, sealed, stored and the source deleted', movedChambers.calls,
+    ['GET /api/v1/circles/to', 'POST /api/v1/trustees/fetchTrustees', ...tokenAndContent]);
+  same('with the same bytes', [movedChambers.after, movedChambers.sum], [['move chambers.bin'], 'same']);
+  const intoChamber = await moveRecorded(room, chamber, 'move room to chamber.bin', 1000);
+  same('Move, room to chamber', [intoChamber.calls, intoChamber.sum], [tokenAndContent, 'same']);
+  const outOfChamber = await moveRecorded(chamber, roomTwo, 'move chamber to room.bin', 1000);
+  same('Move, chamber to room (no question asked, as today)', [outOfChamber.calls, outOfChamber.sum], [tokenAndContent, 'same']);
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {
   console.error(`flow: FAILED after ${checks()} checks\n${(error as Error).message}`);

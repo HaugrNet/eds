@@ -54,6 +54,7 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -129,6 +130,21 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
         assertEquals(failures, RowSealAlarm.failures());
     }
 
+    /** Another test class of the same JVM left its Circle of this internal ID waiting: the rotation here starts all the same. */
+    @Test
+    void testAWaitingCircleOfAnotherTestOfTheSameIdDoesNotStopTheRotation() throws Exception {
+        final long failures = RowSealAlarm.failures();
+
+        final Read read = straddle(target -> em -> em.createQuery(UNJOINED, TrusteeEntity.class)
+                .setParameter("circle", target.circle()).getResultList(), true, false, true);
+
+        assertTrue(read.keysAsked(), read.statements().toString());
+        assertEquals(ReturnCode.SERVICE_BUSY, assertThrows(EDSException.class, () -> {
+            throw read.failure();
+        }).getReturnCode());
+        assertEquals(failures, RowSealAlarm.failures());
+    }
+
     /** The rows are being sealed anew (RowResealer): nothing is checked, so nothing is answered busy. */
     @Test
     void testARowSealedAnewIsLoadedWithoutBusyAndWithoutAlarm() throws Exception {
@@ -158,8 +174,25 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
      * before its first statement for a key (if {@code stop}); the rotation ends, the reader goes on.
      */
     private Read straddle(final Function<Target, Function<EntityManager, List<TrusteeEntity>>> load, final boolean stop, final boolean unchecked) throws Exception {
+        return straddle(load, stop, unchecked, false);
+    }
+
+    private Read straddle(final Function<Target, Function<EntityManager, List<TrusteeEntity>>> load, final boolean stop, final boolean unchecked,
+            final boolean leftover) throws Exception {
         final Target target = circleWithContent("straddled " + System.nanoTime());
-        final RotationManager.Rotation rotation = beginRotation(target, settings);
+        if (leftover) {
+            // What a test of another class which shares the JVM leaves: the Circle of this ID waits in the static state.
+            CircleRotations.waitHere(target.circle());
+        }
+        // The rotations offered are kept by the internal ID of the Circle, in the JVM, and the database of this class
+        // hands out the IDs which a test of another class used: a Circle of that test must not stand for this one.
+        CircleRotations.forget(target.circle());
+        final RotationManager.Rotation rotation;
+        try {
+            rotation = beginRotation(target, settings);
+        } finally {
+            CircleRotations.forget(target.circle());
+        }
         reencryptAll(rotation);
 
         final CountDownLatch atKeys = new CountDownLatch(1);
@@ -170,7 +203,7 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
         final SessionFactory factory = own.unwrap(SessionFactory.class);
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             final Future<Read> reader = executor.submit(() -> {
-                try (Session session = factory.withOptions().statementInspector(sql -> {
+                try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
                     final String text = sql.toLowerCase(Locale.ROOT);
                     statements.add(text);
                     if (text.contains("from eds_trustees")) {

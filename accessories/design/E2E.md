@@ -105,8 +105,8 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   empty `circleKey` is not of the convention, so nothing removes the value; `circleKey` left out keeps the stored one.
 - **What is not checked:** that the content of a chamber is encrypted at all or well. The stone cannot tell.
   Until the outer form of content is checked (R9-E2E-7, not built), a client which writes clear content into a
-  chamber is not stopped, and the stone's own copy or move between Circles, or inside one chamber, can put a chamber's content into a room
-  or the other way round.
+  chamber is not stopped, and the stone's own copy or move between Circles can put a chamber's content into a room
+  or the other way round; inside one chamber it gives a new Data Object whose content can not be opened (it is bound to the old id).
 - **A database made before the flag** (EDS 2.0 is not released, the schema version stays 4) has no `chamber`
   column, and the seal of every Circle row has one field more: the stone checks for the column at start-up and
   stops with "The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md)". No
@@ -277,8 +277,9 @@ Who Gets the Key, and How", is the same from the side of the people.
   type and size (at most 256 KiB), not its bytes).
 - Content is bound to the Circle, the key version and, for a file and a thumbnail, the Data Object (the
   context `file|<id>`, and `thumbnail|<id of the file>`; "The formats"). The client registers the object
-  first (`POST /data`), takes the id from the answer, seals with it and then uploads, so the stone can not
-  serve the bytes of file A at the address of file B, and a thumbnail is not taken for a file or for the
+  first (`POST /data`), takes the id from the answer, seals with it and then uploads, so a client which
+  follows this convention refuses the bytes of file A served at the address of file B (the stone enforces
+  nothing here; it never reads the context), and a thumbnail is not taken for a file or for the
   thumbnail of another. A copy or move by the stone makes a new Data Object with a new id, so the bytes it
   copies can not be opened in the target (inside one chamber too); the clients copy and move through the
   browser (read, open, seal anew for the new id), as Rune does, and R9-E2E-7 has the stone refuse its own

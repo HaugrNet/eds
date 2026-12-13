@@ -1044,8 +1044,15 @@ was built. The design, the backend and the convention both clients follow are in
   `stripped`. Neither: a room, unless this device remembers it as a chamber (then `stripped`). In no case with
   the flag does Rune send plain content.
 - The invitation link carries the invite secret; accepting one sets up the keys.
-- The recovery key, linking a further device, and the page a device shows when it
-  has no keys yet.
+- The recovery key, and a device link pasted into the same field; the dialog a device shows when it
+  has no keys yet says that the account has keys and this device does not hold them, which happens
+  on a new device and when the browser removed the stored data of the site, and names no cause as fact.
+  Rune shows no device link (a device card is the planned ticket R-DEVKEY-2).
+- A device which loses its storage (R-DEVKEY-1): once the device holds the account key Rune asks the
+  browser for persistent storage (`navigator.storage.persist()`, once per page load, soft: a refusal
+  or a missing API changes nothing), and on iOS Safari outside the home-screen app a person with
+  keys (ready or locked) gets one dismissible hint card, German and English, remembered in
+  `rune.hint.home-screen`. The rules are pure, in `src/device-storage.ts`; `src/device-wiring.ts` reads the browser.
 - The chat and the other features in chambers (`FEATURES.md`).
 - Files: encrypted before upload, decrypted when shown or downloaded (the staged
   downloads decrypt while they stage). Pictures and thumbnails are decrypted in the
@@ -1092,9 +1099,10 @@ Done 2026-11-15:
   the invitation link, joining as the invited person, unlocking on another origin
   with the recovery key, and both reading each other.
 - Differs from the plan: Rune can't show its account key again, so a further
-  device gets the keys from the recovery key as written down, or from the device
-  link (`#device=`) which another device of the same person shows; Rune takes either in the
-  same field, and has no page which shows or scans a link. Not checked: a phone,
+  device gets the keys from the recovery key as written down, or from a device
+  link (`#device=`) which another program made; Rune takes either in the
+  same field, and has no page which shows or scans a link. A hint for iOS Safari
+  (R-DEVKEY-1) tells a person with keys about the home-screen app. Not checked: a phone,
   and browsers other than Chromium and Node's WebCrypto.
 
 ### Phase E4: Rune, files
@@ -1504,7 +1512,13 @@ not closed by Escape, the field not selected, nothing left in the page or web st
 a forgotten passphrase is replaced with the code as written down (a look-alike digit is
 told first), the code from before a change is refused, and a code is made anew and
 removed from the account menu; the accounts change avatar, passphrase, theme, language and panes, and
-Rune is used at the size of a phone. A step which doesn't work fails it, and so does
+Rune is used at the size of a phone; an iPhone as Chromium can pose it (agent, touch points,
+a faked `navigator.standalone` and display mode) gets the home-screen hint once, and none
+in the home-screen app, on a desktop agent or without keys, and `persist()` is counted
+(R-DEVKEY-1). Not covered by it, because only a real iPhone shows it: that Safari removes the
+storage after a week, that `persist()` answers in iOS Safari, how the card looks in Safari (the
+home indicator), that `navigator.standalone` and the display mode agree, and that the home-screen
+app keeps its own storage, so the key is entered there once. A step which doesn't work fails it, and so does
 anything a page showed the developer (an exception, a console error, a request the
 stone refused unexpectedly, a dialog nobody expected) and an ERROR in the stone's log.
 

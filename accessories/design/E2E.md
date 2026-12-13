@@ -207,9 +207,25 @@ beside this one without the stone noticing.
 - **Account key:** 256 random bits, made at the same time. It wraps the private key, and the result
   is the `vault`. The account key never goes to the stone. Rune keeps
   it in the browser's key store as a key that cannot be exported.
-- **A further device** needs the account key once: the device that has it shows it as a link and QR
-  code (`<Rune's address>#device=…`, in the fragment), or the person types it. Then it fetches the
-  vault and has the private key.
+- **A further device** needs the account key once: the person types the recovery key, or pastes a
+  device link (`<Rune's address>#device=…`, in the fragment) into the same field. Then it fetches the
+  vault and has the private key. Rune accepts both and **shows no link**: its account key cannot be
+  exported, so it cannot show it again, and it has no page which scans one. A link can be made only
+  by another program which has the account key as bytes (Tolk, a script); a device card in Rune
+  which shows one is a separate ticket, R-DEVKEY-2, planned and not built. Until then the written-down
+  recovery key is the only way back for a person who uses Rune alone.
+- **A device may lose its storage.** Rune keeps the account key and its list of known chambers in
+  the browser's storage. Safari on iPhone and iPad may remove the stored data of a site which was
+  not opened for a week (WebKit's rule, not tested here), and other browsers when the person clears
+  the data of the site. The device then has no account key, but the stone still shows the keys
+  (`publicKey` and `vault`), so Rune says that the account has keys and this device does not hold
+  them (a new device and a cleared device read the same: it names no cause as fact), and offers the
+  two ways in above. To make it less likely Rune asks the browser for persistent storage
+  (`navigator.storage.persist()`, once per page load, after the account key was kept or found; it
+  changes nothing visible if refused), and on iOS Safari outside the home-screen app it tells a person who has keys, once
+  per device, that the home-screen app has a longer-lived storage (and its own: the key is entered
+  there once). The stone never learns any of this, and **no backup of the account key goes to the
+  stone**: that would make a passphrase prompt the default (see "A list of the account's chambers in the vault").
 - **Recovery:** the account key, written down, is the **chamber recovery key**, the client's alone.
   The stone has its own, different secret for the passphrase of the account, the *account recovery
   code* (`SECURITY.md`, "The account recovery code"): the stone makes it and must never be given the

@@ -19,7 +19,7 @@ What the investigator said, checked in the code
  1. "RotationManager.end() sets previous_key to null on every Trustee, flushes, clears, deletes the retiring key row and commits": TRUE. RotationManager.java:398 `end`; the loop 416-427
     (`setPreviousKey(null)`, `setPreviousCircleKey(null)` at 424-425, `dao.save`), `flush`/`clear` 430-431, `dao.deleteKey` 432 (RotationDao.java:219-223, a bulk `delete from KeyEntity`).
     The commit is the end of the job's transaction (not in the method). A Trustee whose `key` is the retiring key is switched to the next key in the same loop (418-422).
-    The end holds the Circle lock (`findAndLockCircle`, 399) and the retiring key row (`lockUnlessHeld`, 407); a reader takes neither.
+    The end holds the Circle lock (`findAndLockCircle`, 399) and the retiring key row (`lockKeyUnlessHeld`, 407); a reader takes neither.
  2. "A reader reads the Trustee rows first, Hibernate's batched eager fetch finds the key gone, and the Trustee is built with previousKey = null": PLAUSIBLE, mechanism supported by code
     and by the investigator's emulation, interleaving not seen. In the code: `TrusteeEntity.previousKey` is `@ManyToOne(fetch = EAGER)` WITHOUT `optional = false`
     (TrusteeEntity.java:159-161), so a missing target is not an error but null; the entity is loaded by a JPQL query (11 named queries at :43-90 and :118, `CommonDao.holdTrusteeIfThere`

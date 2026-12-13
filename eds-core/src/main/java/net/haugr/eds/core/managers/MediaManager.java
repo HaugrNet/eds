@@ -229,6 +229,8 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         // thumbnail which is replaced goes with its content.
         dao.lockContentWithThumbnails(metadata);
         dao.lockObject(metadata);
+        // The stored bytes are written once the Trustee row is held (PLAN.md, The order of the locks).
+        dao.holdStoredBytes();
         dao.deleteThumbnails(metadata);
         final MetadataEntity thumbnail = new MetadataEntity();
         thumbnail.setCircle(metadata.getCircle());
@@ -240,8 +242,7 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
                         "A thumbnail of the Data Object was stored by another request at the same moment; try again."),
                 () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile."));
         encryptAndSave(dao, trustee, thumbnail, image);
-        confirmUsedTrustees();
-        StorageCeiling.confirm(settings, dao);
+        confirmTrusteesAndWriteStoredBytes(dao);
 
         final ProcessDataResponse response = new ProcessDataResponse("The thumbnail of '" + metadata.getName() + "' was stored.");
         response.setDataId(thumbnail.getExternalId());

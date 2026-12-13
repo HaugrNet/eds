@@ -1631,8 +1631,9 @@ The rules:
 - **Before the commit, for a write which doesn't lock the Circle.** An upload streams for up to
   `eds.stream.transaction.timeout.seconds`; a Member removed meanwhile must not have written into the Circle.
   Uploads, the requests of `processData` (add, update, copy, move, delete) and thumbnails hold each Trustee
-  row they used, shared (`CommonDao.holdTrusteeIfThere`), as the last thing before the commit
-  (`AbstractManager.confirmUsedTrustees`), and are refused if it is gone or has a lower level: a removal or a
+  row they used, shared (`CommonDao.holdTrusteeIfThere`), once their content and object rows are written and
+  before their stored bytes are (`AbstractManager.confirmTrusteesAndWriteStoredBytes`, which calls
+  `confirmUsedTrustees`), and are refused if it is gone or has a lower level: a removal or a
   demotion committed before is seen, one which comes after waits for the commit. The row of the target
   Circle of a copy or move is one of them. The same check refuses a write whose Circle Secret was rotated,
   from start to end, meanwhile. Tested: `AuthorizationRaceH2Test` and `AuthorizationRacePostgresTest`.
@@ -1665,14 +1666,29 @@ transaction takes:
    delete all take them together before anything else changes);
 4. the row of the Data Object or folder (`lockObject`, `lockMetadata`), or a key share of it or of its
    folder, which a row added to it takes;
-5. the stored bytes of the Circles (`eds_circle_storage`), in the order of their IDs;
-6. the Trustee rows, shared, as the last check before the commit; a copy or move between two Circles holds
-   two Trustee rows of the Member, in the order of their IDs, while the rotation of the Member's keys (which
-   locks the Member's Circles first) changes them in the order it read them: if the two meet, one is rolled
-   back as a deadlock and answered busy, and a retry succeeds;
+5. the Trustee rows, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`): the Feature writers take their own under the Circle
+   lock (2), before the rows (3) and (4); the data writers (upload, add, update, copy, move, delete, thumbnail) take theirs
+   after the rows (3) and (4) which they changed, as the check before the commit, and before the stored bytes (6). A copy or move
+   between two Circles holds two Trustee rows of the Member, in the order of their IDs, while the rotation of the Member's keys
+   (which locks the Member's Circles first) changes them in the order it read them: if the two meet, one is rolled back as a
+   deadlock and answered busy, and a retry succeeds;
+6. the stored bytes of the Circles (`eds_circle_storage`), in the order of their IDs; every writer takes them after its Trustee
+   row (5): the data writers hold their changes from the first one and write them after the Trustee hold
+   (`AbstractManager.confirmTrusteesAndWriteStoredBytes`);
 7. the rows of `eds_versions` (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
    taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+The rule the tests enforce is "the Trustee row before the stored bytes, for every writer"; it is not one total order for
+all rows, there are two classes of writer. The Feature writers (add, change, remove, close, switch, prune) take the Circle (2), the
+Trustee row (5), the content rows (3), the objects (4) and the stored bytes (6). The data writers take the content rows (3), the
+objects (4), the Trustee rows (5) and the stored bytes (6). They differ in where the Trustee row sits against (3) and (4), which
+is safe because the row sets are disjoint: a data writer never touches the content row of an entry (it refuses entry rows,
+`FeatureFolder.refuseIf`, and thumbnails), a Feature writer touches entry rows only, the sweep of the entries of those who left
+(`removeLeft`) takes no Trustee lock, and on PostgreSQL the Trustee hold is shared. A change which lets a data writer touch an
+entry row, or a Feature writer a Data Object, recreates a cycle on H2 (a data write holding the stored bytes and waiting for a
+Trustee row which an entry write of the same Member holds while it waits for those bytes: R10-DATA-3). The Trustee hold of a data
+writer begins after the stream and before the stored bytes, so nothing is held on the stored bytes while a body streams.
 
 The delete and the move of a Data Object take its row (4) after its content rows (3), so what is stored for
 it is read after the first content of an object which has none yet (an upload holds the row of the object
@@ -1685,9 +1701,9 @@ row and waits for the object's row may deadlock with it. The database ends one o
 The removal of a feature, a prune of entries and the sweep of the entries of those who left (`RotationManager.removeLeft`, one batch of
 at most 100 in a transaction of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`,
 `deleteEntries`): the content rows in the order of their IDs (3), the rows of the Data Objects (4), then the stored bytes taken
-down by the sum of the parts (5), and the rows deleted last. The removal of a feature does it in the same statements for any number
+down by the sum of the parts (6), and the rows deleted last. The removal of a feature does it in the same statements for any number
 of entries; a prune does it in groups of 500, holds the stored bytes until the last group and writes them once, so no group locks
-content rows after the stored bytes. An add which prunes has written the stored bytes of its own new content before (5 before 3, as
+content rows after the stored bytes. An add which prunes has written the stored bytes of its own new content before (6 before 3, as
 before; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past its age and
 the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
 
@@ -1718,8 +1734,8 @@ Circle waits for a large copy. A Trustee added to a Circle while the deletion of
 Circle goes with the Member, and its Circle isn't marked for a rotation (accepted).
 
 The end of the rotation of a Circle Secret (the job) takes the Circle (2), then the key row of the retiring
-secret, with `SKIP LOCKED` and never waited for, and only then changes the Trustee rows (6): a write which has
-put a row on the retiring secret holds that key row and takes its Trustee row last, so an end which changed the
+secret, with `SKIP LOCKED` and never waited for, and only then changes the Trustee rows (5): a write which has
+put a row on the retiring secret holds that key row and takes its Trustee row after it, so an end which changed the
 Trustee rows first and then waited for the key row waited for the write, which waited for its Trustee row. The
 end takes no content row, Data Object row or stored bytes after the key row, so nothing takes the key row after
 them either.
@@ -1746,7 +1762,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
-| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, stored bytes, Trustee rows last | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit |
+| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager`, `SettingManager` (a change) | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
@@ -2171,7 +2187,8 @@ ceiling in effect (`storageCeiling`).
   write, also of every chat message, grow with everything the stone holds.
 - **One statement, never read-then-write**: `UPDATE eds_circle_storage SET
   stored_bytes = stored_bytes + ? WHERE circle_id = ?` (`CommonDao.changeStoredBytes`),
-  after the parts are written. It locks the row until the commit, so writes to one
+  after the parts are written and the Trustee rows are held (the Trustee row comes before
+  the stored bytes for every writer). It locks the row until the commit, so writes to one
   Circle wait for each other and writes to other Circles don't. Reading, adding and
   saving through JPA would lose updates (the entities have no `@Version`).
 - **Where it changes**, all in `CommonDao` and `DataDao`: saving a new Circle makes its
@@ -2184,16 +2201,19 @@ ceiling in effect (`storageCeiling`).
   a removed feature's entries); `CommonDao.delete` of metadata or data takes what is
   still stored. Deleting a Circle changes nothing: its row goes with it. A move holds
   the changes of both Circles and writes them at its end in the order of the Circles'
-  IDs (`holdStoredBytes`/`writeStoredBytes`), so two moves can't deadlock. An upload
-  deletes the old thumbnails after the content is written, so the row isn't held while
-  it streams.
+  IDs (`holdStoredBytes`/`writeStoredBytes`), so two moves can't deadlock. Every data write
+  (upload, `processData`, thumbnail) holds its changes from its first one and writes them
+  after the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`), so the row
+  isn't held while the content streams, nor while the write waits for its Trustee row. An
+  upload deletes the old thumbnails after the content is written.
 - **The check** (`StorageCeiling.check`): `storedBytes()` (the sum of the rows plus the
   changes held) less the stored length of the content being replaced, before the write,
   with no lock, so uploads don't wait for each other while they stream.
 - **The last check, before the commit** (`StorageCeiling.confirm`): writes which each
   passed the check could together pass the ceiling. So a request which adds stored
   bytes (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
-  thumbnail) checks again once it has written, as the last thing it does: it locks the
+  thumbnail) checks again once it has written, as the last thing it does, after the Trustee
+  hold and the stored bytes: it locks the
   rows of `eds_versions` (`CommonDao.lockStoredBytes`), reads the sum anew (it now
   holds what writes before it committed), and is rolled back with `507` if the total
   passes the ceiling. The lock is held until the commit, so the writes check one after
@@ -3710,8 +3730,8 @@ roll them back.
 
 **The order of the locks** for requests which touch a Circle is in *Crypto*, "The order of
 the locks": the requesting Member's own row, then other Members' rows, the Circles by id, the
-content rows, the row of the object or folder, the stored bytes of the Circles
-(`eds_circle_storage`), and the Trustee rows (shared) as the last check before the commit.
+content rows, the row of the object or folder, the Trustee rows (shared), and the stored bytes of the Circles
+(`eds_circle_storage`): the Trustee row before the stored bytes, for every writer.
 What the chapters here add:
 
 - *The first content of an object*: where an object has no content row, the writer locks the
@@ -3728,8 +3748,8 @@ What the chapters here add:
   holds while it waits for the folder.
 - *The foreign key of the Circle comes before that of the parent* in `eds_metadata`, so an
   insert takes the Circle's row, then the parent's.
-- *The stored bytes* of a Circle are changed by one statement which adds to the row, last in
-  the data path.
+- *The stored bytes* of a Circle are changed by one statement which adds to the row, after the
+  Trustee hold, last but for the version rows of the ceiling check in the data path.
 - *The advisory locks* are outside the order of rows: the transaction locks of the schema
   and of the setup (`pg_advisory_xact_lock`) are taken first in their transaction, and a
   claim (`pg_try_advisory_lock`, on the one `bigint` key of the claim) is held on a connection
@@ -3741,6 +3761,10 @@ What the chapters here add:
 (`lockSetup` locks nothing, every claim is given), and it waits where PostgreSQL skips locked
 rows; it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
 timeout for an upload which streams, and is answered busy if the upload takes longer.
+Its Trustee hold is exclusive, so two requests of one Member which hold two Trustee rows or a Trustee row
+and the Member's keys (a copy or move between two Circles against `rotateKeys`, item 5 of the order above) can
+deadlock there as on PostgreSQL, and are answered busy; a data write and an entry write of the same Member in
+one Circle cannot, as both take the Trustee row before the stored bytes.
 
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
@@ -3883,8 +3907,16 @@ neither table nor row. At login (passphrase, invitation) it is answered as a wro
 passphrase after the same work, so the answer says nothing of the account. The failure is
 counted (`integrityFailures` in the status) and logged as one ERROR line `row seal mismatch
 table=… key=…` (the key names the row, never a value; at most once a minute for one row)
-by `RowSealAlarm`. The login of a Member of a Circle whose row fails also fails, as it
-reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
+by `RowSealAlarm`. The seal of a Trustee covers the ids of its keys as the row holds them (read-only columns
+`key_id` and `previous_key_id`, the same bytes as before), so a reader which the end of a Circle Secret
+rotation overtakes (the retiring key row is deleted between the statement which read the Trustee and the one
+which read the key) is not a failed seal: the 11 named queries of `TrusteeEntity` and the resealing read the keys with `left join
+fetch`, in the same statement, and a load which still finds the previous key gone is answered `SERVICE_BUSY`
+(try again), with one INFO line and no alarm (R10-DATA-2). Two loaders stay without the join, because they
+lock the rows and PostgreSQL refuses a lock on the nullable side of an outer join: the master key rotation's
+steps (`MasterKeyRotationManager.Table`, under `withoutCheck`) and `CommonDao.holdTrusteeIfThere` (the
+Trustee is in the persistence context already); a new loader without the join is caught by the busy answer. The login of a Member of a Circle whose row fails
+also fails, as it reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
 whole (a page is loaded and checked as one); a row moved or put into a folder fails the
 listing of that folder, not of the folder it came from, until the row is repaired (with SQL, or a seal
 which holds made by the start mode) or removed with its Circle (a request cannot delete it: the delete loads the row first). An entry's author which opens with neither secret (a holder of the

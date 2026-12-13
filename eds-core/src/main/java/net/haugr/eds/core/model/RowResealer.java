@@ -60,7 +60,7 @@ public final class RowResealer {
     private static final int BATCH = 500;
     private static final String LAST = "last";
     private static final String MEMBERS = "select e from MemberEntity e where e.id > :last order by e.id asc";
-    private static final String TRUSTEES = "select e from TrusteeEntity e where e.id > :last order by e.id asc";
+    static final String TRUSTEES = "select e from TrusteeEntity e left join fetch e.previousKey left join fetch e.key where e.id > :last order by e.id asc";
     private static final String CIRCLES = "select e from CircleEntity e where e.id > :last order by e.id asc";
     private static final String KEYS = "select e from KeyEntity e where e.id > :last order by e.id asc";
     private static final String FEATURES = "select e from FeatureEntity e where e.id > :last order by e.id asc";

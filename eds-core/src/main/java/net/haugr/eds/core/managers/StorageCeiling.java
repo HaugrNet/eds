@@ -77,9 +77,10 @@ final class StorageCeiling {
      * locked (see {@link net.haugr.eds.core.model.CommonDao#lockStoredBytes()})
      * and the total of all Circles read again, with what other writes
      * committed meanwhile, and the request is refused if it passes the
-     * ceiling. It must be the last thing a request writes, so the lock is
-     * held only until the commit. A request which adds nothing, or removes
-     * more than it adds, takes no lock and is never refused.
+     * ceiling. It must be the last thing a request writes (after the Trustee
+     * rows and the stored bytes), so the lock is held only until the commit.
+     * A request which adds nothing, or removes more than it adds, takes no
+     * lock and is never refused.
      *
      * @param settings EDS Settings
      * @param dao      The DAO which wrote the content, for the current transaction

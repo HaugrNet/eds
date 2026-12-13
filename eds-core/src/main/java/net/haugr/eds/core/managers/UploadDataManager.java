@@ -200,6 +200,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
 
         final SecretEDSKey circleSecret = unwrapCircleKey(trustee);
         final long circleId = metadata.getCircle().getId();
+        // The stored bytes are written after the Trustee row is held, not as the content is: the Trustee row comes first
+        // (PLAN.md, The order of the locks), and nothing is held on the stored bytes while the body is streamed.
+        dao.holdStoredBytes();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), trustee.getKey().getId());
         final HashAlgorithm algorithm = settings.getHashAlgorithm();
         // The stream reads the body of the request, which the HTTP layer
@@ -224,15 +227,15 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             encrypting = writeToTheEnd(body, new Target(circleId, id, circleSecret, context), maxSize, algorithm);
         }
         // After the write, as the delete changes the stored bytes of the
-        // Circle, whose row (eds_circle_storage) is then held until the
-        // commit; the content is not streamed while it is held.
+        // Circle, which are held with those of the content until the Trustee
+        // row is; the content is not streamed while any row is held.
         dao.deleteThumbnails(metadata);
         // The upload may have streamed for long: the Member must still be
-        // allowed to write in the Circle as it is committed, and the content
-        // must still fit under the storage ceiling, with what other writes
-        // committed meanwhile.
-        confirmUsedTrustees();
-        StorageCeiling.confirm(settings, dao);
+        // allowed to write in the Circle as it is committed (the Trustee row is
+        // held now, before the stored bytes are written, as the entry writes
+        // of the Member hold it first), and the content must still fit under the
+        // storage ceiling, with what other writes committed meanwhile.
+        confirmTrusteesAndWriteStoredBytes(dao);
 
         final ProcessDataResponse response = new ProcessDataResponse("The content of " + theDataObject(metadata) + " was successfully uploaded.");
         response.setDataId(metadata.getExternalId());
@@ -281,10 +284,11 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     }
 
     /**
-     * Once the last byte is written, and before the first statement which waits for a row again (the change of
-     * the stored bytes of the Circle), the upload is told to wait long for a lock: it has streamed for as long as
-     * its client took, and must not be rolled back, and so lost, because a short change of a trustee holds a row
-     * a few seconds. The wait for a lock at its start was the short one of a request.
+     * Once the last byte is written, and before the first statement which waits for a row again (the hold of the
+     * Trustee row, which comes before the change of the stored bytes of the Circle), the upload is told to wait
+     * long for a lock: it has streamed for as long as its client took, and must not be rolled back, and so lost,
+     * because a short change of a trustee holds a row a few seconds. The wait for a lock at its start was the
+     * short one of a request.
      */
     private static <T> T waitLongerAtTheEnd(final Connection connection, final T written) throws SQLException {
         LockTimeout.apply(connection, Math.max(LockTimeout.millis(), TAIL_LOCK_WAIT_MILLIS));

@@ -90,6 +90,18 @@ public final class RowSealAlarm {
         }
     }
 
+    /**
+     * A reader was overtaken by the end of a rotation, which deleted a key row between the statement which read a
+     * row and the one which read the key: the row is intact, and the request is answered busy. One INFO line, with
+     * the table and the key of the row, never a value; not a failed seal, so not counted.
+     *
+     * @param table The table of the row
+     * @param key   The key of the row, which holds no secret
+     */
+    public static void overtaken(final String table, final String key) {
+        LOGGER.info("row overtaken by the end of a rotation, answered busy table={} key={}", table, key);
+    }
+
     /** Forgets what was logged and counted; for the tests. */
     static void reset() {
         FAILURES.set(0);

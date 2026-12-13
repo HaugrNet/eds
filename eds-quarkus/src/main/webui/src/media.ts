@@ -6,6 +6,7 @@ import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
 import { protectName } from './e2e/names';
 import { nameProblem, plainName } from './e2e/name-rules';
 import { repeatingFetch } from './busy';
+import { usingPassed } from './passed';
 import { copyName, isNameTaken, roomNameFits } from './copy-name';
 import { foldedName } from './documents';
 import { listFolder } from './folder-names';
@@ -179,14 +180,8 @@ async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: 
     throw new Error(t('The download failed ({status}).', { status: response.status }));
   }
   const plain = await revealBlob(fromCircleId, '', await response.blob(), undefined, metadata.mediaType ?? '');
-  try {
-    if (plain.unprotected) {
-      throw new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.'));
-    }
-    return await use(plain.blob);
-  } finally {
-    await plain.release();
-  }
+  return usingPassed(plain,
+    () => new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.')), use);
 }
 
 /** A copy of a file: its new ID and the name it got (the name of the file, or the first free "name (copy).ext"). */
@@ -201,9 +196,12 @@ export interface Copied {
  * decrypts it, encrypts it for the other room and stores it there (the same path as Move, without the delete).
  * A name which the other room has is not an error: the copy is "name (copy).ext", "name (copy 2).ext" and so on.
  * In a room the stone says when a name is taken; a chamber is read for its names, as no client sends a Name Key.
- * The Member is asked before a file of a chamber goes into a room: that is the dialog's business, not asked here.
+ * A file of a chamber (in any state) goes into a plain room, where the stone can read it, only when `confirmed` says the
+ * Member was asked and agreed; that is decided here, again, and not left to the dialog's view of the rooms.
  */
-export async function copyToRoom(metadata: Metadata, fromCircleId: string, toCircleId: string, progress: UploadProgress = () => undefined): Promise<Copied> {
+export async function copyToRoom(
+  metadata: Metadata, fromCircleId: string, toCircleId: string, progress: UploadProgress = () => undefined, confirmed = false,
+): Promise<Copied> {
   checkRoom(metadata, fromCircleId);
   if (metadata.typeName === 'folder') {
     throw new Error(t('Folders can\'t be copied or moved, only files.'));
@@ -216,6 +214,9 @@ export async function copyToRoom(metadata: Metadata, fromCircleId: string, toCir
       const copy = await api.data.postDataCopy({ dataId, processDataRequest: { targetCircleId: toCircleId, dataName: name } });
       return copy.dataId as string;
     });
+  }
+  if (from && !to && !confirmed) {
+    throw new Error(t('Copying a file out of a chamber into a room needs your confirmation.'));
   }
   if (from && (metadata.size ?? 0) === 0) {
     throw new Error(t('The file has no content yet, so there is nothing to copy.'));

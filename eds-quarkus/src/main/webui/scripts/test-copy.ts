@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { copyName, copyTargets, isNameTaken, needsConfirm, roomNameFits, type CopyKind } from '../src/copy-name.ts';
 import { foldedName } from '../src/documents.ts';
+import { usingPassed } from '../src/passed.ts';
 
 let count = 0;
 function same(what: string, actual: unknown, expected: unknown): void {
@@ -67,12 +68,12 @@ same('2: only other rooms, with WRITE or ADMIN, never this one, never one withou
 same('2: none left gives an empty list', copyTargets(rooms as never, [{ circleId: 'read', trustLevel: 'READ' }] as never, 'here'), []);
 same('2: no memberships give an empty list', copyTargets(rooms as never, [], 'here'), []);
 
-// Criterion 5: asked only for a chamber into a plain room (nine pairs).
+// Criterion 5 (R4 finding 1): asked for a chamber in any state into a plain room (nine pairs); a chamber whose own key is behind still decrypts old content.
 const kinds: CopyKind[] = ['room', 'chamber', 'closed'];
 same('5: the nine pairs', kinds.flatMap((from) => kinds.map((to) => `${from}>${to}:${needsConfirm(from, to)}`)), [
   'room>room:false', 'room>chamber:false', 'room>closed:false',
   'chamber>room:true', 'chamber>chamber:false', 'chamber>closed:false',
-  'closed>room:false', 'closed>chamber:false', 'closed>closed:false',
+  'closed>room:true', 'closed>chamber:false', 'closed>closed:false',
 ]);
 
 // Criterion 6a: the loop goes on at the stone's sentence for a taken name and at no other.
@@ -125,8 +126,29 @@ same('4: and the stone\'s copy is called nowhere else', (media.match(/postDataCo
 same('4: a copy through the browser never deletes the original', copying.includes('deleteDataById'), false);
 const dialog = source('components/copy-dialog.ts');
 same('13: no inline style in the dialog (CSP)', [/style\s*[:=]/.test(dialog), dialog.includes('.style'), dialog.includes('innerHTML')], [false, false, false]);
+same('13: the Escape key itself is refused while a copy runs, and the listener is taken off again on both ways out', [dialog.includes("document.addEventListener('keydown', refuseEscape, true)"), (dialog.match(/removeEventListener\('keydown', refuseEscape, true\)/g) ?? []).length], [true, 2]);
 same('13: Escape is refused only while a copy runs, and there is no handler on the backdrop', [/addEventListener\('cancel', \(event\) => \{\s*if \(running\) \{\s*event\.preventDefault\(\)/.test(dialog), dialog.includes("'click', (event) => { if (event.target === dialog")], [true, false]);
-same('5: the question is asked before anything is read (before copyToRoom)', dialog.indexOf('needsConfirm(') < dialog.indexOf('await copyToRoom('), true);
+same('5: the question is asked, and only a yes goes on, before anything is read (before copyToRoom)',
+  /const asked = needsConfirm\(source, target\.kind\);\s*if \(asked && !\(await confirmed\([^)]*\)\)\) \{\s*submit\.disabled = false;\s*return;\s*\}/.test(dialog)
+    && dialog.indexOf('needsConfirm(') < dialog.indexOf('await copyToRoom('), true);
+same('5: the dialog passes what the Member answered, and copyToRoom itself refuses a chamber into a room without it, before it reads',
+  [/copied = await copyToRoom\([\s\S]*?\n\s*\}, asked\);/.test(dialog), copying.indexOf('!confirmed') > 0 && copying.indexOf('!confirmed') < copying.indexOf('throughBrowser(')], [true, true]);
+same('6: the list is loaded again after the copy outside its try: a failing refresh is not a failed copy',
+  /\} catch \(e\) \{\s*running = false;/.test(dialog) && dialog.indexOf('await context.refresh()') > dialog.indexOf('} catch (e) {'), true);
+same('4/9: what was read is released through usingPassed, in every way out', source('media.ts').includes('return usingPassed('), true);
+{
+  // Criterion 9: the staged plain file is released after success, after an error of the use, after a refusal of an unprotected one; once each.
+  const released: string[] = [];
+  const passed = (unprotected: boolean) => ({ blob: new Blob(['x']), unprotected, release: async () => { released.push('released'); } });
+  same('9: success', [await usingPassed(passed(false), () => new Error('no'), async (blob) => blob.size), released.length], [1, 1]);
+  released.length = 0;
+  await usingPassed(passed(false), () => new Error('no'), async () => { throw new Error('the upload failed'); }).catch((e) => same('9: the error of the use is the error', e.message, 'the upload failed'));
+  same('9: released after an error', released.length, 1);
+  released.length = 0;
+  let used = false;
+  await usingPassed(passed(true), () => new Error('not protected'), async () => { used = true; }).catch((e) => same('9: an unprotected file is refused', e.message, 'not protected'));
+  same('9: and not used, but released', [used, released.length], [false, 1]);
+}
 same('5: the question has Cancel in focus, and Escape is its Cancel', [dialog.includes('autofocus: true'), dialog.includes('cancel.focus()')], [true, true]);
 same('14: no passphrase is asked for a copy', [dialog, copying].map((text) => /passphrase|Passphrase/.test(text)), [false, false]);
 

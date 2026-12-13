@@ -60,7 +60,7 @@ export function copyTargets(rooms: Circle[], trustees: Trustee[], here: string):
 /** What a room is for a copy: a room, a chamber this device has the key of, or a chamber it has not (or which is not usable). */
 export type CopyKind = 'room' | 'chamber' | 'closed';
 
-/** Whether the Member is asked before the copy: a file of a chamber goes into a plain room, where whoever runs the stone can read it. */
+/** Whether the Member is asked before the copy: a file of a chamber, in any state (an old key may still decrypt it), goes into a plain room, where whoever runs the stone can read it. */
 export function needsConfirm(from: CopyKind, to: CopyKind): boolean {
-  return from === 'chamber' && to === 'room';
+  return from !== 'room' && to === 'room';
 }

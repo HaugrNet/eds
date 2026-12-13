@@ -388,13 +388,13 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   markRead: (circleId: string, messageId: string) => chat.markRead(circleId, messageId),
   typing: async (circleId: string) => chat.typing(circleId),
   // What the stone holds of the chat of a room, as it hands it out: the start of each content, as text.
-  // A file of the given length goes into a room as Rune's upload sends it: protected first, in a chamber.
-  putFile: async (circleId: string, name: string, length: number) => {
+  // A file of the given length goes into a room as Rune's upload sends it: protected first, in a chamber. With `sealName` the name is protected too, as an upload does.
+  putFile: async (circleId: string, name: string, length: number, sealName = false) => {
     const plain = new Uint8Array(length);
     for (let i = 0; i < length; i++) {
       plain[i] = (i * 31 + length) & 0xff;
     }
-    const registered = await api.data.postData({ processDataRequest: { circleId, dataName: name, mediaType: 'application/octet-stream' } });
+    const registered = await api.data.postData({ processDataRequest: { circleId, dataName: sealName ? await protectName(circleId, name) : name, mediaType: 'application/octet-stream' } });
     const body = await protectBlob(circleId, '', new Blob([plain]));
     const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
       method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: body.blob,
@@ -447,7 +447,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     }
   },
   // A file copied to another room as the dialog does it; the requests it made come back with the result, or, for a refusal, in `recorded` after it.
-  copyFile: async (from: string, dataId: string, to: string, deleteFirst = false) => {
+  copyFile: async (from: string, dataId: string, to: string, deleteFirst = false, confirmed = false) => {
     const metadata = (await listFolder(from, null)).find((entry) => entry.dataId === dataId);
     if (deleteFirst) {
       await api.data.deleteDataById({ dataId });
@@ -455,7 +455,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     recorded.calls = [];
     recorded.on = true;
     try {
-      const copied = await copyToRoom(metadata ?? {}, from, to);
+      const copied = await copyToRoom(metadata ?? {}, from, to, undefined, confirmed);
       return { ...copied, calls: recorded.calls.slice() };
     } catch (error) {
       throw new Error(await errorMessage(error));

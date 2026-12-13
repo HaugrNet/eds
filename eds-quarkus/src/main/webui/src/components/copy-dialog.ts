@@ -5,7 +5,7 @@ import { h } from '../dom';
 import { isDocument } from '../documents';
 import { roomState } from '../e2e/rooms';
 import { t } from '../i18n';
-import { copyToRoom } from '../media';
+import { copyToRoom, type Copied } from '../media';
 import { errorMessage } from '../session';
 import type { FileContext } from './file-actions';
 
@@ -38,6 +38,13 @@ export function openCopyDialog(metadata: Metadata, context: FileContext): void {
       event.preventDefault();
     }
   });
+  // A browser closes a dialog whose cancel was refused once when Escape comes again, and the focus is on the page, not in the
+  // dialog, once the Copy button is disabled: so while a copy runs the key itself is refused, wherever it is pressed.
+  const refuseEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+    }
+  };
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
@@ -81,34 +88,42 @@ export function openCopyDialog(metadata: Metadata, context: FileContext): void {
     const to = target.room.circleName ?? '';
     submit.disabled = true;
     error.textContent = '';
-    if (needsConfirm(source, target.kind) && !(await confirmed(name, context.circle.circleName ?? '', to))) {
+    const asked = needsConfirm(source, target.kind);
+    if (asked && !(await confirmed(name, context.circle.circleName ?? '', to))) {
       submit.disabled = false;
       return;
     }
     running = true;
+    document.addEventListener('keydown', refuseEscape, true);
     select.disabled = true;
     close.disabled = true;
     form.setAttribute('aria-busy', 'true');
     status.textContent = t('Copying…');
+    let copied: Copied;
     try {
-      const copied = await copyToRoom(metadata, context.circle.circleId as string, target.room.circleId as string, (sent, total) => {
+      // `asked`: the file of a chamber may go into a plain room only when the Member was asked and said yes (media.ts checks it again).
+      copied = await copyToRoom(metadata, context.circle.circleId as string, target.room.circleId as string, (sent, total) => {
         status.textContent = t('Copying… {percent}%', { percent: String(total > 0 ? Math.min(100, Math.floor(100 * sent / total)) : 0) });
-      });
-      running = false;
-      dialog.close();
-      await context.refresh();
-      context.done(copied.name === name
-        ? t('Copied to {room}', { room: to })
-        : t('Copied to {room} as "{name}"', { room: to, name: copied.name }));
+      }, asked);
     } catch (e) {
       running = false;
+      document.removeEventListener('keydown', refuseEscape, true);
       error.textContent = await errorMessage(e);
       status.textContent = '';
       select.disabled = false;
       close.disabled = false;
       submit.disabled = false;
       form.removeAttribute('aria-busy');
+      return;
     }
+    running = false;
+    document.removeEventListener('keydown', refuseEscape, true);
+    dialog.close();
+    // The copy is made: a list which can't be loaded again is no failed copy, and the Member is told in any case.
+    await context.refresh().catch(() => undefined);
+    context.done(copied.name === name
+      ? t('Copied to {room}', { room: to })
+      : t('Copied to {room} as "{name}"', { room: to, name: copied.name }));
   });
 }
 

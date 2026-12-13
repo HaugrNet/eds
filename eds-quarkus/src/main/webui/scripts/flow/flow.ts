@@ -696,8 +696,8 @@ try {
   same('Move, chamber to room (no question asked, as today)', [outOfChamber.calls, outOfChamber.sum], [tokenAndContent, 'same']);
   step('R-COPY-1: Copy puts a file into a second room, the original stays, and a chamber side goes through the browser');
   const copyFrom = async (from: string, to: string, name: string, length: number, sourceId?: string) => {
-    const made = sourceId ? { dataId: sourceId, sum: '' } : await alice.do('putFile', from, name, length);
-    const result = await alice.do('copyFile', from, made.dataId, to);
+    const made = sourceId ? { dataId: sourceId, sum: '' } : await alice.do('putFile', from, name, length, true);
+    const result = await alice.do('copyFile', from, made.dataId, to, false, true);
     return { made, result, calls: labelled(result.calls, { from, to, file: made.dataId }).map((call: string) => call.replace(result.dataId, 'new')) };
   };
   const said = async (what: string, op: string, ...args: unknown[]) => (await alice.refused(what, op, ...args)).replace(/^alice: /, '');
@@ -718,14 +718,14 @@ try {
   same('6: a third is "(copy 2)", after two refused tries', [third.name, stoneCopies(third.calls)], ['plan (copy 2).md', 3]);
   same('6: the first copy is unchanged', (await alice.do('getFile', roomTwo, plan.result.dataId)).sum, plan.made.sum);
   same('6: and the copies have the same bytes', (await alice.do('getFile', roomTwo, third.dataId)).sum, plan.made.sum);
-  const upper = await alice.do('putFile', room, 'REPORT.BIN', 300);
-  await alice.do('putFile', roomTwo, 'report.bin', 10);
+  const upper = await alice.do('putFile', room, 'REPORT.BIN', 300, true);
+  await alice.do('putFile', roomTwo, 'report.bin', 10, true);
   same('6: a name in another case is taken, and the extension keeps its case', (await alice.do('copyFile', room, upper.dataId, roomTwo)).name, 'REPORT (copy).BIN');
-  const bare = await alice.do('putFile', room, 'Makefile', 10);
+  const bare = await alice.do('putFile', room, 'Makefile', 10, true);
   await alice.do('copyFile', room, bare.dataId, roomTwo);
   same('6: a name without an extension gets the copy at the end', (await alice.do('copyFile', room, bare.dataId, roomTwo)).name, 'Makefile (copy)');
   // A name too long for a copy (V13): the first copy takes the name as it is, the second has no candidate which fits.
-  const long = await alice.do('putFile', room, `${'x'.repeat(502)}.txt`, 10);
+  const long = await alice.do('putFile', room, `${'x'.repeat(502)}.txt`, 10, true);
   await alice.do('copyFile', room, long.dataId, roomTwo);
   same('6/V13: no name of a copy fits', await said('a name of 506 characters has no room for the mark', 'copyFile', room, long.dataId, roomTwo),
     'The name is too long for a copy. Rename the file first.');
@@ -745,6 +745,34 @@ try {
   same('4: and the bytes are the original', (await alice.do('getFile', chamber, toChamber.result.dataId)).sum, toChamber.made.sum);
   const fromChamber = await copyFrom(chamber, roomTwo, 'from the chamber.bin', 200);
   same('4: chamber to room: read, and stored as it is, no copy of the stone', [stoneCopies(fromChamber.calls), (await alice.do('getFile', roomTwo, fromChamber.result.dataId)).sum], [0, fromChamber.made.sum]);
+  // R4 finding 2: a chamber file copied twice into one room: the second name is "(copy)", decrypted once, tried twice with the stone.
+  const againOut = await alice.do('copyFile', chamber, fromChamber.made.dataId, roomTwo, false, true);
+  same('6a: chamber to room, a taken name: "(copy)"', againOut.name, 'from the chamber (copy).bin');
+  const countOf = (calls: string[], call: string) => calls.filter((one) => one === call).length;
+  same('6a: the content is read and decrypted once, the registration is tried twice and the content sent once',
+    [countOf(againOut.calls, 'GET /api/v1/data/' + fromChamber.made.dataId + '/content'), countOf(againOut.calls, 'POST /api/v1/data'), againOut.calls.filter((call: string) => call.startsWith('PUT ')).length], [1, 2, 1]);
+  same('6a: the bytes are the original', (await alice.do('getFile', roomTwo, againOut.dataId)).sum, fromChamber.made.sum);
+  const thirdOut = await alice.do('copyFile', chamber, fromChamber.made.dataId, roomTwo, false, true);
+  same('6a: and the third is "(copy 2)", after three tries and one read', [thirdOut.name, countOf(thirdOut.calls, 'POST /api/v1/data')], ['from the chamber (copy 2).bin', 3]);
+  // R4 finding 1: the stone's room can read it, so media.ts itself asks for the Member's yes: nothing is read without it.
+  const unasked = await said('a chamber file into a room without the yes', 'copyFile', chamber, fromChamber.made.dataId, roomTwo);
+  same('5: it is refused with its own text', unasked, 'Copying a file out of a chamber into a room needs your confirmation.');
+  same('5: before anything is read or sent', await alice.do('recorded'), []);
+  // R4 finding 5: a name in another case in a chamber is taken too (the listing is folded).
+  const upperChamber = await alice.do('putFile', chamber, 'SEALED.BIN', 100, true);
+  same('6: a chamber target folds the case of the listed names', (await alice.do('copyFile', chamber, upperChamber.dataId, chamberTwo)).name, 'SEALED (copy 3).BIN');
+  // R4 finding 5: a folder has no copy, with Rune's text and no request of the stone, in a room and in a chamber.
+  const folderRoom = await alice.do('makeFolder', room, 'a second folder');
+  const folderChamber = await alice.do('makeFolder', chamber, 'a chamber folder');
+  for (const [where, folder, target] of [['room', folderRoom, roomTwo], ['chamber', folderChamber, chamberTwo]] as const) {
+    same(`11: a folder of a ${where} is refused with the text of Folders`, await said('a folder', 'copyFile', where === 'room' ? room : chamber, folder, target, false, true), 'Folders can\'t be copied or moved, only files.');
+    same(`11: and the stone is not asked (${where})`, (await alice.do('recorded')).filter((call: string) => /\/copy$/.test(call)), []);
+  }
+  // R4 finding 4, criterion 17: a chamber of which this device has no room key refuses the copy with the text of its state, and creates nothing.
+  const carolText = await carol.refused('carol has no key of the trust chamber', 'copyFile', room, plan.made.dataId, trust, false, true);
+  yes(`17: carol is told why, in Rune's words: "${carolText}"`, carolText.length > 0 && !/Circle|Data Object/.test(carolText));
+  same('17: no registration was made for it', (await carol.do('recorded')).filter((call: string) => call === 'POST /api/v1/data'), []);
+  same('17: nothing of it is in the chamber', (await alice.do('files', trust)).length, 0);
   // Refusals, each with a text, and nothing left in the target.
   const bobsRoom = (await bob.do('createRoom', 'Bob room', false)).circleId as string;
   await bob.do('invite', bobsRoom, 'flow-alice', 'READ');
@@ -755,9 +783,9 @@ try {
   same('7: when the administrator gives write access, the copy goes', (await alice.do('copyFile', room, plan.made.dataId, bobsRoom)).name, 'plan.md');
   await bob.do('setAccess', bobsRoom, aliceId, 'READ');
   same('7: and is refused again when it is taken away', await said('write access taken away', 'copyFile', room, plan.made.dataId, bobsRoom), 'You can\'t write in the room you chose.');
-  const gone1 = await alice.do('putFile', room, 'gone.bin', 20);
+  const gone1 = await alice.do('putFile', room, 'gone.bin', 20, true);
   same('7: a file deleted meanwhile (plain)', await said('deleted before the copy', 'copyFile', room, gone1.dataId, roomTwo, true), 'The file could not be found; it may have been deleted.');
-  const gone2 = await alice.do('putFile', chamber, 'gone.bin', 20);
+  const gone2 = await alice.do('putFile', chamber, 'gone.bin', 20, true);
   yes('7: a file deleted meanwhile (chamber) is refused with a text', (await said('deleted before the copy', 'copyFile', chamber, gone2.dataId, chamberTwo, true)).length > 0);
   same('7: nothing of it is in the other chamber', (await alice.do('files', chamberTwo)).filter((file: any) => file.name === 'gone.bin').length, 0);
   await alice.do('fault', { answer: { method: 'POST', path: '/data/[^/]+/copy$', times: 3, status: 503, body: { returnCode: 503, returnMessage: 'The stone is busy. Try again shortly.' } } });
@@ -771,8 +799,6 @@ try {
   same('8: a file of a chamber with no content yet is refused with its own text', await said('no content', 'copyFile', chamber, hollow, chamberTwo),
     'The file has no content yet, so there is nothing to copy.');
   same('8: nothing of them is in the other chamber', (await alice.do('files', chamberTwo)).filter((file: any) => /clear|hollow/.test(file.name)).length, 0);
-  const folderId = await alice.do('makeFolder', room, 'a folder');
-  yes('11: a folder is refused', (await said('a folder', 'copyFile', room, folderId, roomTwo)).length > 0);
 
   console.log(`flow: ${checks()} checks passed.`);
 } catch (error) {

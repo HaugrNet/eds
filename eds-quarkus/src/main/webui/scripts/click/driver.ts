@@ -230,6 +230,32 @@ export class Browser {
     return this.connection.send(method, params, method.startsWith('Browser.') ? undefined : this.session);
   }
 
+  /**
+   * Holds the requests whose address matches `url` (a CDP pattern such as `*\/copy`) at the browser, as a slow stone would, until the
+   * returned function is called, which lets them and every later one go on.
+   */
+  async hold(url: string): Promise<() => Promise<void>> {
+    const held: string[] = [];
+    let open = false;
+    this.connection.on('Fetch.requestPaused', (params, session) => {
+      if (session !== this.session) {
+        return;
+      }
+      if (open) {
+        void this.send('Fetch.continueRequest', { requestId: params.requestId });
+      } else {
+        held.push(params.requestId);
+      }
+    });
+    await this.send('Fetch.enable', { patterns: [{ urlPattern: url }] });
+    return async () => {
+      open = true;
+      for (const requestId of held.splice(0)) {
+        await this.send('Fetch.continueRequest', { requestId });
+      }
+    };
+  }
+
   /** The next confirm() is accepted (true) or declined (false), the next prompt() answered with the text. */
   answer(...answers: (string | boolean)[]): void {
     this.answers.push(...answers);

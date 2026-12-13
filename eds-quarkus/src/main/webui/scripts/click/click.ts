@@ -1010,7 +1010,9 @@ async function together(admin: Browser): Promise<void> {
     step('the destinations are the other rooms where anna can write, not this one');
     await anna.click(/^Copy$/, 'dialog[open] .actions');
     await anna.see('Copied to Harbour', 'eds-files');
-    await anna.see('fjord.png', 'eds-files');
+    // The original is still there, once (a copy which moved the file would leave none).
+    const named = (b: Browser, name: string) => b.run<number>(`() => [...document.querySelectorAll('eds-files .entry')].filter((e) => e.textContent.includes(${JSON.stringify(name)})).length`);
+    await anna.waitFor(`[...document.querySelectorAll('eds-files .entry')].filter((e) => e.textContent.includes('fjord.png')).length === 1`, 'the original fjord.png, once, in Fjord');
     step('the file is copied, the Member is told, and the original is where it was');
     await anna.click('Harbour', 'eds-circles');
     await anna.see('fjord.png', 'eds-files');
@@ -1023,6 +1025,34 @@ async function together(admin: Browser): Promise<void> {
     await anna.click(/^Copy$/, 'dialog[open] .actions');
     await anna.see('Copied to Harbour as "fjord (copy).png"', 'eds-files');
     step('a name which Harbour has gets "(copy)", and the Member is told the name');
+    // While a copy runs the dialog stays: Escape (twice: a browser may close a dialog whose cancel was refused once) and the close button do nothing.
+    await anna.files('eds-files input[type=file]', [file('slow.txt', 'A file which is copied slowly.\n')]);
+    await anna.see('slow.txt', 'eds-files');
+    await anna.click('Actions for slow.txt', 'eds-files');
+    await anna.click('Copy', 'dialog[open]');
+    await anna.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    const letGo = await anna.hold('*/copy');
+    try {
+      await anna.click(/^Copy$/, 'dialog[open] .actions');
+      await anna.see('Copying…', 'dialog[open]');
+      await anna.press('Escape');
+      await anna.press('Escape');
+      const during = await anna.run<{ open: number; closeDisabled: boolean; busy: boolean }>(`() => ({
+        open: document.querySelectorAll('dialog[open]').length,
+        closeDisabled: document.querySelector('dialog[open] button[aria-label=Close]')?.disabled === true,
+        busy: document.querySelector('dialog[open] form')?.getAttribute('aria-busy') === 'true' })`);
+      if (during.open !== 1 || !during.closeDisabled || !during.busy) {
+        throw new Error(`during the copy the dialog is not held: ${JSON.stringify(during)}`);
+      }
+    } finally {
+      await letGo();
+    }
+    await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the dialog closed after the slow copy', 30_000);
+    await anna.see('Copied to Harbour', 'eds-files');
+    step('while a copy runs, Escape (twice) and the close button leave the dialog open; after it, it closes and the Member is told');
+    if ((await named(anna, 'slow.txt')) !== 1) {
+      throw new Error('the original slow.txt is not still in Fjord once');
+    }
     // A file out of the chamber into a room: asked first, Cancel is the answer which is in focus.
     await enter(admin, 'Vault');
     await admin.files('eds-files input[type=file]', [file('vault-note.txt', 'Only for the chamber.\n')]);

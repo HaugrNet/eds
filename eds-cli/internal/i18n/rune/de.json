@@ -270,6 +270,7 @@
   "The file \"{name}\" is encrypted in the chamber \"{from}\". In the room \"{to}\" the stone can read it, and so can the person who runs the stone. Copy anyway?": "Die Datei „{name}“ ist in der Kammer „{from}“ verschlüsselt. Im Raum „{to}“ kann der Stein sie lesen, und auch die Person, die den Stein betreibt. Trotzdem kopieren?",
   "The name is empty or too long.": "Der Name ist leer oder zu lang.",
   "Folders can't be copied or moved, only files.": "Ordner können nicht kopiert oder verschoben werden, nur Dateien.",
+  "Copying a file out of a chamber into a room needs your confirmation.": "Das Kopieren einer Datei aus einer Kammer in einen Raum braucht deine Bestätigung.",
   "The file has no content yet, so there is nothing to copy.": "Die Datei hat noch keinen Inhalt, es gibt also nichts zu kopieren.",
   "The name is too long for a copy. Rename the file first.": "Der Name ist zu lang für eine Kopie. Benenne die Datei zuerst um.",
   "The file was deleted before it could be copied.": "Die Datei wurde gelöscht, bevor sie kopiert werden konnte.",

@@ -211,7 +211,7 @@ beside this one without the stone noticing.
   device link (`<Rune's address>#device=…`, in the fragment) into the same field. Then it fetches the
   vault and has the private key. Rune accepts both and **shows no link**: its account key cannot be
   exported, so it cannot show it again, and it has no page which scans one. A link can be made only
-  by another program which has the account key as bytes (Tolk, a script); a device card in Rune
+  by another program which has the account key as bytes (a script); a device card in Rune
   which shows one is a separate ticket, R-DEVKEY-2, planned and not built. Until then the written-down
   recovery key is the only way back for a person who uses Rune alone.
 - **A device may lose its storage.** Rune keeps the account key and its list of known chambers in

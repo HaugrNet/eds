@@ -1673,7 +1673,6 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // =========================================================================
     // The Trustee row before the stored bytes (R10-DATA-3)
     // -------------------------------------------------------------------------
     // A write of content ends with the check of the Member's Trustee row, which

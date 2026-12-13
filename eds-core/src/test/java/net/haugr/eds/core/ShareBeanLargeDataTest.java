@@ -310,8 +310,10 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
             final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "above the ceiling", 0));
             assertTrue(registered.isOk(), registered.getReturnMessage());
             created.add(registered.getDataId());
-            // A request which is refused is rolled back, as the container does it: a write holds its change of the
-            // stored bytes until its Trustee row is held, so what it wrote and was refused for must not stay.
+            // The setup is committed. The steps which are refused are rolled back, as the container does with a
+            // refused request (StoredBytesAfterRefusalTest shows that the Beans mark it): a write holds its change
+            // of the stored bytes until its Trustee row is held, so what it wrote and was refused for must not
+            // stay. The steps which succeed go on in one transaction, which this test never commits.
             commit();
             final byte[] large = generateData(15_000);
             final ProcessDataResponse refused = bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), large.length, null);

@@ -1922,6 +1922,10 @@ async function together(admin: Browser): Promise<void> {
     await admin.see('quarterly-secret.txt', 'eds-files');
     await anna.see('quarterly-secret.txt', 'eds-files', 30_000);
     step('a file is uploaded to the chamber; both, with their own keys, see its real name');
+    if (only === 'devkey') {
+      // The slice of R-DEVKEY-1 needs the keys and a message, not the thumbnails and previews below.
+      return;
+    }
     // A raw read of the stone's own API, bypassing Rune, must show no
     // plaintext name — only Base64url ciphertext.
     const stored = await admin.run<{ names: string[] }>(`async () => {
@@ -2866,6 +2870,8 @@ async function together(admin: Browser): Promise<void> {
     await iphone.press('Enter');
     await iphone.gone(hint, 'body');
     same('the hint is remembered', await stored(iphone), '1');
+    // A closed card leaves no strip over the page: the region has no height and takes no pointer. (With a safe-area inset on a real iPhone: M2.)
+    same('the closed notice region takes no space and no pointer', await iphone.run(`() => { const r = document.querySelector('.notices'); return !r || (r.getBoundingClientRect().height === 0 && (getComputedStyle(r).paddingBottom === '0px')); }`), true);
     step('Tab reaches "Don\'t show again", Enter closes the card, and the device remembers it');
     await iphone.reload();
     await quiet(iphone);

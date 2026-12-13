@@ -1004,7 +1004,7 @@ button.call-person:disabled { opacity: .5; cursor: not-allowed; }
 
 /* Notes over the panes, and the calls ringing here. */
 .notices, eds-call-panel { position: fixed; right: 16px; z-index: 30; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); }
-.notices { top: 64px; padding-bottom: env(safe-area-inset-bottom); }
+.notices { top: 64px; }
 eds-call-panel { bottom: 44px; }
 .notice-card { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .notice-card p { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

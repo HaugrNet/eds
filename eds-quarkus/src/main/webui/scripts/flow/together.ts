@@ -167,6 +167,18 @@ try {
   same('a file in a room goes in and comes back as it is', sha(readFileSync(copied)), sha(tolkBytes));
   tolkUnknown('features is no command of Tolk', ['features', 'on', 'nothing', '--room', 'both:Yard']);
 
+  step('R-COPY-1: a document which Rune copied into a second room is listed by Tolk there, with the same bytes');
+  const dock = (await anna.do('createRoom', 'Dock', false, ['chat'])).circleId as string;
+  await anna.do('invite', dock, 'both-tom', 'WRITE');
+  const plan = await anna.do('putFile', yard, 'plan.md', 4000);
+  const planCopy = await anna.do('copyFile', yard, plan.dataId, dock);
+  same('Rune copied it with its name', planCopy.name, 'plan.md');
+  yes('Tolk lists the copy in the second room', tolk(['ls', 'both:Dock']).includes('plan.md'));
+  const planGot = join(home, 'plan-copy.md');
+  tolk(['get', 'both:Dock/plan.md', '-o', planGot]);
+  same('and gets the bytes of the original', sha(readFileSync(planGot)), plan.sum);
+  yes('the original is still in the first room', tolk(['ls', 'both:Yard']).includes('plan.md'));
+
   step('a room named like the ID of another room: Tolk refuses the string with exit code 2 and says to write the ID or the name (T6a)');
   // The stone takes any name of the right length, also one which looks like an ID (identityNameOf checks the length only).
   const lookalike = (await anna.do('createRoom', yard, false, ['chat'])).circleId as string;

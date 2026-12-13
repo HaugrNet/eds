@@ -241,6 +241,7 @@ export class EdsFiles extends HTMLElement {
             circle: this.circle,
             writable: this.writable,
             report: (message) => { this.status.textContent = message; },
+            done: (message) => { this.status.textContent = message; },
             refresh: () => this.refresh(),
           });
         }

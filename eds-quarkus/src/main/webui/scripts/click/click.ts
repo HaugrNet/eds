@@ -969,6 +969,134 @@ async function together(admin: Browser): Promise<void> {
     step('a file is downloaded, the same bytes as uploaded');
   });
 
+  await part('Copy', async () => {
+    // R-COPY-1: Copy is in the sheet of a file for a writer, not for a folder or a reader; it lists the other rooms of the writer;
+    // a name which is taken gets "(copy)", and a file out of a chamber into a room is asked about first.
+    await admin.click('New room');
+    await admin.fill('Name', 'Harbour');
+    await admin.tick('Room');
+    await admin.click('Create');
+    await admin.see('Harbour', 'eds-circles');
+    await add(admin, 'Harbour', ANNA.name, /write/i);
+    await anna.see('Harbour', 'eds-circles', 30_000);
+    step('a second room, Harbour, with anna as a writer');
+    const buttons = (b: Browser) => b.run<string[]>(`() => [...document.querySelectorAll('dialog[open] button')].map((x) => x.textContent)`);
+    await anna.click('Actions for fjord.png', 'eds-files');
+    await anna.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((x) => x.textContent === 'Copy')`, 'Copy in the sheet of a file');
+    await closeDialog(anna);
+    await anna.click('Actions for Trips', 'eds-files');
+    await anna.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((x) => x.textContent === 'Rename')`, 'the sheet of the folder');
+    if ((await buttons(anna)).includes('Copy')) {
+      throw new Error('a folder has Copy in its sheet');
+    }
+    await closeDialog(anna);
+    await bjorn.see('Fjord', 'eds-circles', 30_000);
+    await enter(bjorn, 'Fjord');
+    await bjorn.click('Actions for fjord.png', 'eds-files');
+    await bjorn.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((x) => x.textContent === 'Download')`, 'the sheet of the reader');
+    if ((await buttons(bjorn)).includes('Copy')) {
+      throw new Error('a reader has Copy in the sheet');
+    }
+    await closeDialog(bjorn);
+    step('Copy is in the sheet of a file for a writer; not for a folder, not for a reader');
+    await anna.click('Actions for fjord.png', 'eds-files');
+    await anna.click('Copy', 'dialog[open]');
+    await anna.see('Copy "fjord.png"');
+    await anna.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    const options = await anna.run<string[]>(`() => [...document.querySelectorAll('dialog[open] select[aria-label=Destination] option')].map((o) => o.textContent)`);
+    if (JSON.stringify(options) !== JSON.stringify(['Harbour'])) {
+      throw new Error(`the destinations are ${JSON.stringify(options)}, not only Harbour`);
+    }
+    step('the destinations are the other rooms where anna can write, not this one');
+    await anna.click(/^Copy$/, 'dialog[open] .actions');
+    await anna.see('Copied to Harbour', 'eds-files');
+    // The original is still there, once (a copy which moved the file would leave none).
+    const named = (b: Browser, name: string) => b.run<number>(`() => [...document.querySelectorAll('eds-files .entry')].filter((e) => e.textContent.includes(${JSON.stringify(name)})).length`);
+    await anna.waitFor(`[...document.querySelectorAll('eds-files .entry')].filter((e) => e.textContent.includes('fjord.png')).length === 1`, 'the original fjord.png, once, in Fjord');
+    step('the file is copied, the Member is told, and the original is where it was');
+    await anna.click('Harbour', 'eds-circles');
+    await anna.see('fjord.png', 'eds-files');
+    await anna.click('Fjord', 'eds-circles');
+    await anna.click('Actions for fjord.png', 'eds-files');
+    await anna.click('Copy', 'dialog[open]');
+    await anna.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    // The stone refuses the name once (a 404, its way of saying "taken"), and the next try is "fjord (copy).png".
+    anna.expect(404, /\/data\/[^/]+\/copy$/);
+    await anna.click(/^Copy$/, 'dialog[open] .actions');
+    await anna.see('Copied to Harbour as "fjord (copy).png"', 'eds-files');
+    step('a name which Harbour has gets "(copy)", and the Member is told the name');
+    // While a copy runs the dialog stays: Escape (twice: a browser may close a dialog whose cancel was refused once) and the close button do nothing.
+    await anna.files('eds-files input[type=file]', [file('slow.txt', 'A file which is copied slowly.\n')]);
+    await anna.see('slow.txt', 'eds-files');
+    await anna.click('Actions for slow.txt', 'eds-files');
+    await anna.click('Copy', 'dialog[open]');
+    await anna.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    const letGo = await anna.hold('*/copy');
+    try {
+      await anna.click(/^Copy$/, 'dialog[open] .actions');
+      await anna.see('Copying…', 'dialog[open]');
+      await anna.press('Escape');
+      await anna.press('Escape');
+      const during = await anna.run<{ open: number; closeDisabled: boolean; busy: boolean }>(`() => ({
+        open: document.querySelectorAll('dialog[open]').length,
+        closeDisabled: document.querySelector('dialog[open] button[aria-label=Close]')?.disabled === true,
+        busy: document.querySelector('dialog[open] form')?.getAttribute('aria-busy') === 'true' })`);
+      if (during.open !== 1 || !during.closeDisabled || !during.busy) {
+        throw new Error(`during the copy the dialog is not held: ${JSON.stringify(during)}`);
+      }
+    } finally {
+      await letGo();
+    }
+    await anna.waitFor('document.querySelectorAll("dialog[open]").length === 0', 'the dialog closed after the slow copy', 30_000);
+    await anna.see('Copied to Harbour', 'eds-files');
+    step('while a copy runs, Escape (twice) and the close button leave the dialog open; after it, it closes and the Member is told');
+    if ((await named(anna, 'slow.txt')) !== 1) {
+      throw new Error('the original slow.txt is not still in Fjord once');
+    }
+    // A file out of the chamber into a room: asked first, Cancel is the answer which is in focus.
+    await enter(admin, 'Vault');
+    await admin.files('eds-files input[type=file]', [file('vault-note.txt', 'Only for the chamber.\n')]);
+    await admin.see('vault-note.txt', 'eds-files');
+    await admin.click('Actions for vault-note.txt', 'eds-files');
+    await admin.click('Copy', 'dialog[open]');
+    await admin.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    await admin.choose('Destination', 'Fjord', 'dialog[open]');
+    await admin.click(/^Copy$/, 'dialog[open] .actions');
+    await admin.see('Copy out of a chamber?');
+    const asked = await admin.run<{ focused: string; text: string }>(`() => ({ focused: document.activeElement?.textContent ?? '', text: document.querySelector('dialog[open]:last-of-type')?.textContent ?? '' })`);
+    if (asked.focused !== 'Cancel' || !asked.text.includes('Vault') || !asked.text.includes('Fjord') || !asked.text.includes('vault-note.txt')) {
+      throw new Error(`the question does not name both rooms and the file, with Cancel in focus: ${JSON.stringify(asked)}`);
+    }
+    await admin.click('Cancel', 'dialog[open]:last-of-type');
+    await admin.waitFor(`[...document.querySelectorAll('dialog[open]')].length === 1`, 'the question closed');
+    await closeDialog(admin);
+    await enter(admin, 'Fjord');
+    if (await admin.run<boolean>(`() => document.querySelector('eds-files')?.textContent.includes('vault-note.txt') ?? false`)) {
+      throw new Error('the file was copied after Cancel');
+    }
+    step('out of a chamber into a room the Member is asked first, both rooms and the file are named, Cancel is the focus, and Cancel copies nothing');
+    await enter(admin, 'Vault');
+    await admin.click('Actions for vault-note.txt', 'eds-files');
+    await admin.click('Copy', 'dialog[open]');
+    await admin.waitFor('!document.querySelector("dialog[open] select[aria-label=Destination]")?.disabled', 'the destinations loaded');
+    await admin.choose('Destination', 'Fjord', 'dialog[open]');
+    await admin.click(/^Copy$/, 'dialog[open] .actions');
+    await admin.click('Copy anyway', 'dialog[open]:last-of-type');
+    await admin.see('Copied to Fjord', 'eds-files');
+    await enter(admin, 'Fjord');
+    await admin.see('vault-note.txt', 'eds-files');
+    step('"Copy anyway" copies it, and the copy is in the room');
+    await enter(admin, 'Fjord');
+    // The member lists of Harbour and Vault, opened by going into them, are closed again and Fjord's is open, as before this part:
+    // the steps after it invite into the room whose list is open.
+    const expanded = (room: string) => admin.run<boolean>(`() => document.querySelector('eds-circles button[aria-label="Members of ${room}"]')?.getAttribute('aria-expanded') === 'true'`);
+    for (const [room, wanted] of [['Harbour', false], ['Vault', false], ['Fjord', true]] as const) {
+      if ((await expanded(room)) !== wanted) {
+        await admin.click(`Members of ${room}`, 'eds-circles');
+      }
+    }
+  });
+
   await part('Calendar', async () => {
     // The kinds of the calendar (FEATURES.md): an administrator of the room, a parent, may make events for anyone; the child, who may write, only about himself.
     // So the first steps are those of the parent (the administrator, who made Fjord) and the child (anna) looks on; the rules for the child follow below.

@@ -278,6 +278,14 @@ As of 2026-11-17.
 - **Files**: folders, new folder, rename, move (also to another room), delete,
   upload with progress, share in the chat, live refresh; downloads with progress,
   pause and resume, also across a reload.
+- **Copy** (R-COPY-1): "Copy" in the sheet of a file (not a folder, not for a reader) puts a copy of it at the top level of
+  another room the Member can write in; the original stays. Between two rooms the stone copies (no content passes the
+  browser). When either is a chamber Rune reads, decrypts, encrypts for the other and stores, as Move does without the
+  delete (the stone's own copy is never sent with a chamber on either side). A file of a chamber which goes into a plain
+  room is asked about first (the stone, and whoever runs it, can read it there); Cancel is the answer in focus. A name which the
+  target has is not an error: "name (copy).ext", "name (copy 2).ext" (a room is asked, a chamber is read for its names), and the
+  Member is told the name. For a document the dialog says that links to other files may not work in the other room. Not offered:
+  a folder (R-COPY-2, if wanted), a copy in the same room, a choice of folder in the other room.
 - **Busy stone** (CLIENT-BUSY-1): when the stone answers SERVICE_BUSY (503 with its own return code; it has done
   nothing), Rune sends the request again, twice at most, for the requests of `busy.json` only: every read, the
   delete of a Data Object, the replacement of a thumbnail (once), a download token and the JSON read of the trustees.

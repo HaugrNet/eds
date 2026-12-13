@@ -6,6 +6,10 @@ import { inChamber, protectBlob, revealBlob, type Passed } from './e2e/files';
 import { protectName } from './e2e/names';
 import { nameProblem, plainName } from './e2e/name-rules';
 import { repeatingFetch } from './busy';
+import { usingPassed } from './passed';
+import { copyName, isNameTaken, roomNameFits } from './copy-name';
+import { foldedName } from './documents';
+import { listFolder } from './folder-names';
 import { namesAnotherRoom } from './room-of';
 import {
   createDocument as makeDocument, readContent as readDocument, replaceContent as replaceDocument, type DocumentPorts,
@@ -155,25 +159,141 @@ export async function moveToRoom(metadata: Metadata, fromCircleId: string, toCir
   if (metadata.typeName === 'folder') {
     throw new Error(t('A folder can\'t be moved into or out of a chamber. Move its files.'));
   }
-  const response = await fetchContent(dataId);
-  if (!response.ok) {
-    throw new Error(t('The download failed ({status}).', { status: response.status }));
-  }
-  const plain = await revealBlob(fromCircleId, '', await response.blob(), undefined, metadata.mediaType ?? '');
-  try {
-    if (plain.unprotected) {
-      throw new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.'));
-    }
-    // A name which an older Rune wrote with a dot in a chamber may still be moved to another chamber (the stone refuses a dot name in a room).
-    await store(new File([plain.blob], metadata.dataName ?? 'file', { type: metadata.mediaType ?? '' }), toCircleId, undefined, () => undefined);
-  } finally {
-    await plain.release();
-  }
+  // A name which an older Rune wrote with a dot in a chamber may still be moved to another chamber (the stone refuses a dot name in a room).
+  await throughBrowser(metadata, fromCircleId, (blob) =>
+    store(new File([blob], metadata.dataName ?? 'file', { type: metadata.mediaType ?? '' }), toCircleId, undefined, () => undefined));
   await api.data.deleteDataById({ dataId });
 }
 
 export interface UploadProgress {
   (sent: number, total: number): void;
+}
+
+/**
+ * Reads a file of a room into the browser, decrypted if the room is a chamber (onto the device's private file storage
+ * if there is one), and hands it to `use`; what was staged is released after, also on an error. A file which a chamber
+ * holds in the clear (written by an app which does not know chambers) is refused.
+ */
+async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: (plain: Blob) => Promise<T>): Promise<T> {
+  const response = await fetchContent(metadata.dataId as string);
+  if (!response.ok) {
+    throw new Error(t('The download failed ({status}).', { status: response.status }));
+  }
+  const plain = await revealBlob(fromCircleId, '', await response.blob(), undefined, metadata.mediaType ?? '');
+  return usingPassed(plain,
+    () => new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.')), use);
+}
+
+/** A copy of a file: its new ID and the name it got (the name of the file, or the first free "name (copy).ext"). */
+export interface Copied {
+  dataId: string;
+  name: string;
+}
+
+/**
+ * Copies a file to the top level of another room, and leaves the original. Between two rooms the stone does it, in
+ * its own chunks, and nothing passes the browser. When either is a chamber the stone can't: Rune reads the file,
+ * decrypts it, encrypts it for the other room and stores it there (the same path as Move, without the delete).
+ * A name which the other room has is not an error: the copy is "name (copy).ext", "name (copy 2).ext" and so on.
+ * In a room the stone says when a name is taken; a chamber is read for its names, as no client sends a Name Key.
+ * A file of a chamber (in any state) goes into a plain room, where the stone can read it, only when `confirmed` says the
+ * Member was asked and agreed; that is decided here, again, and not left to the dialog's view of the rooms.
+ */
+export async function copyToRoom(
+  metadata: Metadata, fromCircleId: string, toCircleId: string, progress: UploadProgress = () => undefined, confirmed = false,
+): Promise<Copied> {
+  checkRoom(metadata, fromCircleId);
+  if (metadata.typeName === 'folder') {
+    throw new Error(t('Folders can\'t be copied or moved, only files.'));
+  }
+  const dataId = metadata.dataId as string;
+  const base = metadata.dataName ?? 'file';
+  const [from, to] = await Promise.all([inChamber(fromCircleId), inChamber(toCircleId)]);
+  if (!from && !to) {
+    return tryingNames(base, roomNameFits, async (name) => {
+      const copy = await api.data.postDataCopy({ dataId, processDataRequest: { targetCircleId: toCircleId, dataName: name } });
+      return copy.dataId as string;
+    });
+  }
+  if (from && !to && !confirmed) {
+    throw new Error(t('Copying a file out of a chamber into a room needs your confirmation.'));
+  }
+  if (from && (metadata.size ?? 0) === 0) {
+    throw new Error(t('The file has no content yet, so there is nothing to copy.'));
+  }
+  const type = metadata.mediaType ?? '';
+  if (to) {
+    // The names are read before the download: nothing is read or staged for a name which can't be found.
+    const name = await freeNameInChamber(toCircleId, base);
+    const dataIdOfCopy = await throughBrowser(metadata, fromCircleId, (blob) => store(new File([blob], name, { type }), toCircleId, undefined, progress));
+    return { dataId: dataIdOfCopy, name };
+  }
+  // A chamber into a room: decrypted once, and the name tried in the room as an upload does it.
+  return throughBrowser(metadata, fromCircleId, (blob) => tryingNames(base, roomNameFits, (name) => store(new File([blob], name ?? base, { type }), toCircleId, undefined, progress)));
+}
+
+/**
+ * Tries the name of the file, then the names of a copy, until the room takes one: `send` is given undefined for the
+ * file's own name (the stone's copy takes it from the file) and returns the new ID. Only the stone's refusal of a taken name
+ * goes on to the next; any other ends the copy with its own text.
+ */
+async function tryingNames(base: string, fits: (candidate: string) => boolean, send: (name: string | undefined) => Promise<string>): Promise<Copied> {
+  const tried = new Set<string>();
+  let name: string | undefined;
+  for (;;) {
+    try {
+      return { dataId: await send(name), name: name ?? base };
+    } catch (e) {
+      if (!(await refusedAsTaken(e))) {
+        throw e;
+      }
+    }
+    tried.add(name ?? base);
+    const next = copyName(base, (candidate) => tried.has(candidate), fits);
+    if (next === null) {
+      throw new Error(copyName(base, () => false, fits) === null
+        ? t('The name is too long for a copy. Rename the file first.')
+        : t('No free name for a copy was found.'));
+    }
+    name = next;
+  }
+}
+
+/** Whether the stone's refusal says that the name is taken: its body is read from a copy, so the error can still be shown. */
+async function refusedAsTaken(error: unknown): Promise<boolean> {
+  const response = (error as { response?: Response }).response;
+  if (!response) {
+    return false;
+  }
+  try {
+    return isNameTaken((await response.clone().json()).returnMessage);
+  } catch {
+    return false;
+  }
+}
+
+/** The name for a copy in a chamber: the file's own if no file of the top level has it, else the first free one which fits as sealed. */
+async function freeNameInChamber(circleId: string, base: string): Promise<string> {
+  const folded = new Set((await listFolder(circleId, null)).map((entry) => foldedName(entry.dataName ?? '')));
+  if (!folded.has(foldedName(base))) {
+    return base;
+  }
+  const candidates: string[] = [];
+  copyName(base, () => false, (candidate) => !candidates.push(candidate));
+  const fitting = new Set<string>();
+  for (const candidate of candidates) {
+    try {
+      await protectName(circleId, candidate);
+      fitting.add(candidate);
+    } catch {
+      // Too long as sealed, or a name a chamber does not take.
+    }
+  }
+  const name = copyName(base, (candidate) => folded.has(foldedName(candidate)), (candidate) => fitting.has(candidate));
+  if (name === null) {
+    throw new Error(fitting.size === 0 ? t('The name is too long for a copy. Rename the file first.') : t('No free name for a copy was found.'));
+  }
+  return name;
 }
 
 /**

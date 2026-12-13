@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import * as e2e from '../src/e2e/convention.ts';
 import { fromB64u, fromHex, text, toB64u, utf8 } from '../src/e2e/bytes.ts';
 import { openSignal, passingContext, sealSignal, type SignalRoom } from '../src/e2e/signals.ts';
+import { dismissHint, hintDismissed, iosSafari, persistenceOnce, requestPersistence, shouldHint, standalone, type KeysKnown } from '../src/device-storage.ts';
 import { checkStoredName, MAX_STORED_NAME_LENGTH, NameError } from '../src/e2e/name-rules.ts';
 
 const vectors = JSON.parse(readFileSync(new URL('../src/e2e/vectors.json', import.meta.url), 'utf8'));
@@ -324,6 +325,89 @@ const plainRoom: SignalRoom = { kind: 'room', keys: new Map() };
 same('a room sends the JSON as it is', await sealSignal(plainRoom, circleId, context, passing.plain), passing.plain);
 same('a room reads the JSON as it is', await openSignal(plainRoom, circleId, context, passing.plain), passing.plain);
 same('a room sends no Base64 of it', await sealSignal(plainRoom, circleId, context, passing.plain) === btoa(passing.plain), false);
+
+// A device which loses its browser storage (R-DEVKEY-1): the pure rules of src/device-storage.ts.
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
+const agents: Array<[string, string, string, number, boolean]> = [
+  ['iPhone Safari', IPHONE, 'iPhone', 5, true],
+  ['iPad Safari', IPAD, 'iPad', 5, true],
+  ['iPad as Mac', MAC, 'MacIntel', 5, true],
+  ['a Mac', MAC, 'MacIntel', 0, false],
+  ['Chrome on iOS', IPHONE.replace('Version/17.5', 'CriOS/126.0'), 'iPhone', 5, false],
+  ['Firefox on iOS', IPHONE.replace('Version/17.5', 'FxiOS/127.0'), 'iPhone', 5, false],
+  ['Edge on iOS', IPHONE.replace('Version/17.5', 'EdgiOS/126.0'), 'iPhone', 5, false],
+  ['Opera on iOS', IPHONE.replace('Version/17.5', 'OPiOS/16.0'), 'iPhone', 5, false],
+  ['Instagram on iOS', IPHONE + ' Instagram 330.0', 'iPhone', 5, false],
+  ['Android Chrome', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36', 'Linux armv8l', 5, false],
+  ['desktop Chrome', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'Linux x86_64', 0, false],
+  ['desktop Firefox', 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0', 'Linux x86_64', 0, false],
+  ['an empty agent', '', '', 0, false],
+];
+for (const [name, userAgent, platform, maxTouchPoints, expected] of agents) {
+  same(`iosSafari: ${name}`, iosSafari({ userAgent, platform, maxTouchPoints }), expected);
+}
+same('iosSafari: nothing given', iosSafari({}), false);
+same('standalone: navigator.standalone', standalone({ navigatorStandalone: true, displayModeStandalone: false }), true);
+same('standalone: display mode', standalone({ navigatorStandalone: false, displayModeStandalone: true }), true);
+same('standalone: neither', standalone({ navigatorStandalone: false, displayModeStandalone: false }), false);
+same('standalone: undefined', standalone({ navigatorStandalone: undefined, displayModeStandalone: undefined }), false);
+same('standalone: not exactly true', standalone({ navigatorStandalone: 'yes' as unknown as boolean, displayModeStandalone: undefined }), false);
+for (let row = 0; row < 16; row++) {
+  const ios = (row & 1) !== 0;
+  const app = (row & 2) !== 0;
+  const keys: KeysKnown = (row & 4) !== 0 ? 'ready' : 'none';
+  const dismissed = (row & 8) !== 0;
+  const env = { userAgent: ios ? IPHONE : MAC, platform: ios ? 'iPhone' : 'MacIntel', maxTouchPoints: ios ? 5 : 0 };
+  same(`shouldHint row ${row}`, shouldHint({ env, standalone: app, keys, dismissed }), ios && !app && keys === 'ready' && !dismissed);
+}
+same('shouldHint: locked', shouldHint({ env: { userAgent: IPHONE, platform: 'iPhone', maxTouchPoints: 5 }, standalone: false, keys: 'locked', dismissed: false }), true);
+same('shouldHint: none', shouldHint({ env: { userAgent: IPHONE, platform: 'iPhone', maxTouchPoints: 5 }, standalone: false, keys: 'none', dismissed: false }), false);
+{
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  same('hint not dismissed at first', hintDismissed(storage), false);
+  dismissHint(storage);
+  same('hint dismissed after dismissHint', hintDismissed(storage), true);
+  same('hint key', store.get('rune.hint.home-screen'), '1');
+  store.set('rune.hint.home-screen', 'true');
+  same('another value is not dismissed', hintDismissed(storage), false);
+  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  same('a storage which throws on read', hintDismissed(broken), false);
+  dismissHint(broken);
+  same('a storage which throws on write does not throw', true, true);
+  same('no storage at all', hintDismissed(undefined), false);
+  dismissHint(undefined);
+}
+{
+  const calls: string[] = [];
+  const manager = (persisted: boolean | Error, persist: boolean | Error) => ({
+    persisted: async () => { calls.push('persisted'); if (persisted instanceof Error) { throw persisted; } return persisted; },
+    persist: async () => { calls.push('persist'); if (persist instanceof Error) { throw persist; } return persist; },
+  });
+  same('persistence already granted', await requestPersistence(manager(true, false)), 'granted');
+  same('persist() not called when already persistent', calls.join(), 'persisted');
+  calls.length = 0;
+  same('persistence granted', await requestPersistence(manager(false, true)), 'granted');
+  same('persistence asked in order', calls.join(), 'persisted,persist');
+  same('persistence denied', await requestPersistence(manager(false, false)), 'denied');
+  same('persisted() throws', await requestPersistence(manager(new Error('x'), true)), 'unavailable');
+  same('persist() rejects', await requestPersistence(manager(false, new Error('x'))), 'unavailable');
+  same('no manager', await requestPersistence(undefined), 'unavailable');
+  same('manager without methods', await requestPersistence({}), 'unavailable');
+  same('manager without persist', await requestPersistence({ persisted: async () => false }), 'unavailable');
+  const thrower = { get persisted(): never { throw new Error('getter'); } };
+  same('a throwing getter', await requestPersistence(thrower as never), 'unavailable');
+  calls.length = 0;
+  const once = persistenceOnce(() => manager(false, true));
+  await once();
+  await once();
+  await once();
+  same('persistence asked once per page load', calls.join(), 'persisted,persist');
+  const noManager = persistenceOnce(() => undefined);
+  same('once without a manager does not throw', await noManager(), 'unavailable');
+}
 
 if (failures.length > 0) {
   console.error(`e2e: ${failures.length} of ${checks} checks failed:\n  ` + failures.join('\n  '));

@@ -93,4 +93,26 @@ same('6a: the predicate reads the same regular expression as the entry of the ta
   table.messages.filter((entry) => entry.text === 'A file or folder with this name already exists here.').map((entry) => entry.pattern),
   ['^Another record with the same name already exists\\.?$']);
 
+// Criteria 7, 11 and 15: the sentences which a copy can get from the stone have a text of Rune's, in German too.
+const german = JSON.parse(readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>;
+const textOf = (says: string) => table.messages.find((entry) => new RegExp(entry.pattern).test(says))?.text;
+const tooLong = 'The name is too long for a copy. Rename the file first.';
+for (const [says, text] of [
+  ['No data could be found for the given Data Id \'x\'.', 'The file could not be found; it may have been deleted.'],
+  ['Member is not permitted to perform this action for the target Circle.', 'You can\'t write in the room you chose.'],
+  ['The member has no trustee relationship with the target Circle \'Trip\'.', 'You are not in the room you chose.'],
+  ['It is not permitted to copy or move folders.', 'Folders can\'t be copied or moved, only files.'],
+  ['The content of the Data Object \'x\' was deleted meanwhile.', 'The file was deleted before it could be copied.'],
+  ['Provided FolderId \'x\' is not a folder.', 'The folder could not be found; it may have been deleted.'],
+  ['The name of the copy is invalid.', tooLong],
+  ['The name of the copy is too long once case and look-alike forms are folded (ß counts as ss)', tooLong],
+  ['The new name of the moved Data Object is invalid.', 'The name is empty or too long.'],
+  ['The new name of the Data Object is invalid.', 'The name is empty or too long.'],
+  ['The content cannot be stored, the storage limit of EDS is reached.', 'The stone is out of storage space, so the file wasn\'t stored.'],
+]) {
+  same(`7/11: "${says}" has Rune's text`, textOf(says), text);
+  same(`15: and German: ${text}`, typeof german[text as string], 'string');
+}
+same('the text for a name no longer says 75 for a file (the stone takes 512 for files)', table.messages.some((entry) => /75 characters/.test(entry.text)), false);
+
 console.log(`test-copy: ${count} checks passed.`);

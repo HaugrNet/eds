@@ -22,7 +22,7 @@ import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerF
 import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
-import { moveToRoom, viewOf } from '../../src/media';
+import { copyToRoom, moveToRoom, viewOf } from '../../src/media';
 import { listFolder } from '../../src/folder-names';
 import type { SocketFrame } from '../../src/api';
 import { calls, decodeSignal, encodeSignal } from '../../src/calls';
@@ -270,6 +270,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   // The faults of the fetch seam (shims.ts): what is dropped, how the Circles are answered. An empty one clears them.
   fault: async (spec: Faults) => {
     faults.drop = spec.drop;
+    faults.answer = spec.answer;
     faults.rewrite = spec.rewrite;
   },
   // What Rune would send to the stone for the content of a room: its first four bytes, as text. A chamber never gives plain bytes: it is refused.
@@ -444,6 +445,31 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     } finally {
       recorded.on = false;
     }
+  },
+  // A file copied to another room as the dialog does it; the requests it made come back with the result, or, for a refusal, in `recorded` after it.
+  copyFile: async (from: string, dataId: string, to: string, deleteFirst = false) => {
+    const metadata = (await listFolder(from, null)).find((entry) => entry.dataId === dataId);
+    if (deleteFirst) {
+      await api.data.deleteDataById({ dataId });
+    }
+    recorded.calls = [];
+    recorded.on = true;
+    try {
+      const copied = await copyToRoom(metadata ?? {}, from, to);
+      return { ...copied, calls: recorded.calls.slice() };
+    } catch (error) {
+      throw new Error(await errorMessage(error));
+    } finally {
+      recorded.on = false;
+    }
+  },
+  // A file of a chamber written the way an app which does not know chambers does: the name sealed, the content as it is.
+  putClear: async (circleId: string, name: string, length: number) => {
+    const registered = await api.data.postData({ processDataRequest: { circleId, dataName: await protectName(circleId, name), mediaType: 'application/octet-stream' } });
+    const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: new Blob([new Uint8Array(length)]),
+    });
+    return { dataId: registered.dataId, status: response.status };
   },
   stored: async (circleId: string) => {
     const response = await api.features.getEntries({ circleId, feature: 'chat', kind: 'message', oldestFirst: true });

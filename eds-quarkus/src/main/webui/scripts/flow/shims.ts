@@ -43,6 +43,8 @@ if (!('navigator' in globalThis) || !(globalThis.navigator as { languages?: unkn
 // out of every Circle, and `chamber`, if given, is set in its place.
 export interface Faults {
   drop?: { method: string; path: string; times: number };
+  /** The next `times` requests of the method and the path are answered by the test, with this status and JSON body (a busy stone, say), and never get to the stone. */
+  answer?: { method: string; path: string; times: number; status: number; body: object };
   rewrite?: { leave: string[]; chamber?: boolean };
 }
 export const faults: Faults = {};
@@ -64,6 +66,11 @@ globals.fetch = async (input: unknown, init?: RequestInit) => {
   if (drop && drop.times > 0 && drop.method === method && new RegExp(drop.path).test(path)) {
     drop.times--;
     throw new TypeError('fetch failed (dropped by the test)');
+  }
+  const answer = faults.answer;
+  if (answer && answer.times > 0 && answer.method === method && new RegExp(answer.path).test(path)) {
+    answer.times--;
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
   }
   const response = await ask(address, init);
   const rewrite = faults.rewrite;

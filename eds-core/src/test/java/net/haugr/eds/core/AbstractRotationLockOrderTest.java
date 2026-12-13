@@ -81,6 +81,7 @@ import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -1672,6 +1673,350 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The Trustee row before the stored bytes (R10-DATA-3)
+    // -------------------------------------------------------------------------
+    // A write of content ends with the check of the Member's Trustee row, which
+    // is held until the commit (exclusively on H2). A write of an entry holds
+    // that row first, and the stored bytes of the Circle after it. A data write
+    // which held the stored bytes while it waited for the Trustee row made a
+    // cycle with the entry write of the same Member in the same Circle, which
+    // H2 answered as a deadlock. The data writers take the Trustee row first.
+    // =========================================================================
+
+    private static final String ENTRY_FEATURE = "lockorder";
+    private static final String ENTRY_DECLARATION = "{\"feature\": \"lockorder\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"size\": 100}}}";
+
+    /**
+     * A write of member1 into a Circle: what it runs, the Circles (internal IDs) whose stored bytes it changes, those whose Trustee row
+     * it holds at its end, and the Circles it touches by their external IDs.
+     */
+    private record Writer(Function<EntityManager, ProcessDataResponse> run, List<Long> changes, List<Long> trustees, List<String> circleIds) {
+    }
+
+    /** A Circle of member1 with the feature switched on and one entry of member1; the content row of the entry. */
+    private record Room(String circleId, long circle, String entryId, long entryData) {
+    }
+
+    private Room roomWithAnEntry(final String name) throws SQLException {
+        final String circleId = createCircle(name);
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(sessionIn(em, Constants.ADMIN_ACCOUNT), ENTRY_FEATURE, ENTRY_DECLARATION)).isOk());
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).setCircleFeature(sessionIn(em, MEMBER_1), circleId, ENTRY_FEATURE, FeatureState.ON)).isOk());
+        final EntryResponse added = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(sessionIn(em, MEMBER_1), circleId, ENTRY_FEATURE, note("the entry")));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final long circle = circleIdOf(circleId);
+        return new Room(circleId, circle, added.getEntries().getFirst().getEntryId(), dataRowOf(circle));
+    }
+
+    /** An object of member1 with content of the length, committed; its ID. */
+    private String objectWithContent(final String circleId, final String name, final int bytes) {
+        final ProcessDataResponse added = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, name, bytes)));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        return added.getDataId();
+    }
+
+    /** The write of the name into the Circle, with content of its own (and a second Circle for a copy and a move). */
+    private Writer writerOf(final String name, final String circleId) {
+        final long circle = circleIdOf(circleId);
+        final String suffix = " of " + UUID.randomUUID();
+        return switch (name) {
+            case "upload to a new object" -> {
+                final String objectId = emptyObject(circleId, "new" + suffix);
+                yield new Writer(uploadOf(objectId, generateData(40)), List.of(circle), List.of(circle), List.of(circleId));
+            }
+            case "upload over content" -> {
+                final String objectId = objectWithContent(circleId, "old" + suffix, 100);
+                yield new Writer(uploadOf(objectId, generateData(30)), List.of(circle), List.of(circle), List.of(circleId));
+            }
+            case "add with data" ->
+                    new Writer(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "added" + suffix, 50)),
+                            List.of(circle), List.of(circle), List.of(circleId));
+            case "update with data" -> {
+                final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+                request.setAction(Action.UPDATE);
+                request.setDataId(objectWithContent(circleId, "updated" + suffix, 100));
+                request.setData(generateData(30));
+                yield new Writer(processed(request), List.of(circle), List.of(circle), List.of(circleId));
+            }
+            case "copy into the circle" -> {
+                // Content larger than the inline size, so the copy reads it through a connection of its own, as the content of a large Data Object.
+                final String from = createCircleWithContent("copied from" + suffix);
+                final long fromCircle = circleIdOf(from);
+                final Settings streamed = newSettings();
+                streamed.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "10");
+                final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+                request.setAction(Action.COPY);
+                request.setDataId(sourceObjectOf(fromCircle));
+                request.setTargetCircleId(circleId);
+                request.setDataName("copy" + suffix);
+                yield new Writer(em -> new ShareBean(em, streamed, () -> database.dataSource().getConnection()).processData(request),
+                        List.of(circle), List.of(circle, fromCircle), List.of(circleId, from));
+            }
+            case "delete" -> new Writer(delete(objectWithContent(circleId, "deleted" + suffix, 100)), List.of(circle), List.of(circle), List.of(circleId));
+            case "move into the circle" -> {
+                final String from = createCircleWithContent("moved from" + suffix);
+                final long fromCircle = circleIdOf(from);
+                final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+                request.setAction(Action.MOVE);
+                request.setDataId(sourceObjectOf(fromCircle));
+                request.setTargetCircleId(circleId);
+                yield new Writer(processed(request), List.of(circle, fromCircle), List.of(circle, fromCircle), List.of(circleId, from));
+            }
+            case "thumbnail" -> {
+                final String objectId = objectWithContent(circleId, "thumbnailed" + suffix, 100);
+                final byte[] session = inOwnTransaction(em -> sessionIn(em, MEMBER_1));
+                yield new Writer(em -> prepareShareBean(em, settings).storeThumbnail(session, objectId, "image/png", new byte[] { 1, 2, 3 }),
+                        List.of(circle), List.of(circle), List.of(circleId));
+            }
+            default -> throw new IllegalArgumentException(name);
+        };
+    }
+
+    /** The Data Object with content which createCircleWithContent made in the Circle. */
+    private String sourceObjectOf(final long circle) {
+        try {
+            return objectOf(dataRowOf(circle));
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static long storedBytesOf(final long circle) throws SQLException {
+        return single(LockSql.STORED_BYTES_OF_CIRCLE, circle);
+    }
+
+    private static void assertStoredBytesAreTheParts(final Writer writer) throws SQLException {
+        for (final String circleId : writer.circleIds()) {
+            assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId), single(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId),
+                    "The stored bytes of " + circleId + " are not the sum of its parts");
+        }
+    }
+
+    // Criteria 1 and 2: the entry write of member1 holds the Trustee row and waits for a row (the content row of the entry, which the
+    // holder holds). The data write of member1 in the same Circle comes to wait for the Trustee row. When the holder lets the entry
+    // write go on, it needs the stored bytes of the Circle: neither of the two is rolled back as a deadlock.
+
+    @Test
+    void testAnUploadToANewObjectIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("upload to a new object");
+    }
+
+    @Test
+    void testAnUploadOverContentIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("upload over content");
+    }
+
+    @Test
+    void testAnAddWithDataIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("add with data");
+    }
+
+    @Test
+    void testAnUpdateWithDataIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("update with data");
+    }
+
+    @Test
+    void testACopyIntoTheCircleIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("copy into the circle");
+    }
+
+    @Test
+    void testADeleteIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("delete");
+    }
+
+    @Test
+    void testAMoveIntoTheCircleIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("move into the circle");
+    }
+
+    @Test
+    void testAThumbnailIsNotRolledBackByTheEntryWriteOfTheSameMember() throws Exception {
+        checkAgainstAnEntryWrite("thumbnail");
+    }
+
+    private void checkAgainstAnEntryWrite(final String name) throws Exception {
+        final Room room = roomWithAnEntry("entry against " + name);
+        final Writer writer = writerOf(name, room.circleId());
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_1));
+        // On PostgreSQL the Trustee holds are shared: the data write does not wait for the entry write, only the entry write waits.
+        final int waiting = (database.dialect() == LockSql.Dialect.H2) ? 2 : 1;
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            lock(holder, LockSql.LOCK_DATA, room.entryData());
+            final Future<EntryResponse> changed = executor.submit(() -> inOwnTransaction(em ->
+                    new FeatureBean(em, settings).changeEntry(token, room.circleId(), ENTRY_FEATURE, room.entryId(), note("changed while the data write waited"))));
+            // The entry write holds the Circle and the Trustee row, and waits for its content row.
+            awaitBlocked(1, changed);
+            final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
+            awaitBlocked(waiting, changed, written);
+            holder.commit();
+
+            final EntryResponse entry = changed.get(30, TimeUnit.SECONDS);
+            assertTrue(entry.isOk(), entry.getReturnMessage());
+            final Raced raced = written.get(30, TimeUnit.SECONDS);
+            assertTrue(raced.stored(), name + " was not stored: " + raced);
+        }
+        assertStoredBytesAreTheParts(writer);
+        assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, room.circleId()), single(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, room.circleId()));
+    }
+
+    // Criterion 3: while the Trustee row of the Member is held, the write waits for it, and has not taken the stored bytes of its
+    // Circles: another writer takes them, without waiting. Each write changes the stored bytes, by what isn't 0 (a change of 0
+    // touches no row, and the test would prove nothing).
+
+    @Test
+    void testAnUploadToANewObjectTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("upload to a new object");
+    }
+
+    @Test
+    void testAnUploadOverContentTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("upload over content");
+    }
+
+    @Test
+    void testAnAddWithDataTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("add with data");
+    }
+
+    @Test
+    void testAnUpdateWithDataTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("update with data");
+    }
+
+    @Test
+    void testACopyIntoTheCircleTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("copy into the circle");
+    }
+
+    @Test
+    void testADeleteTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("delete");
+    }
+
+    @Test
+    void testAMoveIntoTheCircleTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("move into the circle");
+    }
+
+    @Test
+    void testAThumbnailTakesTheTrusteeRowBeforeTheStoredBytes() throws Exception {
+        checkTheTrusteeRowComesFirst("thumbnail");
+    }
+
+    private void checkTheTrusteeRowComesFirst(final String name) throws Exception {
+        final String circleId = createCircle("order of " + name);
+        final Writer writer = writerOf(name, circleId);
+        final List<Long> before = new ArrayList<>();
+        for (final long circle : writer.changes()) {
+            before.add(storedBytesOf(circle));
+        }
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            for (final long circle : writer.trustees()) {
+                lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
+            }
+            final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
+            awaitBlocked(1, written);
+            assertFalse(written.isDone(), name + ": the write didn't wait for the Trustee row");
+            // The stored bytes are free: a write which held them (the order before) makes this wait, and give up.
+            for (final long circle : writer.changes()) {
+                update(holder, LockSql.ADD_STORED_BYTES, 0, circle);
+            }
+            holder.commit();
+
+            final Raced raced = written.get(30, TimeUnit.SECONDS);
+            assertTrue(raced.stored(), name + ": " + raced);
+        }
+        for (int i = 0; i < before.size(); i++) {
+            assertNotEquals(before.get(i), storedBytesOf(writer.changes().get(i)), name + ": the write changed no stored bytes, the test proves nothing");
+        }
+        assertStoredBytesAreTheParts(writer);
+    }
+
+    // A guard: the upload waits for the Trustee row as long as it waited for the stored bytes, as it has streamed for as long as its
+    // client took (it is green with the order before as well).
+
+    @Test
+    void testAnUploadWaitsForTheTrusteeRowLongerThanARequest() throws Exception {
+        final String circleId = createCircle("upload waits at the end");
+        final long circle = circleIdOf(circleId);
+        final Writer writer = writerOf("upload to a new object", circleId);
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
+            final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
+            awaitBlocked(1, written);
+            // Longer than a request waits for a row, shorter than the upload waits at its end.
+            assertThrows(TimeoutException.class, () -> written.get(LockTimeout.millis() + 1500, TimeUnit.MILLISECONDS));
+            holder.commit();
+
+            final Raced raced = written.get(30, TimeUnit.SECONDS);
+            assertTrue(raced.stored(), String.valueOf(raced));
+        }
+        assertStoredBytesAreTheParts(writer);
+    }
+
+    // Criterion 5, guards (green with the order before as well): a write which is refused at the last check leaves the stored bytes as
+    // they were, and none of its rows.
+
+    @Test
+    void testAnUploadWhoseMemberIsNoLongerATrusteeLeavesNothing() throws Exception {
+        final String circleId = createCircle("trustee gone meanwhile");
+        final long circle = circleIdOf(circleId);
+        final String objectId = emptyObject(circleId, "no content yet");
+        final long metadata = single(LockSql.METADATA_ID, objectId);
+        final Writer writer = new Writer(uploadOf(objectId, generateData(40)), List.of(circle), List.of(circle), List.of(circleId));
+        final long before = storedBytesOf(circle);
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
+            final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
+            awaitBlocked(1, written);
+            update(holder, LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED, circle, MEMBER_1);
+            holder.commit();
+
+            final Raced raced = written.get(30, TimeUnit.SECONDS);
+            assertFalse(raced.stored(), String.valueOf(raced));
+        }
+        assertEquals(before, storedBytesOf(circle));
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_METADATA, metadata));
+        assertStoredBytesAreTheParts(writer);
+    }
+
+    @Test
+    void testAnAddAboveTheCeilingWhichOthersFilledMeanwhileLeavesNothing() throws Exception {
+        final String circleId = createCircle("ceiling reached meanwhile");
+        final String otherId = createCircle("fills the ceiling");
+        final long circle = circleIdOf(circleId);
+        final long other = circleIdOf(otherId);
+        final long before = storedBytesOf(circle);
+        final long total = single(LockSql.SUM_OF_STORED_BYTES, 0L);
+        final Settings capped = newSettings();
+        // Room for the add by the check before the write, not for the add after what the holder adds in the other Circle.
+        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(total + 300));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
+            final Future<Raced> written = executor.submit(() -> attempt(em -> prepareShareBean(em, capped).processData(prepareAddDataRequest(MEMBER_1, circleId, "refused", 100))));
+            awaitBlocked(1, written);
+            update(holder, LockSql.ADD_STORED_BYTES, 250, other);
+            holder.commit();
+
+            final Raced raced = written.get(30, TimeUnit.SECONDS);
+            assertNotNull(raced.response(), String.valueOf(raced));
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), raced.response().getReturnCode(), String.valueOf(raced));
+        } finally {
+            // Put back what the holder added without content, so the sums of the other tests stay true.
+            try (Connection connection = database.dataSource().getConnection()) {
+                update(connection, LockSql.ADD_STORED_BYTES, -250, other);
+            }
+        }
+        assertEquals(before, storedBytesOf(circle));
+        assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circle));
+    }
+
     // Internal helpers
     // =========================================================================
 

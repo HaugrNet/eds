@@ -299,48 +299,65 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         final ShareBean bean = prepareShareBean(settings);
         final byte[] token = login(MEMBER_1);
         final String dataId = upload(bean, token, CIRCLE_1_ID, "below the ceiling", generateData(20_000));
-        final long used = storedBytes();
+        final List<String> created = new ArrayList<>();
+        created.add(dataId);
+        try {
+            final long used = storedBytes();
 
-        // Room for about 10.000 more bytes.
-        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(used + 10_000));
+            // Room for about 10.000 more bytes.
+            settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(used + 10_000));
 
-        final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "above the ceiling", 0));
-        assertTrue(registered.isOk(), registered.getReturnMessage());
-        final byte[] large = generateData(15_000);
-        final ProcessDataResponse refused = bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), large.length, null);
-        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode());
-        assertEquals(507, ReturnCode.INSUFFICIENT_STORAGE.getHttpCode());
-        // Without a length (a pipe), it is found while the content is read ...
-        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), -1, null).getReturnCode());
-        // ... or afterwards: 9.990 bytes are below the room, but not once
-        // stored, with the header and the tag.
-        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(9_990)), -1, null).getReturnCode());
-        assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(5_000)), -1, null).isOk());
-        assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(new byte[0]), 0, null).isOk());
-        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "inline above", 15_000)).getReturnCode());
+            final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "above the ceiling", 0));
+            assertTrue(registered.isOk(), registered.getReturnMessage());
+            created.add(registered.getDataId());
+            // The setup is committed. The steps which are refused are rolled back, as the container does with a
+            // refused request (StoredBytesAfterRefusalTest shows that the Beans mark it): a write holds its change
+            // of the stored bytes until its Trustee row is held, so what it wrote and was refused for must not
+            // stay. The steps which succeed go on in one transaction, which this test never commits.
+            commit();
+            final byte[] large = generateData(15_000);
+            final ProcessDataResponse refused = bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), large.length, null);
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode());
+            assertEquals(507, ReturnCode.INSUFFICIENT_STORAGE.getHttpCode());
+            rollBackTheRefused();
+            // Without a length (a pipe), it is found while the content is read ...
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(large), -1, null).getReturnCode());
+            rollBackTheRefused();
+            // ... or afterwards: 9.990 bytes are below the room, but not once
+            // stored, with the header and the tag.
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(9_990)), -1, null).getReturnCode());
+            rollBackTheRefused();
+            assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(5_000)), -1, null).isOk());
+            assertTrue(bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(new byte[0]), 0, null).isOk());
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "inline above", 15_000)).getReturnCode());
+            rollBackTheRefused();
 
-        // Replacing the 20.000 bytes with 25.000 adds only about 5.000.
-        final byte[] replacement = generateData(25_000);
-        final ProcessDataResponse replaced = bean.uploadContent(token, dataId, new ByteArrayInputStream(replacement), replacement.length, null);
-        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+            // Replacing the 20.000 bytes with 25.000 adds only about 5.000.
+            final byte[] replacement = generateData(25_000);
+            final ProcessDataResponse replaced = bean.uploadContent(token, dataId, new ByteArrayInputStream(replacement), replacement.length, null);
+            assertTrue(replaced.isOk(), replaced.getReturnMessage());
 
-        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
-        copy.setAction(Action.COPY);
-        copy.setDataId(dataId);
-        copy.setTargetCircleId(CIRCLE_2_ID);
-        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(copy).getReturnCode());
+            final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            copy.setAction(Action.COPY);
+            copy.setDataId(dataId);
+            copy.setTargetCircleId(CIRCLE_2_ID);
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), bean.processData(copy).getReturnCode());
+            rollBackTheRefused();
 
-        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
-        move.setAction(Action.MOVE);
-        move.setDataId(dataId);
-        move.setTargetCircleId(CIRCLE_2_ID);
-        // Into a folder: the refused copy made its row in the root of the Circle, which a request which
-        // fails has rolled back, but this test's transaction goes on.
-        final ProcessDataResponse folder = bean.processData(addFolder(CIRCLE_2_ID, "moved to"));
-        assertTrue(folder.isOk(), folder.getReturnMessage());
-        move.setTargetFolderId(folder.getDataId());
-        final ProcessDataResponse moved = bean.processData(move);
-        assertTrue(moved.isOk(), moved.getReturnMessage());
+            final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            move.setAction(Action.MOVE);
+            move.setDataId(dataId);
+            move.setTargetCircleId(CIRCLE_2_ID);
+            // Into a folder: the refused copy made its row in the root of the Circle, which a request which
+            // fails has rolled back, but this test's transaction goes on.
+            final ProcessDataResponse folder = bean.processData(addFolder(CIRCLE_2_ID, "moved to"));
+            assertTrue(folder.isOk(), folder.getReturnMessage());
+            move.setTargetFolderId(folder.getDataId());
+            final ProcessDataResponse moved = bean.processData(move);
+            assertTrue(moved.isOk(), moved.getReturnMessage());
+        } finally {
+            removeCommitted(bean, created);
+        }
     }
 
     private static ProcessDataRequest addFolder(final String circleId, final String name) {
@@ -369,6 +386,13 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
 
     private void commit() {
         entityManager.getTransaction().commit();
+        entityManager.getTransaction().begin();
+    }
+
+    /** What the container does with a request which is refused: its transaction is rolled back, and the next begins as committed. */
+    private void rollBackTheRefused() {
+        entityManager.getTransaction().rollback();
+        entityManager.clear();
         entityManager.getTransaction().begin();
     }
 

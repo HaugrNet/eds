@@ -71,10 +71,10 @@ class Connection {
   }
 }
 
-/** What went wrong on a page, beside the steps of the test. */
 /** A request (or its answer) to hold back, see Browser.holdBack. */
 export type Hold = { stage: 'request' | 'answer'; method: string; path: RegExp };
 
+/** What went wrong on a page, beside the steps of the test. */
 export type Problem = { browser: string; kind: string; text: string; time: string };
 
 /** A request answered with an error which a step expects, e.g. a refused login. */
@@ -262,9 +262,13 @@ export class Browser {
   /**
    * Holds requests (stage 'request': the stone has not seen them) or their answers (stage 'answer': the stone has done the work,
    * the page doesn't know yet) whose method and path match, as a network which reorders them would. `next` waits for a held one
-   * that matches, `releaseAll` lets all of them and every later one go on. Everything else passes at once.
+   * that matches, `releaseNow` lets those which are held now (none is not an error), `releaseAll` lets all of them and every later one go on. Everything else passes at once.
    */
-  async holdBack(wanted: Hold[]): Promise<{ next: (what: Hold) => Promise<{ release: () => Promise<void> }>; releaseAll: () => Promise<void> }> {
+  async holdBack(wanted: Hold[]): Promise<{
+    next: (what: Hold) => Promise<{ release: () => Promise<void> }>;
+    releaseNow: (what: Hold) => Promise<void>;
+    releaseAll: () => Promise<void>;
+  }> {
     const held: { stage: string; method: string; path: string; requestId: string; released: boolean }[] = [];
     let open = false;
     const proceed = (stage: string, requestId: string): Promise<void> =>
@@ -299,6 +303,11 @@ export class Browser {
           await sleep(50);
         }
         throw new Error(`${this.name}: no ${what.stage} of ${what.method} ${what.path} was held`);
+      },
+      releaseNow: async (what) => {
+        for (const entry of held.filter((e) => e.stage === what.stage && e.method === what.method && what.path.test(e.path))) {
+          await release(entry);
+        }
       },
       releaseAll: async () => {
         open = true;

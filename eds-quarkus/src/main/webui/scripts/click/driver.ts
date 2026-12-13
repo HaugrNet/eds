@@ -71,6 +71,9 @@ class Connection {
   }
 }
 
+/** A request (or its answer) to hold back, see Browser.holdBack. */
+export type Hold = { stage: 'request' | 'answer'; method: string; path: RegExp };
+
 /** What went wrong on a page, beside the steps of the test. */
 export type Problem = { browser: string; kind: string; text: string; time: string };
 
@@ -253,6 +256,65 @@ export class Browser {
       for (const requestId of held.splice(0)) {
         await this.send('Fetch.continueRequest', { requestId });
       }
+    };
+  }
+
+  /**
+   * Holds requests (stage 'request': the stone has not seen them) or their answers (stage 'answer': the stone has done the work,
+   * the page doesn't know yet) whose method and path match, as a network which reorders them would. `next` waits for a held one
+   * that matches, `releaseNow` lets those which are held now (none is not an error), `releaseAll` lets all of them and every later one go on. Everything else passes at once.
+   */
+  async holdBack(wanted: Hold[]): Promise<{
+    next: (what: Hold) => Promise<{ release: () => Promise<void> }>;
+    releaseNow: (what: Hold) => Promise<void>;
+    releaseAll: () => Promise<void>;
+  }> {
+    const held: { stage: string; method: string; path: string; requestId: string; released: boolean }[] = [];
+    let open = false;
+    const proceed = (stage: string, requestId: string): Promise<void> =>
+      this.send(stage === 'answer' ? 'Fetch.continueResponse' : 'Fetch.continueRequest', { requestId });
+    const release = async (entry: { stage: string; requestId: string; released: boolean }): Promise<void> => {
+      if (!entry.released) {
+        entry.released = true;
+        await proceed(entry.stage, entry.requestId);
+      }
+    };
+    this.connection.on('Fetch.requestPaused', (params, session) => {
+      if (session !== this.session) {
+        return;
+      }
+      const stage = params.responseStatusCode === undefined && params.responseErrorReason === undefined ? 'request' : 'answer';
+      const path = new URL(params.request.url).pathname;
+      if (!open && wanted.some((w) => w.stage === stage && w.method === params.request.method && w.path.test(path))) {
+        held.push({ stage, method: params.request.method, path, requestId: params.requestId, released: false });
+      } else {
+        void proceed(stage, params.requestId);
+      }
+    });
+    await this.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }, { urlPattern: '*', requestStage: 'Response' }] });
+    return {
+      next: async (what) => {
+        const end = Date.now() + WAIT;
+        while (Date.now() < end) {
+          const entry = held.find((e) => !e.released && e.stage === what.stage && e.method === what.method && what.path.test(e.path));
+          if (entry) {
+            return { release: () => release(entry) };
+          }
+          await sleep(50);
+        }
+        throw new Error(`${this.name}: no ${what.stage} of ${what.method} ${what.path} was held`);
+      },
+      releaseNow: async (what) => {
+        for (const entry of held.filter((e) => e.stage === what.stage && e.method === what.method && what.path.test(e.path))) {
+          await release(entry);
+        }
+      },
+      releaseAll: async () => {
+        open = true;
+        for (const entry of held) {
+          await release(entry);
+        }
+      },
     };
   }
 

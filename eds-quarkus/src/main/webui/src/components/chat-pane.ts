@@ -317,7 +317,16 @@ export class EdsChat extends HTMLElement {
       void finishUnfinished(circleId).then(() => this.show(circle), async (e) => { this.status.textContent = await errorMessage(e); });
     } }, t('Finish this chamber'));
     const remove = h('button', { type: 'button', class: 'link', onclick: () => {
-      void askPassphrase(t('Delete'), t('Delete this unfinished chamber? It holds nothing yet; the name is free again.'), (passphrase) => deleteUnfinished(circleId, passphrase))
+      void askPassphrase(t('Delete'), t('Delete this unfinished chamber? It holds nothing yet; the name is free again.'), async (passphrase) => {
+        // As when leaving a room: no refresh of the rooms is drawn while the stone deletes it.
+        document.dispatchEvent(new CustomEvent('room-leaving', { detail: circleId }));
+        try {
+          await deleteUnfinished(circleId, passphrase);
+        } catch (e) {
+          document.dispatchEvent(new CustomEvent('room-leave-failed', { detail: circleId }));
+          throw e;
+        }
+      })
         .then((done) => { if (done) { document.dispatchEvent(new CustomEvent('room-left', { detail: circleId })); } });
     } }, t('Delete this unfinished chamber'));
     this.status.append(' ', t('Its creation was not finished.'), ' ', ...(canFinish(circleId) ? [finish, ' '] : []), remove);

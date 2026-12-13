@@ -202,6 +202,13 @@ final class SealedEntitiesTest extends DatabaseSetup {
         assertEquals("eds_trustees", trustee.sealTable());
         assertEquals("7/8", trustee.sealKey());
 
+        // The end of the rotation: the previous key and its wrap are absent, and the bytes say so (R10-DATA-2: the ids of
+        // the row are the same numbers as the ids of the keys).
+        trustee.setPreviousKey(null);
+        trustee.setPreviousCircleKey(null);
+        assertEquals(input("eds_trustees", number(22), number(7), number(8), number(9), text("WRITE"), absent(), absent()),
+                HexFormat.of().formatHex(trustee.sealFields().input()));
+
         final InvitationEntity invitation = withId(new InvitationEntity(), 23);
         invitation.setMember(withId(new MemberEntity(), 7));
         invitation.setCircle(withId(new CircleEntity(), 8));

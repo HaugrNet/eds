@@ -56,6 +56,15 @@ public final class RowSealListener {
         }
     }
 
+    /**
+     * Whether the rows are being sealed anew on this thread, which loads them without the check.
+     *
+     * @return True inside {@link #withoutCheck}
+     */
+    static boolean sealing() {
+        return SEALING.get() != null;
+    }
+
     static void sign(final Sealed entity) {
         entity.reseal();
     }
@@ -69,7 +78,7 @@ public final class RowSealListener {
      * @param holds Whether the row is what the code expects it to be
      */
     static void checkFixed(final String table, final String key, final boolean holds) {
-        if (!holds && (SEALING.get() == null)) {
+        if (!holds && !sealing()) {
             RowSealAlarm.failed(table, key);
             throw new RecordIntegrityException();
         }
@@ -88,7 +97,7 @@ public final class RowSealListener {
     }
 
     static void check(final Sealed entity) {
-        if (!entity.checkedOnLoad() || (SEALING.get() != null)) {
+        if (!entity.checkedOnLoad() || sealing()) {
             return;
         }
         if (!entity.isSealed() || !entity.isSane()) {

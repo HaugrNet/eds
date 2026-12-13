@@ -1,14 +1,23 @@
-Status:     L1 and L2 written by the designer on 2026-12-13 from the code (HEAD 511b17fa, feature/refactor). Not yet through R2. Nothing was built
+Status:     R2 round applied 2026-12-13 (report r2-e2e-4d: H1, H2, M3 to M6, L7 to L10; nothing rejected, see the end of the note). L1 and L2 written by the designer on 2026-12-13 from the code (HEAD 511b17fa, feature/refactor). Not yet through R2. Nothing was built
             or run in the repo: the vectors below were computed with a scratch copy of the logic of `vectors/e2e-v1.py` (which reproduced the
             repo's own `partial`, `a thumbnail` and `large` vectors byte for byte first); the repo script and `vectors.json` were not touched.
 Ticket:     R9-E2E-4 (d): the id of a Data Object goes into the sealed context of its content in a chamber (file and thumbnail), so a
-            stone can not serve file A of a chamber as file B of the same chamber
+            stone can not serve the bytes of file A at the address of file B of the same chamber (the pairing of a name with an object stays the stone's)
 Why:        The content of a file in a chamber is sealed today with the context "" (a thumbnail with "thumbnail"). The seal binds
             the Circle (it is in the key's label and in the AAD) and the version of the room key (in the header, in the AAD), but
             nothing binds the file: the stone stores and hands out bytes, so it can answer `GET /data/B/content` with the stored
-            bytes of A, and Rune opens them and shows A's text, picture or document as B. The sealed body of a chat message
-            carries `file: <dataId>`, and a document is a file: both rely on "the content of this id is that id's". E2E.md says
-            so as a limit today ("Content is not bound to its Data Object"), SECURITY.md :84 too.
+            bytes of A, and Rune opens them and shows A's content as what it asked for (B). E2E.md says so as a limit today
+            ("Content is not bound to its Data Object"), SECURITY.md :84 too.
+            WHAT (d) DOES NOT CLOSE (R2, H1, stated first on purpose): the pairing of a name with an object is the stone's. A name is sealed
+            with the context `name` and the Circle only (names.ts:18; before the object has an id), and the listing (name, dataId,
+            thumbnailId) comes from the stone. A stone which lists B's sealed name with A's dataId makes Rune fetch A, open it as A (consistent) and
+            show "payroll.xlsx" over A's content. From the person's side that is still "file A shown as file B". So (d) closes ONLY: A's bytes served
+            at B's address while the listing says B, and the exchange of a thumbnail and a file (or of thumbnails of two files). SECURITY.md :692
+            ("A stone which lies about ... which file is which") therefore STAYS TRUE after (d) and is not split.
+            Who gains: FINDINGS.md :428 (owner, 2026-12-13): Rune is served by the stone, so against a stone which lies about the app Rune is as
+            honest as the stone. The gain of (d) is for a stone which lies in DATA only (a changed database, a buggy or confused stone, a proxy), and
+            for a client which does not take its code from the stone (Tolk T9, a packaged Rune). THE OWNER MUST CONFIRM that this narrower gain is
+            worth about 11 to 12 hours (the "go" of 2026-12-13 was given on the stronger sentence "a stone can serve file A as file B").
 Owner:      (2026-12-13) do (d) before the 2.0 freeze. 2.0 is a clean break: no migration of old sealed content. Row R9-E2E-4 in
             FINDINGS.md (the cost note of the previous agent: about 8 h, Rune and the vectors only).
 Scope:      Rune (`eds-quarkus/src/main/webui/src/e2e/convention.ts`, `media.ts`, `document-io.ts`, `downloads.ts`, `components/preview.ts`,
@@ -18,11 +27,11 @@ Scope:      Rune (`eds-quarkus/src/main/webui/src/e2e/convention.ts`, `media.ts`
             (sequenced, not built here).
 Relevance:  Owner decision (made 2026-12-13: do it). Medium by the row. A change of the sealed form of stored content, which is why it is
             before go-live: afterwards every chamber's files would need a migration (a read fallback for the old context, or a re-seal).
-Budget:     not set by the owner. Estimate below: 9 hours for build, tests and documents (the previous 8 was low by the tests of the
-            documents path and the flow, see "Estimate"), plus the independent reviews of the DoD. No load test (see "Proof plan").
-Acceptance (proposal, to be confirmed by the owner): "A file or a thumbnail of a chamber opens only as the object it was sealed for: the stone
-            serving it as another object, from another Circle, in the old form, or altered, is refused and the person is told; Rune,
-            the vectors and the documents say so, and say what is not covered."
+Budget:     not set by the owner. Estimate below: 11 to 12 hours for build, tests and documents after R2 (the previous 8 was low, the first version of this note 9),
+            plus the independent reviews of the DoD. No load test (see "Proof plan").
+Acceptance (proposal, to be confirmed by the owner): "A file or a thumbnail of a chamber opens only at the address it was sealed for: the bytes of
+            another object, of another Circle, in the old form, or altered, are refused and the person is told; Rune, the vectors and the documents say so,
+            and say plainly what is not covered: the pairing of names and listings with objects."
 
 What the row said, checked in the code
  1. "The id is known when a file is written: `store()` registers the object with `postData` first and seals after (:228-231)": TRUE.
@@ -73,9 +82,8 @@ L1 Requirement
 - Tolerated, written down: (a) a Member with write access holds the room key and can seal any content for any id, exactly as in a room:
   (d) defends against the stone and against whoever has no key, not against a writer; (b) the stone can still serve an EARLIER content of
   the same object (the id does not change when the content does: a rollback within one object, as for the whole database
-  by R5-CRYPTO-1) and can withhold; (c) names and entries are not bound (decisions 4 and 5).
-- Affected: see "Call sites" below; E2E.md "Content", "The formats", "What the stone still sees", "Open decisions"; SECURITY.md :84 and the
-  list of what a stone which lies can do (:692); TOLK-NEXT.md (T9); R9-E2E-7 and R-COPY-1 (their texts and tests, not their design).
+  by R5-CRYPTO-1; a thumbnail goes away when new content is stored, OpenAPI text of `putThumbnail`, so it does not outlive a replaced content) and can withhold; (c) names and entries are not bound (decisions 4 and 5).
+- Affected: see "Call sites" below; E2E.md :108-109 (the stone's own copy or move), :171 (the table row "Content bound to its Data Object": "nothing" becomes done), :277-278 ("a copy or move by the stone within one room keeps working"), :358-361 (the list of contexts, "empty for a file"), :452 ("Content is not bound to its Data Object") and "What the stone still sees"; code comments convention.ts:470, files.ts:68, rooms.ts:218-219 ("empty for a file"); SECURITY.md :84 (changed to the narrow claim); :692 and :604 stay true and are not changed; TOLK-NEXT.md (T9); R9-E2E-7 and R-COPY-1 (their texts and tests, not their design).
 
 Clean break (the owner's rule, confirmed in the documents)
 - PLAN.md :156-157: "EDS 2.0 is a clean break: no in-place upgrade from CWS or EDS 1.x". PLAN.md "Versions" :3659-3662: the schema version stays
@@ -164,14 +172,14 @@ Names (decision 5)
   does not open ("raw ciphertext shown" today, `names.ts:44-56`). About +6 hours and a state which can fail half-way. The Name Key
   (R9-E2E-1) can not help: it is sent in the same request as the registration, so it has the same ordering, and it binds a name to a folder, not
   an object. The stone's own state (unique name in a folder) does not authenticate either.
-- What the stone can do with a name swap: show the name of file A on file B (a person who opens "payroll.xlsx" gets another file's content)
-  or rename within the chamber. It can neither read nor change any content, and after (d) it can not make one file's CONTENT pass for another's,
-  so the harm is a mislabel in a listing, which is also what a stone which lies can do by serving a listing (it can drop, add, reorder
-  and reattach names anyway) and what a Member with write may do by renaming (SECURITY.md :604: "Names of Data Objects and entries stay
-  open"). The ownership of a name is not authenticated in a room either.
+- What the stone can do with the name-to-object pairing (H1): list B's sealed name with A's dataId, or A's name with B's: Rune fetches the listed
+  id, opens it with that id, and shows the other name over it. It can neither read nor change any content. So after (d) the stone can NOT put A's
+  bytes at B's address, but it CAN still make a person open the wrong file by the name; this is also what a stone which lies can do with a
+  listing (drop, add, reorder, reattach names) and what a Member with write may do by renaming (SECURITY.md :604). This is why the gain of (d)
+  is narrow, and why the documents must not say that the stone can no longer show one file as another.
 - Decision (recommended): a NAMED RESIDUAL for 2.0: accepted and documented in E2E.md ("Names": one sentence) and SECURITY.md (the list of
-  what a stone which lies does: "Show one file of a room in place of another" is split into the CONTENT, now bound, and the NAME and entry,
-  not). Revisit with R9-E2E-1 and T9: if the Name Key is ever sent, a client-chosen object id (E3) would serve both names and entries.
+  what a stone which lies does: :84 "Show one file of a room in place of another" is changed to say that A's bytes are no longer served at B's
+  address, and that the name-to-object pairing and entries are not bound; :692 stays as it is). Revisit with R9-E2E-1 and T9: if the Name Key is ever sent, a client-chosen object id (E3) would serve both names and entries.
   Owner question 2.
 
 The format version (decision 6)
@@ -197,7 +205,7 @@ Tolk and T9 (decision 7)
 - `eds-cli/internal/e2e` is gone, so there is no Go code to change. T9 builds the convention anew against the SAME `vectors.json`: it
   must take the contexts from the file, not from memory. TOLK-NEXT.md (T9 row and "Open questions") gets these sentences when this ticket
   is done: (i) the content of a file is bound to its Data Object: Tolk registers the object first (`POST /data`), takes the id from the answer
-  and seals with `file|<id lower case>` and then PUTs; the same for a thumbnail with the file's id (Tolk writes none today); (ii) the stone's
+  and seals with `file|<id lower case>` and then PUTs (never with the content inline in `addData`/`updateData`: the id is made by the stone in that request, so such content can not carry it; R9-E2E-7's header check must not be read as permitting an inline sealed upload); the same for a thumbnail with the file's id (Tolk writes none today); (ii) the stone's
   own copy and move are refused for chambers (R9-E2E-7), so `tolk cp` and `tolk mv` between rooms of which one is a chamber must
   read, open and seal anew, as Rune does; (iii) the vector file changes: the cases `partial`, `several chunks`, `an earlier key`, `empty`,
   `exact multiple` and `large` keep their names but their contexts become `file|<id>` and `thumbnail|<id>` (the id is the new `objectId` field of the
@@ -227,6 +235,8 @@ Call sites (verified by grep of `src` and `scripts`; line numbers of HEAD 511b17
 | `document-io.ts` :47-49, :81, :107 | calls the ports without an id | passes `dataId` (it has it: `readContent`, `replaceContent`; `createDocument` registers first, so the id exists before the write) |
 | `downloads.ts` :262 | `revealBlob(circleId, '', ...)` | `fileContext(t.metadata.dataId)` |
 | `scripts/flow/user.ts` :396, :420 | `putFile`, `getFile` use `''` | the contexts; new `getFileAs`, `putFileAs` for the hostile steps |
+| `scripts/flow/user.ts` :240, `scripts/flow/together.ts` :120 | `viewOf(..., '')` for a missing file; `putFile` into a chamber | the new kind/id form |
+| `components/chat-pane.ts` :813-829 | `fileCard` uses `metadata` without comparing its `dataId` | the check of criterion 21 |
 | `scripts/test-documents.ts` :217, :227 | fake `reveal` / `protect` ports | new signature; a case: a document of another id is refused |
 | `scripts/test-e2e.ts` :132-190 | vector loop with `vector.context` | the loop reads the new vectors; new refusals |
 | `vectors/e2e-v1.py`, `src/e2e/vectors.json` | contexts `""`, `thumbnail` | new contexts, `objectId`, refused cases; regenerate |
@@ -259,27 +269,40 @@ Acceptance criteria
     opened by `decryptContent` with the same context and Circle. Test: `test-e2e.ts`. The vector file is made by `vectors/e2e-v1.py`, which was
     run (not edited by hand), and its `large` hash is the one below.
  3. The bytes of file A (vector "a file of A") are refused as file B: `decryptContent(keys, CIRCLE, fileContext(B), bytes)` throws `E2EError`.
- 4. The bytes of file A sealed for another Circle with the same room key bytes (vector) are refused as file A of this Circle.
+ 4. The bytes of file A sealed for another Circle with the same room key bytes (vector) are refused as file A of this Circle (the key label holds the
+    Circle too, so this proves the binding to the Circle as a whole, which test-e2e.ts :145 does already; it does not isolate the AAD).
  5. The old form is refused: the vectors `partial` and `a thumbnail` of the old file (context "" and `thumbnail`) throw under `fileContext(A)` and
     `thumbnailContext(A)`; and a new file is refused under the empty context.
  6. A thumbnail of A is refused as the thumbnail of B, as a file of A, and as a file of B; a file of A is refused as a thumbnail of A.
  7. A byte of the header changed, a chunk changed, one removed, one repeated, two swapped, the last cut off, a key version this device has not
-    got: refused (the existing cases, run on the new vectors). There is no stored context to truncate or alter: what a stone can change is
+    got: refused (the existing cases, run on the new vectors, EACH WITH THE RIGHT CONTEXT `fileContext(A)`: with a wrong context they would throw for
+    the wrong reason, as the cases of test-e2e.ts :143-161 would once `several` is sealed for A). Each tamper case has an untampered control, the same
+    call, which opens. The cases at :145-147 (Circle, `thumbnail`) and :187-189 (`large`) take the new contexts too. There is no stored context to truncate or alter: what a stone can change is
     the id the reader holds, which is criteria 3, 4, 5, 6.
- 8. In Rune, a chamber file written by `upload` (`store`) is sealed with the id the stone registered: a flow step reads it back with `getFile`
-    and gets the plain bytes; the bytes on the stone, opened with another id, do not open. Test: flow (real stone).
+ 8. In Rune, a chamber file written by `upload` (`store`) is sealed with the id the stone registered. NOT a flow step: `store()` uses XMLHttpRequest and
+    canvas, which the flow worker has not (the flow's `putFile` is the test's own copy of the seal call and proves nothing of `store()`). Test: a
+    CLICK step (scripts/click/click.ts, which uploads to a chamber at :1782-1805 but today only checks the name and the ciphertext): upload an
+    image to a chamber, see the thumbnail and open the preview (content check: the bytes shown are the bytes uploaded). Red before is not
+    possible here (both sides agree on '' before), so the step is paired with criterion 9.
  9. In the flow, the bytes of file B are served for the id A (`getFileAs`, and the same by REST write): `revealBlob` for A throws and
     nothing is passed to the page; the message is the existing one. Red on the unchanged code (it opens).
 10. A document: `createDocument` seals with the id from `register`; `readContent` and `replaceContent` pass the id; a second save keeps the same
-    id and reads; a stored document of another id is refused by `readContent`. Test: `test-documents.ts`.
-11. A thumbnail: `store()` seals it for the file's id; `thumbnailView` opens it with the file's id and the cache is keyed by file and thumbnail,
-    so the thumbnail id of A given for file B is refused and B shows an icon. Test: flow and a unit test of the cache key.
-12. `moveToRoom` to another chamber and from a chamber to a room: the file in the target opens as the NEW object; the source object is
-    deleted; a failure after the registration removes it (the existing behaviour, pinned by a case).
-13. `downloads.ts` opens with the transfer's file id; a transfer of file A whose collected bytes are those of B fails with the existing text
-    and offers no "save". Test: a unit test of `readable` with a staged blob, or a flow step.
+    id and reads; a stored document of another id is refused by `readContent`. Test: `test-documents.ts` with a fake port which seals with the REAL
+    `encryptContent` and the id it is given (today the fakes at :217-230 ignore the id and would test nothing), and the click step (create, save,
+    reopen a document in a chamber).
+11. A thumbnail: `store()` seals it for the file's id (the click step of 8 shows it); `thumbnailView` opens it with the file's id and the cache is
+    keyed by file and thumbnail, so the thumbnail id of A given for file B is refused and B shows an icon. Test: flow (seal by hand with
+    `thumbnailContext`, `putThumbnail`, read as another file) for the open and the refusal; a unit test of the cache key.
+12. `moveToRoom` to another chamber: the file in the target opens as the NEW object; the source is deleted. Test: the click step (move to another
+    chamber, open it there, compare the content). A failure after the registration removes it (existing behaviour, a case if cheap).
+13. `downloads.ts` opens with the transfer's file id. `readable` (downloads.ts:253) is not exported and uses `confirm` and the DOM, so it can not be
+    unit tested as it is: export its core (`openTransfer(circleId, dataId, stored)`) or test through the click step (download of a chamber file,
+    content check). A transfer of file A whose collected bytes are those of B fails with the existing text and offers no "save".
 14. A room is unchanged: `protectBlob` and `revealBlob` pass bytes through; no context is computed or checked. Existing flow steps for a room stay.
-15. No call of `protectBlob`, `revealBlob`, `viewOf` or a document port passes a literal `''` or `'thumbnail'`. Test: `test-safety.ts` source check.
+15. `protectBlob`, `revealBlob`, `viewOf` and the document ports take a KIND and an id (`{ file: dataId }` or `{ thumbnailOf: fileDataId }`) and build the
+    context inside, so `''` can not be passed at all (stronger than a literal search, which finds literals and not a wrong id). The other
+    callers of `protect` / `reveal` (entries, names, signals) keep their string. Test: the type check of the build, and one source check that
+    no `protectBlob`, `revealBlob` or `viewOf` call has a string literal argument.
 16. The other contexts (`name`, `<feature>|<kind>`, `calls|signal`, `location|passing|<m>`) and every vector of keys, wraps, vault, shared value
     and invitation are byte-identical to before (the diff of `vectors.json` touches only the content vectors, `large` and the new fields).
     Check: `git diff --stat` and the diff of the JSON by section.
@@ -290,6 +313,17 @@ Acceptance criteria
     entries, a rollback to an earlier content of the same object, a writer with the key) are in "What the stone still sees". SECURITY.md splits the
     line "Show one file of a room in place of another" (:84) and :692 the same way. Check: read against the code by the reviewer (R4).
 19. `check-i18n.mjs` is green and no new person-facing text is added by default (question 3 adds one text if the format byte is bumped).
+21. (H2) The chat card checks `metadata.dataId === dataId` (the id the sealed message names) before it uses the metadata: chat-pane.ts `fileCard`
+    :813-829 takes `response.metadata?.[0]` with no such check today, so a stone answering for A with B's metadata gets B's content opened as B
+    on a card of a message which sealed A. A card whose metadata names another id shows "The shared file is no longer available." (or the
+    existing mismatch text). Test: a unit test of the extracted check, red before. Same question for every other place which resolves an id
+    from a sealed body (`reply`, `parent`, `to`, a document link): they go by entry id or path and the stone's answer; listed in the document as
+    not covered unless the owner asks.
+22. (L10) The stone's COPY and MOVE have no same-Circle exclusion (ProcessDataManager.java:216-241, `copyDataToTargetCircle`), so R9-E2E-6.md
+    :175-176 ("between two Circles") and the R9-E2E-7 row of FINDINGS.md ("between a chamber and any other Circle") are changed to "also the same
+    chamber"; R9-E2E-7's tests get a case. Check: the two texts, by the reviewer.
+23. (L7) FEATURES.md reserves the words `file`, `thumbnail` and `name` as feature names, and a test over `src/features/declarations/*.json` fails if
+    a feature has one of them. The unchanged list of contexts includes `documents|editing|<memberId>` (signals.ts:20).
 20. The stone, the schema, the contract and the Go code are not touched. Check: the diff names no file outside `eds-quarkus/src/main/webui`,
     `accessories/design`.
 
@@ -312,7 +346,7 @@ Expected results (each decrypted with room key 3 as `keys {3}` in CIRCLE):
 - row 2 under `file|FILE_B`: plain. Under `file|FILE_A`: refused (the criterion 3 pair: rows 1 and 2 have the same header and the same body up to the last 16
   bytes of tag, which is the proof that only the AAD differs).
 - row 3 under `thumbnail|FILE_A`: plain. Under `thumbnail|FILE_B`, `file|FILE_A`, `thumbnail`: refused.
-- row 4 under `file|FILE_A` in CIRCLE: refused; in CIRCLE2: plain.
+- row 4 under `file|FILE_A` in CIRCLE: refused (key and AAD both differ); in CIRCLE2: plain.
 - rows 5 and 6 under their new contexts: refused (the old form); under their old contexts they are the existing vectors, which stay in the
   file as the "refused in 2.0" cases (their contexts are no longer produced by Rune).
 - `large` (two full 64 KiB chunks and a rest, pattern byte i = (i*7+3) mod 256) with context `file|FILE_A`: sha256 of the stored bytes
@@ -365,7 +399,8 @@ Estimate (derived from the call sites above, not measured)
 | flow: `getFileAs`, `putFileAs`, the steps and the gate counts; test-safety source check | 1.5 |
 | E2E.md, SECURITY.md, TOLK-NEXT.md, the R9-E2E-7 and R-COPY-1 wording, FINDINGS row (by the coordinator) | 1.5 |
 | One run of the whole gate (`npm test`, flow, together) and fixes | 1 |
-| Total | 9 |
+| R2 additions: chat card check and test, click step (upload, thumbnail, preview, document, move), real-seal fake, kind/id API, tamper cases with the right context, reserved words test, the extra document lines | 2.5 |
+| Total | 11.5 |
 Not in it: the independent reviews (R2 of this note, R4 of the code: about 2 hours of someone else), and question 3 if chosen (+1.5). The previous
 estimate of 8 hours had no flow work and no documents beyond E2E.md.
 
@@ -378,3 +413,14 @@ Open questions for the owner, each with the default taken if not answered
     because only development databases hold it and they are made anew.
  4. Does R9-E2E-7 refuse the stone's copy and move for the same chamber too, not only between Circles? Default: yes (the wording above).
  5. Build order: (d) before R9-E2E-7 and R-COPY-1? Default: yes.
+
+R2 round (2026-12-13): what was applied
+ Every finding was checked in the code first and found right (chat-pane.ts :813-829, SECURITY.md :692, E2E.md :171/:278/:359, `readable` not exported,
+ no XMLHttpRequest in the flow, comments at convention.ts:470 and files.ts:68); none is rejected. H1 (names, Why, Decision 5, SECURITY.md :692 kept):
+ applied above; the owner is asked to confirm the narrower gain (open question 6). H2: criterion 21. M3: criterion 7. M4: criteria 8, 10, 11, 12, 13, 15
+ re-planned (click step; kind and id instead of a string; the flow only where the worker can run it). M5: the document and comment lines in "Affected";
+ thumbnail text in Tolerated (b). M6: T9 sentence (i). L7: criterion 23. L8: criterion 4 and the vector text. L9: call-site table. L10: criterion 22.
+ Where an older sentence of this note disagrees with this round, the round rules (for example "a stone can not serve file A as file B", the 9 hour
+ estimate, and the list "file A of a room in place of another" in decision 5's title).
+ 6. (new open question) Is the narrower gain (A's bytes at B's address, thumbnail exchange; the name pairing and the chat reference are the stone's
+    or need the check of criterion 21) worth about 11 to 12 hours? Default: yes, as the owner decided before the cost rose, but it is the owner's to confirm.

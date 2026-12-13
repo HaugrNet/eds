@@ -561,8 +561,10 @@ public class CommonDao {
      * Holds the row of a Trustee until the end of the transaction, shared
      * (a removal or a change of its level waits for the commit), and reads it
      * anew, if it is still there. What this transaction has to write is
-     * written first, so the hold is the last lock it takes before the commit,
-     * or one it takes under the lock of the Trustee's Circle.
+     * written first, but for the stored bytes of the Circles, which are written
+     * after the hold: a write of content holds the Trustee row after its content
+     * and object rows and before the stored bytes, and a write of an entry takes
+     * it under the lock of the Trustee's Circle, before its rows.
      *
      * @param trustee The Trustee, as read before
      * @return Whether its row is still there; if so, the entity is as committed now
@@ -631,7 +633,7 @@ public class CommonDao {
      * PostgreSQL; H2 locks in the order it finds them), until the end of the
      * transaction. A write holds its content rows, then the row of its Data
      * Object (or a key share of it, or of its folder, for a row it adds), and
-     * its Trustee row last (PLAN.md, The order of the locks), so the deletion
+     * then its Trustee row and the stored bytes (PLAN.md, The order of the locks), so the deletion
      * waits for the writes which hold some of them, and the writes which come
      * later wait for the deletion, holding none: the two never wait for each
      * other. The locks are exclusive ({@code FOR UPDATE}), so they wait for
@@ -739,10 +741,12 @@ public class CommonDao {
     //   The statement holds the Circle's row of eds_circle_storage until the
     // commit, so writes to one Circle wait for each other there; never for
     // the row of eds_circles, which the delete of a Circle locks first (see
-    // the schema). A request which streams content holds its changes until
-    // the parts are written, to keep that wait short, and writes them in the
-    // order of the Circles' IDs, so two moves between the same two Circles
-    // can't each hold one and wait for the other.
+    // the schema). A request which writes content holds its changes until
+    // its Trustee rows are held (the Trustee row comes before the stored
+    // bytes for every writer, PLAN.md, The order of the locks), to keep that
+    // wait short and after the Trustee row, and writes them in the order of
+    // the Circles' IDs, so two moves between the same two Circles can't each
+    // hold one and wait for the other.
     // =========================================================================
 
     /**

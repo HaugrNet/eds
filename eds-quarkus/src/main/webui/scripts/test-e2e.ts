@@ -340,6 +340,10 @@ const agents: Array<[string, string, string, number, boolean]> = [
   ['Edge on iOS', IPHONE.replace('Version/17.5', 'EdgiOS/126.0'), 'iPhone', 5, false],
   ['Opera on iOS', IPHONE.replace('Version/17.5', 'OPiOS/16.0'), 'iPhone', 5, false],
   ['Instagram on iOS', IPHONE + ' Instagram 330.0', 'iPhone', 5, false],
+  ['an in-app browser of iOS without a marker of the list (TikTok style: no Safari/)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 musical_ly_33.0.0', 'iPhone', 5, false],
+  ['Line in-app browser', IPHONE + ' Line/14.0.0', 'iPhone', 5, false],
+  // Known limit: Chrome or Firefox on an iPad in "desktop site" mode present exactly the agent of desktop Safari, so they cannot be told apart.
+  ['iPad desktop mode, Chrome or Safari (the same agent)', MAC, 'MacIntel', 5, true],
   ['Android Chrome', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36', 'Linux armv8l', 5, false],
   ['desktop Chrome', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36', 'Linux x86_64', 0, false],
   ['desktop Firefox', 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0', 'Linux x86_64', 0, false],
@@ -405,8 +409,24 @@ same('shouldHint: none', shouldHint({ env: { userAgent: IPHONE, platform: 'iPhon
   await once();
   await once();
   same('persistence asked once per page load', calls.join(), 'persisted,persist');
+  const throwing = persistenceOnce(() => { throw new Error('navigator.storage threw'); });
+  same('navigator.storage which throws gives unavailable', await throwing(), 'unavailable');
   const noManager = persistenceOnce(() => undefined);
   same('once without a manager does not throw', await noManager(), 'unavailable');
+}
+
+// The German texts of the hint and the locked state (R-DEVKEY-1): they name no cause as fact.
+{
+  const german = JSON.parse(readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>;
+  const find = (start: string) => Object.entries(german).find(([key]) => key.startsWith(start));
+  const locked = find('Your account has keys for chambers');
+  const hint = find('Tip for iPhone and iPad');
+  same('the locked sentence is translated', locked?.[1].startsWith('Dein Konto hat Schlüssel'), true);
+  same('the German locked sentence names no cause as fact', /Safari|gelöscht|verloren|geloescht/i.test(locked?.[1] ?? 'x'), false);
+  same('the English locked sentence names no cause as fact', /Safari|deleted|lost/i.test(locked?.[0] ?? 'x'), false);
+  same('the German locked sentence says it can happen', (locked?.[1] ?? '').includes('es kann vorkommen'), true);
+  same('the German hint says kann, not wird', /Safari kann[\s\S]*Rune dich noch einmal[\s\S]*Wiederherstellungsschlüssel fragen/.test(hint?.[1] ?? ''), true);
+  same('the English hint says may', (hint?.[0] ?? '').includes('Safari may remove'), true);
 }
 
 if (failures.length > 0) {

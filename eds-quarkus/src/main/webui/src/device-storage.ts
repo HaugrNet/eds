@@ -16,14 +16,15 @@ export interface PersistenceManager { persisted?: () => Promise<boolean>; persis
 export const HINT_KEY = 'rune.hint.home-screen';
 
 // Browsers on iOS which are WebKit too but are not Safari, and in-app browsers.
-const OTHER_BROWSERS = /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA|Instagram|FBAN|FBAV|Line/;
+const OTHER_BROWSERS = /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA|Instagram|FBAN|FBAV|Line\//;
 
 /** True for Safari itself on iPhone, iPad and iPod, also an iPad which presents as a Mac. */
 export function iosSafari(env: BrowserEnv): boolean {
   const agent = env.userAgent ?? '';
   const mobile = /iPhone|iPad|iPod/.test(agent);
   const iPadAsMac = env.platform === 'MacIntel' && (env.maxTouchPoints ?? 0) > 1;
-  return (mobile || iPadAsMac) && !OTHER_BROWSERS.test(agent);
+  // Mobile Safari always names Safari/; the web views of in-app browsers mostly do not.
+  return (mobile || iPadAsMac) && /Safari\//.test(agent) && !OTHER_BROWSERS.test(agent);
 }
 
 /** True when Rune runs as the app on the home screen. */
@@ -71,7 +72,15 @@ export async function requestPersistence(manager: PersistenceManager | undefined
 export function persistenceOnce(manager: () => PersistenceManager | undefined): () => Promise<Persistence> {
   let asked: Promise<Persistence> | undefined;
   return () => {
-    asked ??= requestPersistence(manager());
+    if (!asked) {
+      let found: PersistenceManager | undefined;
+      try {
+        found = manager();
+      } catch {
+        found = undefined;
+      }
+      asked = requestPersistence(found);
+    }
     return asked;
   };
 }

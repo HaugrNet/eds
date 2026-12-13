@@ -3883,8 +3883,13 @@ neither table nor row. At login (passphrase, invitation) it is answered as a wro
 passphrase after the same work, so the answer says nothing of the account. The failure is
 counted (`integrityFailures` in the status) and logged as one ERROR line `row seal mismatch
 table=… key=…` (the key names the row, never a value; at most once a minute for one row)
-by `RowSealAlarm`. The login of a Member of a Circle whose row fails also fails, as it
-reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
+by `RowSealAlarm`. The seal of a Trustee covers the ids of its keys as the row holds them (read-only columns
+`key_id` and `previous_key_id`, the same bytes as before), so a reader which the end of a Circle Secret
+rotation overtakes (the retiring key row is deleted between the statement which read the Trustee and the one
+which read the key) is not a failed seal: every query which returns Trustees reads the keys with `left join
+fetch`, in the same statement, and a load which still finds the previous key gone is answered `SERVICE_BUSY`
+(try again), with one INFO line and no alarm (R10-DATA-2). The login of a Member of a Circle whose row fails
+also fails, as it reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
 whole (a page is loaded and checked as one); a row moved or put into a folder fails the
 listing of that folder, not of the folder it came from, until the row is repaired (with SQL, or a seal
 which holds made by the start mode) or removed with its Circle (a request cannot delete it: the delete loads the row first). An entry's author which opens with neither secret (a holder of the

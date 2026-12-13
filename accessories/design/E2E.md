@@ -105,7 +105,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   empty `circleKey` is not of the convention, so nothing removes the value; `circleKey` left out keeps the stored one.
 - **What is not checked:** that the content of a chamber is encrypted at all or well. The stone cannot tell.
   Until the outer form of content is checked (R9-E2E-7, not built), a client which writes clear content into a
-  chamber is not stopped, and the stone's own copy or move between Circles can put a chamber's content into a room
+  chamber is not stopped, and the stone's own copy or move between Circles, or inside one chamber, can put a chamber's content into a room
   or the other way round.
 - **A database made before the flag** (EDS 2.0 is not released, the schema version stays 4) has no `chamber`
   column, and the seal of every Circle row has one field more: the stone checks for the column at start-up and
@@ -139,8 +139,9 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
   vault may come with a Session: Rune makes them after a login, when the account has no vault.
 - EDS does not check that a chamber is used sensibly: the secrets of a room are the clients' business, and the
-  stone's own copy of a file or entry between Circles still copies content the target cannot read (the
-  content is bound to its Circle), or puts a chamber's content into a room. The clients have to know.
+  stone's own copy of a file or entry between Circles, or inside one chamber, still copies content the target
+  cannot read (the content is bound to its Circle, and a file's to its Data Object, which a copy makes anew),
+  or puts a chamber's content into a room. The clients have to know.
 
 ### The API
 
@@ -168,7 +169,7 @@ The ID-based resource API has the same fields as its POST twins, except for the 
 | A passphrase for the vault | nothing: the vault is the client's |
 | Signed lists of Members | nothing: they fit in the Circle's shared value |
 | Hidden file and folder names | in place: see "Names" |
-| Content bound to its Data Object | nothing: a matter of the content format |
+| Content bound to its Data Object | done in the format (R9-E2E-4 (d)): the id is in the context, and the stone never reads the context |
 | Playing video while it is fetched | nothing: ranges of ciphertext are served |
 | Another form of the shared value (a post-quantum suite) | nothing while it keeps `e2e` 1 and an integer `version`: the stone reads exactly these two fields of a chamber's value. A different top-level tag needs a change of the stone's behaviour (not of its data) |
 
@@ -274,8 +275,18 @@ Who Gets the Key, and How", is the same from the side of the people.
   layout of Crypto §4), with an object key derived from the room key and a salt. Thumbnails are
   encrypted the same way before they are stored (the stone checks a thumbnail by its declared media
   type and size (at most 256 KiB), not its bytes).
-- Content is bound to the Circle and the key version, not to the Data Object, so a copy or move by the
-  stone within one room keeps working.
+- Content is bound to the Circle, the key version and, for a file and a thumbnail, the Data Object (the
+  context `file|<id>`, and `thumbnail|<id of the file>`; "The formats"). The client registers the object
+  first (`POST /data`), takes the id from the answer, seals with it and then uploads, so the stone can not
+  serve the bytes of file A at the address of file B, and a thumbnail is not taken for a file or for the
+  thumbnail of another. A copy or move by the stone makes a new Data Object with a new id, so the bytes it
+  copies can not be opened in the target (inside one chamber too); the clients copy and move through the
+  browser (read, open, seal anew for the new id), as Rune does, and R9-E2E-7 has the stone refuse its own
+  copy and move when the source or the target is a chamber. A rename, a move to another folder and a new
+  content for the same object keep the id, so they need no new seal.
+- **Version 1, as released with 2.0.** A chamber of a development build, from before the id was in the
+  context, is not read: its content is refused as damaged (a development database is made anew; there is no
+  migration and no second, looser rule).
 - **A file is read under the room it was listed in**, which the person chose, not under the room the
   metadata from the stone names. Metadata which names another room is refused by Rune (files,
   thumbnails, previews, downloads, moves), as an entry of a
@@ -311,7 +322,11 @@ key is not stopped (see the limits below).
 One file of vectors for wrapping, the vault, the secrets, content and entries of features, computed by
 an independent implementation, as for Crypto §4: `eds-quarkus/src/main/webui/vectors/e2e-v1.py` makes
 `eds-quarkus/src/main/webui/src/e2e/vectors.json` (Python with the package `cryptography`, nothing of
-EDS). Rune owns it, and its tests must reproduce it.
+EDS). Rune owns it, and its tests must reproduce it. Every content vector carries its full `context` (the
+loop of a test reads it per vector); a file or thumbnail vector also names its `objectId`, and the list
+`refused` holds bytes which a reader must refuse in a given Circle and under a given context (another
+file's, another Circle's, the old forms from before the id was in the context). A client takes the
+contexts from the file, not from memory.
 
 ### The formats, version 1
 
@@ -356,10 +371,12 @@ chunk  = AES-256-GCM(key, nonce = prefix | chunk index (4, big-endian) | last (1
 The chunks follow the header, each of the chunk size but the last; an empty content is one empty chunk,
 and a content which fills its chunks exactly ends with a full one marked as the last (the layout of
 `PLAN.md`, Crypto §4). Writers use 64 KiB; readers take 16 bytes to 16 MiB. The `context` says what the
-content is, which the reader knows from where it reads: empty for a file, `thumbnail` for a thumbnail,
-`<feature>|<kind>` for an entry, `name` for the name of a file or folder, `calls|signal` for the signal of
+content is, which the reader knows from where it reads: `file|<id>` for a file, `thumbnail|<id of the file>`
+for a thumbnail (the id of the Data Object as the client holds it, in lower case; the thumbnail's own id is
+made by the stone after it is sealed, so the file's is what it is bound to), `<feature>|<kind>` for an entry, `name` for the name of a file or folder, `calls|signal` for the signal of
 a call and `location|passing|<memberId>` for a position passed on and not kept (`FEATURES.md`), so a thumbnail is not taken for
-its file, nor an expense for a payment, nor a name for a file's content. An entry of a feature in a
+its file, nor an expense for a payment, nor a name for a file's content, nor the content of one file for another's.
+The first word tells the kinds apart, so `file`, `thumbnail` and `name` are not names of features (`FEATURES.md`). An entry of a feature in a
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
 
 **What a reader refuses**: content of a chamber without `EDSE` at its start is shown as not protected;
@@ -380,6 +397,11 @@ rule to what it stores (`SECURITY.md`, "Names, invitations and Circle Administra
 name, so the client applies the same rule to it: no control, format (bidi,
 zero-width), unassigned or private-use character, unpaired surrogate, line or paragraph separator,
 default-ignorable code point or blank symbol, no mark on nothing and no more than four marks on one character, no more than four zero-width joiners between letters (Persian and the Indic scripts write them), emoji parts only as the stone takes them (a flag of two to seven plain tags, and seven tags in all); normal form C, trimmed. Rune's `name-rules.ts` is the function-by-function port of `NameRule.flaw` for a label, with the names of the Java functions. Rune refuses a chamber name with a flaw before it encrypts it (`checkChamberName`, in a chamber only: a room is the stone's to refuse, in its own words), and shows U+FFFD for each character with a flaw in a name which another client wrote, so `invoice<RLO>fdp.exe` shows that it hides its real end, and at most 512 characters. A name already in a chamber is never checked again when it is read, copied or moved, except that moving a legacy name between chambers re-seals the shown name and may meet the length rule. `name-rules.ts` and `NameRule.java` are tested with one file of vectors, `name-vectors.txt` (in Rune's sources, `src/e2e`; the stone's `NameRuleVectorsTest` reads it too), so the two cannot drift apart without a red test. The Unicode tables differ by engine (Rune uses the browser's, the stone the JDK's), so a character assigned in a newer Unicode than one of them knows may be accepted by one and refused by the other: the stone then answers `NO_CHARACTER` in a room, and the stone is the authority.
+
+**A name is bound to its Circle, not to its object.** It is sealed before the object has an id (the name goes in
+the request which registers the object), so the id can not be in its context. A stone which lists one file's
+sealed name with another file's id makes the person see the other content under that name; this stays a limit
+("What the stone still sees").
 
 **Name Key.** The stone keeps a name unique within its folder (ignoring case), but each encryption
 differs, so it cannot compare two encrypted names. A client of a chamber therefore sends a Name Key next to
@@ -449,8 +471,15 @@ And limits of what is protected:
 - **The keys of a chamber are wrapped with P-384 alone** (suite 1), while a room's keys in the stone use ML-KEM-1024 with P-384. The hybrid suite stays with PQC-1.
 - **A room never becomes a chamber** (nor the other way round): the kind is chosen at creation, so a
   device's cache of a room's kind is not out of date for that reason.
-- **Content is not bound to its Data Object.** The stone could present one file of a room in the place of
-  another of the same room. It can neither read nor change either.
+- **Content is bound to its Data Object, but names and entries are not (R9-E2E-4 (d)).** The stone can no
+  longer serve the bytes of one file at the address of another, or a thumbnail for a file. It can still, with
+  a listing which lies, pair a sealed name with another object (Rune then shows the other file's content
+  under that name: a name is sealed before the object has an id, and is bound to the Circle only), and it
+  can serve the sealed body of one entry of a feature as another's of the same kind (the id of an entry is
+  made by the stone in the request which carries the content). Also not bound: the version of an object (a
+  stone can serve an earlier content of the same object, as it can roll the whole database back), and a
+  Member with write access, who holds the room key and can seal any content for any id. A stone which lies
+  about the chamber as a whole stays as written above. It can neither read nor change any of it.
 
 ## Rune
 
@@ -469,8 +498,9 @@ Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-
   fingerprints prove too little. With them the clients could also remember, per chamber, the highest
   version of the room key they saw.
 - **The author inside the encrypted body of an entry,** so a stone cannot show it as another's: not in 2.0.
-- **The stone's own copy and move between Circles:** with the flag the stone can refuse it when either
-  Circle is a chamber, by comparing two flags and not by interpreting content. Decided yes, as the ticket
+- **The stone's own copy and move between Circles:** with the flag the stone can refuse it when the source
+  or the target is a chamber (the same chamber too, since a copy is a new Data Object and its content is
+  bound to the old id), by comparing flags and not by interpreting content. Decided yes, as the ticket
   R9-E2E-7 (with the refusal of clear content in a chamber); not built.
   Until it is built Rune never sends the stone's copy (or move) with a chamber on either side: the Copy action (R-COPY-1) and Move go through the browser in that case.
 - **A list of the account's chambers in the vault,** so a device which has not seen a chamber learns it from the vault and not from the stone: considered, not done (owner, 2026-12-13). A replace of the vault needs the passphrase ("The rules"), so every chamber made or joined would ask for it, against the principle that Rune and Tolk handle chambers on their own and a prompt is an opt-in; the alternative, a value the Session may write, is a change of the stone. Tolk keeps its own list in its own container (T9).

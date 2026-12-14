@@ -276,8 +276,9 @@ first.
   each account name and source, on by default and never a lock (the lock of
   `eds.auth.max.failed.attempts` is off unless set); plain HTTP is redirected to the
   configured public host when a certificate is set, and answers over HTTPS carry HSTS; the stone's own
-  HTTPS is TLS 1.3 only with `TLS_AES_256_GCM_SHA384` and the groups `SecP384r1MLKEM1024` and
-  `secp384r1` (the 384-bit baseline; SECURITY.md); no other
+  HTTPS is TLS 1.3 only with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024`,
+  `X25519MLKEM768` (the hybrid which browsers offer) and `secp384r1`; the post-quantum groups are
+  offered, never required (`client-negotiated`); no other
   origin is allowed until `eds.cors.value` names it; every answer under `/api` carries
   `Cache-Control: no-store` and `nosniff`; connections have an idle timeout, and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
@@ -397,7 +398,7 @@ first.
   remove. A stone keeps the declaration it was given, so one with an older calendar answers
   an `activity` with "declares no kind" until its Stone Administrator replaces it
   (`FEATURES.md`, Calendar).
-- **Schema version**: 6, the version of EDS 2.0, the first release of this model
+- **Schema version**: 4, the version of EDS 2.0, the first release of this model
   (`SchemaMigrations.FIRST_VERSION`). EDS 2.0 has no upgrade in place from 1.x or from a
   development build: a database of an older version is refused at startup, and so is a newer
   one. From 2.0 on, each change of the schema is a migration, see *The schema and its
@@ -409,7 +410,7 @@ first.
 ## OpenAPI
 
 Scope: the API contract of the stone. It is the checked-in file
-`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 85 operations on 65 paths, 64
+`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 80 operations on 65 paths, 64
 schemas), generated from the annotations and texts of the code, checked against the code by
 the build, and served unchanged by the stone at `GET /api/v1/openapi.json` without
 authentication. Everything a client developer needs is in it, without reading the Java
@@ -451,8 +452,9 @@ than 200 means an EDS outcome.
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have
   several (`eds.session.max.per.member`, default 10; *Several sessions*). Requests with a
   session don't run PBKDF2. The acts which give somebody else lasting access, or take an
-  account or a Circle away (AUTH-4: `createMember`, `inviteMember`, `alterMember`, `settings`
-  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`) need
+  account or a Circle away (`createMember`, `inviteMember`, `alterMember`, `settings`
+  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`), and the
+  change of the own credentials (`updateMember`), need
   the passphrase of the requester in the same request (`credentialType` `PASSPHRASE`, in the
   body of the JSON operation); a session is refused with `VERIFICATION_WARNING` (406), after
   the refusal of an account which may not do the act (an invitation asks first).
@@ -604,7 +606,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise) |
+| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
@@ -1347,8 +1349,9 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 ### Chambers: what the stone stores
 
 A chamber is a Circle whose clients encrypt (`E2E.md`); the stone keeps which Circles are chambers (the flag
-`chamber`, chosen when the Circle is made and never changed, R9-E2E-6) and reads only the `e2e` and `version` of a
-chamber's shared value, the first four bytes (`EDSE`) and the length of what is written into a chamber (R9-E2E-7); for the rest it
+`chamber`, chosen when the Circle is made and never changed, R9-E2E-6) and reads only the `e2e` (the number 1) and `version` (an integer of 1 or more) of a
+chamber's shared value; a shared value which is not of that convention is refused (`VERIFICATION_WARNING`). Of what is
+written into a chamber it reads the first four bytes (`EDSE`) and the length; for the rest it
 offers places for text it never interprets. The stone's own layers stay: the clients' ciphertext is encrypted again by the stone.
 
 | Value | API field | Stored in | How |
@@ -1647,7 +1650,7 @@ The rules:
   which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
   only turns a missed refresh into an error, which the test of each writer catches in the build.
 - The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none since R9-E2E-6) and the
-  rotation (`RotationManager.start`), all under the Circle's lock; bulk statements don't touch the column.
+  rotation (`RotationManager.begin`), all under the Circle's lock; bulk statements don't touch the column.
 
 #### The order of the locks
 
@@ -2043,7 +2046,7 @@ parts, in the order a request meets them:
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed (HTTP/2: the stream reset). So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. At most 32 bodies of one source are under way at once, and the bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). Large bodies for the authenticated only is a 2.1 candidate |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). Large bodies for the authenticated only is a 2.1 candidate |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous
@@ -2175,13 +2178,14 @@ by a different way of reading:
    a total deadline from the length alone (a large object would still give hours), and
    places per source only (a family behind one router shares one source, and Rune's
    gallery reads six at once).
-5. **A pool with a reserve**: `EDS_DB_POOL_SIZE` (default 30) for both databases
-   (Agroal's own default of 20 is a number nobody chose). With 16 places, 14
-   connections are always there for everything else. The stone's stream limit and the
-   pool must be set together (`RUNNING.md`); a pool made smaller than the limit is open
-   to the same starvation again.
+5. **A pool with a reserve**: `EDS_DB_POOL_SIZE` (default 30) for both databases. A reserve of a
+   fifth of the pool, at least 4 (6 of 30), is kept for logins and reads (`PoolSize`); the writes and
+   the streams share the rest (24 of 30). `eds.stream.max.downloads` (16) is set below that rest;
+   a limit above it is open to the same starvation again (`RUNNING.md`).
 6. **Places of the writes** (`WriteLimit`, `SECURITY.md`): a write which locks rows
-   takes a place at its entry, by Member (4) and by stone (8), and gives it back when
+   takes a place at its entry, by Member (4) and by stone: the writes in the path plus the streams
+   which hold a place may not exceed the pool less its reserve (24 of the default 30; the budget
+   follows `EDS_DB_POOL_SIZE`), and the place is given back when
    its transaction ends (a registered synchronization; a backstop of 60 seconds if the
    transaction never tells; a copy or move of large content holds two). A full count
    answers `SERVICE_BUSY` before a row is locked. A write waits at most
@@ -2204,7 +2208,7 @@ logins) while they do. Tested over HTTP (`EdsSlowReaderTest`: a Member with 100 
 which don't read while the others log in) and in `StreamLimitTest`,
 `StreamSettingsTest` and `ShareBeanDownloadTest`.
 
-### The storage ceiling: a total for each Circle
+### The storage ceiling: a total for the stone
 
 `eds.data.max.total.size` limits all stored, encrypted content together. `0` (the
 default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production
@@ -2288,7 +2292,7 @@ worked in Java:
   at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
   authors, entries and content each in one query (`findMemberNames`,
   `findEntryExternalIds`, `findDataByMetadata`), content loaded read-only and detached
-  (`FeaturesTest`: 5 statements against 18).
+  (the statements of a page do not grow with the number of entries).
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2569,8 +2573,10 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   `EDS_INSECURE_REQUESTS` (`enabled`, `disabled`, `redirect`) overrides; HTTPS answers
   carry `Strict-Transport-Security: max-age=31536000`. Deployment is in `RUNNING.md`.
 - **TLS of the stone**: TLS 1.3 only, `TLS_AES_256_GCM_SHA384`, the key exchange groups
-  `SecP384r1MLKEM1024,secp384r1`, set in the TLS configuration `stone` (`quarkus.tls.stone.*`,
-  selected by `quarkus.http.tls-configuration-name`, with `pqc-enforcement-policy=client-negotiated`):
+  `SecP384r1MLKEM1024,X25519MLKEM768,secp384r1` (the second is the hybrid which browsers offer; it is not part
+  of the 384-bit baseline), set in the TLS configuration `stone` (`quarkus.tls.stone.*`,
+  selected by `quarkus.http.tls-configuration-name`, with `pqc-enforcement-policy=client-negotiated`: the
+  post-quantum groups are offered and never required):
   the only place which sets the groups for the server alone. `TlsKeySelection` gives the bucket
   the files of `EDS_TLS_CERT` and `EDS_TLS_KEY` (both or none); `SecureTransport` takes the
   certificate from the bucket and refuses the old `quarkus.http.ssl.certificate.*` keys, which the bucket
@@ -2578,9 +2584,10 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   on P-384, and does not refuse it (no restriction of the signature schemes, with which a stone
   with another key type would start and fail every handshake). Tolk speaks TLS 1.3 with the same
   groups (`stonetls`, on a clone of the default transport, so the proxy of the environment and HTTP/2
-  stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. The JDK must have
-  `SecP384r1MLKEM1024` (Java 25.0.5 has it; the tag `25-jre-alpine` floats, so `TlsListenerTest` tests it
-  and the loss is only the post-quantum protection of Tolk). Browsers get classical P-384 until they offer the hybrid.
+  stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. With
+  `client-negotiated` the stone does not start on a JDK which has no post-quantum group at all;
+  `TlsGroupCheck` (with `JdkGroups`) logs which of the configured groups the JDK really offers and warns
+  when one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
   not the socket upgrade; `PlainPath`, in front of it, sets them on its own 400), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:
@@ -2639,7 +2646,7 @@ Every request is authenticated; `login` is the only operation which starts a ses
 | `FETCH_TRUSTEE`, `FETCH_DATA`, `FETCH_DATA_TYPE` | `READ` | reading Trustees, data, entries, features of a Circle |
 | `PROCESS_DATA` | `WRITE` | add, update, copy, move, delete data; upload; thumbnail |
 | `PROCESS_TRUSTEE` | `ADMIN` | add and alter Trustees, set secrets |
-| `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` | administrator | Data Types, settings, status, features of the stone, the MasterKey (the Stone Administrator alone for the MasterKey) |
+| `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` | administrator at the door | the door lets in any `ADMIN` account; changing a Data Type, a setting, a feature of the stone or the MasterKey needs the Stone Administrator (reading the settings and the Data Types, and the status, an administrator) |
 | `SANITY` | `ADMIN` | the list of failed objects |
 
 A request without the right is `AUTHORIZATION_WARNING` (403); the message is "The requesting
@@ -2768,8 +2775,8 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
 
 ### Settings of the stone
 
-Standard settings are read and changed with `POST /settings` (Administrators;
-`{"settings": {}}` only reads). Values are trimmed; an empty value deletes a custom
+Standard settings are read and changed with `POST /settings`: every administrator reads
+(`{"settings": {}}`); a change needs the Stone Administrator with the passphrase in the request (a Session is refused). Values are trimmed; an empty value deletes a custom
 setting and is refused for a standard one (`SETTING_WARNING`, "The value for the key '<key>'
 is undefined."), except `eds.stone.name` and `eds.cors.value`; unknown keys are stored as
 custom settings; a key or value over 256 characters, a reserved key (`eds.seal.manifest`,
@@ -2867,7 +2874,8 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 | `/status`, `/status/keys`, `/status/keys/{label}` | `STATUS.md` |
 
 Operations of the JSON API without a resource form: `version`, `authenticated`, `login`,
-`logout`, `inviteMember`, `updateMember`, `invalidate`, `recovery`, `rotateKeys`,
+`logout`, `createMember`, `inviteMember`, `updateMember`, `alterMember`, `deleteMember`,
+`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`,
 `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
@@ -2878,7 +2886,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   absent until the database has been reached. The header is not declared in the contract (generated clients
   send none), so only a client which sets it by hand gets `database` (the status of the stone, with a status key,
   tells it as well: STATUS.md).
-- **Members**. (The acts of *Sessions* above take the passphrase in the request: AUTH-4.) `createMember` (Administrators; the new account must choose its own
+- **Members**. (The acts which need the passphrase are listed in "Authentication of requests".) `createMember` (Administrators; the new account must choose its own
   passphrase, `mustChangePassphrase`; role `ADMIN` only by the Stone Administrator),
   `inviteMember` (the Stone Administrator, or an administrator of the Circle named, into
   that Circle; returns a one-time `invitation` token of which only a keyed hash is stored,
@@ -2921,8 +2929,8 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   records (the Stone Administrator for others) or the requester's own.
 - **Data**: see "Data and files" below.
 - **Data Types**: the standard types `data`, `folder`, `thumbnail`, `entry` can be neither
-  changed nor deleted, also not by an administrator; others are shared by all Circles,
-  changed or deleted (only unused) by administrators; the definition is at most 256
+  changed nor deleted, also not by an administrator; others are shared by all Circles and are
+  changed or deleted (only when unused) by the Stone Administrator alone; the definition is at most 256
   characters; `fetchDataTypes` needs `READ` in some Circle (`SECURITY.md`, "Data Types", for why only administrators change them).
 - **Settings, status, MasterKey, sanity**: `settings` above; `status` and the status keys
   (`GET /status`, `/status/keys`) in `STATUS.md`; `masterKey` and `masterKey/rotation` in
@@ -3083,7 +3091,7 @@ expired ones every minute.
 each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters** to send (some
 pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
-**10 seconds** to read why before it is closed hard. Frames are handled one at a time per
+**10 seconds** (2 seconds before AUTH) to read why before it is closed hard. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
@@ -3214,12 +3222,13 @@ and goes when the other is removed); `size` (required: the largest content in by
   leaves content out) and returns the newest first, 50 by default.
 - **The declarations clients bring** (Rune's files under
   `eds-quarkus/src/main/webui/src/features/declarations/`; the stone is given them by the Stone
-  Administrator and keeps what it was given): `chat` (`message` WRITE, change and remove by the
-  author, size 70000; `reaction` WRITE, `member-about` message; `receipt` READ, `member`; signals
+  Administrator and keeps what it was given): `chat` (`message` WRITE, change by the
+  author, remove by the author and the administrators, size 70000; `reaction` WRITE, `member-about` message; `receipt` READ, `member`; signals
   2000 ms), `calendar` (`event` WRITE, change and remove by author and administrators; `activity`
   `ADMIN`, change and remove by administrators; size 32768; no signals), `location` (`position` READ,
   `member`; `track` READ, `age:86400`; signals 1000 ms), `plans` (`plan`, `item`, `expense`, `payment`,
-  `confirmation`, with `about` and `close`), `calls` (`relay` ADMIN, `count:1`; signals 0). The calendar's rules:
+  `confirmation`, with `about` and `close`), `calls` (`relay` ADMIN, `count:1`; signals 0), `tickets` (`ticket`, `comment` and `link`, with `about`),
+  `documents` (one placeholder kind of size 64, `count:1`; signals 2000). The calendar's rules:
   an `event` is about oneself, which anyone who may write adds and its author and the Administrators
   change and remove; an `activity` is for other people and the group, which only Administrators add,
   change and remove. Replacing a declaration is an administrator's act, not a change of the model.
@@ -3490,7 +3499,7 @@ MasterKey or the Circle Secret (*Crypto*).
 
 **`eds_versions`**: `id`; `schema_version` INTEGER; `eds_version` VARCHAR(10); `installed`.
 `UNIQUE (schema_version, eds_version)`. The row with the highest id is in force; the script
-inserts `(6, '2.0.0')`.
+inserts `(4, '2.0.0')`.
 
 **`eds_settings`**: `id`; `name` VARCHAR(256) `UNIQUE`; `setting` VARCHAR(256) (null
 allowed); `row_mac`. Only values which differ from the default of `StandardSetting` need
@@ -3527,6 +3536,8 @@ answers a changed row. It never holds a key or a source.
 | `settings` | VARCHAR(4096) | the Member's own settings for clients, a JSON object |
 | `external_vault` | TEXT | the Member's vault, text of a client (*E2E.md*) |
 | `invitation_expire` | TIMESTAMP | when a pending invitation expires |
+| `invited_by` | BIGINT | the Member at the root of the chain of invitations which made the account, NULL if an administrator made it; not sealed, it only counts (`eds.invitation.max.pending`, `eds.invitation.max.per.hour`) |
+| `invited_at` | TIMESTAMP | when the invitation was issued; kept when it is accepted; not sealed |
 | `recovery_key` | VARCHAR(16384) | the private keys wrapped with the account recovery code, then the MasterKey; null: no code |
 | `recovery_issued` | TIMESTAMP | when the current code was made |
 | `row_mac` | VARCHAR(64) | default `''`, never valid |
@@ -3705,7 +3716,7 @@ write is made at once (`CommonDao.saveChecked`, `flushChecked`), and a unique co
 foreign key which the database refuses is the answer the check gives: a name taken is
 `IDENTIFICATION_WARNING` ("Another record with the same name already exists." for add, copy
 and move; the rename's own text for a rename; the feature folder's `ILLEGAL_ACTION`; for a
-Circle "A Circle with the requested name already exists."), an account name the same code
+Circle "A Circle with the requested name exists already, or has a name which looks like it."), an account name the same code
 each path answers (create: `IDENTIFICATION_WARNING`; invite and rename: `CONSTRAINT_ERROR`),
 a folder which was deleted meanwhile `IDENTIFICATION_WARNING`, and a folder with something
 added meanwhile `INTEGRITY_WARNING` (not empty). A second content row, or a second
@@ -3979,7 +3990,7 @@ The first setup of the MasterKey writes the manifest first.
 
 **The start mode.** `eds.reseal.on.start` (`EDS_RESEAL_ON_START`, a start mode alone: no
 request, no setting) loads every sealed row without the check (`RowSealListener.withoutCheck`),
-seals it anew in batches of 500 in the order Members, Trustees, Invitations, Circles,
+seals it anew in batches of 500 in the order Members, Trustees, Invitations, Circles, Keys,
 Features, Circle features, Metadata, Entries, then the settings with a new manifest, and logs for each
 table how many rows were sealed and how many had a wrong seal. It is the repair after the
 operator changed a row with SQL (`RUNNING.md`, "Sealed rows and repairs").
@@ -4044,7 +4055,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | heap/8, at least heap/4 up to 128 Mi; a Member 1/4, at least 64 Mi |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |
@@ -4098,8 +4109,8 @@ stone is unlocked.
 
 **Key schedule in short.** The raw bytes are stretched once, when a source is given (start,
 request, a replacement), with PBKDF2-HMAC-SHA512 over the secret with the salt and the
-iterations stored in `eds_masterkey` (32 random bytes; 600,000 iterations for a new one, at
-least 1,000 accepted), so every stone of the database derives the same root. HKDF-SHA512
+iterations stored in `eds_masterkey` (32 random bytes; 600,000 iterations for a new one;
+1,000 to 10,000,000 accepted), so every stone of the database derives the same root. HKDF-SHA512
 (salt `eds/masterkey`) derives from it one key for each purpose: `eds/mk/wrap` (the
 sealed values), `eds/mk/hmac` (lookup tokens, 64 bytes), `eds/mk/rows` (row seals),
 `eds/mk/peers` (messages between stones), `eds/mk/kcv` (the key check value, stored with the
@@ -4190,7 +4201,7 @@ would hold every row of the database).
    no next source) answer `NO_KEY`: another stone which has it runs the job.
 2. Wait 30 s (the first wait, below).
 3. Rounds, at most 10 for one run: for each table in order `eds_members`, `eds_trustees`,
-   `eds_invitations`, `eds_circles`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
+   `eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
    `eds_settings`, batches of 100 rows, each batch in a transaction of its own. Each row of a batch is
    locked, and one which a request holds is left to the next pass (`SKIP LOCKED`, which Hibernate
    gives on PostgreSQL; H2 waits instead, which a stone alone can afford). In a row it seals anew
@@ -4342,7 +4353,7 @@ down would stop the replacement of a key which leaked.
 | Member private keys (outer layer), Member salts, account recovery wrappers, Trustee Circle Secrets (current and previous), invitation grants | Sealed anew by the job |
 | Sessions (`crypto`, `checksum`) | Deleted at the flip; one which a login wrote behind it on a stone which had not switched is not found once that stone switches, and its row is removed when the old version is retired if its `crypto` is of the old version (otherwise it waits unreachable for its expiry) |
 | The salt of an invitation which was not accepted (HMAC) | The invitation ends at the flip |
-| Seals of rows (eight tables, the manifest of the settings included) | Made anew with the new version |
+| Seals of rows (ten tables, the manifest of the settings included) | Made anew with the new version |
 | Download tokens, the peers' messages | Stateless, expire |
 | Lookup tokens of Sessions and invitations | With the Sessions and the invitations |
 | The check value | Of the new row |

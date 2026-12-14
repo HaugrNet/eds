@@ -15,7 +15,7 @@
     <description>The tests of EDS against a running stone: FitNesse, the load test and the rotation test</description>
 
     <!-- Test module, not production code: third-party libraries are allowed
-         here (decided 2026-11-05). The fixtures use a Java client generated from
+         here. The fixtures use a Java client generated from
          the API contract in eds-api, and nothing else of EDS. -->
     <properties>
         <!-- Written by accessories/podman/container-store.sh; -Deds.containers.storage.conf= (empty) for Podman's own storage -->

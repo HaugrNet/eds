@@ -1,5 +1,10 @@
-Status:     L0, L1 and L2 written by the designer on 2026-12-14 from the code (HEAD 7464c92c, feature/refactor) and from a run of a throwaway test on a local stone (port 18201, see "What I ran").
-            Nothing is built in the repo; the scratch test was deleted again (it is quoted below). G0 and G1 need the owner (questions at the end, each with a default).
+Status:     READY, WAITING for the owner's answer to Q1 (default B'). L0, L1 and L2 written by the designer on 2026-12-14 from the code (HEAD 7464c92c, feature/refactor) and from a run of a throwaway test on a local stone (port 18201, see "What I ran").
+            Nothing is built in the repo; the scratch test was deleted again (it is quoted below). R2 review applied 2026-12-14 (see "R2 review: applied, corrected, rejected" at the end). Nothing is built before the owner answers Q1.
+Prior decision T5-1b: the owner ACCEPTED this very case on 2026-12-07 (FINDINGS.md :289, SECURITY.md :323, RUNNING.md :2203-2208): "a Data Type or a status key named `.` or `..`, or with such a
+            component, can't be addressed by path; a fix would be a NameRule change for names nobody uses". This ticket therefore does not start from an open choice: a fix for an owner-accepted
+            limit needs the owner's answer first, and Q1 REOPENS T5-1b. What is new since 2026-12-07 is: (a) a status key is a CREDENTIAL, so a key which cannot be withdrawn can never be revoked
+            through the product (a Data Type named `..` is harmless, and withdrawable by the body route, see correction below); the Mistral review rated it Medium for that reason (HTTP1);
+            (b) the fix B' sits in `StatusManager`, one refusal at the creation of a key, and is NOT the NameRule change which T5-1b named (no change of `NameRule`, no model change, no other name).
 Ticket:     R10-HTTP-3: the finding says a status key with a path-hostile label (`/`, `%`, ...) can be made but not withdrawn, because `DELETE /status/keys/{label}` does not find it.
             VERDICT: the finding as worded is WRONG for `/`, `%`, `?`, `#`, `\`, `+`, `,`, `;`, spaces and non-ASCII; every one of them is withdrawn (200) when the client writes
             the path as the contract says. A NARROWER defect is real: a label which is `.` or `..`, or which holds such a component between `/` or `\` (`a/./b`, `x/..`, `../x`),
@@ -24,9 +29,9 @@ What the finding said, checked in the code (HEAD 7464c92c)
     LABEL (NameRule.java :144, :163) refuses invisible characters and the like; it does NOT refuse `/`, `%`, `.`, `\`, `?`, `#`. TRUE ("liberal names", Wave 2).
  3. The path parameter: JAX-RS decodes `%HH` of a path parameter, so the manager gets the plain label. `deleteKey` (:202-215) applies the SAME `labelOf` before the lookup, so a label with
     several or unusual spaces is found by the same spelling that stored it. TRUE (run, below). `%2F` and `%25` arrive decoded in the resource: PROVED by the run.
- 4. `PlainPath` (eds-quarkus) lets `%HH` through in the one segment after `/status/keys/` (its javadoc and `Place.NAME`, PlainPath.java :35-45, :195-251), with the rules: upper-case hex,
-    no escape of an unreserved character, no control; and it refuses the segment `.`/`..` (`isDots` :194-197) and a component `.`/`..` between escaped separators `%2F`, `%5C`
-    (`hasDotComponent` :272-292), "as a proxy which decodes them would resolve it". Its own javadoc says "A name which is `.` or `..`, or has such a component, can't be addressed by path."
+ 4. `PlainPath` (eds-quarkus) lets `%HH` through in the one segment after `/status/keys/` (its javadoc and `Place.NAME`, PlainPath.java :35-45), with the rules: upper-case hex,
+    no escape of an unreserved character, no control; and it refuses the segment `.`/`..` (`isDots` :291-297) and a component `.`/`..` between escaped separators `%2F`, `%5C`
+    (`hasDotComponent` :272-289), "as a proxy which decodes them would resolve it". Its own javadoc says "A name which is `.` or `..`, or has such a component, can't be addressed by path."
     So the defect the reviewer guessed (decoding) is not there, and the one that is there is DOCUMENTED in `PlainPath` as a limit and never closed at the other end (the creation).
  5. The one DELETE test (`EdsPlainPathTest.testTheNamesReachTheirEndpoints`, :222-228) sends `DELETE /status/keys/{plain-path-label | plain-path-a%2Fb | plain-path-%C3%A6%20b}` and only
     asserts the answer does not contain the refusal text; it never creates such a key, so on its own it proves nothing (TRUE, as the finding says). Next to it, the same test does
@@ -130,65 +135,65 @@ Does it need a model, schema or contract change?
    `VERIFICATION_WARNING` on the create is already among the codes of `postStatusKey` (4xx). The contract freezes at go-live: this text change is cheap before it and, after it, would be
    a (documentation-only) change of the contract; so do it before go-live. A (by id) WOULD be a shape change and after go-live a migration of the contract: another reason it is a 2.1 item
    only if the owner wants the break at all (Q4).
- - Clients: Rune `src/api` is generated from `openapi.json`: regenerate, and the diff is only the comment text of `StatusKeyRequest.label` (to be seen in the generated file, not assumed).
+ - Clients: Rune `src/api` is GENERATED at build and gitignored (.gitignore :41); what is tracked is `eds-api/src/main/resources/openapi.json` (:1721 holds the description of `label`), and `OpenApiContractTest` (:41, :54-55) requires it to equal the file generated from the annotations exactly: so the description is changed in `StatusKeyRequest.java` (:43-44) and in `openapi.json` together.
    Tolk `eds-cli` has its own hand-written client (`client/features.go`, `fakestone`): no change. Rune's dialog and Tolk's `stone`/`eds.sh` show the stone's text as the message
    (Rune `errorMessage(e)`; Tolk's path for the text of a 406 was not read by me, Q5 default: it prints the stone's returnMessage as for every other warning).
 
-Acceptance criteria (tests first; each is a test which is red before the change and green after, unless it is marked "stays green")
- 1. (red today for the first time, stays after) `EdsStatusTest`, a new test `testAStatusKeyWithAHostileLabelIsWithdrawn`: for each label in the list `a/b`, `50%`, `a%2Fb`, `x%25y`,
-    `a?b#c`, `ä b`, `a\b`, `a/`, `/`, `%`, `%41`, `q;r`, `a+b`, `a,b`, `x/%2e%2e`, `a  b` (two spaces, stored with one), `a.`, `.a`, `a..`, `...`: POST creates (200) and `GET /status/keys`
-    lists the stored (collapsed) label; DELETE with the path made by one helper which writes `encodeURIComponent` style (urlEncodingEnabled(false)) answers 200, the response `keys` lacks
-    the label, and the key which was returned no longer reads `GET /status` (`AUTHENTICATION_WARNING`). A label of the list which the rule of 2 refuses is not in this list.
- 2. (red today) the same test file, `testALabelWhichNoPathCanCarryIsRefusedWhenMade`: POST `.`, `..`, `a/./b`, `x/..`, `../x`, `a\..\b`, `a/../b` answers `VERIFICATION_WARNING` (HTTP 406), the
-    text names the rule, and `GET /status/keys` does not list the label (nothing stored; the unique index is not touched).
- 3. (stays green) a label with a dot part which is NOT a component stays accepted and withdrawable: `a.b`, `.a`, `a..`, `...`, `a/.b`, `a./b` (it is part 1's list; stated here as the boundary of 2).
- 4. (stays green) `EdsPlainPathTest.testTheNamesReachTheirEndpoints` is strengthened to what it should have been: for the three labels it creates the key first and asserts 200 on the
-    DELETE and that the key is gone; the "does not contain the refusal text" assertion goes (it proves nothing). `testANameWhichIsAPathIsRefused` stays unchanged (PlainPath is unchanged).
- 5. (new, agreement) one test in eds-quarkus over a list of labels (the 7 refused and the 20 allowed above, plus a seeded sample, in the style of `PlainPathFuzzTest`) asserting
-    that for every label the stone accepts at creation `PlainPath` lets its encoded path through, and for every label it refuses at creation the path is refused with DOT. This keeps the
-    two rules in step; it is the test that fails if somebody changes `hasDotComponent` alone.
- 6. (new, proxies; run by the owner or by the coordinator, not by the L3 builder in a gate) a family in `accessories/test/proxy-uri.sh` (nginx, Caddy 2 and 2.6.4): `DELETE /api/v1/status/keys/a%2Fb`
-    and `.../x%25y` reach the backend byte for byte (the backend echoes `$request_uri`/the request line). Not part of the unit gates; it uses ports 18080/18081/19090, so it runs when those are free.
- 7. (docs) STATUS.md says: the label has the rule of the names (liberal), the label is a path segment which a client writes escaped (RFC 3986), and a label which is or has a part `.` or `..`
-    between `/` or `\` is refused. `PlainPath` javadoc and the PLAN.md row (:2005) name the refusal at creation as the other half of "can't be addressed by path". The description of
-    `StatusKeyRequest.label` (and so `openapi.json` and the Rune `src/api` comment) carries the sentence.
- 8. (unit, in eds-core) `StatusTest`: the same refusal and the allowed boundary, at the manager level (no HTTP), so a change in the quarkus module cannot hide it.
- 9. Full suites of eds-api, eds-core, eds-quarkus (with the Rune build, because `src/api` is regenerated), eds-cli (`go test ./...`), the counts compared with the baseline before the
-    change; no `@SuppressWarnings`, no `NOSONAR`, no new Sonar issue on the changed lines; no Optional in the new method.
+Acceptance criteria (tests first: WRITE THE RED TESTS FIRST; criteria 2, 3 and 8 are red today; criterion 1 is green today and is a guard)
+ The rule runs on the OUTPUT of `labelOf` (trimmed, every space one plain space), because the stone stores and looks up that form: a leading space then dot, NBSP-dot-NBSP and a
+ fullwidth space with `..` all become `.` or `..` and are stuck today (R2 sweep). A part which still has something besides dots after the collapse (`. .`, `a/ ./b`, `a/. ./b`) is not a dot part.
+ 1. (green today, a guard) `EdsStatusTest`, `testAStatusKeyWithAHostileLabelIsWithdrawn`: for each of `a/b`, `50%`, `a%2Fb`, `x%25y`, `a?b#c`, `ä b`, `a\b`, `a/`, `/`, `%`, `%41`, `q;r`, `a+b`, `a,b`,
+    `x/%2e%2e`, `a  b` (two spaces, stored with one), `a.`, `.a`, `a..`, `...`: POST creates (200), `GET /status/keys` lists the stored (collapsed) label; DELETE with the path written
+    `encodeURIComponent` style (urlEncodingEnabled(false)) answers 200, `keys` lacks the label, and the returned key no longer reads `GET /status` (`AUTHENTICATION_WARNING`).
+ 2. (red today) `testALabelWhichNoPathCanCarryIsRefusedWhenMade`: POST `.`, `..`, `a/./b`, `x/..`, `../x`, `a\..\b`, `a/../b` answers `VERIFICATION_WARNING` (HTTP 406), the text names the rule,
+    and `GET /status/keys` does not list the label (nothing stored).
+ 3. (red today) the collapse cases: " .", " .. " (surrounding spaces), NBSP-dot-NBSP, fullwidth-space-dot-dot, "a/ ..", "x/.. " are refused too (they become a dot part after `labelOf`).
+ 4. (the boundary, green today and after) these stay accepted and withdrawable: `. .`, `a/ ./b`, `a/. ./b`, `a./b`, `a/.b`, `a.b`, `.a`, `a..`, `...`.
+ 5. (existing test made real) `EdsPlainPathTest.testTheNamesReachTheirEndpoints`: for its three labels it creates the key first and asserts 200 on the DELETE and that the key is gone; the
+    "does not contain the refusal text" assertion goes (it proves nothing). `testANameWhichIsAPathIsRefused` stays unchanged (PlainPath is unchanged).
+ 6. (agreement of the two rules) the rule is a PUBLIC static method in eds-core (for example `StatusManager.pathFlaw(label)`, returns the text or null, no Optional), so eds-quarkus can call it;
+    a test in eds-quarkus walks the vectors of `plain-path-names.json` (the BASES of `PlainPathNamesTest` already include `/status/keys/`) and the labels above, and asserts: a label the
+    rule accepts is let through by `PlainPath.refusal` once encoded, and a label the rule refuses is refused by `PlainPath` with DOT. It fails if `hasDotComponent` or the rule changes alone.
+ 7. (docs) the documents of "Documents to change" say the same thing; `OpenApiContractTest` is green with the new description.
+ 8. (unit, eds-core, red today) `StatusTest`: the refusal, the collapse cases and the boundary at the manager level (no HTTP).
+ 9. Full suites of eds-api, eds-core and eds-quarkus (the Rune build runs inside it), the counts compared with the baseline before the change; no `@SuppressWarnings`, no `NOSONAR`, no new
+    Sonar issue on the changed lines; no Optional in the new method. (No Tolk change, so no `go test`.)
+ 10. (optional) a family in `accessories/test/proxy-uri.sh` for the withdraw path (`a%2Fb`, `x%25y` reach the backend byte for byte); optional because the reviewer already observed a minimal nginx and
+    Caddy pass the escapes through, and it needs ports 18080/18081/19090.
  L4 review: a second reader reads the diff of `StatusManager` against `PlainPath.hasDotComponent` (the two splits) and the three documents.
 
-Documents to change
- - `accessories/design/STATUS.md` (label rule, path writing, the refusal; the table at :80-86 names the codes).
- - `eds-api` `StatusKeyRequest` description of `label` (and, regenerated, `openapi.json`, Rune `src/api/models/StatusKeyRequest.ts`).
- - `eds-quarkus` `PlainPath` javadoc (the sentence "can't be addressed by path": "and the creation of a status key refuses it").
- - `PLAN.md` the `PlainPath` row (:2005) and, if it says where names are checked, the status key line; `SECURITY.md` only if it says status keys are always withdrawable (grep at L3; not read).
- - `accessories/design/FINDINGS.md` row R10-HTTP-3 (the verdict: label `/`, `%` not a defect; the dot case; status after the fix); the Mistral review file (REVIEW_MISTRAL.md) stays untouched, it is the reviewer's.
- - `RUNNING.md`: nothing, unless its proxy section lists the status route (not read).
+Documents to change (lines read in the R2 review; verify again at L3)
+ - `FINDINGS.md` :289 (T5-1b: reopened, then closed for status keys by the fix; stays accepted for Data Types), :182 (the row) and :634 (the entry: verdict, the dot case, the status).
+ - `SECURITY.md` :323 and `RUNNING.md` :2203-2208 (the T5-1b text: a status key can no longer have such a name; Data Types still).
+ - OpenAPI texts: `operations/status.md` :85 and :97-103, `overview.md` :103 (the name conventions), `StatusKeyRequest.java` :43-44 with `openapi.json` :1721 (the same sentence in both; the test requires equality).
+ - `PlainPath.java` :44-45 (javadoc: "can't be addressed by path": a status key refuses it at its creation) and `PLAN.md` :2005 (the PlainPath row).
+ - `STATUS.md` :54-57 (the label) and :80-86 (the table of the routes and codes).
+ - FitNesse and the load tests have no dot labels: nothing to change. The Mistral review file stays untouched.
 
 Tests to write or change: items 1 to 8 above. Fixture: the stone of `EdsStatusTest` (a QuarkusTest with H2, as the scratch test showed, about 25 s start); no new fixture.
 
 Estimate (hours)
  | Part | h |
  |---|---|
- | Tests 1, 2, 3, 4 (EdsStatusTest, EdsPlainPathTest), 5 (agreement test), 8 (StatusTest) | 1.25 |
+ | Tests 1 to 6 and 8 (red first; the agreement test) | 1.25 |
  | `StatusManager` rule and message | 0.5 |
- | Texts: STATUS.md, StatusKeyRequest, PlainPath javadoc, PLAN.md, FINDINGS row; regenerate Rune api and look at the diff | 0.75 |
- | `proxy-uri.sh` family (item 6), run once with images when the ports are free | 0.5 |
- | Suites (eds-api, core, quarkus with Rune build, eds-cli) and Sonar read | 0.5 |
+ | Texts: the places of "Documents to change", FINDINGS row, the sentence in openapi.json and `StatusKeyRequest` | 1.0 |
+ | `proxy-uri.sh` family (criterion 10, optional, run once with images when the ports are free) | 0.25 |
+ | Suites (eds-api, core, quarkus with the Rune build) and Sonar read | 0.5 |
  | Review (L4) and corrections | 0.5 |
- | Total | 3.5 (3 to 5) |
+ | Total | 3.5 (3 to 5), still holds with the real document list (text work +0.25 h, proxy family -0.25 h) |
  No load test: the change is a check in the manager on a rare endpoint; no limit, stream or HTTP pool is touched (the rule "load test for limits/streams/HTTP changes" is not met; Q3).
 
 Open owner questions (parked, each with a default; none blocks)
- Q1. B' (refuse the unaddressable labels when the key is made) or D (document only)? Default: B'.
+ Q1. (the question for the owner) On 2026-12-07 you accepted that a status key or Data Type named `.` or `..` (or with such a part between `/`) cannot be withdrawn by path (T5-1b). Do you reopen it for STATUS KEYS only, so that the stone refuses such a label when the key is made (B', about 3.5 h, no NameRule or model change), or does the acceptance stand (D, document only)? New: a status key is a credential, a stuck key can never be revoked. Default: B'.
  Q2. Keys with such labels in an existing 2.0 stone: none expected (clean break, no stone live). If one exists, the owner's SQL removes it; no migration is written. Default: none.
  Q3. Is a 15 minute load test wanted for a check in a manager on the status endpoint? Default: no.
  Q4. Withdraw by id (option A) in 2.1, with the contract change after go-live? Default: yes as a 2.1 candidate, not now; the contract shape is frozen at go-live and A changes it.
  Q5. The text of a 406 at the creation as Tolk shows it: not read by me (eds-cli prints a returnMessage elsewhere); default: no Tolk change, the L3 builder reads the one place.
 
 What this does not close
- - Another name which is a path segment and holds dots: Data Types are made BY path (PUT /dataTypes/{name}), so `.`/`..` are refused already at the creation by `PlainPath`, the two ends agree
-   there; I did not run it for Data Types.
+ - Data Types with such names: they are NOT stuck. `POST /dataTypes/processDataType` with `..`, `.`, `a/./b` answers 200 (the name is in the body), and `DELETE /dataTypes/..` by path is 400, but `POST /dataTypes/deleteDataType` answers 200 (R2 run), so a Data Type is withdrawable through the body route; only status keys have no body route, which is why B' is for them alone (the earlier claim that the two ends agree there was wrong).
+
  - A key with the same label in another spelling (`NameForms` full case fold, skeleton) is the business of the Wave 2 decision, unchanged.
  - Stone Administrator and administrator both create keys (STATUS.md), unchanged.
 
@@ -198,3 +203,10 @@ What I could not verify
  - The behaviour of a browser's `fetch` with `..` (WHATWG rule, not run) and of a live Tolk.
  - That the eds-core and eds-api jars of ~/.m2 used by the offline test equal HEAD in these two classes: the test ran the quarkus module of this worktree, which uses the reactor-built or installed
    core; I did not compare (a `StatusManager` change would show as a different answer; the code read above matches the observed texts).
+
+
+R2 review: applied, corrected, rejected (2026-12-14; verified against FINDINGS.md :289, SECURITY.md :323, RUNNING.md :2203-2208, .gitignore :41, PlainPathNamesTest BASES, PlainPath lines before applying)
+ Applied: 1 (prior decision T5-1b paragraph, status WAITING for Q1, Q1 reworded as a reopening with what is new); 2 (Data Types withdrawable by the body route, claim corrected; from the
+ reviewer's run, not repeated by me); 3 (rule on the `labelOf` output, collapse cases and boundary, red); 4 (red-first, public static rule for the agreement test, `go test` removed, proxy family optional);
+ 5 (Rune `src/api` is generated and ignored; openapi.json and `OpenApiContractTest` are the tracked contract); 6 (documents with lines; `isDots` :291-297, `hasDotComponent` :272-289).
+ Estimate 3.5 h (3 to 5) re-checked against the real list. Rejected: none.

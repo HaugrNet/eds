@@ -64,8 +64,8 @@ The stone
 - The stone does not know chambers when it copies: it re-encrypts whatever bytes are there with the target Circle's key. E2E.md :105-109,
   :140-143, :470-472: content of a chamber is bound to its Circle and key version, so a stone copy from or to a chamber gives content the
   target cannot read, and a stone copy between a chamber and a plain room puts the chamber's ciphertext into a room (or a room's plain bytes
-  into a chamber). R9-E2E-7 (decided yes, not built) will let the stone refuse a copy or a move when the two Circles' flags differ or either is
-  a chamber. Until then Rune must never call the stone's copy when either room is a chamber.
+  into a chamber). R9-E2E-7 (built) has the stone refuse a copy or a move when either Circle is a chamber, the same chamber included.
+  Rune never calls the stone's copy when either room is a chamber.
 
 Rune
 - Move is the model: `moveToRoom(metadata, fromCircleId, toCircleId)` (media.ts:142-173). `checkRoom` (a file is read under the room it was
@@ -144,8 +144,8 @@ Questions for the owner, ALL DECIDED at the default on 2026-12-12 (see the top o
      stone can read it, and so can the person who runs the stone. Copy anyway?"), the default button is Cancel. Option b: refuse outright (the
      promise "the admin sees only ciphertext" is kept by the client, no exception). Option c: no check (as Move today). Recommended: the default
      (confirm) because documents and files are legitimately shared out of a chamber (a chamber of the board that publishes a price list to a
-     public room). Rune-only. If R9-E2E-7 is built the stone refuses ITS copy for different flags, which does not touch this path (Rune's
-     path is an upload); the owner must know that the stone cannot see this leak at all, as it cannot today. Same question for Move: an existing
+     public room). Rune-only. R9-E2E-7 is built: the stone refuses ITS copy when either Circle is a chamber, which does not touch this path (Rune's
+     path is an upload); the owner must know that the stone cannot see this leak at all, as it could not before. Same question for Move: an existing
      behaviour, separate ticket if the owner wants a confirm there too.
  Q2. Authorization: the stone needs WRITE in the source too (a read-only Member can download and upload the same file, so the rule protects nothing).
      Default: Rune offers Copy only where the Member can write in the source (as Move), so the plain and chamber paths behave the same; read-only
@@ -325,7 +325,7 @@ Risks
    mechanical move, copy the 25 lines instead and accept the duplication.
  - The (copy) name loop: in a plain target up to 100 refused POSTs of the stone, which create nothing (the stone refuses before it creates); busy answers are repeated by busy.ts. In a chamber target there is no loop: the names are read from a listing (H1), so a race between two Members at the same moment is unguarded until R9-E2E-1 (No client sends a Name Key) is fixed; stated, accepted for this ticket.
  - A chamber-to-plain copy is a deliberate leak with a confirm: the confirm is the only guard (Q1). A hostile page cannot click it (a native dialog from Rune's own code), but a Member can click it without reading.
- - The stone's own copy will be refused for flag differences when R9-E2E-7 is built; Rune's plain/plain path is unaffected, a chamber/room mix never reaches it.
+ - The stone's own copy is refused when either Circle is a chamber (R9-E2E-7, built); Rune's plain/plain path is unaffected, a chamber/room mix never reaches it.
  - A device without the staged storage holds a chamber file in memory twice (plain, then sealed): Q5; same as Move.
  - The registration made by `store` is visible to other Members as an empty file during the upload (as every upload; the stone lists it): documented, not new.
  - Time: a big copy keeps the dialog open; a closed tab ends it and leaves an empty registration (as an upload does).

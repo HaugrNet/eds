@@ -165,7 +165,7 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle, or hasn't the trust level which the kind asks for.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, `about` isn't an entry of it, or the name is used already.
-- VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind.
+- VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind; or, in a chamber, the content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the content of a chamber is sealed by its client. The same for the entry which a Member's own entry is replaced by.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
 - ILLEGAL_ACTION: The feature is read-only in the Circle, or the entry would be about a closed one.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
@@ -215,7 +215,7 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle, or isn't among those who may change an entry of the kind.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, the entry isn't one of it, or the name is used already.
-- VERIFICATION_WARNING: Neither content nor name is given, the content isn't Base64, the name is too long, or the kind is no longer declared.
+- VERIFICATION_WARNING: Neither content nor name is given, the content isn't Base64, the name is too long, or the kind is no longer declared; or, in a chamber, the new content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`), checked before the name is written, so a refused request changes nothing.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
 - ILLEGAL_ACTION: Nobody may change an entry of the kind, the feature is read-only in the Circle, or the entry, or one it is about, is closed.
 

@@ -155,7 +155,8 @@ public final class ProcessDataRequest extends Authentication implements CircleId
     private String mediaType = null;
 
     /** The Data. */
-    @Schema(description = "The content, Base64-encoded. Optional: a Data Object may have no content.", type = SchemaType.STRING, format = "byte")
+    @Schema(description = "The content, Base64-encoded. Optional: a Data Object may have no content. Not for a chamber, which refuses it (ILLEGAL_ACTION): "
+            + "register the Data Object without it and upload its content with PUT /data/{dataId}/content, sealed for its ID.", type = SchemaType.STRING, format = "byte")
     @JsonbProperty(value = Constants.FIELD_DATA)
     @JsonbTypeAdapter(ByteArrayAdapter.class)
     @JsonbNillable

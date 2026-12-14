@@ -410,8 +410,9 @@ Order with R9-E2E-7 and R-COPY-1
   (d) then edits (one line).
 - What (d) asks of R9-E2E-7: its refusal of the stone's copy and move must cover the SAME chamber too (source OR target a chamber), because
   after (d) a stone copy within one chamber gives unreadable content. R9-E2E-6.md step 8 words it as "between Circles when either is a chamber":
-  the wording becomes "when the source or the target is a chamber". Add a case to its tests. Until R9-E2E-7 exists, a direct API copy in
-  a chamber stores unreadable bytes (a defect of availability, never a leak); Rune never calls it.
+  the wording becomes "when the source or the target is a chamber". Add a case to its tests. Met by R9-E2E-7 (built 2026-12-14: the same
+  chamber is refused, `ChamberContentTest`, `testACopyOrMoveWithAChamberOnEitherSideIsRefusedAndLeavesNothing`). Before it, a direct API copy in
+  a chamber stored unreadable bytes (a defect of availability, never a leak); Rune never called it.
 - What (d) asks of R-COPY-1: nothing new. Its copy between rooms of which one is a chamber is "read, open with the source's context,
   `store()` anew", which (d) makes correct by construction; its tests should add: the copy's bytes do not open under the source's id.
 

@@ -33,7 +33,7 @@ Words: a **feature** (German "Funktion"; "tool" and "plugin" are not used); an *
 one thing a feature stores; a **kind** is a sort of entry within a feature, with rules of
 its own; a **signal** is a short message passed on to others and not stored. These three
 are words of the design and the API, not of Rune's texts. A **room** is a Circle without
-E2E, a **chamber** one with it (`E2E.md`); the stone keeps which of the two a Circle is (chosen when it is made, never changed), but does not look inside a chamber's content.
+E2E, a **chamber** one with it (`E2E.md`); the stone keeps which of the two a Circle is (chosen when it is made, never changed), but looks only at the outer form of a chamber's content (it must begin with the convention's header).
 
 Non-goals: code loaded into the stone; files as a feature (they stay the base of every
 room and chamber and cannot be switched off); features across rooms or stones; a phone
@@ -368,7 +368,7 @@ passes on what it is given, and knows nothing of a call. Nothing of it is stored
 | A new feature | a declaration |
 | A new kind of entry, or other rules | a replaced declaration |
 | Polls, pinned messages, threads in the chat | nothing, or a new kind |
-| Entries in a chamber | nothing: content is the clients' |
+| Entries in a chamber | the stone refuses an entry without the convention's header (`EDSE`, at least 70 bytes) |
 | A phone app that reports positions | nothing |
 | Who is online, shown in another way | nothing: presence is told per Circle |
 | Calls with more people, screen sharing, another way to set a call up | nothing: signals carry whatever the clients agree on, also to one Member |
@@ -713,7 +713,7 @@ and nonce prefix; Rune reproduces it.
 - Author, time and the rules of the declaration are the stone's, not the client's (in a chamber the
   stone still notes author and time itself; `E2E.md`, "What the stone still sees").
 - The stone never reads or checks the content of an entry, nor the amounts of plans or whom an event
-  is for; clients validate the shapes they read (a damaged entry shows as damaged, it does not break
+  is for, except that in a chamber it refuses content without the header (R9-E2E-7); clients validate the shapes they read (a damaged entry shows as damaged, it does not break
   the others).
 
 ## Rune

@@ -2659,12 +2659,16 @@ and a new shared value of a chamber, in one step: all or nothing.
 
 Rune follows one convention for these values (`E2E.md`); Tolk has none, as it does not work with chambers. Any other client
 may follow its own in the secrets of its own chambers, but the shared value of a chamber must be the convention's JSON (the stone reads
-its `e2e` and `version`), so what a client says about its own method goes into the secret. The walk-through below uses nothing but
+its `e2e` and `version`), so what a client says about its own method goes into the secret. That is true of the SECRETS only: the
+content of a chamber must carry the convention's header, which the stone checks (its first four bytes are `EDSE` and it is at least 70
+bytes; a copy or a move by the stone with a chamber on either side is refused, and so is content sent inline in `addData` or
+`updateData`), so a Data Object of a chamber is registered first (`addData` without `data`) and its content is uploaded with
+`PUT /data/{dataId}/content` (R9-E2E-7). The walk-through below uses nothing but
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
-no integrity protection, for one, and it does not follow the content format of the convention, which the stone
-does not check today but may refuse in a chamber later). The walk-through was run against an earlier stone, which took a free text as the shared value
-of a room; its steps for the chamber below were rewritten for the flag and not run again.
+no integrity protection, for one, and it follows the content format of the convention in nothing but the outer form which the stone
+checks: it puts `EDSE` before the output of OpenSSL, and the output is long enough for the least length). The walk-through was run against
+a stone of the tree which has the check, after it was rewritten for it.
 
 ```sh
 EDS=${EDS:-http://localhost:8080/api/v1}
@@ -2715,21 +2719,27 @@ call /trustees/setSecrets "$(jq -n --arg c "$ALICE" --arg i "$C" --arg m "$A" --
 call /members/fetchMembers "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"memberId\":\"$B\"}" | jq -r '.members[0].publicKey' > bob.fetched.pub
 call /trustees/addTrustee "$(jq -n --arg c "$ALICE" --arg i "$C" --arg m "$B" --arg s "$(secret bob.fetched.pub)" '{accountName:"alice",credential:$c,circleId:$i,memberId:$m,trustLevel:"WRITE",secret:$s}')" >/dev/null
 
-# She encrypts a file herself and stores what comes out.
-echo 'We meet on the bench at noon.' > note.txt
+# She encrypts a file herself. The stone takes content of a chamber only if it begins with EDSE and has at least 70 bytes, so
+# EDSE goes before what OpenSSL made (which is long enough here: 16 bytes of salt and header and the padded blocks), and the
+# content is not sent inline: the Data Object is registered first, then its content is uploaded with a Session.
+echo 'We meet on the bench at noon, by the old oak, and we bring the maps.' > note.txt
 openssl enc -aes-256-cbc -pbkdf2 -pass file:circle.key -in note.txt -out note.enc
-D=$(call /data/addData "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleId\":\"$C\",\"dataName\":\"note\",\"data\":\"$(base64 -w0 note.enc)\"}" | jq -r .dataId)
+{ printf 'EDSE'; cat note.enc; } > note.sealed
+D=$(call /data/addData "{\"accountName\":\"alice\",\"credential\":\"$ALICE\",\"circleId\":\"$C\",\"dataName\":\"note\"}" | jq -r .dataId)
+SESSION=$(call /members/login "{\"accountName\":\"alice\",\"credential\":\"$ALICE\"}" | jq -r .session)
+curl -q --noproxy '*' -s -X PUT -H "Authorization: Bearer $SESSION" -H "Content-Type: application/octet-stream" --data-binary @note.sealed "$EDS/data/$D/content" | jq -e .ok >/dev/null || echo "upload failed" >&2
 
 # Bob fetches his secret, unwraps the key with his private key, and reads.
 call /trustees/fetchTrustees "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"circleId\":\"$C\",\"memberId\":\"$B\"}" | jq -r '.trustees[0].secret | fromjson | .key' | base64 -d \
   | openssl pkeyutl -decrypt -inkey bob.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out bob.circle.key
-call /data/fetchData "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"dataId\":\"$D\"}" | jq -r .data | base64 -d \
+call /data/fetchData "{\"accountName\":\"bob\",\"credential\":\"$BOB\",\"dataId\":\"$D\"}" | jq -r .data | base64 -d | tail -c +5 \
   | openssl enc -d -aes-256-cbc -pbkdf2 -pass file:bob.circle.key
 ```
 
-It prints `We meet on the bench at noon.` What the stone stored for the file is
-the output of `openssl enc`, under its own encryption; the key to it never left the
-two machines unwrapped.
+It prints `We meet on the bench at noon, by the old oak, and we bring the maps.` What the stone stored for the file is
+`EDSE` and the output of `openssl enc`, under its own encryption; the key to it never left the
+two machines unwrapped. The same request in a room, with the file inline in `addData`, would work too; in the chamber the stone
+refuses it (`ILLEGAL_ACTION`), as it refuses an upload which does not begin with `EDSE` (`VERIFICATION_WARNING`).
 
 ## The Status of a Stone
 

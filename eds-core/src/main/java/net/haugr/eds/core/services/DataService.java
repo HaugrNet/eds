@@ -136,7 +136,8 @@ public class DataService {
     @APIResponse(responseCode = "200", description = "The content was stored; the ETag header has its new ETag.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body.",
+    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body. In a chamber, 406 (VERIFICATION_WARNING) "
+            + "with a fixed text for content which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
     @APIResponse(responseCode = "5xx", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
@@ -445,7 +446,8 @@ public class DataService {
                     + "The server never reads the image.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING + " In a chamber, 406 (VERIFICATION_WARNING) with a fixed text for an image "
+            + "which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))

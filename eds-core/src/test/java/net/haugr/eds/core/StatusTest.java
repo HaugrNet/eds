@@ -119,8 +119,8 @@ final class StatusTest extends DatabaseSetup {
     }
 
     private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", "./", "/.", "//." };
-    private static final String[] COLLAPSING_DOT_LABELS = { " .", " .. ", "\u00A0.\u00A0", "\u3000..", "a/ ..", "x/.. ", "\u2003../x" };
-    private static final String[] DOT_BUT_NOT_DOTS = { ". .", "a/ ./b", "a/. ./b", "a./b", "a/.b", "a.b", ".env", ".a", "a..", "...", "a/", "/", "%", "%2E", "%41" };
+    private static final String[] COLLAPSING_DOT_LABELS = { " .", " .. ", "\u00A0.\u00A0", "\u3000..", "x/.. ", "\u2003../x" };
+    private static final String[] DOT_BUT_NOT_DOTS = { ". .", "a/ ./b", "a/. ./b", "a/ ..", "a./b", "a/.b", "a.b", ".env", ".a", "a..", "...", "a/", "/", "%", "%2E", "%41" };
 
     @Test
     void testALabelWhichNoPathCanCarryIsRefusedWhenMade() {

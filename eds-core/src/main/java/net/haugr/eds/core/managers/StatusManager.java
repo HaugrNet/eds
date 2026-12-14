@@ -166,12 +166,22 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     }
 
     /**
-     * The flaw of a label which no path can carry (STUB).
+     * The flaw of a label which no path can carry: a part of it, between {@code /} or
+     * {@code \}, is {@code .} or {@code ..}. A proxy and the stone read such a part as a
+     * step in the path, so the key could not be withdrawn by its label. The mirror of the
+     * rule of the plain path of the REST API.
      *
-     * @param label The label as it is stored
-     * @return The flaw, or null
+     * @param label The label as it is stored, after {@link #labelOf(String)}
+     * @return The text of the flaw, null if the label has none
      */
     public static String pathFlaw(final String label) {
+        if (label != null) {
+            for (final String part : label.split("[/\\\\]", -1)) {
+                if (".".equals(part) || "..".equals(part)) {
+                    return "has a part, between '/' or '\\', which is '.' or '..', and no path can carry it";
+                }
+            }
+        }
         return null;
     }
 
@@ -183,6 +193,8 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         // The rule of every name the stone shows.
         final String flaw = NameRule.flaw(trimmed, NameRule.Kind.LABEL);
         throwConditionalException(flaw != null, ReturnCode.VERIFICATION_WARNING, "The label of a status key " + flaw + '.');
+        final String pathFlaw = pathFlaw(trimmed);
+        throwConditionalException(pathFlaw != null, ReturnCode.VERIFICATION_WARNING, "The label of a status key " + pathFlaw + '.');
         throwConditionalException(find(trimmed) != null,
                 ReturnCode.IDENTIFICATION_WARNING, "A status key with the label '" + trimmed + "' exists already.");
 

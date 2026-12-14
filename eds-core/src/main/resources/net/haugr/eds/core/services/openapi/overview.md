@@ -104,7 +104,7 @@ A path under `/api/v1` which is not written in its plain form is answered 400 be
 the body is read, and the connection is closed: a segment which is empty (a trailing slash is
 allowed), `.` or `..`, or ends in a dot, a `;`, a `\`, a `#`, a character outside ASCII or any
 `%` escape, but in the name of a Data Type (`/dataTypes/{typeName}`) and the label of a status key
-(`/status/keys/{label}`), where a character which is not a letter, a digit or one of
+(`/status/keys/{label}`; a status key is not made with a label which is `.` or `..` or has such a part between `/` or `\`), where a character which is not a letter, a digit or one of
 `-._~!$&'()*+,:=@` is written `%HH` in upper case (as `encodeURIComponent` and `url.PathEscape`
 write it), and an escape of a letter, a digit or one of `-._~` is not allowed. A client ends
 its base address without a slash.

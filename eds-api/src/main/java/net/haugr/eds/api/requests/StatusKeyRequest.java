@@ -41,7 +41,8 @@ public final class StatusKeyRequest implements Serializable {
 
     /** The label of the key. */
     @Schema(description = "A label for the key, so it can be told from others and withdrawn: 1 to 75 characters, unique in the stone; "
-            + "no invisible character, and every space in it is written as one plain space.",
+            + "no invisible character, every space in it is written as one plain space, and no part of it, between '/' or '\\', "
+            + "is '.' or '..'.",
             maxLength = Constants.MAX_NAME_LENGTH, examples = { "overview at home" })
     @JsonbProperty(value = Constants.FIELD_LABEL)
     @JsonbNillable

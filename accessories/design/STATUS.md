@@ -54,7 +54,7 @@ as its samples were of another step.
 - **The holder of a status key.** The Stone Administrator creates keys, each with a label, sees a key
   once, lists the labels and withdraws a key. A key is 256 random bits, returned once as Base64url
   without padding; the stone keeps only its SHA-512 hash (hex, `eds_status_keys.checksum`, unique), and
-  the label (1 to 75 characters, unique, the stone's name rule). A key that leaks gives away numbers,
+  the label (1 to 75 characters, unique, the stone's name rule, and no part of it between `/` or `\` is `.` or `..`, which no path can carry). A key that leaks gives away numbers,
   nothing else.
 
 Why a key and not a login: a login would take one of the account's sessions
@@ -83,7 +83,7 @@ URL-safe). The contract is the OpenAPI documentation (tag "Status").
 
 A refusal is `AUTHENTICATION_WARNING` (401) without a token ("A status key or the Session of the Stone
 Administrator is needed."), `AUTHORIZATION_WARNING` (403) for a Session of another account, and
-`IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist.
+`IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist, and `VERIFICATION_WARNING` (406) when a label is made which no path can carry (`.`, `..`, or a part of it between `/` or `\` is one of them): such a key could not be withdrawn.
 
 **The answer** (`StatusResponse`): `name`, `version`, `awake` (false while the MasterKey is not loaded),
 `time`, `started`, `database` (kind, e.g. PostgreSQL), `persistent` (false for in-memory H2),

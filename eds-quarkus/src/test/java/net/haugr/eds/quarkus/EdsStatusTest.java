@@ -75,8 +75,8 @@ final class EdsStatusTest {
     }
 
     private static final String[] HOSTILE_LABELS = { "a/b", "50%", "a%2Fb", "x%25y", "a?b#c", "\u00E4 b", "a\\b", "a/", "/", "%", "%41", "q;r", "a+b", "a,b",
-            "x/%2e%2e", "a  b", "a.", ".a", "a..", "...", ". .", "a/ ./b", "a/. ./b", "a./b", "a/.b", ".env" };
-    private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", " .", " .. ", "\u00A0.\u00A0", "\u3000..", "a/ ..", "x/.. " };
+            "x/%2e%2e", "a  b", "a.", ".a", "a..", "...", ". .", "a/ ./b", "a/. ./b", "a/ ..", "a./b", "a/.b", ".env" };
+    private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", " .", " .. ", "\u00A0.\u00A0", "\u3000..", "x/.. " };
 
     /** The label as a client writes it in the path: every byte but the unreserved ones as %HH in upper case. */
     private static String pathOf(final String label) {

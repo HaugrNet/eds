@@ -82,7 +82,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
-- VERIFICATION_WARNING: The label is missing, longer than 75 characters, or breaks the rule of every name (see Conventions in the overview). Every space in a label is stored as one plain space, so two spellings with different spaces are one label.
+- VERIFICATION_WARNING: The label is missing, longer than 75 characters, or breaks the rule of every name (see Conventions in the overview), or has a part, between `/` or `\`, which is `.` or `..` (no path can carry such a label, so the key could not be withdrawn). Every space in a label is stored as one plain space, so two spellings with different spaces are one label.
 - IDENTIFICATION_WARNING: A status key with the label exists already.
 
 For an administrator only. Creates a status key with the `label` of the body, and
@@ -101,6 +101,7 @@ permission: SETTING
 - IDENTIFICATION_WARNING: There is no status key with the label.
 
 For an administrator only. Withdraws the status key with the label; it is refused
-from then on.
+from then on. A label with a `/`, a `%` or another character is written escaped in the
+path (`%2F`, `%25`), as the overview says; a label which no path can carry is not made.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

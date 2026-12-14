@@ -2652,8 +2652,11 @@ empty or absent: nobody); `keep` (`all`, the default; `member` one entry per Mem
 replaces the old and keeps its ID and gets a new position; `member-about` one per Member about each
 entry, which needs `about`; `age:<seconds>`; `count:<number>`, the newest); `about` (the kind an
 entry of this kind is about, which must be declared; such an entry names the other when it is added
-and goes when the other is removed); `size` (required: the largest content in bytes, 0 to
-`eds.data.max.inline.size`).
+and goes when the other is removed; a chain of `about` is at most 16 kinds deep and never comes
+back to a kind in it); `leave` (optional, only `remove` is known: the entries of a Member who is no
+longer a Trustee of the Circle go with the next rotation of its Circle Secret; no kind may be about
+a kind with `leave: remove`); `size` (required: the largest content in bytes, 0 to
+`eds.data.max.inline.size`). `age:<seconds>` is at most 315,360,000 (ten years).
 
 - The **author** may change, remove or close an entry only while it may still add entries of the kind
   (a Member lowered to READ writes nothing more, through their own entries either), checked under
@@ -3243,7 +3246,10 @@ The order decides what may wait for what, so no two requests wait for each other
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
-   authorize), then the row of another Member it changes or deletes, and the row of every Member to whose
+   authorize), then, for an invitation by a Member who is not the Stone Administrator while an invitation
+   limit is on, the row of the Member at the root of the chain of invitations (exclusive; taken after the
+   hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
+   row of another Member it changes or deletes, and the row of every Member to whose
    public key it wraps a Circle Secret (shared, read anew). The rotation of a Member's keys locks the row
    before it reads the Member's Trustee rows, so it either came first and the new key is read, or it waits for
    the commit and then finds the new Trustee row with the others and wraps it anew. Two wraps take no Member
@@ -3392,10 +3398,10 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
-| `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+| `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
@@ -3404,7 +3410,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
-| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
+| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |

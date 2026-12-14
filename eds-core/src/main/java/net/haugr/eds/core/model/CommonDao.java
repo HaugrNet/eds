@@ -49,6 +49,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.EDSEntity;
@@ -469,6 +470,33 @@ public class CommonDao {
             entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
         } catch (EntityNotFoundException e) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_SUCH_CIRCLE, e);
+        }
+    }
+
+    /**
+     * Locks the settings as a whole until the end of the transaction, exclusively: the manifest row, which every
+     * stone that passes the seal check has and no request may name. Two changes of the settings, also of two stones
+     * of one database, run one after the other, and the second reads what the first committed. The row is locked
+     * explicitly, not by a write: a change of the value of a setting leaves the names, which the manifest seals,
+     * as they were. What this transaction has to write is written first; the row is read anew under the lock.
+     *
+     * <p>It comes after the own Member row, which a change of the settings holds first, and is a leaf: the
+     * transaction takes no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
+     *
+     * @throws RecordIntegrityException if the manifest is gone, which the seal check refuses before
+     */
+    public void lockSettings() {
+        guarded("lockSettings");
+        entityManager.flush();
+        final SettingEntity manifest = findSettingByName(SettingsSeal.MANIFEST);
+        if (manifest == null) {
+            throw new RecordIntegrityException();
+        }
+        try {
+            entityManager.refresh(manifest, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException e) {
+            // Gone between the read and the lock.
+            throw new RecordIntegrityException();
         }
     }
 

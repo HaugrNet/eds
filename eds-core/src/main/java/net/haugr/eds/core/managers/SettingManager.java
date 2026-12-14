@@ -85,6 +85,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     private static final int MAX_SETTING_LENGTH = 256;
     private static final int MAX_DIGITS_OF_LONG = 18;
     private static final String THE_VALUE_FOR = "The value for '";
+    /** The settings which are floors of a passphrase: a request may only raise them, never lower them below the stored value. */
+    private static final Set<StandardSetting> FLOORS = EnumSet.of(StandardSetting.PASSPHRASE_MIN_LENGTH, StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS);
 
     /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
     private final Map<String, String> toSet = new HashMap<>();
@@ -132,8 +134,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // All issues should've been covered, meaning that we can now safely
         // update the settings in the DB & the Settings Object. The Stone
         // Administrator allowed it: its own row is held, and read anew first.
+        // A floor is only raised: under the lock of the settings, which a second change waits for, the floors are
+        // read anew and compared, and nothing is written before a refusal (R10-AUTH-1).
         if (!changedEntries.isEmpty()) {
             confirmAdministratorRole();
+            dao.lockSettings();
+            checkFloorsNotLowered(changedEntries);
         }
         processCheckedSettings(changedEntries);
         if (!changedEntries.isEmpty()) {
@@ -157,9 +163,59 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      */
     public void applyChanges() {
         toRemove.forEach(settings::remove);
-        toSet.forEach(settings::set);
+        toSet.forEach(this::setInMemory);
         toRemove.clear();
         toSet.clear();
+    }
+
+    /**
+     * Two requests which committed one after the other may set their memory in the other order, as each does it in
+     * its own thread: a floor is never set below what the memory has, so it does not end below the stored one.
+     */
+    private void setInMemory(final String key, final String value) {
+        final StandardSetting floor = StandardSetting.find(key);
+        // Compared and set under one lock, as the two threads of two requests may come here together.
+        synchronized (settings) {
+            if ((floor != null) && FLOORS.contains(floor) && (floorOf(floor, settings.get(key)) > floorOf(floor, value))) {
+                return;
+            }
+            settings.set(key, value);
+        }
+    }
+
+    /** Refuses a floor below the one stored, which is read anew under the lock of the settings. */
+    private void checkFloorsNotLowered(final Map<String, String> changedEntries) {
+        for (final StandardSetting floor : FLOORS) {
+            final String requested = changedEntries.get(floor.getKey());
+            if (requested != null) {
+                final int stored = storedFloor(floor);
+                if (floorOf(floor, requested) < stored) {
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + floor.getKey() + "' must be at least " + stored
+                            + ": a floor of the stone is only raised, never lowered; use " + stored + " to " + highestOf(floor) + '.');
+                }
+            }
+        }
+    }
+
+    /** What the stone applies for the floor as stored: a row which is absent is the default, and the value is bounded as a passphrase is checked. */
+    private int storedFloor(final StandardSetting floor) {
+        final SettingEntity row = dao.findSettingByName(floor.getKey());
+        String value = null;
+        if (row != null) {
+            // A query does not overwrite what the persistence context holds from the seal check.
+            dao.refresh(row);
+            value = row.getSetting();
+        }
+
+        return floorOf(floor, value);
+    }
+
+    private static int floorOf(final StandardSetting floor, final String value) {
+        return Settings.bounded(floor, value, (floor == StandardSetting.PASSPHRASE_MIN_LENGTH) ? Settings.MIN_PASSPHRASE_LENGTH : Settings.MIN_PASSPHRASE_ENTROPY_BITS, highestOf(floor));
+    }
+
+    private static int highestOf(final StandardSetting floor) {
+        return (floor == StandardSetting.PASSPHRASE_MIN_LENGTH) ? Settings.MAX_PASSPHRASE_LENGTH : Settings.MAX_PASSPHRASE_ENTROPY_BITS;
     }
 
     /** The settings as they are once the request has committed: the answer shows what the client asked for. */

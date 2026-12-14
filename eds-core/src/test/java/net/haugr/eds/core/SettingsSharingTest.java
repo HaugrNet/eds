@@ -103,6 +103,21 @@ final class SettingsSharingTest extends DatabaseSetup {
     }
 
     @Test
+    void testALoweredFloorIsRefusedAgainstWhatAnotherStoneStored() {
+        final Settings here = newSettings();
+        final Settings there = newSettings();
+        final String key = StandardSetting.PASSPHRASE_MIN_LENGTH.getKey();
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(here, Map.of(key, "40")).getReturnCode());
+        // The other stone still has 15 in its memory, and does not know.
+        assertEquals("15", there.get(key));
+
+        final SettingResponse refused = change(there, Map.of(key, "30"));
+
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The value for '" + key + "' must be at least 40: a floor of the stone is only raised, never lowered; use 40 to 128.", refused.getReturnMessage());
+    }
+
+    @Test
     void testARefusedChangeIsToldToNobody() {
         final AtomicInteger told = new AtomicInteger();
         SettingsSharing.install(told::incrementAndGet);

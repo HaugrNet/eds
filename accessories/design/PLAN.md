@@ -1252,8 +1252,8 @@ storage format. It is bound to the Circle, the Data Object and the version of th
     left out as a separator from it. Text with a control character is valid UTF-8, so it is text, the
     character counts for nothing, and it is rated as the passphrases are;
   - the passphrases of accounts: the floor of the stone, `eds.passphrase.min.length` (default 15, the NIST
-    minimum) and `eds.passphrase.min.entropy.bits` (default 64), which each Stone Administrator may only
-    raise (ranges 15 to 128 and 64 to 128). Longer passphrases tend to be re-used patterns, so the floor is
+    minimum) and `eds.passphrase.min.entropy.bits` (default 64), which the Stone Administrator may only
+    raise (ranges 15 to 128 and 64 to 128; a value below the stored one is refused by the settings request). Longer passphrases tend to be re-used patterns, so the floor is
     the NIST minimum and the advice is longer; EDS never forces a periodic change. A raised floor counts for
     passphrases chosen afterwards and never forces an account which exists. The refusal states the stone's
     own numbers. Tolk's `internal/strength` follows the defaults, with a test which keeps the Java and Go
@@ -1658,7 +1658,11 @@ transaction takes:
    rotation of a Circle Secret (the job) reads the Trustees and their Members only after it locked the
    Circle, in a transaction of its own, and the rotation of a Member's keys locks all the Member's Circles
    before it reads its Trustee rows anew; the acceptance of an invitation wraps to the account's own new keys
-   under its own row, locked;
+   under its own row, locked; then, for a change of the settings, the manifest row of the settings (exclusive,
+   `CommonDao.lockSettings`), a leaf: that transaction takes no Circle, content, Data Object, Trustee or stored-bytes
+   lock after it. The row is chosen because every stone which passes the seal check has it, no request may name it, and
+   the seal of the names stands for the settings as a whole; it is locked explicitly, not by a write (a change of the
+   value of a setting leaves the names, and so the manifest, as it was). Under it the passphrase floors are read anew. The wait for it is not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers, with their Member hold) is left out of the count and waits as the database lets it, until the end of the transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper does, which is a no-op for a manager without the limit;
 2. the Circles, in the order of their IDs; then, for the end of a rotation only, the key row of the retiring
    secret, with `SKIP LOCKED` and never waited for (below);
 3. the content rows of a Data Object and its thumbnails, in the order of their IDs
@@ -1678,6 +1682,25 @@ transaction takes:
 7. the rows of `eds_versions` (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
    taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+The invariant of the settings lock: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
+Trustee or stored-bytes row; every transaction which takes both takes the Member row first. The writers of the manifest row (M)
+and of the settings rows (S), with the Member row (m):
+
+| Writer | Takes, in order |
+|---|---|
+| `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
+| `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
+| `MasterKeyManager.forgetStoredSource` | S delete, then UPDATE of M; the Member writes of the unlock come before |
+| `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
+| `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
+| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations), MasterKey rows, Sessions; no M |
+| `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
+| the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
+
+By it the shape of R10-DATA-3 (two writers which take the same two rows in opposite orders) does not occur, on H2 or on
+PostgreSQL. A queued exclusive Member writer may delay a later shared hold on PostgreSQL: a wait, not a cycle. The table
+includes the implicit write locks (UPDATEs); a search for `lock`, `hold` and `PESSIMISTIC` alone does not find them.
 
 The rule the tests enforce is "the Trustee row before the stored bytes, for every writer"; it is not one total order for
 all rows, there are two classes of writer. The Feature writers (add, change, remove, close, switch, prune) take the Circle (2), the
@@ -1763,7 +1786,8 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
-| `ProcessDataTypeManager`, `SettingManager` (a change) | own Member (shared) | the mark (refused before the lock for every other Member) |
+| `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
+| `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the passphrase floors read anew (a floor is only raised); a request which changes nothing takes no lock |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
@@ -2735,7 +2759,11 @@ setting and is refused for a standard one (`SETTING_WARNING`, "The value for the
 is undefined."), except `eds.stone.name` and `eds.cors.value`; unknown keys are stored as
 custom settings; a key or value over 256 characters, a reserved key (`eds.seal.manifest`,
 `eds.masterkey.url`) and `eds.is.ready` (the stone's own) are refused; a value outside its
-range is "The value for '<key>' must be from <min> to <max>." The answer always holds all
+range is "The value for '<key>' must be from <min> to <max>."; a passphrase floor (`eds.passphrase.min.length`,
+`eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
+for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
+value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
+behind, and `applyChanges` never sets a floor below what the memory has). The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
@@ -2770,8 +2798,8 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit (AUTH-7) |
 | `eds.invitation.max.per.hour` | `10` | 0 to 10000 | Invitations of new names per chain in an hour; 0: no limit (AUTH-7) |
 | `eds.recovery.enabled` | `true` | `true`, `false` | Account recovery codes |
-| `eds.passphrase.min.length` | `15` | 15 to 128 | Floor of passphrase length |
-| `eds.passphrase.min.entropy.bits` | `64` | 64 to 128 | Floor of estimated entropy |
+| `eds.passphrase.min.length` | `15` | 15 to 128; only raised | Floor of passphrase length |
+| `eds.passphrase.min.entropy.bits` | `64` | 64 to 128; only raised | Floor of estimated entropy |
 | `eds.circle.secret.rotation.days` | `365` | 0 to 36500; 0 only on removal | Days between rotations of a Circle Secret |
 | `eds.circle.secret.rotation.threads` | `2` | 1 to 64 | Objects re-encrypted at a time per Circle |
 | `eds.stream.max.object.size` | `1048576000` | 1 to 1,048,576,000 | Largest upload, bytes |

@@ -379,7 +379,21 @@ public final class Settings {
      * downloads. A new value is checked when it is set (SettingManager).
      */
     private int boundedSetting(final StandardSetting setting, final int min, final int max) {
-        final String value = get(setting.getKey());
+        return bounded(setting, get(setting.getKey()), min, max);
+    }
+
+    /**
+     * What the stone applies for a value of a limit: none (null) or one which isn't a number gives the default, and
+     * a number out of range the nearest limit. The one place which does it, so what a request compares with is exactly
+     * what a check of a passphrase applies.
+     *
+     * @param setting The setting, which has the default
+     * @param value   The value as stored or held, or null for none
+     * @param min     The lowest value
+     * @param max     The highest value
+     * @return The value the stone applies
+     */
+    public static int bounded(final StandardSetting setting, final String value, final int min, final int max) {
         int number;
         try {
             number = Integer.parseInt((value != null) ? value.trim() : setting.getValue());

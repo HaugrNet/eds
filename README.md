@@ -22,10 +22,11 @@ files to the data objects of an app.
   unlocks the data. The MasterKey, which the server reads from a source at start-up and
   never stores, additionally seals everything the database holds.
 - **Chambers.** A Circle is made either a room or a *chamber*, and that choice is final. In a
-  chamber the Members' own devices hold the keys, and the server takes no part in the encryption.
-- **Features.** A room holds more than files: a chat, a calendar, locations, plans, calls and tickets. The
+  chamber the Members' own devices hold the keys and encrypt the content before it is sent. The
+  server still encrypts what it receives, but takes no part in the end-to-end layer.
+- **Features.** A room holds more than files: a chat, a calendar, plans, tickets, locations, calls and documents. The
   server guards and stores them without knowing what they are.
-- **Three kinds of administrator**, kept apart. The *System Administrator* is whoever is
+- **Four roles**, kept apart. The *System Administrator* is whoever is
   responsible for the host. In a cloud they are the users' main adversary: they have the
   database, but not the MasterKey. The *Stone Administrator* is the account that claimed a
   fresh stone, and it alone changes the stone as a whole. Other accounts with the ADMIN member
@@ -155,8 +156,8 @@ The code refers to them by name (for example `PLAN.md` and `E2E.md`).
 
 ## Status
 
-EDS 2.0 is under development and in test before its release; the version of the tree is
-`2.0-SNAPSHOT`. What is still open is kept in `accessories/design/FINDINGS.md`.
+The version of the tree is `2.0-SNAPSHOT`. What is still open is listed in
+`accessories/design/FINDINGS.md`.
 
 ## Quality
 

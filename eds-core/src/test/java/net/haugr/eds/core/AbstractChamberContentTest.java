@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -223,7 +224,7 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         for (final String source : List.of(folder, thumbnail, entry)) {
             final ProcessDataResponse answered = crossing(Action.COPY, source, circles.chamber(), new ArrayList<>());
             assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), answered.getReturnCode(), answered.getReturnMessage());
-            assertFalse(CROSSING.equals(answered.getReturnMessage()), "the old answer comes first for " + source);
+            assertNotEquals(CROSSING, answered.getReturnMessage(), "the old answer comes first for " + source);
         }
     }
 
@@ -465,7 +466,7 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         final ProcessDataResponse added = inOwn(em -> prepareShareBean(em, settings).processData(addRequest(circles.chamber(), "taken", null, sealedLike(100, "EDSE"))));
         assertFalse(added.isOk());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), added.getReturnCode(), "add: a taken name is answered before the inline content");
-        assertFalse(INLINE.equals(added.getReturnMessage()), added.getReturnMessage());
+        assertNotEquals(INLINE, added.getReturnMessage());
 
         final ProcessDataRequest update = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         update.setAction(Action.UPDATE);
@@ -509,6 +510,15 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         }
         final EntryResponse chat = addEntry(token, chamber, "chat", sealedLike(70, "EDSE"));
         assertTrue(chat.isOk(), chat.getReturnMessage());
+    }
+
+    @Test
+    void testAChangeOfAnEntryOfAChamberNeedsTheHeader() {
+        final Circles circles = circles();
+        final byte[] token = session(MEMBER_1);
+        final String chamber = circles.chamber();
+        final EntryResponse chat = addEntry(token, chamber, "chat", sealedLike(70, "EDSE"));
+        assertTrue(chat.isOk(), chat.getReturnMessage());
         final String chatId = chat.getEntries().getFirst().getEntryId();
         final byte[] kept = sealedLike(120, "EDSE");
         final EntryResponse status = addEntry(token, chamber, "status", kept);
@@ -527,7 +537,7 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         assertEquals(entries, single(ENTRIES_IN_CIRCLE, circleKey(chamber)));
         assertEquals(stored, stored(chamber));
         assertArrayEquals(kept, entryContent(token, chamber, statusId));
-        assertFalse("a new name".equals(entryName(token, chamber, chatId)), "the name was not changed by the refused change");
+        assertNotEquals("a new name", entryName(token, chamber, chatId), "the name was not changed by the refused change");
 
         final EntryRequest good = body("chat", sealedLike(300, "EDSE"));
         good.setName("a new name");

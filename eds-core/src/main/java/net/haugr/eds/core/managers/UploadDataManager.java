@@ -165,7 +165,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final TrusteeEntity trustee = findTrustee(circleExternalId);
         // A chamber takes only content which begins as the convention's does (R9-E2E-7): a body of known length which is too short is
         // refused here, before any row is held; any other is checked as it is read.
-        final ChamberContent.HeaderChecked checked = ChamberContent.guard(metadata.getCircle(), length, body);
+        ChamberContent.refuseShort(metadata.getCircle(), length);
         // The thumbnail no longer matches the new content, and is deleted
         // once it is written; if the upload fails, the rollback restores it.
         // The rows of both are held first, in the order every request which
@@ -208,12 +208,13 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         dao.holdStoredBytes();
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), trustee.getKey().getId());
         final HashAlgorithm algorithm = settings.getHashAlgorithm();
+        final ChamberContent.Verdict verdict = new ChamberContent.Verdict(metadata.getCircle());
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
         @SuppressWarnings("PMD.CloseResource")
         final DataStreams.EncryptingStream encrypting;
         if (lengthKnown) {
-            encrypting = DataStreams.encrypt(circleSecret, context, checked, length);
+            encrypting = DataStreams.encrypt(circleSecret, context, verdict.watch(body), length);
             // The content is replaced, so its current length doesn't count.
             StorageCeiling.check(settings, dao, id, encrypting.storedLength());
             try {
@@ -224,10 +225,10 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             } catch (RuntimeException e) {
                 // The body ended early, or the client or the database failed:
                 // the transaction is rolled back, the previous content stays.
-                throw refusedOrRolledBack(checked, e);
+                throw refusedOrRolledBack(verdict, e);
             }
         } else {
-            encrypting = writeToTheEnd(checked, new Target(circleId, id, circleSecret, context), maxSize, algorithm);
+            encrypting = writeToTheEnd(body, verdict, new Target(circleId, id, circleSecret, context), maxSize, algorithm);
         }
         // After the write, as the delete changes the stored bytes of the
         // Circle, which are held with those of the content until the Trustee
@@ -255,7 +256,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * rolled back, and the previous content stays. Nothing is spooled on
      * the way: each part is written as it has arrived.
      */
-    private DataStreams.EncryptingStream writeToTheEnd(final ChamberContent.HeaderChecked body, final Target target, final long maxSize, final HashAlgorithm algorithm) {
+    private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final ChamberContent.Verdict verdict, final Target target, final long maxSize, final HashAlgorithm algorithm) {
         final long id = target.id();
         final long room = StorageCeiling.remaining(settings, dao, id);
         if (room <= 0) {
@@ -265,7 +266,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // beyond the room can't fit either.
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
-        final BoundedStream bounded = new BoundedStream(body, Math.min(maxSize, room));
+        final BoundedStream bounded = new BoundedStream(verdict.watch(body), Math.min(maxSize, room));
         final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
         final long stored;
         try {
@@ -274,7 +275,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         } catch (EDSException e) {
             throw e;
         } catch (RuntimeException e) {
-            if (body.refused()) {
+            if (verdict.refused()) {
                 throw ChamberContent.noHeader(e);
             }
             if (bounded.exceeded()) {
@@ -286,7 +287,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, StorageCeiling.REACHED);
         }
         // Known only now: a body which ended before the shortest content of a chamber; the transaction is rolled back.
-        if (body.tooShort()) {
+        if (verdict.tooShort()) {
             throw ChamberContent.tooShort();
         }
 
@@ -315,8 +316,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     }
 
     /** The answer to a body of a chamber which did not begin with the convention's header, else to an upload which failed as {@link #rolledBack} says. */
-    private static EDSException refusedOrRolledBack(final ChamberContent.HeaderChecked checked, final RuntimeException e) {
-        return checked.refused() ? ChamberContent.noHeader(e) : rolledBack(e);
+    private static EDSException refusedOrRolledBack(final ChamberContent.Verdict verdict, final RuntimeException e) {
+        return verdict.refused() ? ChamberContent.noHeader(e) : rolledBack(e);
     }
 
     /**

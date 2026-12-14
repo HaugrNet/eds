@@ -107,21 +107,15 @@ final class ChamberContent {
     }
 
     /**
-     * Guards the body of an upload: for a chamber, a body of known length under the shortest content is refused at once, and any other
-     * is checked as it is read; for a room the body passes as it is.
+     * Refuses a body of known length under the shortest content, for a chamber, before any row is held.
      *
      * @param circle The Circle of the Data Object
      * @param length The length the request tells, or -1 if it is not known
-     * @param body   The body
-     * @return The body to read from
      */
-    static HeaderChecked guard(final CircleEntity circle, final long length, final InputStream body) {
-        final boolean chamber = circle.isChamber();
-        if (chamber && (length >= 0) && (length < MINIMUM)) {
+    static void refuseShort(final CircleEntity circle, final long length) {
+        if (circle.isChamber() && (length >= 0) && (length < MINIMUM)) {
             throw tooShort();
         }
-
-        return new HeaderChecked(body, chamber);
     }
 
     /**
@@ -140,20 +134,30 @@ final class ChamberContent {
     }
 
     /**
-     * Passes on the body of an upload, and for a chamber compares its first four bytes with the magic as they pass, and counts the bytes.
-     * A body which does not begin with it fails the read, and remembers why: the failure is wrapped on its way, so the upload asks
-     * {@link #refused()} and answers with the fixed text. A body which ends short is known only at its end, {@link #tooShort()}.
-     * It does not own the body, which the HTTP layer closes.
+     * What was seen of the body of an upload: for a chamber, the first four bytes are compared with the magic as they pass, and the bytes are
+     * counted. It holds no stream, so there is nothing to close; {@link #watch} makes the stream which reports to it. A body which does not
+     * begin with the magic fails the read, and is remembered: the failure is wrapped on its way, so the upload asks {@link #refused()} and
+     * answers with the fixed text. A body which ends short is known only at its end, {@link #tooShort()}. For a room nothing is checked.
      */
-    static final class HeaderChecked extends FilterInputStream {
+    static final class Verdict {
 
         private final boolean checking;
         private long count = 0;
         private boolean refused = false;
 
-        private HeaderChecked(final InputStream body, final boolean checking) {
-            super(body);
-            this.checking = checking;
+        /**
+         * @param circle The Circle of the Data Object
+         */
+        Verdict(final CircleEntity circle) {
+            this.checking = circle.isChamber();
+        }
+
+        /**
+         * @param body The body of the request, which the HTTP layer owns and closes
+         * @return A stream which passes the body on and reports what it sees to this verdict; it does not close the body
+         */
+        InputStream watch(final InputStream body) {
+            return new Watched(body, this);
         }
 
         /**
@@ -170,26 +174,6 @@ final class ChamberContent {
             return checking && !refused && (count < MINIMUM);
         }
 
-        @Override
-        public int read() throws IOException {
-            final int value = super.read();
-            if (checking && (value != -1)) {
-                see(new byte[] { (byte) value }, 0, 1);
-            }
-
-            return value;
-        }
-
-        @Override
-        public int read(final byte[] bytes, final int offset, final int length) throws IOException {
-            final int read = super.read(bytes, offset, length);
-            if (checking && (read > 0)) {
-                see(bytes, offset, read);
-            }
-
-            return read;
-        }
-
         private void see(final byte[] bytes, final int offset, final int read) throws IOException {
             for (int i = 0; (i < read) && ((count + i) < MAGIC.length); i++) {
                 if (bytes[offset + i] != MAGIC[(int) count + i]) {
@@ -198,6 +182,37 @@ final class ChamberContent {
                 }
             }
             count += read;
+        }
+    }
+
+    /** The stream of a {@link Verdict}. */
+    private static final class Watched extends FilterInputStream {
+
+        private final Verdict verdict;
+
+        private Watched(final InputStream body, final Verdict verdict) {
+            super(body);
+            this.verdict = verdict;
+        }
+
+        @Override
+        public int read() throws IOException {
+            final int value = super.read();
+            if (verdict.checking && (value != -1)) {
+                verdict.see(new byte[] { (byte) value }, 0, 1);
+            }
+
+            return value;
+        }
+
+        @Override
+        public int read(final byte[] bytes, final int offset, final int length) throws IOException {
+            final int read = super.read(bytes, offset, length);
+            if (verdict.checking && (read > 0)) {
+                verdict.see(bytes, offset, read);
+            }
+
+            return read;
         }
     }
 }

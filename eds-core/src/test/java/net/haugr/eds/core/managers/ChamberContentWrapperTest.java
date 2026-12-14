@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import org.junit.jupiter.api.Test;
@@ -40,66 +41,81 @@ final class ChamberContentWrapperTest {
 
     @Test
     void testByteByByteAMismatchIsRefusedAtTheFirstWrongByte() throws IOException {
-        final ChamberContent.HeaderChecked wrapper = guard(true, sealed("EDSX", 70));
-        for (int i = 0; i < 3; i++) {
-            assertEquals("EDS".charAt(i), wrapper.read());
+        final ChamberContent.Verdict verdict = verdict(true);
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(sealed("EDSX", 70)))) {
+            for (int i = 0; i < 3; i++) {
+                assertEquals("EDS".charAt(i), watched.read());
+            }
+            assertFalse(verdict.refused());
+            assertThrows(IOException.class, watched::read);
         }
-        assertFalse(wrapper.refused());
-        assertThrows(IOException.class, wrapper::read);
-        assertTrue(wrapper.refused());
-        assertFalse(wrapper.tooShort(), "a refused body is not also too short");
+        assertTrue(verdict.refused());
+        assertFalse(verdict.tooShort(), "a refused body is not also too short");
     }
 
     @Test
     void testByteByByteAShortBodyIsKnownAtItsEnd() throws IOException {
-        final ChamberContent.HeaderChecked wrapper = guard(true, sealed("EDSE", 69));
-        while (wrapper.read() != -1) {
-            assertFalse(wrapper.tooShort() && wrapper.refused());
+        final ChamberContent.Verdict verdict = verdict(true);
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(sealed("EDSE", 69)))) {
+            while (watched.read() != -1) {
+                assertFalse(verdict.refused());
+            }
         }
-        assertFalse(wrapper.refused());
-        assertTrue(wrapper.tooShort());
+        assertFalse(verdict.refused());
+        assertTrue(verdict.tooShort());
     }
 
     @Test
     void testByteByByteAGoodBodyPasses() throws IOException {
-        final ChamberContent.HeaderChecked wrapper = guard(true, GOOD);
+        final ChamberContent.Verdict verdict = verdict(true);
         int read = 0;
-        while (wrapper.read() != -1) {
-            read++;
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(GOOD))) {
+            while (watched.read() != -1) {
+                read++;
+            }
         }
         assertEquals(GOOD.length, read);
-        assertFalse(wrapper.refused());
-        assertFalse(wrapper.tooShort());
+        assertFalse(verdict.refused());
+        assertFalse(verdict.tooShort());
     }
 
     @Test
-    void testByteByByteAnEmptyBodyIsTooShortAndARoomIsNeverChecked() throws IOException {
-        final ChamberContent.HeaderChecked empty = guard(true, new byte[0]);
-        assertEquals(-1, empty.read());
-        assertTrue(empty.tooShort());
-
-        final ChamberContent.HeaderChecked room = guard(false, sealed("XXXX", 3));
-        while (room.read() != -1) {
-            // read to the end
+    void testByteByByteAnEmptyBodyIsTooShort() throws IOException {
+        final ChamberContent.Verdict verdict = verdict(true);
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(new byte[0]))) {
+            assertEquals(-1, watched.read());
         }
-        assertFalse(room.refused());
-        assertFalse(room.tooShort());
+        assertTrue(verdict.tooShort());
+    }
+
+    @Test
+    void testARoomIsNeverChecked() throws IOException {
+        final ChamberContent.Verdict verdict = verdict(false);
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(sealed("XXXX", 3)))) {
+            while (watched.read() != -1) {
+                assertFalse(verdict.refused());
+            }
+        }
+        assertFalse(verdict.refused());
+        assertFalse(verdict.tooShort());
     }
 
     @Test
     void testInBlocksAMismatchInTheSecondBlockIsRefused() throws IOException {
-        final ChamberContent.HeaderChecked wrapper = guard(true, sealed("EDSX", 70));
+        final ChamberContent.Verdict verdict = verdict(true);
         final byte[] block = new byte[2];
-        assertEquals(2, wrapper.read(block, 0, 2));
-        assertThrows(IOException.class, () -> wrapper.read(block, 0, 2));
-        assertTrue(wrapper.refused());
+        try (InputStream watched = verdict.watch(new ByteArrayInputStream(sealed("EDSX", 70)))) {
+            assertEquals(2, watched.read(block, 0, 2));
+            assertThrows(IOException.class, () -> assertEquals(2, watched.read(block, 0, 2)));
+        }
+        assertTrue(verdict.refused());
     }
 
-    private static ChamberContent.HeaderChecked guard(final boolean chamber, final byte[] body) {
+    private static ChamberContent.Verdict verdict(final boolean chamber) {
         final CircleEntity circle = new CircleEntity();
         circle.setChamber(chamber);
 
-        return ChamberContent.guard(circle, -1, new ByteArrayInputStream(body));
+        return new ChamberContent.Verdict(circle);
     }
 
     private static byte[] sealed(final String start, final int size) {

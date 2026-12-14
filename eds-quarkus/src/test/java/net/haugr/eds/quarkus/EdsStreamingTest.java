@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -192,6 +193,75 @@ final class EdsStreamingTest {
         assertArrayEquals(second, fetch("chunk-member", dataId));
     }
 
+    /**
+     * R9-E2E-7 through the real HTTP layer: the content of a chamber must begin with the header of the convention and have its
+     * least length, with a Content-Length and without one (chunked); a refused upload answers 406 with the fixed text, leaves the
+     * content it replaced, and a later upload of the same Member goes through.
+     */
+    @Test
+    void testAChamberTakesOnlyContentWithTheHeaderOverHttp() throws IOException, InterruptedException {
+        final String tooShort = "The content of a chamber must be encrypted by a client (E2E.md): it is shorter than the convention's shortest content, 70 bytes.";
+        final String noHeader = "The content of a chamber must be encrypted by a client (E2E.md): it does not begin with the convention's header.";
+        final String member = "sealed-member";
+        final String circleId = prepareMemberAndChamber(member, member + " Chamber");
+        final String token = login(member);
+        final String dataId = given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "%s", "credential": "%s", "circleId": "%s", "dataName": "sealed"}
+                        """.formatted(member, MEMBER_CREDENTIAL, circleId))
+                .when().post("/data/addData")
+                .then().statusCode(200).extract().path("dataId");
+        final byte[] sealed = sealedLike(100_000, "EDSE");
+        given().header("Authorization", "Bearer " + token).contentType("application/octet-stream").body(sealed)
+                .when().put(CONTENT, dataId).then().statusCode(200);
+
+        // With a Content-Length.
+        refusedWith(token, dataId, sealedLike(69, "EDSE"), tooShort);
+        refusedWith(token, dataId, sealedLike(70, "EDSX"), noHeader);
+        refusedWith(token, dataId, sealedLike(300_000, "xEDS"), noHeader);
+        assertArrayEquals(sealed, fetch(member, dataId));
+
+        // Without one: the length is not known, the answer is the same text, whatever the body is (a long one stops at its start).
+        for (final byte[] body : new byte[][] { sealedLike(69, "EDSE"), sealedLike(5_000, "EDSX"), sealedLike(3_000_000, "edse") }) {
+            final HttpResponse<String> refused = chunked(token, dataId, body);
+            assertEquals(406, refused.statusCode(), refused.body());
+            final String expected = (body.length == 69) ? tooShort : noHeader;
+            assertEquals(expected, JsonPath.from(refused.body()).getString("returnMessage"));
+        }
+        assertArrayEquals(sealed, fetch(member, dataId));
+        final byte[] second = sealedLike(150_000, "EDSE");
+        assertEquals(200, chunked(token, dataId, second).statusCode());
+        assertArrayEquals(second, fetch(member, dataId));
+        // The Member's places were given back: more uploads than its limit of one at a time go through.
+        for (int i = 0; i < 8; i++) {
+            given().header("Authorization", "Bearer " + token).contentType("application/octet-stream").body(sealedLike(70, "EDSE"))
+                    .when().put(CONTENT, dataId).then().statusCode(200);
+        }
+    }
+
+    private static void refusedWith(final String token, final String dataId, final byte[] body, final String text) {
+        given().header("Authorization", "Bearer " + token).contentType("application/octet-stream").body(body)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(406).body("returnCode", equalTo(406)).body("returnMessage", equalTo(text));
+    }
+
+    private static HttpResponse<String> chunked(final String token, final String dataId, final byte[] body) throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + RestAssured.port + "/" + RestAssured.basePath.replaceAll("^/", "") + "/data/" + dataId + "/content"))
+                        .header("Authorization", "Bearer " + token)
+                        .header("Content-Type", "application/octet-stream")
+                        .PUT(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Bytes which begin with the given four, as the header of the convention does, then go on at random. */
+    private static byte[] sealedLike(final int size, final String start) {
+        final byte[] bytes = bytes(size);
+        System.arraycopy(start.getBytes(StandardCharsets.US_ASCII), 0, bytes, 0, 4);
+        return bytes;
+    }
+
     private record Target(String token, String dataId) {
     }
 
@@ -207,6 +277,22 @@ final class EdsStreamingTest {
                 .then().statusCode(200).body("returnCode", equalTo(200))
                 .extract().path("dataId");
         return new Target(token, dataId);
+    }
+
+    /** A Member, and a chamber which the Member makes: only a Member makes one, not the Stone Administrator. */
+    private static String prepareMemberAndChamber(final String member, final String circle) {
+        given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "admin", "credential": "%s", "newAccountName": "%s", "newCredential": "%s"}
+                        """.formatted(ADMIN_CREDENTIAL, member, MadeMembers.madeWith(MEMBER_CREDENTIAL)))
+                .when().post("/members/createMember")
+                .then().statusCode(200).body("returnCode", equalTo(200));
+        MadeMembers.choose(member, MEMBER_CREDENTIAL);
+
+        return given().header("Authorization", "Bearer " + login(member)).contentType(ContentType.JSON)
+                .body("{\"circleName\": \"" + circle + "\", \"chamber\": true, \"circleKey\": \"{\\\"e2e\\\":1,\\\"version\\\":1}\"}")
+                .when().post("/circles")
+                .then().statusCode(200).extract().path("circleId");
     }
 
     private static String prepareMemberAndCircle(final String member, final String circle) {

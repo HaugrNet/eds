@@ -1004,9 +1004,18 @@ same server have the same mark without the address being told.
   5,000,000), so a writer of the database can't make a login derive for longer than the seal says. There is no system salt. A derivation takes a place in `PassphraseLimit` (`eds.auth.concurrent.passphrases`,
   0 = half the processors; `eds.auth.passphrase.wait.millis`, default 2000; `eds.auth.source.share.percent`,
   default 25) and is answered `SERVICE_BUSY` when none comes free; an unknown name or an invitation does the
-  same work (a derivation with a fixed salt and the cost of the most expensive account which verifies: up to eight
-  accounts of the highest cost are looked at for one whose seal holds and whose values are in bounds, the setting
-  is used when none does) so the answer and the time tell nothing. The limits, delays and locks of attempts are in `SECURITY.md`.
+  same work (a derivation with a fixed salt and the cost of the most expensive account which verifies, an account with
+  an invitation pending included: up to eight accounts of the highest cost are looked at for one whose seal holds
+  and whose values are in bounds, the setting is used when none does) so the answer and the time tell nothing. A
+  refusal of a known account (wrong passphrase, locked account, invitation pending, the Stone Administrator on the
+  MasterKey request) is padded to that count: after the derivation at the account's own count, one more with a fixed
+  salt for what is missing, so the sum of the iterations is the same for every name; a refusal of an account with a
+  lower count costs as much as the highest, a right passphrase is not padded, and on the login and every request with a
+  passphrase the count is read with the account in the transaction of its own, so no connection is held during the pad; the
+  MasterKey request of the Stone Administrator, the second check after a new passphrase and the check of credentials read it
+  in place, in the request transaction, which holds a connection there already. A setting which is lowered after an invitation
+  leaves the highest count at that invitation until it is accepted, taken over or swept (at most the timeout of an
+  invitation, 30 days): every refusal costs that count, for every name. The limits, delays and locks of attempts are in `SECURITY.md`.
 - An account with a pending invitation has `private_key` and `public_key` = `INVITATION` and its `salt`
   holds the HMAC of the token, not a sealed salt; an invalidated account is given a random 64-byte
   passphrase nobody sees.

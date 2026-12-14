@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.NameForms;
@@ -473,7 +474,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // An account which is no Trustee of the Circle is told so only once its passphrase is proven: the answer and
         // the work are those of a wrong passphrase, as for a name which is unknown.
         final MemberEntity checked = (found.member() != null) ? found.member() : found.byName();
-        final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS);
+        // The highest count came with the account, so the pad of a refusal reads nothing in this transaction.
+        final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS, found::costly);
         StatusCollector.getInstance().active(found.byName().getId());
         try {
             if (found.member() == null) {
@@ -705,10 +707,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * has been read for its cost already. An account keeps the algorithm and
      * iterations it was made with (a new passphrase gets the current
      * ones), so the work of an unknown name is that of the account which
-     * costs most, and not the setting of now: a change of the setting then
-     * leaves no difference between a name which is an account and one which
-     * is not (as long as all accounts have the same cost; those older than a
-     * change of the setting are cheaper until their passphrase is changed).
+     * costs most, and not the setting of now; a refusal of a known account is
+     * padded to the same ({@code padToTheCostliest}): a change of the setting
+     * then leaves no difference between a name which is an account (or an
+     * invitation) and one which is not.
      * The account is the one of the highest verified cost: a row which fails
      * its seal or holds a value out of its bounds is not looked at. On a stone
      * without accounts, or without a whole one, the setting is used.
@@ -720,6 +722,23 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         final KeyAlgorithm algorithm = (costly != null) ? costly.getPbeAlgorithm() : settings.getPasswordAlgorithm();
         final int iterations = (costly != null) ? costly.getPbeIterations() : settings.getPasswordIterations();
         crypto.generatePasswordKey(algorithm, (credential != null) ? credential : new byte[0], UNKNOWN_ACCOUNT_SALT, iterations);
+    }
+
+    /**
+     * Makes the work of a refusal of a known account the work of one of an unknown name: after the derivation at the
+     * account's own count, one more with a fixed salt and the passphrase given, for what is missing to the highest
+     * verified count, thrown away. The sum of the iterations is that count for every name, whatever count the account
+     * was made with, and a right passphrase is not padded.
+     *
+     * @param entity     The account which was checked
+     * @param credential The passphrase given
+     * @param costly     The account with the highest verified cost, or null if there is none
+     */
+    private void padToTheCostliest(final MemberEntity entity, final byte[] credential, final MemberEntity costly) {
+        final int missing = (costly != null) ? (costly.getPbeIterations() - entity.getPbeIterations()) : 0;
+        if (missing > 0) {
+            crypto.generatePasswordKey(entity.getPbeAlgorithm(), credential, UNKNOWN_ACCOUNT_SALT, missing);
+        }
     }
 
     /**
@@ -1484,6 +1503,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * tells the lock. An accepted passphrase clears the count. An account
      * this request made itself (a stone's first) has nothing to count.</p>
      *
+     * <p>A refusal is padded to the highest verified count, read here in place, in the request's transaction, which
+     * holds a connection already; the login reads it before, see the overload with the account of the highest cost.</p>
+     *
      * @param entity     The account
      * @param credential The passphrase given
      * @param message    The answer to a locked account or a wrong passphrase
@@ -1494,6 +1516,24 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      *                                 {@link #limitAttempts(AuthAttempts)}
      */
     protected final MemberKeyPair checkPassphrase(final MemberEntity entity, final byte[] credential, final String message) {
+        return checkPassphrase(entity, credential, message, dao::findMemberOfHighestPasswordCost);
+    }
+
+    /**
+     * As {@link #checkPassphrase(MemberEntity, byte[], String)}, with where the account of the highest verified cost comes
+     * from when the passphrase is refused: a caller which holds no connection while it derives hands it over, read
+     * before, so the pad reads nothing in the request's transaction. The callers without that (the MasterKey request,
+     * the second check after a new passphrase, the check of credentials) read it in place, in the request's
+     * transaction, which holds a connection there already.
+     *
+     * @param entity     The account
+     * @param credential The passphrase given
+     * @param message    The answer to a locked account or a wrong passphrase
+     * @param costly     The account with the highest verified cost, or null if there is none
+     * @return The opened keys of the account
+     */
+    private MemberKeyPair checkPassphrase(final MemberEntity entity, final byte[] credential, final String message,
+                                          final Supplier<MemberEntity> costly) {
         if (attempts == null) {
             // A Bean which forgot it would count in the request's transaction,
             // which the rollback of a failed request undoes: nothing would lock.
@@ -1504,11 +1544,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // allows; after the place to check it is taken, so a busy answer is
         // no attempt.
         try (var _ = crypto.passphrasePlace()) {
-            return tryPassphrase(entity, credential, message, limited, !limited || attempts.begin(entity.getId()));
+            return tryPassphrase(entity, credential, message, limited, !limited || attempts.begin(entity.getId()), costly);
         }
     }
 
-    private MemberKeyPair tryPassphrase(final MemberEntity entity, final byte[] credential, final String message, final boolean limited, final boolean permitted) {
+    private MemberKeyPair tryPassphrase(final MemberEntity entity, final byte[] credential, final String message, final boolean limited, final boolean permitted,
+                                         final Supplier<MemberEntity> costly) {
         final MemberKeyPair opened;
         try {
             opened = openMemberKeys(entity, credential);
@@ -1518,6 +1559,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             // into an EDS Crypto Exception. If that is the case, the Member has
             // provided invalid credentials - with which it is not possible to
             // extract the KeyPair for the Account.
+            padToTheCostliest(entity, credential, costly.get());
             failedAttempt(entity.getName());
             throw new AuthenticationException(message, e);
         }
@@ -1525,6 +1567,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             // Locked: the passphrase was checked only so the answer takes
             // as long as to a wrong one; even a right one is refused, and
             // delayed as a wrong one.
+            padToTheCostliest(entity, credential, costly.get());
             failedAttempt(entity.getName());
             throw new AuthenticationException(message);
         }

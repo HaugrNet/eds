@@ -115,8 +115,8 @@ public interface AuthAttempts {
      *                         then says that the account is no Trustee of the
      *                         Circle
      * @param stoneHasAccounts Whether the stone has any account
-     * @param costly           For an unknown name: the account whose passphrase costs most to check (the algorithm and
-     *                         iterations an unknown name takes), or null
+     * @param costly           The account whose passphrase costs most to check (the algorithm and iterations which
+     *                         every refusal takes, of an unknown name and, as a pad, of a known one), or null
      */
     record Account(MemberEntity byName, MemberEntity member, boolean stoneHasAccounts, MemberEntity costly) {
     }
@@ -137,7 +137,7 @@ public interface AuthAttempts {
         final MemberEntity member = ((circleId == null) || (byName.getMemberRole() == MemberRole.ADMIN))
                 ? byName
                 : dao.findMemberByNameAndCircleIdOrNull(byName.getName(), circleId);
-        return new Account(byName, member, true, null);
+        return new Account(byName, member, true, dao.findMemberOfHighestPasswordCost());
     }
 
     /**

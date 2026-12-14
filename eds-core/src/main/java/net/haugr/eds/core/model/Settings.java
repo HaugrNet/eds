@@ -213,7 +213,8 @@ public final class Settings {
 
     /**
      * The iterations for the passphrases which are made now, and for the
-     * derivation made for an unknown name; a stored value above
+     * derivation made for an unknown name when no account is whole (else the
+     * highest count in use, which a refusal of any name takes); a stored value above
      * {@link #MAX_PBE_ITERATIONS} (a new one is refused) gives the ceiling,
      * so no stored value makes a request take minutes. The floor
      * {@link #MIN_PBE_ITERATIONS} is the one of the request which changes the

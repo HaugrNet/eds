@@ -1399,8 +1399,10 @@ public class CommonDao {
      * account takes as much work as that, so what an account costs is no way
      * to tell whether a name is one, also after the setting of the iterations
      * was changed (older accounts keep the iterations they were made with).
-     * An account with an invitation pending is not one: its row is made with
-     * the setting of the day.
+     * An account with an invitation pending is one: its row is made with the
+     * setting of the day, so a refusal of its name derives at that count, and
+     * so does every other (an invitation which expired and was not swept yet
+     * counts too).
      *
      * <p>The rows are not checked when they are found, and the first of the
      * few with the highest cost which pass the check of a load (the seal and

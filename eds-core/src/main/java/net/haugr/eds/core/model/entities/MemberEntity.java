@@ -49,7 +49,7 @@ import jakarta.persistence.PreUpdate;
 @NamedQuery(name = "member.findOfHighestPasswordCost",
         query = "select m " +
                 "from MemberEntity m " +
-                "where m.invitationExpire is null and m.pbeIterations between 1 and :max " +
+                "where m.pbeIterations between 1 and :max " +
                 "order by m.pbeIterations desc, m.id asc")
 @NamedQuery(name = "member.findByName",
         query = "select m " +

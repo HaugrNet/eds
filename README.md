@@ -11,7 +11,7 @@ the **stone**, that stores data **encrypted** so that a group of people can shar
 The content of a Circle is stored encrypted, so whoever holds a copy of the database sees
 only ciphertext of it. A copy of the database, or the MasterKey alone, does not open the
 content of a Circle. The stone itself sees content in memory while it handles a request of
-a Member; names of rooms and accounts, and outside chambers file names, sizes, times and
+a Member; names of rooms, and outside chambers file names, sizes, times and
 who is in which room, are not hidden (`accessories/design/SECURITY.md`, "What the stone
 still sees"). EDS cares only about bytes, so what is shared can be anything from
 files to the data objects of an app.
@@ -25,8 +25,8 @@ files to the data objects of an app.
 - **Layered keys.** Like PGP, EDS combines asymmetric and symmetric keys. A Member's
   passphrase unlocks the Member's keys, those unlock the Circle's key, and the Circle's key
   unlocks the data. The MasterKey, which the server reads from a source at start-up and
-  never stores, wraps every key the database holds (the outer layer) and seals the rows which
-  grant authority.
+  never stores, wraps the stored copies of the Members' private keys and of the Circle
+  Secrets (the outer layer) and seals the rows which grant authority.
 - **Chambers.** A Circle is made either a room or a *chamber*, and that choice is final. In a
   chamber the Members' own devices hold the keys and encrypt the content before it is sent. The
   server still encrypts what it receives, but takes no part in the end-to-end layer and never
@@ -38,7 +38,8 @@ files to the data objects of an app.
 - **Four roles**, kept apart. The *System Administrator* is whoever is
   responsible for the host. In a cloud they are the users' main adversary: they have the
   database, and not the MasterKey if it comes from a source that is gone after the start. The
-  default setup keeps it in a file on the host; then they have both. The *Stone Administrator* is the account that claimed a
+  default setup keeps it in a file on the host; then they have both. A System
+  Administrator who reads the memory of the running stone is not defended against. The *Stone Administrator* is the account that claimed a
   fresh stone, and it alone changes the stone as a whole. Other accounts with the ADMIN member
   role are administrators: they create and invite users and read what the stone lists. A
   *Circle Administrator* is a Member with the ADMIN trust level in a Circle.
@@ -51,14 +52,14 @@ files to the data objects of an app.
 ### How the keys fit together
 
 Each arrow is a derivation or an unwrapping, and nothing further down can be reached
-without the step above it. The database stores every key wrapped twice: by the Member's
-passphrase (inner layer) and by the MasterKey (outer layer).
+without the step above it. The database stores the Members' private keys and the Circle Secrets wrapped
+twice: by the Member's passphrase (inner layer) and by the MasterKey (outer layer).
 
 ```mermaid
 flowchart TD
     SRC["MasterKey source<br/>URL or file, read at start"] -->|"PBKDF2, 600,000 iterations, then HKDF"| MK["MasterKey<br/>memory only, never stored"]
-    MK -->|"outer layer"| WRAP["Everything the database<br/>holds of a key"]
-    MK -->|"HMAC key"| SEALS["Row seals and<br/>session lookup tokens"]
+    MK -->|"outer layer"| WRAP["Stored copies of private keys<br/>and Circle Secrets"]
+    MK -->|"HMAC key and row key"| SEALS["Row seals and<br/>session lookup tokens"]
     PASS["Member passphrase"] -->|"PBKDF2, 210,000 iterations"| PK["Password key<br/>for one request"]
     PK -->|"inner layer"| PRIV["Member's private keys<br/>ML-KEM-1024 + P-384"]
     WRAP --- PRIV

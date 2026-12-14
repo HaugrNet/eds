@@ -846,8 +846,20 @@ try {
     'The stone is busy at the moment, and this request was not carried out. Try again in a moment.');
   same('7: and the copy is not repeated by itself', stoneCopies(await alice.do('recorded')), 1);
   await alice.do('fault', {});
+  // The stone no longer takes clear content into a chamber (R9-E2E-7), so a file written in the clear can not be made here; Rune's own "not protected"
+  // for content which is there already is covered by scripts/test-copy.ts and scripts/test-e2e.ts.
   const clear = await alice.do('putClear', chamber, 'clear.bin', 100);
-  same('8: a file of a chamber which was written in the clear is refused', (await said('unprotected', 'copyFile', chamber, clear.dataId, chamberTwo)).slice(0, 25), 'This file is not protecte');
+  same('8: clear content PUT into a chamber is refused by the stone', clear.status, 406);
+  same('8: with the fixed text of the stone', clear.returnMessage, 'The content of a chamber must be encrypted by a client (E2E.md): it does not begin with the convention\'s header.');
+  same('8: which Rune says in its own words', clear.message, 'The chamber refused this file: the app which sent it did not protect it. Nothing was stored.');
+  const german = JSON.parse(readFileSync(new URL('../../src/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>;
+  yes('8: and the German catalog has that sentence in German', (german[clear.message] ?? '').startsWith('Die Kammer hat diese Datei abgelehnt'));
+  const sealedFile = await alice.do('putFile', chamber, 'sealed.bin', 20, true);
+  const crossed = await alice.do('stoneCopy', sealedFile.dataId, room);
+  same('8: the stone\'s own copy of a file of a chamber into a room is refused', crossed.status, 405);
+  same('8: with the fixed text of the stone', crossed.returnMessage, 'A copy or move to or from a chamber is refused: its content is encrypted by its clients for one Circle and one Data Object. Read it, open it and store it anew with a client.');
+  same('8: which Rune says in its own words', crossed.message, 'The stone can\'t copy or move the files of a chamber. Open the file and save it again where it should go.');
+  same('8: nothing of it is in the room', (await alice.do('files', room)).filter((file: any) => file.name === 'sealed.bin').length, 0);
   const hollow = await alice.do('nameFile', chamber, 'hollow.bin');
   same('8: a file of a chamber with no content yet is refused with its own text', await said('no content', 'copyFile', chamber, hollow, chamberTwo),
     'The file has no content yet, so there is nothing to copy.');

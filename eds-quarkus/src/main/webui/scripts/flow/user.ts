@@ -6,6 +6,7 @@ import { faults, recorded, type Faults } from './shims.ts';
 import { parentPort } from 'node:worker_threads';
 import { CredentialType, FeatureState, MemberRole, TrustLevel } from '../../src/api';
 import { api, base64, BASE_PATH, errorMessage, login, session, sessionEnded } from '../../src/session';
+import { friendly } from '../../src/messages';
 import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
@@ -573,7 +574,17 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
       method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: new Blob([new Uint8Array(length)]),
     });
-    return { dataId: registered.dataId, status: response.status };
+    // The stone's answer, in its words and in Rune's: the stone refuses clear content in a chamber (R9-E2E-7).
+    const answer = await response.json().catch(() => ({ returnMessage: '' })) as { returnMessage?: string };
+    return { dataId: registered.dataId, status: response.status, returnMessage: answer.returnMessage ?? '', message: friendly(answer.returnMessage) };
+  },
+  // The stone's own copy of a Data Object, asked for directly as a client which does not know chambers would: the answer in the stone's words and in Rune's.
+  stoneCopy: async (dataId: string, targetCircleId: string) => {
+    const response = await fetch(`${BASE_PATH}/data/${dataId}/copy`, {
+      method: 'POST', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ targetCircleId }),
+    });
+    const answer = await response.json().catch(() => ({ returnMessage: '' })) as { returnMessage?: string };
+    return { status: response.status, returnMessage: answer.returnMessage ?? '', message: friendly(answer.returnMessage) };
   },
   stored: async (circleId: string) => {
     const response = await api.features.getEntries({ circleId, feature: 'chat', kind: 'message', oldestFirst: true });

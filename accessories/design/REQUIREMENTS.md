@@ -169,7 +169,7 @@ These hold in every change. A change that breaks one is not done.
     `eds-api/src/main/resources/openapi.json`.
 14. **A stone with a database refuses to fall back to H2.** Without `EDS_DB_URL` it
     refuses to start unless `EDS_TEST_STONE=true`.
-15. **A stored format never changes silently**: the schema has a version (6 for 2.0),
+15. **A stored format never changes silently**: the schema has a version (4 for 2.0),
     a golden fingerprint test, and, after go-live, a migration for every change.
 
 ### Metadata
@@ -438,7 +438,7 @@ between stones carry a version; stones on one database upgrade in a rolling way)
 The work on any change is governed by three documents; this file does not copy
 them.
 
-- **`PLAN.md`, "Definition of done"**: twelve rules. Build green (1), all tests pass
+- **`DOD-LEVELS.md`, "The twelve rules"**: twelve rules. Build green (1), all tests pass
   (2), coverage at least 95 % (3), SonarQube finds nothing new (4), a review of the
   consequences by someone who did not write the change (5), a test that fails without
   the fix and tests of abuse (6), what is claimed was checked (7), decisions are

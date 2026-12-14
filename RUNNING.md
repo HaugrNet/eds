@@ -2259,7 +2259,7 @@ adds, would be a way too, but they are not built (`FINDINGS.md`).
 
 ### The limits which stay, for 2.0
 
-Accepted for 2.0 (`SECURITY.md`, "Accepted limits, gathered"), with what answers them:
+Accepted for 2.0 (`SECURITY.md`, "Known limits"), with what answers them:
 
 - **Many sources at once** (a botnet, an IPv6 range of many /64) take the passphrase places,
   the stream places and the places of the sockets before AUTH, and with four sources or so

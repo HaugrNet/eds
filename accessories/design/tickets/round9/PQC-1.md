@@ -85,7 +85,7 @@ the Member's public key. The vault, invite secret and content are symmetric and 
   `crypto/mlkem` came in Go 1.24 and has ML-KEM-768 and -1024 [web: go.dev/doc/go1.24]. `crypto/mldsa` exists in the Go tree (ML-DSA-44/65/87, FIPS 204) but not in 1.26: a Geomys note says it is in Go 1.27 [web: buttondown.com/geomys-fips140, pkg.go.dev/crypto/mldsa; a third-party reading, consistent with the local check].
 - `crypto/tls` in Go 1.26 has `SecP384r1MLKEM1024` (common.go:155, CurveID 4589) [local], which is why Tolk gets the post-quantum TLS group today (RUNNING.md:1733).
 - So Tolk can do a hybrid suite 2 with the standard library alone (no new dependency, the aim of TOLK.md). ML-DSA in Tolk would need Go 1.27 (or a library) [web, see above]; not needed unless a signature enters the convention.
-- Tolk has no E2E at present (deleted with T2; T9 is the open design; TOLK-NEXT.md). The design below gives T9 its algorithm layer.
+- Tolk has no E2E at present (deleted with T2; T9 is the open design). The design below gives T9 its algorithm layer.
 
 ## 1.6 Sizes (own facts: ML-KEM from the web, ML-DSA from pkg.go.dev, the rest computed)
 

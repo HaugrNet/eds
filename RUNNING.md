@@ -1113,7 +1113,7 @@ same test vectors), and a random passphrase near the floor is refused now and th
 of 15 random lower-case letters, by an accidental pattern). The Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and may never
 set one below its current value, so never below the default either; a floor raised by mistake
-cannot be taken back with the settings request (restore a backup from before the raise). A new value counts at once for every passphrase chosen
+cannot be taken back with the settings request; the way back is yours as the operator of the host: edit the row with SQL and start the stone once with `EDS_RESEAL_ON_START=true` (see *Sealed rows and repairs*; the stone applies a floor out of its range as the nearest limit, so put back a value from 15 to 128 or 64 to 128), or restore a backup from before the raise. A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 

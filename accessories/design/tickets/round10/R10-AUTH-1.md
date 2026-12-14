@@ -1,5 +1,5 @@
 Status:     L1 and L2 written by the designer on 2026-12-14 from the code (HEAD 7464c92c, feature/refactor) and from REVIEW_MISTRAL.md (section AUTH1).
-            Nothing was built or run: every claim below is read in the code or in the documents, and says so. R2 round 1 (not approved: 1 blocker, 3 major, minor) applied 2026-12-14, see "R2 round 1: applied, corrected, rejected" at the end; round 2 pending. G0 and G1 need the owner (questions below).
+            Nothing was built or run: every claim below is read in the code or in the documents, and says so. R2 round 1 (not approved: 1 blocker, 3 major, minor) applied 2026-12-14, see "R2 round 1: applied, corrected, rejected" at the end; round 2 (no blocker) applied; implemented, R4 reviewed (no blocker, 1 major on the way back, 4 minor), correction round 2026-12-14. G0 and G1 need the owner (questions below).
 Ticket:     R10-AUTH-1: the Stone Administrator can set `eds.passphrase.min.length` or `eds.passphrase.min.entropy.bits` to a value below the current one;
             the documents say the floors may only be raised.
 Why:        A group which raised its passphrase floor (say to 20 characters) relies on it for every passphrase chosen afterwards. Today a later request can set it
@@ -76,7 +76,7 @@ Must hold
  3. Raising, and setting the value it already has, work as today. The ranges 15..128 and 64..128 stay. A floor is still not deletable.
  4. Existing accounts are not forced; no passphrase is re-checked (unchanged).
  5. The refusal is the existing `SETTING_WARNING` (HTTP 400), says which setting and the current value, and tells nothing an administrator could not read with `{}`.
-Tolerated: a raise by mistake (for example 128 for 64) cannot be taken back through the API (see option C and the questions).
+Tolerated: a raise by mistake (for example 128 for 64) cannot be taken back through the API; the operator of the host can (SQL edit plus one start in the reseal mode, or a backup; see option C).
 Affected: the settings request (stone); Rune not (`grep passphrase.min` over eds-quarkus/src/main/webui and the `*.sh` scripts gives no hit); Tolk: its settings table has both keys (`stonesettings/table.go` :120-121, `table_test.go` :118) and `internal/strength` follows the defaults (`strength.go` :40-43, `strength_test.go` :248-251), nothing there encodes a rule which conflicts, and a refused lowering shows the stone's message raw; the PLAN.md order of the locks (one new lock); the contract text of
 `POST /settings`; the documents above; the other stone on the same database (it reads the stored rows by `reload()`, so a guard on the stored row is right for it too).
 Open questions for the owner: below.
@@ -87,16 +87,18 @@ A. Refuse a value below the stored floor (ratchet), SETTING_WARNING, new message
    `The value for 'eds.passphrase.min.length' must be at least 40: a floor of the stone is only raised, never lowered; use 40 to 128.` (at a floor equal to its default a lower value is out of range, so
    it gets the range message and this one is never shown; see the listing). Equal is allowed. Cost: about 15 lines of guard in `SettingManager`, one DAO method (about 20 lines) for the
    lock, 10 to 12 tests including a race test, the texts. New surface: no new code, no new setting, no schema; a new message text (English, in the response); ONE NEW LOCK, the settings
-   (manifest) row, taken only by a settings change (placement and why it cannot invert: "The lock"). Undo: remove the guard and the lock; no data. Downside: irreversible through the API; for a group with no ops person
+   (manifest) row, taken only by a settings change (placement and why it cannot invert: "The lock"). Undo: remove the guard and the lock; no data. Downside: irreversible through the API (the operator of the host can repair it, see C); for a group with no ops person
    a typo (128 bits) stays. The stone still works, but every new passphrase must be long, and 128 bits refuses about 4 in 10 random 22-character passphrases (SECURITY.md, accepted
    estimator limit): annoying, not blocking.
 B. Allow lowering, document it. Change REQUIREMENTS.md invariant 8, PLAN.md :1254-1256, SECURITY.md :102 and :110, RUNNING.md :1084-1085 and :1115, the javadoc of `Settings` and
    `StandardSetting` to "ranges 15..128 and 64..128; the Stone Administrator may set any value in the range; a new value counts for passphrases chosen afterwards". Cost: texts only (about 1.5 h
    with R4). New surface: none. Keeps a way back from a typo. Downside: drops the invariant the owner wrote (REQUIREMENTS.md is the owner's file), and a stolen Stone Administrator passphrase plus
    a moment lets weak passphrases in with no alarm. Neither is a new risk (the lowest value is the default), but the promise gets weaker than the documents say today.
-C. A, plus a documented reset. Honest finding: THERE IS NO SUPPORTED RESET. The settings rows are sealed (`SettingsSeal`, checked by every settings request, `RecordIntegrityException` if it
-   does not hold), so SQL editing the row breaks the seal; resealing needs a tool that does not exist; a stone which sealed a lower value itself is the case SECURITY.md :110 says the request
-   cannot bind. The only ways back are a restore of a backup from before the raise, or a new stone. A reset command (a Tolk `settings reseal`) would be another ticket and is not designed here.
+C. A, plus a documented reset. Corrected after R4: THERE IS NO WAY BACK THROUGH THE API, but there is a supported repair for the operator of the host (RUNNING.md, "Sealed rows and repairs",
+   `RowResealer.settings`): the settings rows are sealed (`SettingsSeal`, checked by every settings request, `RecordIntegrityException` if it does not hold), so a SQL edit alone breaks the seal; the
+   edit followed by ONE start with `EDS_RESEAL_ON_START=true` seals the rows and the manifest anew. The seal does not check the range, but the stone applies a floor out of range as the nearest limit
+   (`Settings.bounded`), so the value put back must be 15 to 128 or 64 to 128. The other way is a restore of a backup from before the raise. A reset command (a Tolk `settings reseal`) would be another
+   ticket and is not designed here.
    Cost of C over A: the paragraph in the documents saying so (about 0.5 h, inside the documents line).
 D. (Rejected) A with "may lower down to the default after a confirmation flag in the request": a second route to the state B has, with a new field in the contract, a new message and a new
    test class for the same outcome; it adds surface to avoid asking the owner.
@@ -252,12 +254,11 @@ The sentences to change (A with C; for B the same places say "may set any value 
  - SECURITY.md :102: "Each administrator may raise either (ranges 15..128 and 64..128), never lower them;" -> "The Stone Administrator may raise either (ranges 15..128 and 64..128) and may not set it below its
    current value, so a floor which was raised stays raised through the settings request;" ("Each administrator" is wrong too: only the Stone Administrator changes settings, see AUTH3 of the review; one
    fix, same sentence).
- - SECURITY.md :110: after "the floor binds the request, not that holder." add "A floor raised by mistake cannot be taken back with the request; the way back is a restore from before the raise (a sealed row
-   edited by SQL breaks the seal)."
+ - SECURITY.md :110: after "the floor binds the request, not that holder." add "A floor raised by mistake cannot be taken back with the request; the way back is for the operator of the host: an SQL edit and one start in the reseal mode, or a restore from before the raise" (as written, see SECURITY.md).
  - RUNNING.md :1084-1085: "may only raise the floor" -> "may be raised, never set below its current value".
  - RUNNING.md :1113-1117: "Each Stone Administrator may raise both settings (to at most 128 characters and 128 bits) and never lower them below the default." -> "The Stone Administrator may raise both settings
    (to at most 128 characters and 128 bits) and may never set one below its current value, so never below the default either; a floor raised by mistake cannot be taken back with the settings request
-   (restore a backup from before the raise)."
+   (the operator edits the row and starts once in the reseal mode, or restores a backup from before the raise)."
  - PLAN.md :1254-1256: "which each Stone Administrator may only raise (ranges 15 to 128 and 64 to 128)" -> "which the Stone Administrator may only raise (ranges 15 to 128 and 64 to 128; a value below the stored one
    is refused by the settings request)". PLAN.md :2773-2774, "Meaning": add "only raised". PLAN.md :2734 area (Settings of the stone): add the refusal "a floor below its current value" beside the range
    refusal. PLAN.md :884: no change (it already says the floor binds the request).
@@ -304,7 +305,7 @@ R2 and R4 are not included; no load test. Option B: 1.5 h (no lock, no race test
 
 Open questions for the owner (parked; each has a default, nobody waits)
  1. Is the floor a ratchet (A) or may it be lowered within the range (B)? Default: A (REQUIREMENTS.md invariant 8 and PLAN.md already say so).
- 2. (Also now: the new lock is a new row in the PLAN.md order; the owner sees it in the note, no decision needed unless the owner wants A without a lock, which would leave the race.) Is "no way back through the API, only a restore from before the raise" acceptable for a floor raised by mistake, or does the owner want a command to reseal a setting (a new ticket)? Default:
+ 2. (Also now: the new lock is a new row in the PLAN.md order; the owner sees it in the note, no decision needed unless the owner wants A without a lock, which would leave the race.) Is "no way back through the API; the operator of the host edits the row and starts once in the reseal mode, or restores a backup" acceptable for a floor raised by mistake, or does the owner want a request or Tolk command for it (a new ticket)? Default:
     acceptable, written in RUNNING.md and SECURITY.md; no new tool in 2.0.
  3. Should the new text be shown to the person in Rune or Tolk? Default: no (no screen for these keys; the stone's return messages are English).
 

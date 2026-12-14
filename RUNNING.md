@@ -1081,8 +1081,8 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
 | `eds.stream.transaction.timeout.seconds` | 3600 | 1 to 86400 |
 | `eds.stream.read.batch.size` | 4194304 | 1 to 16777216 bytes |
-| `eds.passphrase.min.length` | 15 | 15 to 128 characters; may only raise the floor, see [The passphrase floor](#the-passphrase-floor) |
-| `eds.passphrase.min.entropy.bits` | 64 | 64 to 128 bits of estimated entropy; may only raise the floor |
+| `eds.passphrase.min.length` | 15 | 15 to 128 characters; may be raised, never set below its current value, see [The passphrase floor](#the-passphrase-floor) |
+| `eds.passphrase.min.entropy.bits` | 64 | 64 to 128 bits of estimated entropy; may be raised, never set below its current value |
 | `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, see [The Status of a Stone](#the-status-of-a-stone); empty allows none |
 
 A request carries a credential (passphrase, session key or invitation) of at most 1024
@@ -1110,9 +1110,10 @@ count that end. A Chinese character or a Hangul syllable counts as two character
 estimate is a guess at what a person who knows these patterns would have to try: it is the
 same for the stone and for Tolk (they read one fixed file of Unicode 16.0 data and check the
 same test vectors), and a random passphrase near the floor is refused now and then (about 3 %
-of 15 random lower-case letters, by an accidental pattern). Each Stone
-Administrator may raise both settings (to at most 128 characters and 128 bits) and never
-lower them below the default. A new value counts at once for every passphrase chosen
+of 15 random lower-case letters, by an accidental pattern). The Stone
+Administrator may raise both settings (to at most 128 characters and 128 bits) and may never
+set one below its current value, so never below the default either; a floor raised by mistake
+cannot be taken back with the settings request (restore a backup from before the raise). A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 

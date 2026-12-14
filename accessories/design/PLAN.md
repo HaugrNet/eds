@@ -148,7 +148,7 @@ settings and variables, the database setup and the operation of a stone are in `
 - EDS 2.0 is a clean break: no in-place upgrade from CWS or EDS 1.x
   (*Crypto* Non-goals).
 - Plain Java/JCE on the server; no new third-party libraries without agreement.
-- The design documents say how the system is built; they hold no bug tickets and no history.
+- The design documents say how the system is built; they hold no history.
 
 ## Decisions that cross chapters
 
@@ -156,7 +156,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
 
 - **OpenAPI version**: 3.0.3, for the widest support of generators; a move to 3.1 is a
   later, separate step (*OpenAPI*).
-- **HTTP status and the HTTP-200 model**: the JSON API answers HTTP 200 and the outcome is in
+- **HTTP status and the HTTP 200 model**: the JSON API answers HTTP 200 and the outcome is in
   `returnCode`; the content endpoints and the ID-based resource API answer with the HTTP
   status of the return code (*OpenAPI*, *Clients API* L1).
 - **Safe defaults of the server**: guessing at an account is slowed by a progressive delay for
@@ -570,7 +570,7 @@ replaces it, an integer).
   mixed case is accepted and is the same id (*Names, ids and values*).
 - `byte[]` is Base64 (`format: byte`); credentials, keys and data too.
 - Timestamps are `LocalDateTime` in UTC (`Utilities.newDate()`), ISO-8601 without a zone, e.g.
-  `2026-11-01T21:12:28.510566`, in the contract as `type: string, format: local-date-time`
+  `2030-01-02T03:04:05.678901`, in the contract as `type: string, format: local-date-time`
   (`date-time` would need an offset, and generators would map it to a type which fails to parse
   these values).
 - Names (accounts, Circles, Data Types, display names, entry names, labels of status keys) are
@@ -662,7 +662,7 @@ return codes, an entry in the Markdown file of its tag, and shows up in the cont
 ### Decisions of the contract
 
 - **Spec version 3.0.3** (not 3.1), for the widest generator support (Java, TypeScript).
-- **HTTP-200 model for the JSON API**; real status codes for the content endpoints and the
+- **HTTP 200 model for the JSON API**; real status codes for the content endpoints and the
   resource API.
 - **Per-operation texts** document the fields of the shared request types; the types themselves
   stay shared (`ProcessMemberRequest` is the request of several operations, and the operation sets
@@ -741,6 +741,10 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
 | MAC / lookup tokens                  | HMAC-SHA512 with a key derived from the MasterKey                                        |
 | Seals of rows                        | HMAC-SHA512 cut to 32 bytes, key derived from the MasterKey (*Authenticated rows*)       |
 | Hashes                               | SHA-384 / SHA-512 for content checksums (`eds.crypto.hash.algorithm`, default SHA-512, stored with each checksum); SHA-512 for the hybrid transcript and the ETag; SHA-256 for fingerprints bound into AADs |
+
+`Crypto.seal` and `open` take an explicit nonce (a raw 12-byte type) and AAD, or prepend a random nonce
+(`seal(key, aad, plain)` returns `nonce | ciphertext | tag`; `Constants.GCM_NONCE_BYTES` 12, `GCM_TAG_BITS` 128);
+`Crypto.deriveKey` is HKDF-SHA512 for a 32-byte AES key.
 
 `KeyAlgorithm` has exactly three entries: `AES_GCM_256`, `PBE_GCM_256` and `MLKEM1024_P384`. The settings
 `eds.crypto.symmetric.algorithm`, `eds.crypto.asymmetric.algorithm` and `eds.crypto.pbe.algorithm` accept
@@ -945,6 +949,10 @@ same server have the same mark without the address being told.
   Member's salt, the download token and the grant of an invitation; `hmacWithMasterKey` for lookups; the KCV; the seals of rows
   (`RowSeal`); the peers channel (`Peers`: `sealForPeers`, `openFromPeers`); download tokens; the first
   setup needs the claim code of the stone (`ClaimCode`).
+- **Loading.** `ManagementBean.loadMasterKey` loads the MasterKey after the database is ready, in a transaction
+  for the first setup (version 1 on a fresh database, with the claim code and the Stone Administrator's
+  credentials); the key of a first setup is taken out again unless that transaction commits
+  (`SettingsSharing.afterRollback`).
 - **The request which gives the MasterKey** never changes it: an unlocked stone takes only its own secret
   again (the same KCV) and refuses another with `ILLEGAL_ACTION`; the MasterKey is replaced by the procedure
   in *Replacing the MasterKey*, which seals the outer layer of each stored copy anew and touches no inner
@@ -2210,7 +2218,7 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
   lower case by the filter `IdCaseFilter` before the request is matched. Limits: a path segment
   which spells an id with percent-encoded hex digits (`%35D2...`) is not lowered by the filter (the
   setters lower it where it goes into a request; an id used directly, as in the content paths, stays case-sensitive there), and a name which is spelled exactly like an id, in a path, is read as that id in lower case. Binary values are Base64 strings. Timestamps
-  are UTC ISO-8601 without a zone suffix (`2026-11-01T21:12:28.510566`). Absent fields are
+  are UTC ISO-8601 without a zone suffix (`2030-01-02T03:04:05.678901`). Absent fields are
   `null`; unknown request fields are ignored.
 - **Names** (accounts, Circles, Data Types, entries, the labels of status keys, the stone's name,
   display names) are trimmed (every space character of Unicode, no-break spaces too), put in NFC

@@ -334,7 +334,7 @@ than 200 means an EDS outcome.
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
   `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
   where the operation says so). With `SESSION` the `accountName` is omitted. `claimCode` (at
-  most 128 characters) is only used to claim a fresh stone (*Decisions that cross chapters*).
+  most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
 - **Sessions**: `POST /members/login` answers with a random 256-bit token in `session` (Base64);
   the stone keeps only a keyed hash of it. A session can't start another session, so a stolen one
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have
@@ -757,7 +757,7 @@ Decisions and rejected options:
   dump. Argon2id is not in the JCE and no library is added.
 - **HKDF replaces PBKDF2 for all high-entropy inputs** (the MasterKey root, the Circle Secret, session
   tokens, invitation tokens, recovery codes).
-- **P-521 rejected**: not part of CNSA 2.0, no gain over P-384. **X25519/X448 and RSA dropped**: not in the
+- **P-521 is not offered**: not part of CNSA 2.0, no gain over P-384. **X25519/X448 and RSA dropped**: not in the
   CNSA/BSI baseline. **Pure ML-KEM-1024** is not offered; hybrid is the only mode.
 - **AES-CBC, PBE-CBC, AES-GCM-128/192 and SHA-256 transformations are not offered.**
 
@@ -929,7 +929,7 @@ same server have the same mark without the address being told.
   stored Base64. Format and version are the first three bytes, which is four Base64 characters, so the
   database finds the values of a version with `LIKE` (`MasterKey.headerOf`); an unknown format or a version
   which isn't loaded is refused. The two-byte version limits the MasterKeys of a database to 65,535.
-  Rejected: a random nonce under a shared key with a counter (a counter needs state which several stones
+  Not chosen: a random nonce under a shared key with a counter (a counter needs state which several stones
   don't share); XChaCha or AES-GCM-SIV (not in the JCE).
 - **Versions.** `eds_masterkey` has `version` (unique), `kcv`, `kdf_salt`, `kdf_iterations` and `state`
   (`ACTIVE`, `NEXT`, `RETIRED`); the highest `ACTIVE` is current. The **key check value** is the `eds/mk/kcv`
@@ -1312,7 +1312,7 @@ job keeps it (*Several stones on one database*).
    feature and the kind of each Circle feature, never by the kind name alone; an owner tag decides nothing alone
    (an author which opens with neither secret stays, and is counted as a failed row); a stored declaration which
    doesn't parse is skipped with a warning. The delete is `FeatureDao.deleteEntries` (content rows, Data Object
-   rows, then the stored bytes once: the order of the locks below), so the stored bytes are exact. A step which
+   rows, then the stored bytes once: the order of the locks), so the stored bytes are exact. A step which
    fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
    would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
    is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
@@ -1357,7 +1357,7 @@ whether a due rotation starts, the start reads the rows anew after the lock of t
 **A write which took the secret before the rotation started.** The writes of content (uploads,
 `processData` add, update, copy and move, thumbnails) lock no Circle: they take the Circle Secret from the
 Trustee row they read at their start, and may commit after a whole rotation ran meanwhile. Before the commit
-each holds the Trustee rows it used, read anew (`confirmUsedTrustees`, below), and the secret it took must
+each holds the Trustee rows it used, read anew (`confirmUsedTrustees`; *Transactions and locks*), and the secret it took must
 still be one of the row's: the current one, or the retiring one, which the job then re-encrypts. A rotation
 which started and ended meanwhile has deleted the secret, and the write is refused as busy (503
 `SERVICE_BUSY`, try again) and rolled back; content written with a deleted secret could never be read. The
@@ -1572,10 +1572,8 @@ Non-goals:
   of "Serving user content safely", and `Content-Type` and `Content-Disposition`
   from `ContentPolicy`. `HEAD` takes the same request headers and returns the same
   headers without a body, and takes no stream place.
-- ETag: `"` + Base64url (no padding) of the first 16 bytes of the SHA-512 of the
-  header's per-write HKDF salt + `"` (`DataFormat.etag`). The salt changes on every
-  write, so the ETag changes with the content, and it needs only the header. A
-  rotation of the Circle Secret keeps the header and so the ETag.
+- ETag: the first 16 bytes of the SHA-512 of the header salt, as defined in *Crypto* §4 (`DataFormat.etag`); it
+  changes with every write and a rotation of the Circle Secret keeps it.
 - Errors found before the response starts (authentication, access, a bad range,
   busy) are the usual JSON answer with the HTTP status of the return code
   (`416` adds `Content-Range`). Errors after it has started can't be told in-band:
@@ -1763,7 +1761,7 @@ stone would fail. The stone limits them instead of reading differently:
    timeout and that time (`ContentStreamer`); an upload's body fails a read which
    returns behind it (`PacedInput`, "The content arrived slower than N bytes a
    second"), which rolls the upload back. Bursts and stalls which earlier bytes made up
-   for are fine. A place is thus held no longer than its content at that pace. Rejected:
+   for are fine. A place is thus held no longer than its content at that pace. Not chosen:
    a total deadline from the length alone (a large object would still give hours), and
    places per source only (a family behind one router shares one source, and Rune's
    gallery reads six at once).
@@ -2445,7 +2443,7 @@ rule that JSON responses reference an EDS schema). A test compares the served by
 
 - `eds-testing` (above) generates the client from the contract; its fixtures wrap it and
   depend on nothing else of EDS. The FitNesse wiki pages live in the module (`FitNesseRoot`);
-  `EDS_URL` replaces the URL of the setup page, which uses `/api/v1`. 
+  `EDS_URL` replaces the URL of the setup page, which uses `/api/v1`.
 - The contract is shaped so that the generated client works: `Content-Length` of the
   upload is a hidden header parameter (the generated client sets it itself; the operation's
   header table documents it); `EDSResponse.ok` is not `readOnly` (the Java generator then
@@ -3056,7 +3054,7 @@ entry); `row_mac`. `UNIQUE (circle_id, feature_id)`.
 Object of the type `entry`, encrypted with the Circle Secret). `metadata_id` (FK
 `eds_metadata` `CASCADE`, `UNIQUE`); `circle_feature_id` (FK `eds_circle_features`
 `CASCADE`); `kind` VARCHAR(32); `position` BIGINT; `about_id` BIGINT (the entry this one is
-about; no foreign key, see "Open"); `owner_tag` VARCHAR(64) (a keyed value of the owner);
+about; no foreign key, see "Rules of the model"); `owner_tag` VARCHAR(64) (a keyed value of the owner);
 `author` BYTEA (sealed with a subkey of the Circle Secret); `closed` INTEGER default 0;
 `changed` TIMESTAMP; `row_mac`. `UNIQUE (circle_feature_id, position)`; indexes
 `entry_about_idx (about_id)` and `entry_kind_idx (circle_feature_id, kind, position)`.
@@ -3621,7 +3619,7 @@ is locked, the MasterKey request reads the name of the marked account as a colum
 never changes), so copying the author of one entry to another gives no author. Rotation
 seals it anew under the new Circle Secret with the same binding. The binding alone does not
 stop a Member who writes the database, as he has the Circle Secret; the seal of the row does.
-Rejected: binding it to the internal ID (not known when the entry is made) and to a hash of
+Not chosen: binding it to the internal ID (not known when the entry is made) and to a hash of
 the content (the author would have to be sealed anew with every change). An entry's seal
 covers its content row by id, external id and Circle, so the content rows of two entries
 cannot be exchanged nor moved to another Circle.
@@ -3685,7 +3683,7 @@ sources at once can still take all the places, which a proxy in front of the sto
 
 ## Replacing the MasterKey
 
-The owner can replace the MasterKey source without rebuilding the stone. The key schedule
+The operator can replace the MasterKey source without rebuilding the stone. The key schedule
 is in *Crypto* §1; this chapter says what the MasterKey is made of, where it comes from,
 how it is replaced and why.
 
@@ -3743,7 +3741,7 @@ and not one which a replacement retired (a stretch with the salt of each row of
 `eds_masterkey`, one stretch per row, at the start, must not give its check value). A
 replacement is made because a source leaked, so it must never go back to one, also not
 after a restart or a swap of the two sources. One which fails is only logged; the stone
-starts as before without it. Rejected: a request which carries the new secret (the secret
+starts as before without it. Not chosen: a request which carries the new secret (the secret
 would pass through a request and through every proxy and log in front of the stone; the
 source mechanism is the one the owner trusts), and a stored URL for the next source (it
 would sit in the database, which is what the MasterKey is meant to be kept away from).
@@ -3762,7 +3760,7 @@ salt of its own and the iterations of a new MasterKey, stores a new row `NEXT` w
 version (the highest + 1). Once the request is committed it loads the new MasterKey beside the
 current one on this stone, tells the other stones (`masterkey`) and starts the job, in this order; a
 start whose commit is lost loads nothing, so no version is loaded without its row. The
-response carries the current and the next version. Rejected: the request on the existing
+response carries the current and the next version. Not chosen: the request on the existing
 MasterKey operation (a different meaning behind a field makes the contract dangerous to read:
 the old operation says "never changes" and tests it), and an action on a Circle (it is not a
 Circle's).
@@ -3776,7 +3774,7 @@ every stone looks at the database (`MasterKeyRotationRunner`, `@Scheduled` each 
 after start), brings its own MasterKeys to what the database says and takes up the job if a
 replacement is under way, so a job which stops (a failure, a restart, the death of the stone
 which ran it) is taken up by any stone and goes on. **The state of the job is the database**:
-what is not yet of the new version is what is left, so no cursor is stored. Rejected: a stored
+what is not yet of the new version is what is left, so no cursor is stored. Not chosen: a stored
 cursor (it says what was done, not what is left, and goes wrong the first time a writer writes an
 old value behind it), a queue table (a second thing to keep right), and one big transaction (it
 would hold every row of the database).
@@ -3928,7 +3926,7 @@ before. The source of the next MasterKey is forgotten when its version becomes t
 **A stone which is down meanwhile** has no say: the job runs on the others. When it starts it needs the sources of
 what the database uses: both while the replacement runs, the new one alone after it is done. Started with the old
 source alone after the take-over it stays locked ("doesn't match the stored key check value", and the log says that the
-new source is the current MasterKey). Rejected: waiting for every stone: there is no list of them, and a stone which is
+new source is the current MasterKey). Not chosen: waiting for every stone: there is no list of them, and a stone which is
 down would stop the replacement of a key which leaked.
 
 ### What is sealed under the MasterKey, and how each is handled

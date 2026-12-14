@@ -65,7 +65,7 @@ Two reviews of `c6266d99` came in on 2026-12-13, the owner's inputs at the repos
 
 | Mistral id | Severity (reviewer) | Row | What we checked |
 |---|---|---|---|
-| AUTH1 | Medium | R10-AUTH-1 | confirmed in the code |
+| AUTH1 | Medium | R10-AUTH-1 | confirmed in the code, fixed (2026-12-14): the floors can only be raised through the API |
 | AUTH2 | Low | R10-AUTH-2 (related: R9-AUTHZ-5) | reported, not verified |
 | AUTH3 | Info | R10-AUTH-3 (with R9-AUTHZ-2, R9-DOC-2) | one place confirmed, the MemberRole text found right |
 | AUTH4 | Info | R10-AUTH-4 | reported, not verified |

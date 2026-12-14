@@ -1,5 +1,5 @@
 Status:     L1 and L2 written by the designer on 2026-12-14 from the code (HEAD 7464c92c, feature/refactor) and from REVIEW_MISTRAL.md (section AUTH1).
-            Nothing was built or run: every claim below is read in the code or in the documents, and says so. Not yet reviewed (R2). G0 and G1 need the owner (questions below).
+            Nothing was built or run: every claim below is read in the code or in the documents, and says so. R2 round 1 (not approved: 1 blocker, 3 major, minor) applied 2026-12-14, see "R2 round 1: applied, corrected, rejected" at the end; round 2 pending. G0 and G1 need the owner (questions below).
 Ticket:     R10-AUTH-1: the Stone Administrator can set `eds.passphrase.min.length` or `eds.passphrase.min.entropy.bits` to a value below the current one;
             the documents say the floors may only be raised.
 Why:        A group which raised its passphrase floor (say to 20 characters) relies on it for every passphrase chosen afterwards. Today a later request can set it
@@ -7,11 +7,11 @@ Why:        A group which raised its passphrase floor (say to 20 characters) rel
             nobody but the Stone Administrator (with its passphrase, not a Session) can do it, and the lowest value is the default, so the effect is small. The
             defect that matters most is that code and documents disagree (four documents say "only raise").
 Scope:      The stone (eds-core): `SettingManager`, tests, texts (`settings.md` of the OpenAPI, SECURITY.md, RUNNING.md, PLAN.md, javadoc).
-            Not in scope: Rune and Tolk (neither sets or shows these two settings), the schema, the model, Tolk's own default floor.
+            Not in scope: Rune (no screen for these keys), Tolk's code (its settings table lists both keys, `eds-cli/internal/stonesettings/table.go` :120-121, and will show the new stone message as it comes), the schema, the model, Tolk's own default floor.
 Relevance:  Does not break the promise (the administrator of the host still sees only ciphertext), loses no data, fails nobody in normal use. It needs the
             Stone Administrator's passphrase, or a stolen one. By the lens of DOD-LEVELS it is a rule which does not hold, with small effect: Low in
             effect, Medium as a doc/code disagreement. A bug, so a ticket.
-Budget:     not set by the owner. Estimate below: 3.5 hours (3 to 4.5) plus R2 and R4; no load test (criterion 14). A budget is needed for G0.
+Budget:     not set by the owner. Estimate below: 5.5 hours (4.5 to 7) plus R2 and R4; no load test (criterion 14). A budget is needed for G0.
 Acceptance (proposal, to be confirmed by the owner): "A request which would set a passphrase floor below its current stored value is refused as a whole with SETTING_WARNING
             and a message which names the current value; raising and setting the same value work as before; the documents say that a raised floor cannot be lowered
             through the API and what is done if it was raised by mistake."
@@ -47,9 +47,15 @@ What the report said, checked in the code (HEAD 7464c92c)
     may have been set under a lower bar"). Callers (grep): AbstractManager :791 (new account), :1096 (rekey / new passphrase), ProcessMemberManager :732 (change), :890, :1260 (recovery). A
     login, an unlock and an existing Session never call it. A raised floor does not force an account (existing test `testRaisingTheFloorDoesNotForceAnAccountWhichExists`); a lowered floor
     touches nothing stored: the PBKDF2 key, salt and iterations of an account are its own and are never re-derived by the stone.
- 7. A second weakness the report did not name: the check-then-write race. The checks run BEFORE `confirmAdministratorRole()` (:128, which holds the Stone Administrator's own row), so a guard
-    written in `findChangedEntries` against the in-memory value could be passed by two concurrent requests of the same administrator (one raises to 40, the other sets 20 after reading 30),
-    and the memory can be stale against another stone of the same database until `reload()`. The guard must read the STORED row, after the hold. (Reasoned from the order of the calls; not run.)
+ 7. A second weakness the report did not name: the check-then-write race (R2 round 1, blocker, verified in the code). The checks run BEFORE `confirmAdministratorRole()` (:128), and that hold is
+    NOT a serialisation: `holdOwnAccount` -> `CommonDao.holdMemberIfThere` (CommonDao.java :545-552) takes `PESSIMISTIC_READ`, shared, so two requests of the one Stone Administrator both pass it
+    and run side by side. Nothing else orders them: `SettingEntity` has no `@Version` (grep `@Version` over eds-core/src/main: no hit), and no code locks a setting row (the only other writers of the
+    manifest row, `MasterKeyManager` :534, :736, :1003, take the setup lock, which is an advisory lock on PostgreSQL and nothing on H2, `CommonDao.lockSetup` :507-515). So the last write wins.
+    A guard on the old value (memory or a row read before the hold) therefore leaks: floor stored 30, request A raises to 40, request B sets 35; B read 30 and passes, A commits 40, B then
+    commits 35, and the floor went DOWN from 40 to 35. (The example "raise to 40, set 20" of the first version of this note was wrong: 20 is below 30 either way.) The memory can also be stale
+    against another stone of the same database until `reload()`. And JPA does not help: the rows loaded at :120 stay in the persistence context, and a later query or `find` hands back the loaded
+    instance without reading its state again; `holdMemberIfThere` itself needs an explicit `entityManager.refresh(member)`. The guard needs a real exclusive lock and a refresh of what it reads
+    (design below). (Reasoned from the code; not run.)
 
 Verdict on the finding: PARTLY CONFIRMED. Confirmed: the check does not compare with the current value, and REQUIREMENTS.md invariant 8, PLAN.md and the RUNNING table promise a ratchet. Smaller
 than described: (a) the lowest value reachable is the default (15 and 64), so the worst case is "back to the NIST minimum", never weaker than a stone which never raised it; (b) nothing already
@@ -71,16 +77,17 @@ Must hold
  4. Existing accounts are not forced; no passphrase is re-checked (unchanged).
  5. The refusal is the existing `SETTING_WARNING` (HTTP 400), says which setting and the current value, and tells nothing an administrator could not read with `{}`.
 Tolerated: a raise by mistake (for example 128 for 64) cannot be taken back through the API (see option C and the questions).
-Affected: the settings request (stone); Rune and Tolk not (no screen for these keys: `grep passphrase.min` over eds-quarkus/src/main/webui, eds-cli, `*.sh` gives no hit); the contract text of
+Affected: the settings request (stone); Rune not (`grep passphrase.min` over eds-quarkus/src/main/webui and the `*.sh` scripts gives no hit); Tolk: its settings table has both keys (`stonesettings/table.go` :120-121, `table_test.go` :118) and `internal/strength` follows the defaults (`strength.go` :40-43, `strength_test.go` :248-251), nothing there encodes a rule which conflicts, and a refused lowering shows the stone's message raw; the PLAN.md order of the locks (one new lock); the contract text of
 `POST /settings`; the documents above; the other stone on the same database (it reads the stored rows by `reload()`, so a guard on the stored row is right for it too).
 Open questions for the owner: below.
 
 L2: options
-A. Refuse a value below the stored floor (ratchet), SETTING_WARNING, new message. After `confirmAdministratorRole()`, use the stored rows (already read once at :120 for the seal) and, before
-   `processCheckedSettings`, check each changed floor key against the stored value (the default if there is no row); refuse with
-   `The value for 'eds.passphrase.min.length' must be at least 40: a floor of the stone is only raised, never lowered.` Equal is allowed. Cost: about 25 lines in `SettingManager`
-   (a `checkFloorsNotLowered(changed, stored)` under the already held row), 6 to 8 tests, the texts. New surface: no new code, no new setting, no schema; a new message text (English, in
-   the response); no new lock (it runs under the lock `confirmAdministratorRole` takes). Undo: remove the check; no data. Downside: irreversible through the API; for a group with no ops person
+A. Refuse a value below the stored floor (ratchet), SETTING_WARNING, new message. After `confirmAdministratorRole()`, take an exclusive lock on the settings (the manifest row, see "The lock"),
+   read the two floors anew under it and, before `processCheckedSettings`, check each changed floor key against the stored value (the default if there is no row); refuse with
+   `The value for 'eds.passphrase.min.length' must be at least 40: a floor of the stone is only raised, never lowered; use 40 to 128.` (at a floor equal to its default a lower value is out of range, so
+   it gets the range message and this one is never shown; see the listing). Equal is allowed. Cost: about 15 lines of guard in `SettingManager`, one DAO method (about 20 lines) for the
+   lock, 10 to 12 tests including a race test, the texts. New surface: no new code, no new setting, no schema; a new message text (English, in the response); ONE NEW LOCK, the settings
+   (manifest) row, taken only by a settings change (placement and why it cannot invert: "The lock"). Undo: remove the guard and the lock; no data. Downside: irreversible through the API; for a group with no ops person
    a typo (128 bits) stays. The stone still works, but every new passphrase must be long, and 128 bits refuses about 4 in 10 random 22-character passphrases (SECURITY.md, accepted
    estimator limit): annoying, not blocking.
 B. Allow lowering, document it. Change REQUIREMENTS.md invariant 8, PLAN.md :1254-1256, SECURITY.md :102 and :110, RUNNING.md :1084-1085 and :1115, the javadoc of `Settings` and
@@ -99,14 +106,45 @@ promise is given up (owner principle: documents must rebuild the stone); the cos
 listed under B are the whole change, and the tests become "a lower value in range is accepted". Default if the owner does not answer: A with C.
 
 Where the check goes (design)
-- `SettingManager.perform`: after `confirmAdministratorRole()` (:128), with the stored rows (keep the list read at :120 for the seal and pass it on, no second read),
-  `checkFloorsNotLowered(changedEntries, stored)` runs before `processCheckedSettings`. It throws `EDSException(SETTING_WARNING, ...)` before any row is written; the refused request is rolled
-  back as every other refusal, and the answer's `settings` show the old values, as for the other SETTING_WARNINGs.
-- The stored value of a floor is the row if there is one, else the default of `StandardSetting`; clamped as `Settings.boundedSetting` does, so an unparsable or out-of-range stored value counts as
-  the bound and never blocks a raise. No Optional: a missing row is the default; an int is compared with an int.
+- `SettingManager.perform`, in this order: (1) as now: the Stone Administrator, the passphrase, the seal check on the rows read at :120, `findChangedEntries` (the static range check, per entry; no
+  floor check there); (2) `confirmAdministratorRole()` (own Member row, shared, :128); (3) NEW `dao.lockSettings()` (below); (4) NEW `checkFloorsNotLowered(changedEntries)`: for each changed key which is
+  one of the two floors, `storedFloor(key)` is read anew under the lock and compared; (5) `processCheckedSettings` and `SettingsSeal.renew` as now. The guard throws
+  `EDSException(SETTING_WARNING, ...)` before any row is written, so `toSet` and `toRemove` stay empty (criterion 21), the transaction is rolled back as with every other refusal, and the answer's
+  `settings` show the old values. The list read at :120 is read BEFORE the lock and is NOT used for the guard (the first version said "no second read": struck).
+- `storedFloor(key)`: `dao.findSettingByName(key)`; if there is a row, `dao.refresh(row)` (flush + `entityManager.refresh`, `CommonDao` :704-707) so the value is the committed one and not what the
+  persistence context kept from :120; if there is no row, the default of `StandardSetting` (a row another request adds meanwhile is found by the query, which hits the database). Clamped as
+  `Settings.boundedSetting` does: an unparsable or out-of-range stored value counts as the bound and never blocks a raise. No Optional: null from the DAO for no row, converted at once to the default int.
 - The existing static range check stays first (a value out of range gets its range message before the floor check, as now). One helper for the two keys (a set of the two `StandardSetting`
   entries), not two copies of a switch.
-- The in-memory value is NOT used (it can be stale against another stone, and the check before the hold can be passed by two concurrent requests, point 7).
+- The in-memory value is NOT used (stale against another stone until `reload()`; and see point 7).
+- `findChangedEntries` still skips a value equal to the memory's. With a stale memory (30) and a stored floor of 40, a request for 30 is skipped: harmless, nothing is written and the floor stays 40
+  (the answer shows the memory, which `reload()` corrects). Not changed by this ticket.
+
+The lock (the part the R2 review found missing)
+- What: a new method `CommonDao.lockSettings()`: `flush()`, then `select s from SettingEntity s where s.name = :manifest` with `LockModeType.PESSIMISTIC_WRITE`, then `refresh` of the manifest entity
+  (the pattern of `lockCircle` :466-474 and `holdMemberIfThere` :545-552). The row is `eds.seal.manifest` (`SettingsSeal.MANIFEST`), which exists on every stone that has an administrator (the seal
+  check at :120 refuses a stone without it with `RecordIntegrityException`, before the lock). It is the right row because every settings change rewrites it (`SettingsSeal.renew` at the end of
+  `perform` when anything changed), so the lock is the one this transaction was going to take at its first write anyway; it is simply taken early, at a known place. PESSIMISTIC_WRITE (exclusive) on
+  H2 and PostgreSQL, so two settings changes (also of two stones of one database) run one after the other: the second waits, then refreshes and reads what the first committed.
+- Why not other places: the Member row is shared (`PESSIMISTIC_READ`) and PLAN.md item 1 says why (many requests of one administrator are allowed); making it exclusive would serialise every other
+  request of that account. The floor rows themselves may be absent (default) and cannot be locked then. `lockSetup` is an advisory lock on PostgreSQL only and nothing on H2.
+- Where it sits in the order of the locks (PLAN.md "The order of the locks", :1647-1690 and the table :1744-1768): after item 1 (own Member, shared) and before item 2 (the Circles). It is a leaf for a
+  settings change: `SettingManager` takes no Circle, content, Data Object, Trustee or stored-bytes lock, so a settings transaction never waits for any of those after it holds the manifest row.
+  New row in the table: `SettingManager` (a change): own Member (shared), the settings manifest row (exclusive) | the mark; the two floors read anew. (The row for `ProcessDataTypeManager` stays; the
+  shared line `ProcessDataTypeManager`, `SettingManager` is split.)
+- Why no inversion is possible (each point read in the code, not run): (a) to be in a cycle with the manifest row, another transaction must hold it (or be about to write it) and then wait for something
+  the settings transaction holds. The settings transaction holds only its own Member row (shared) and the manifest row. (b) Who writes the manifest row: `SettingsSeal.renew`, from `SettingManager` (the
+  same lock), and from `MasterKeyManager` (:534, :736, :1003) at the end of a claim, a setup or a MasterKey request. Those take the setup lock first and then no Member row at all (grep over
+  `MasterKeyManager` and `MasterKeyRotationManager` for `lock`, `hold`, `PESSIMISTIC` finds only `lockSetup` and the rotation's own row loop at `MasterKeyRotationManager` :304); a transaction which
+  holds the manifest row (by its write) therefore never waits for a Member row. (c) A writer which needs the Stone Administrator's Member row exclusively (own passphrase, rotateKeys, delete self; PLAN.md table) waits for the settings transaction's shared hold; the settings
+  transaction waits only for the manifest row, whose holder is another settings change (which already holds its own shared Member hold) or a MasterKey path (no Member row, point b). The holder of the
+  manifest row never waits for the exclusive Member writer, so the chain ends: no cycle. A queued exclusive writer can delay a later shared request (PostgreSQL queues), which is a wait, not a cycle.
+  (d) The R10-DATA-3 lesson (writers taking the same two rows in opposite orders): here every writer of the manifest row either takes the Member row first (SettingManager) or no Member row (MasterKey
+  paths), so the two classes never invert. If a future change makes the MasterKey path lock a Member row after its manifest write, the table of the order must say so: this ticket adds that sentence to PLAN.md.
+  Not assumed: on H2 the "shared" Member hold may be `FOR UPDATE` as PLAN.md :1672 says for the Trustee rows (H2 has no `FOR SHARE`); if so two settings requests of one administrator already
+  serialise there and the race is closed on H2 by that; on PostgreSQL the manifest lock closes it. Which one holds is for the race test on both databases to show (criterion 8), not for this note.
+- Held until: the end of the transaction (commit or rollback), as every row lock of the stone. Short: a settings change is a few statements. No new wait, no timeout setting.
+- The refresh of the Member row after the new lock is not needed: `confirmAdministratorRole()` already read it anew.
 
 Acceptance criteria (numbered; tests first, each fails on the unchanged code)
  1. With the floors at 15 and 64, setting `eds.passphrase.min.length` to 40 works; setting it to 20 then is refused: `ReturnCode.SETTING_WARNING` (code 92, HTTP 400), message exactly
@@ -120,11 +158,17 @@ Acceptance criteria (numbered; tests first, each fails on the unchanged code)
     floor gets the range message); a non-number is still `Invalid Integer value`. `testARangeErrorComesBeforeTheFloorError`. The existing `testTheRangesOnlyAllowRaisingTheFloor` stays green and is renamed
     (its name is wrong: it tests the range) to `testTheRangesAreFifteenToOneTwentyEightAndSixtyFourToOneTwentyEight`.
  6. An empty value for a floor is still refused ("is undefined") when the floor is 40: deletion is not a way back to the default. `testAFloorCannotBeDeletedBackToTheDefault`.
- 7. The comparison is with the STORED row, not memory: raise the floor through a second bean/`Settings` on the same database, then ask the first (whose memory still has the old value) for a value in
-    between: refused. Test in `SettingsSharingTest` (its fixture of a second stone; the helper to be read at implementation).
- 8. Two concurrent requests of the Stone Administrator, one raising 30 -> 40 and one setting 20 from the stored 30, never end with the floor below the highest value stored: after both, the floor is 40, or
-    the lowering was refused; never 20. Test with two threads and a latch like `SettingCommitTest`. If the fixture cannot run two requests at once on H2, the reviewer checks by reading that the guard runs after
-    `confirmAdministratorRole()` and says so.
+ 7. The comparison is with the COMMITTED row, read anew under the lock, not memory and not what the persistence context kept: raise the floor through a second bean/`Settings` on the same database (its
+    commit makes the first stone's memory stale), then ask the first for a value in between: refused, message with the committed value. A second test for the persistence-context case: in one transaction
+    the rows are loaded (the seal check), another transaction commits a raise, then the guard runs: it must see the raise (this fails without the `refresh` in `storedFloor`). Tests in
+    `SettingsSharingTest` (its fixture of a second stone; the helper to be read at implementation) and `SettingFloorRaceTest` below.
+ 8. Race (the guard of the blocker, a real test, not a reading): floor stored 30; two concurrent requests of the Stone Administrator, A sets 40 and B sets 35, started together (a barrier), repeated at
+    least 50 times with the floor reset to 30 between rounds. In every round the floor ends at 40 (A always succeeds; B either ran first and was then raised over, or ran second and was refused with
+    `must be at least 40`); the end state 35 after a successful A must never occur. New class `SettingFloorRaceTest` with the H2 and PostgreSQL subclasses, as `AbstractNameRaceTest` /
+    `NameRaceH2Test` / `NameRacePostgresTest` (CyclicBarrier, ExecutorService; also `AbstractWriteLimitRaceTest`, `AbstractAuthorizationRaceTest`, `AbstractFeatureRaceTest` for the pattern). A second,
+    deterministic test of the lock itself in the same class: transaction 1 calls `dao.lockSettings()` and stays open, transaction 2 calls it and is seen blocked (`awaitBlocked` of
+    `AbstractRotationLockOrderTest` :1938-1945), transaction 1 commits, transaction 2 gets the lock and reads the committed floor. Both must fail on the version without the lock (the first, on
+    PostgreSQL, where the Member hold is shared; the second always).
  9. Unchanged and green: raise to 30, make an account, a refused lowering, the existing account still logs in (`testRaisingTheFloorDoesNotForceAnAccountWhichExists`), a new or changed passphrase is
     still held to 30 (`testAChangedPassphraseIsHeldToTheRaisedFloor`).
 10. Unchanged: another ADMIN and a Session without the passphrase are refused before any value is looked at (`StoneAdministratorRuleTest`, `ManagementBeanSettingsTest` stay green); the new message is never
@@ -134,22 +178,39 @@ Acceptance criteria (numbered; tests first, each fails on the unchanged code)
     sentences which agree with the code, and the sentences in "The sentences to change" say what is written there. Checked by the reviewer with that grep.
 13. Contract: `eds-core/src/main/resources/net/haugr/eds/core/services/openapi/operations/settings.md` gets one sentence under SETTING_WARNING (a passphrase floor cannot be set below its current
     value), the generated `eds-api/src/main/resources/openapi.json` is regenerated and carries it; no new field, code or status. The existing OpenAPI consistency check stays green (the test which
-    compares the md with the json: to be found at implementation).
-14. No load test: the change is in the settings request and adds no stream, limit, HTTP path or lock (the load gate is for limits, streams and HTTP changes). The reviewer confirms the diff is
-    settings-only. If the owner says otherwise: one 15 minute run.
+    compares the md with the json: to be found at implementation). The same for `SettingDescriptions.java` :72-75 (see "The sentences to change"): `SettingDescriptionsTest` stays green and the
+    regenerated `openapi.json` carries the new description.
+14. No load test: the change is in the settings request, adds no stream, limit or HTTP path, and its one lock is taken only by a settings change (a few statements, by the Stone Administrator, with its
+    passphrase), on no path of the load test. The reviewer confirms the diff is settings-only and that PLAN.md says where the lock sits. If the owner says otherwise: one 15 minute run.
 15. No new return code, no suppression (`@SuppressWarnings`, `NOSONAR`), no Optional in the logic, no new setting, no schema change, no change of the ranges.
 16. Rune and Tolk: no message is added or changed. Neither `eds-quarkus/src/main/webui/src/messages.json`, `i18n/de.json` nor `eds-cli/internal/i18n/rune/messages.json`, `de.json` changes: the new
-    message is a stone return message in English like every `SETTING_WARNING` text (`The value for '<key>' must be from min to max`), and no client has a screen for these keys. Checked by the
-    grep in "Affected". If the owner wants stone messages translated, that is a separate ticket for the whole class.
+    message is a stone return message in English like every `SETTING_WARNING` text (`The value for '<key>' must be from min to max`), and Rune has no screen for these keys. Tolk does have a
+    settings table with both keys (`eds-cli/internal/stonesettings/table.go` :120-121, kind New, group Logins; `table_test.go` :118) and will show the new stone message as it comes, like the range
+    message; no Tolk rule, message mapping or fakestone (`fakestone/settings.go` has no floor logic) conflicts with a ratchet, and `internal/strength` (`strength.go` :40-43,
+    `strength_test.go` :248-251) only follows the defaults, which do not change. Checked by the grep in "Affected". If the owner wants stone messages translated, that is a separate ticket for the
+    whole class.
+17. The lock: `CommonDao.lockSettings()` exists, takes `PESSIMISTIC_WRITE` on the manifest row after a `flush()` and refreshes it; `SettingManager.perform` calls it after `confirmAdministratorRole()` and
+    before the guard; PLAN.md "The order of the locks" (the list and the table row of `SettingManager`) says where it sits and why no inversion is possible (the text of "The lock" above). Checked by
+    the tests of criterion 8 and by reading PLAN.md.
+18. A floor row which is absent counts as the default: with no row for `eds.passphrase.min.length` (the stone as seeded), a request for 15 is accepted and one for 14 is refused with the range message;
+    after a raise to 20 and the row's creation, 19 is refused with the new message. `testAnAbsentFloorRowCountsAsTheDefault`.
+19. A stored value which is unparsable or out of range counts as the bound, and never blocks a raise (the row is written by a test through the DAO with a valid seal, as the seal tests do): stored `abc`
+    or `500` for the length, a request for 30 is accepted. `testAStoredFloorWhichIsNoNumberCountsAsTheBound`.
+20. Other settings are unaffected: with both floors raised, lowering `eds.crypto.pbe.iterations` (210000 to 150000) or `eds.session.timeout.minutes` still works, and so does a request which changes
+    such a setting together with a floor raised. `testOtherSettingsMayStillBeLowered`; two floors raised in one request: both are written. `testTwoFloorsAreRaisedInOneRequest`.
+21. A refused request leaves no trace: after a refusal for a lowered floor, `toSet` and `toRemove` of the manager are empty (asserted through `applyChanges()` leaving the memory unchanged, or a test
+    accessor), the rows are unchanged and the manifest seal still verifies (`SettingsSeal.holds`). In `testARequestWithOneLoweredFloorChangesNothing`.
+22. The stale-memory case is documented in a test and harmless: memory 30 (another stone raised the row to 40), request 30: accepted as "no change" (skipped by `findChangedEntries`), the row stays 40.
+    `testARequestForTheStaleMemoryValueWritesNothing`.
 
 Error code and text listing
 | Situation | Code | HTTP | Text |
 |---|---|---|---|
-| Floor below the stored one | `SETTING_WARNING` (92) | 400 | `The value for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered.` |
+| Floor below the stored one | `SETTING_WARNING` (92) | 400 | `The value for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>.` (<max> 128 for both) |
 | Out of range | `SETTING_WARNING` | 400 | unchanged: `The value for '<key>' must be from <min> to <max>.` |
 | Not a number | `SETTING_WARNING` | 400 | unchanged: `Invalid Integer value for '<key>'.` |
 | Deleting a floor | `SETTING_WARNING` | 400 | unchanged: `The value for the key '<key>' is undefined.` |
-The new message tells the current value, which `{}` already shows every administrator.
+The new message tells the current value, which `{}` already shows every administrator, and how to raise. At a floor equal to its default (15 or 64) a lower value is out of range and gets the range message, so the new one is never shown there.
 
 The sentences to change (A with C; for B the same places say "may set any value in the range")
  - SECURITY.md :102: "Each administrator may raise either (ranges 15..128 and 64..128), never lower them;" -> "The Stone Administrator may raise either (ranges 15..128 and 64..128) and may not set it below its
@@ -166,6 +227,9 @@ The sentences to change (A with C; for B the same places say "may set any value 
    refusal. PLAN.md :884: no change (it already says the floor binds the request).
  - REQUIREMENTS.md :150-151: text unchanged and now true; the file is the owner's, so the ticket does not edit it.
  - Javadoc `Settings.java` :55, :59 and the comment `StandardSetting.java` :88-90: unchanged, now true.
+ - `eds-core/src/main/java/net/haugr/eds/core/services/openapi/SettingDescriptions.java` :72-75: "A Stone Administrator may raise it;" (both floors; feeds the generated `openapi.json`, tested by `SettingDescriptionsTest`) -> "The Stone Administrator may raise it, never set it below its current value;".
+ - REQUIREMENTS.md :203: "a Stone Administrator may raise it" is consistent with a ratchet; the owner's file, not edited.
+ - PLAN.md order of the locks: item 1 gets "then, for a settings change, the manifest row of the settings (exclusive, `CommonDao.lockSettings`), a leaf: that transaction takes no Circle, content, Trustee or stored-bytes lock"; the table row `ProcessDataTypeManager`, `SettingManager` (a change) is split, the `SettingManager` row reads "own Member (shared), the settings manifest row (exclusive) | the mark; the floors read anew".
  - `settings.md` (OpenAPI): one sentence under SETTING_WARNING (criterion 13).
  - FINDINGS.md: the R10-AUTH-1 row and section updated to the result with the verdict above; decisions move to this note.
  - README, FEATURES, PASSPHRASE, TOLK: no change.
@@ -183,31 +247,50 @@ Test list (eds-core; written first, each fails on HEAD)
  4. `PassphrasePolicyTest.testARequestWithOneLoweredFloorChangesNothing` (4, 11)
  5. `PassphrasePolicyTest.testARangeErrorComesBeforeTheFloorError` (5, with the rename)
  6. `PassphrasePolicyTest.testAFloorCannotBeDeletedBackToTheDefault` (6)
- 7. `SettingsSharingTest.testALoweredFloorIsRefusedAgainstWhatAnotherStoneStored` (7)
- 8. `SettingCommitTest.testTwoChangesOfTheFloorNeverEndBelowTheHighestOne` (8)
+ 7. `SettingsSharingTest.testALoweredFloorIsRefusedAgainstWhatAnotherStoneStored` and `...WhatTheContextKept` (7)
+ 8. `SettingFloorRaceTest` (abstract, with `SettingFloorRaceH2Test` and `SettingFloorRacePostgresTest`): `testNoRoundEndsBelowTheRaisedFloor` (A 40 against B 35, 50 rounds) and `testTheSettingsLockBlocksASecondTransaction` (8, 17)
+ 8a. `PassphrasePolicyTest`: `testAnAbsentFloorRowCountsAsTheDefault` (18), `testAStoredFloorWhichIsNoNumberCountsAsTheBound` (19), `testOtherSettingsMayStillBeLowered`, `testTwoFloorsAreRaisedInOneRequest` (20), `testARequestForTheStaleMemoryValueWritesNothing` (22)
+ 8b. `SettingDescriptionsTest` (existing, adapted to the new sentence) and the OpenAPI consistency test
  9. Existing, must stay green: all of `PassphrasePolicyTest`, `SettingValuesTest`, `ManagementBeanSettingsTest`, `StoneAdministratorRuleTest`, `SettingsSealTest`, the OpenAPI consistency test.
- Cannot be tested: the document sentences (grep by the reviewer); two real stones on PostgreSQL (the shared-database test uses the H2 fixture); the restore procedure (the text names a backup; nothing runs).
+ Cannot be tested: the document sentences (grep by the reviewer); two real stones in separate JVMs (the race test uses two threads of one JVM on each database, which holds the same row locks); the restore procedure (the text names a backup; nothing runs).
 
 Estimate (hours)
 | Part | Hours |
 |---|---|
-| Tests 1-8 written first, seen to fail | 1.25 |
-| The guard in `SettingManager` (stored rows passed on), javadoc | 0.75 |
-| Documents (SECURITY, RUNNING, PLAN, settings.md, regenerate openapi.json), FINDINGS update | 1.0 |
-| Run of the settings test classes, fixes | 0.5 |
-| Total | 3.5 (3 to 4.5) |
-R2 and R4 are not included; no load test. Option B: 1.5 h. Files expected to change: `SettingManager.java` (about 25 lines), `PassphrasePolicyTest.java`, `SettingsSharingTest.java`, `SettingCommitTest.java`,
-`settings.md`, `openapi.json`, SECURITY.md, RUNNING.md, PLAN.md, FINDINGS.md.
+| Tests 1-6, 18-22 written first, seen to fail | 1.25 |
+| Race test class (H2 and PostgreSQL), lock test, 50-round loop, seen to fail without the lock | 1.25 |
+| `CommonDao.lockSettings`, guard and `storedFloor` in `SettingManager`, javadoc | 1.0 |
+| Documents (SECURITY, RUNNING, PLAN incl. the lock-order list and table, settings.md, `SettingDescriptions`, regenerate openapi.json), FINDINGS update | 1.25 |
+| Run of the settings and race test classes on both databases, fixes | 0.75 |
+| Total | 5.5 (4.5 to 7) |
+R2 and R4 are not included; no load test. Option B: 1.5 h (no lock, no race test). Files expected to change: `SettingManager.java` (about 15 lines), `CommonDao.java` (about 20 lines), `PassphrasePolicyTest.java`, `SettingsSharingTest.java`, new `SettingFloorRaceTest` + two subclasses,
+`settings.md`, `SettingDescriptions.java`, `openapi.json`, SECURITY.md, RUNNING.md, PLAN.md, FINDINGS.md.
 
 Open questions for the owner (parked; each has a default, nobody waits)
  1. Is the floor a ratchet (A) or may it be lowered within the range (B)? Default: A (REQUIREMENTS.md invariant 8 and PLAN.md already say so).
- 2. Is "no way back through the API, only a restore from before the raise" acceptable for a floor raised by mistake, or does the owner want a command to reseal a setting (a new ticket)? Default:
+ 2. (Also now: the new lock is a new row in the PLAN.md order; the owner sees it in the note, no decision needed unless the owner wants A without a lock, which would leave the race.) Is "no way back through the API, only a restore from before the raise" acceptable for a floor raised by mistake, or does the owner want a command to reseal a setting (a new ticket)? Default:
     acceptable, written in RUNNING.md and SECURITY.md; no new tool in 2.0.
  3. Should the new text be shown to the person in Rune or Tolk? Default: no (no screen for these keys; the stone's return messages are English).
 
 What I could not verify
  - Nothing was built or run. The reviewer's run (40/90 back to 20/70) is not repeated; it follows from the code path read above.
- - The concurrency claim (point 7) is from the order of the calls in `perform` and `confirmAdministratorRole` (AbstractManager :1810-1815, `holdOwnAccount`), not from a run; whether the H2 fixture can run
-   two requests at once is for the implementer (criterion 8 has the fallback).
+ - The concurrency claims (point 7, the lock design) are read from `holdMemberIfThere` (shared lock), the absence of `@Version` and of any lock on setting rows, and the callers of `SettingsSeal.renew`; not run. Whether H2 holds the Member row as `FOR UPDATE` (so closing the race already on H2) is not checked; the race test on both databases decides. The no-inversion argument depends on the MasterKey managers taking no Member row (grep over `lock`, `hold`, `PESSIMISTIC`: only `lockSetup` and the rotation's loop at `MasterKeyRotationManager` :304, whose target rows were not read).
  - The name of the OpenAPI consistency test and the helper of `SettingsSharingTest` were not read; the implementer finds them.
- - That no script or client sets the floors: grep for `passphrase.min` over `*.sh`, eds-cli and the Rune sources has no hit.
+ - Clients: grep for `passphrase.min` over `*.sh` and the Rune sources has no hit; over eds-cli it hits Tolk's settings table and strength files (listed in criterion 16), which were read at the matching lines only, not the whole Tolk settings command.
+
+R2 round 1: applied, corrected, rejected (2026-12-14; each claim read in the code first)
+Applied (verified)
+ - 1 BLOCKER (the guard must be race-free): confirmed. `CommonDao.holdMemberIfThere` :545-552 is `PESSIMISTIC_READ`; no `@Version` on any entity; no setting row is locked; JPA keeps loaded entities unrefreshed
+   (`holdMemberIfThere` itself refreshes). New design: `CommonDao.lockSettings()` (PESSIMISTIC_WRITE + refresh on the manifest row), floors re-read with `refresh` under it, place in the order of the locks,
+   no-inversion argument with its assumptions, PLAN.md rows, criteria 7, 8, 17. "No new lock" struck. Estimate 5.5 h (4.5 to 7).
+ - 2 MAJOR (self-contradiction): confirmed (the list at :120 is read before the hold). "No second read" struck; the guard re-reads under the lock.
+ - 3 MAJOR (SettingCommitTest has no threads): confirmed by the file list; the model is `AbstractNameRaceTest` (CyclicBarrier, ExecutorService) with H2 and Postgres subclasses. Criterion 8 now requires a real
+   race test (50 rounds) and a deterministic lock test; "reviewer checks by reading" removed.
+ - 4 MAJOR (false grep claim): confirmed (`eds-cli/internal/stonesettings/table.go` :120-121, `strength.go`, `strength_test.go`, `table_test.go`). Scope, Affected, criterion 16 and "could not verify" corrected; Tolk shows the message raw.
+ - 5 MINOR: `SettingDescriptions.java` :72-75 confirmed ("A Stone Administrator may raise it"); added with REQUIREMENTS.md :203 (not edited).
+ - 6 MINOR: criteria 18-22 added (absent row, unparsable stored value, other settings, two floors, no trace left, stale memory skipped).
+ - 7 MINOR: the text says how to raise; the case of a floor at its default is explained (range message first).
+Corrected by me
+ - The first version's race example (raise to 40, set 20 after reading 30) was wrong: 20 is below 30 in any order. The real lost update is A 30->40 against B 35 (B ends the floor at 35 after 40).
+Uncertain, left to the tests
+ - Whether H2 already serialises two requests of one administrator on the Member row (the "shared" hold may be `FOR UPDATE` there, as PLAN.md :1672 says for Trustee rows): not checked.

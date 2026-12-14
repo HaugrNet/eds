@@ -21,6 +21,61 @@ still resolve there. Several IDs on one row are one flaw found more than once. "
 points to), decided questions, and the work of the clients that is only planned (see "Parked").
 No row blocks 2.0 today.
 
+## The external reviews of 2026-12-13
+
+Two reviews of the code at that time came from outside, kept at the repository root and not committed:
+`REVIEW_MISTRAL.md` (the whole code base, seven area reviewers: 0 High, 4 Medium, 11 Low, 12 Info) and
+`REVIEW_CODEX.md` (a release and security review, without Rune and Tolk; it recommends holding the security
+sign-off until its High items are answered). Both are data: a reviewer can be wrong. The tables say where each item
+went and what happened to it. "Fixed" means merged and gone from this file; "open" means a row below; "parked" is in
+the list at the end. Items marked "not verified" were taken over as reported; no one has run them.
+
+**Mistral**
+
+| Item | Severity (reviewer) | Now |
+|---|---|---|
+| AUTH1: a request could lower a passphrase floor | Medium | Fixed (the floors can only be raised through the API) |
+| DATA1: a lock-order race of two writers | Medium | Fixed (Trustee row before stored bytes) |
+| DATA2: the seal of a Trustee when a rotation ends | Medium | Fixed |
+| HTTP1: status key labels not withdrawable | Medium | Partly right: `/` and `%` are withdrawn fine; labels with a part `.` or `..` were not. Fixed: such a label is refused when the key is made |
+| AUTH2 | Low | Open: R10-AUTH-2 (not verified) |
+| AUTH3 | Info | Open: R10-AUTH-3, on the row of R9-AUTHZ-2 |
+| AUTH4 | Info | Open: R10-AUTH-4 (not verified) |
+| CRYPTO1 | Low | Open, owner decides: R10-CRYPTO-1 (not verified) |
+| CRYPTO2 | Info | Open: R10-CRYPTO-2 (the cast confirmed in the code) |
+| CRYPTO3 | Info | Open: R10-CRYPTO-3; the vault-key remark is a design note of R-DEVKEY-2 |
+| HTTP2 | Low | Open: R10-HTTP-4 (confirmed in the code) |
+| HTTP3, HTTP4 | Info | Open: R10-HTTP-5, R10-HTTP-6 (not verified) |
+| DATA3 | Info | Owner to accept: R10-DATA-4 |
+| RUNE1 | Low | Open: R10-RUNE-7 (not verified) |
+| RUNE2 | Low | Open: R10-RUNE-8 (gate wiring confirmed) |
+| RUNE3 | Info | Open: R10-FEAT-1 (confirmed in the code) |
+| RUNE4 | Info | Open: WEB-3 (confirmed) |
+| RUNE5 | Low | Open: R10-RUNE-9 (confirmed; three more calls of `prompt()` found) |
+| TOLKOPS1 | Low | Open: R5-BBOX-13 (confirmed) |
+| TOLKOPS2, TOLKOPS3, TOLKOPS5, TOLKOPS6 | Low, Info | Parked until Tolk takes over the scripts: R10-OPS-1, R10-OPS-2, R9-OPS-1, R9-OPS-2 |
+| TOLKOPS4 | Low | Open: TOPIC6-3 (confirmed) |
+| BLACKBOX1 | Low | Open: R10-BBOX-1 (not verified) |
+| BLACKBOX2 | Low | Open: R10-BBOX-2 (cause confirmed) |
+
+**Codex.** Its priorities are its release judgment, so its High and Medium items are questions for the owner unless
+they were checked.
+
+| Item (its priority) | Now |
+|---|---|
+| 1. The README against SECURITY.md on confidentiality (High) | Open, owner decides the wording: R9-DOC-1 (the conflict inside SECURITY.md confirmed by reading) |
+| 2. Key retirement must wait for evidence (High) | Open: R9-CRYPTO-4; R9-CRYPTO-5 is among the rows to accept (not verified) |
+| 3. A restore needs an access review (High) | Open, owner decides: R10-OPS-3 (the runbook gap confirmed by reading) |
+| 4. One authorization matrix; the README on the Stone Administrator (Medium) | Open: R9-AUTHZ-2, R9-DOC-2 (confirmed) |
+| 5. "Any alteration is detected" (Medium) | Open: R9-DOC-1; the limit itself is written in `SECURITY.md` |
+| Size of `AbstractManager` and `SocketHub`; one place for the transaction outcome | Open, owner decides: R10-CODE-1 |
+| Revocation across several stones | Open: R9-HTTP-6 (not verified) |
+| Transport, proxy and capacity checklist | Open: R10-OPS-4, R9-HTTP-2 (not verified) |
+| PostgreSQL release job; scan exceptions; reproducibility | Parked or open: R9-OPS-2, R9-OPS-5 (workflow trigger confirmed) |
+| Cleanup of key arrays in `finally` | Open: R10-CRYPTO-3 (confirmed by reading) |
+| `AccountRecoveryTest` failure at line 829 | Open: R10-TEST-2 (not reproduced) |
+| Split-package warning of the Quarkus build | Open: R10-TEST-3 (confirmed) |
+
 ## Open rows
 
 ### Backend / Stone

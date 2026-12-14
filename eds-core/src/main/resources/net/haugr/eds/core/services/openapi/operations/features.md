@@ -58,7 +58,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 permission: FETCH_CIRCLE
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, a chain of `about` longer than 16 kinds or coming back to itself, or a `leave` rule on a kind which another is about, is not one), or names another feature than the path.
+- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, a chain of `about` longer than 16 kinds or coming back to itself, or a `leave` rule on a kind which another is about, is not one), or names another feature than the path, or the name is `file`, `thumbnail` or `name`, which are reserved.
 
 Stone Administrator only. Adds a feature to those the stone offers, or replaces its
 declaration; the body has the `declaration`, a JSON object as text, see

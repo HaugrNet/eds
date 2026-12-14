@@ -50,6 +50,7 @@ import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.features.FeatureEvent;
@@ -122,6 +123,92 @@ final class FeaturesTest extends DatabaseSetup {
         // Not a declaration.
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(admin, BOARD, "{}").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(admin, BOARD, null).getReturnCode());
+        assertTrue(features.features(admin).getFeatures().isEmpty());
+    }
+
+    @Test
+    void testReservedNamesAreRefused() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+
+        for (final String name : List.of("file", "thumbnail", "name")) {
+            final FeatureResponse refused = features.putFeature(admin, name, DECLARATION.replace("\"board\"", "\"" + name + "\""));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), name);
+            final String message = refused.getReturnMessage();
+            assertTrue(message.contains("reserved"), message);
+            for (final String word : List.of("file", "thumbnail", "name")) {
+                assertTrue(message.contains(word), message);
+            }
+            // An invalid declaration is refused too, with the text of its own refusal first.
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(admin, name, "{}").getReturnCode());
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(admin, name, null).getReturnCode());
+            // The name of the declaration is another one than the path: the refusal of that comes first.
+            final FeatureResponse other = features.putFeature(admin, name, DECLARATION);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), other.getReturnCode());
+            assertFalse(other.getReturnMessage().contains("reserved"), other.getReturnMessage());
+        }
+        assertTrue(features.features(admin).getFeatures().isEmpty());
+
+        // A refused put left nothing behind.
+        assertEquals("The feature 'board' was successfully added.", features.putFeature(admin, BOARD, DECLARATION).getReturnMessage());
+    }
+
+    @Test
+    void testNamesWhichAreNotReservedAreAccepted() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+
+        final List<String> names = List.of("files", "name2", "thumbnail-2", "file-share", "chat", "calendar", "plans", "location", "calls", "documents", "tickets");
+        for (final String name : names) {
+            final FeatureResponse response = features.putFeature(admin, name, DECLARATION.replace("\"board\"", "\"" + name + "\""));
+            assertTrue(response.isOk(), name + ": " + response.getReturnMessage());
+        }
+        assertEquals(names.size(), features.features(admin).getFeatures().size());
+    }
+
+    @Test
+    void testReservedLookAlikesAreNotNames() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+
+        for (final String name : List.of("File", "NAME", "Thumbnail", "file ", "fi​le", "fíle")) {
+            final FeatureResponse response = features.putFeature(admin, name, DECLARATION.replace("\"board\"", "\"" + name + "\""));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), name);
+            assertTrue(response.getReturnMessage().contains("name"), response.getReturnMessage());
+            assertFalse(response.getReturnMessage().contains("reserved"), response.getReturnMessage());
+        }
+        assertTrue(features.features(admin).getFeatures().isEmpty());
+    }
+
+    @Test
+    void testNobodyButTheStoneAdministratorMeetsTheReservedRefusal() {
+        final FeatureBean features = features();
+
+        final FeatureResponse response = features.putFeature(session(MEMBER_1), "file", DECLARATION.replace("\"board\"", "\"file\""));
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
+    }
+
+    @Test
+    void testAStoredReservedFeatureStaysUsable() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final String declaration = DECLARATION.replace("\"board\"", "\"file\"");
+
+        // Stored before the rule: it can't be put through putFeature any more.
+        final FeatureEntity stored = new FeatureEntity();
+        stored.setName("file");
+        stored.setAdded(java.time.LocalDateTime.now());
+        stored.setAltered(java.time.LocalDateTime.now());
+        stored.setVersion(1);
+        stored.setDeclaration(declaration);
+        entityManager.persist(stored);
+        entityManager.flush();
+
+        assertEquals("file", features.features(admin).getFeatures().getFirst().getName());
+        assertEquals(1, FeatureDeclaration.parse(declaration, 1_000_000).version());
+        // Replacing it is refused as well.
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(admin, "file", declaration).getReturnCode());
+        assertTrue(features.deleteFeature(admin, "file").isOk());
         assertTrue(features.features(admin).getFeatures().isEmpty());
     }
 

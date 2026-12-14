@@ -235,6 +235,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final FeatureDeclaration parsed = FeatureDeclaration.parse(declaration, maxSize());
         throwConditionalException(!Objects.equals(parsed.name(), name),
                 ReturnCode.VERIFICATION_WARNING, "The declaration is of the feature '" + parsed.name() + "', not of '" + name + "'.");
+        throwConditionalException(FeatureDeclaration.isReserved(name), ReturnCode.VERIFICATION_WARNING,
+                "The name '" + name + "' is reserved: no feature is called file, thumbnail or name, as the first word of a context says what content is.");
 
         FeatureEntity entity = dao.findFeature(name);
         final boolean added = entity == null;

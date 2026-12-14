@@ -65,7 +65,8 @@ import net.haugr.eds.core.exceptions.VerificationException;
  * <ul>
  *   <li><b>feature</b>: the name, a lower case letter followed by lower case
  *   letters, digits or hyphens, at most 32 characters. The folder of the
- *   feature in a Circle is a dot and this name.</li>
+ *   feature in a Circle is a dot and this name. The names file, thumbnail and name are reserved
+ *   (see {@link #RESERVED}): putting a feature of one of them is refused.</li>
  *   <li><b>version</b>: a number from 1, for the clients.</li>
  *   <li><b>signals</b>: optional; the least milliseconds between two
  *   signals of one connection. Without it, the feature has no signals.</li>
@@ -146,6 +147,8 @@ public final class FeatureDeclaration {
     }
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9-]{0," + (Constants.MAX_FEATURE_NAME_LENGTH - 1) + '}');
+    /** The first words of a context which are content, not features; no feature is called one of them. */
+    public static final Set<String> RESERVED = Set.of("file", "thumbnail", "name");
     private static final String FIELD_SIGNALS = "signals";
     private static final String FIELD_ABOUT = "about";
     private static final String FIELD_LEAVE = "leave";
@@ -235,6 +238,19 @@ public final class FeatureDeclaration {
      */
     public static String folder(final String feature) {
         return '.' + feature;
+    }
+
+    /**
+     * Whether a name is one which no feature may have, so a context
+     * <code>&lt;feature&gt;|&lt;kind&gt;</code> is never taken for the content of a
+     * file, a thumbnail or a name. A name is lower case ({@link #isName}), so no folding
+     * is needed. Only putting a feature asks; reading a stored declaration does not.
+     *
+     * @param text The name
+     * @return True for a reserved name
+     */
+    public static boolean isReserved(final String text) {
+        return RESERVED.contains(text);
     }
 
     /**

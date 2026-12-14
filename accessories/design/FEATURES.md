@@ -258,7 +258,7 @@ contract and its texts are the OpenAPI documentation (tag "Features").
 | Operation | Endpoint | Who |
 |---|---|---|
 | list the features of the stone | `GET /features` | every Member |
-| add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's | Stone Administrator |
+| add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's; 406 for a name which is reserved (`file`, `thumbnail`, `name`) | Stone Administrator |
 | remove one | `DELETE /features/{feature}` | Stone Administrator |
 | list the features of a Circle | `GET /circles/{circleId}/features` | every Trustee |
 | switch | `PUT /circles/{circleId}/features/{feature}`, body `{ "state": "ON" \| "READONLY" \| "OFF" }` | Circle Administrator |
@@ -683,10 +683,9 @@ room which gets Base64 finds no JSON and drops it. The context has no version of
 form gets a new context name. The first word of a context says what the content is (`E2E.md`,
 "Content"), so the words **`file`, `thumbnail` and `name` are reserved**: no feature is called one
 of them, or its contexts `<feature>|<kind>` could be taken for the content of a file (`file|<id>`),
-a thumbnail (`thumbnail|<id>`) or a name (`name`). The stone does not enforce it: a Stone Administrator
-could install a declaration with one of these names. Rune's test (`scripts/test-features.ts`) fails
-over a declaration in `src/features/declarations/` with one of these names; whoever brings
-declarations of their own does the same test over them. `vectors.json` (`passing`) holds one position sealed with fixed salt
+a thumbnail (`thumbnail|<id>`) or a name (`name`). The stone enforces it: `PUT /features/{feature}` of one of
+these names is refused with 406 (a feature already stored under one is still listed and can be removed). Rune's test (`scripts/test-features.ts`) also fails
+over a declaration in `src/features/declarations/` with one of these names. `vectors.json` (`passing`) holds one position sealed with fixed salt
 and nonce prefix; Rune reproduces it.
 
 - **Still visible** to the stone in a chamber: that a Member reports, when (one signal every 5

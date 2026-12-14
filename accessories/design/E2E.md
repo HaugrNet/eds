@@ -402,9 +402,8 @@ made by the stone after it is sealed, so the file's is what it is bound to), `<f
 a call, `location|passing|<memberId>` for a position passed on and not kept and `documents|editing|<memberId>` for who
 is editing a document (`FEATURES.md`), so a thumbnail is not taken for
 its file, nor an expense for a payment, nor a name for a file's content, nor the content of one file for another's.
-The first word tells the kinds apart, so a feature must not be called `file`, `thumbnail` or `name`: the stone does not check it
-(a Stone Administrator who installed such a declaration would make `<feature>|<kind>` collide with the context of a file, a thumbnail or a name);
-Rune's own test checks the declarations it ships (`FEATURES.md`). An entry of a feature in a
+The first word tells the kinds apart, so a feature must not be called `file`, `thumbnail` or `name`: the stone refuses such a name with 406
+(it would make `<feature>|<kind>` collide with the context of a file, a thumbnail or a name); Rune's own test checks the declarations it ships too (`FEATURES.md`). An entry of a feature in a
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
 
 A file is stored with `PUT /data/{dataId}/content`, a thumbnail with `PUT /data/{dataId}/thumbnail`: the body is the sealed bytes and the

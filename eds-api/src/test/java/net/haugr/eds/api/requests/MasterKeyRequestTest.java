@@ -142,7 +142,7 @@ final class MasterKeyRequestTest {
         assertEquals("The URL field is invalid.", errors.get(Constants.FIELD_URL));
     }
 
-    /** S1 criterion 1: the next MasterKey is optional, and a body without it validates as before. */
+    /** The next MasterKey is optional, and a body without it validates as before. */
     @Test
     void testTheNextSecretIsOptional() {
         final MasterKeyRequest request = new MasterKeyRequest();
@@ -157,7 +157,7 @@ final class MasterKeyRequestTest {
         assertTrue(request.validate().isEmpty());
     }
 
-    /** S1 criterion 1: the next MasterKey goes with a URL as with a secret, and does not stand alone. */
+    /** The next MasterKey goes with a URL as with a secret, and does not stand alone. */
     @Test
     void testTheNextSecretGoesWithTheUrlAndNotAlone() {
         final MasterKeyRequest withUrl = new MasterKeyRequest();
@@ -178,7 +178,7 @@ final class MasterKeyRequestTest {
         assertEquals(message, errors.get(Constants.FIELD_URL));
     }
 
-    /** S1 criterion 1: an empty next secret is refused on its field, and its text holds no secret. */
+    /** An empty next secret is refused on its field, and its text holds no secret. */
     @Test
     void testAnEmptyNextSecretIsRefused() {
         final MasterKeyRequest request = new MasterKeyRequest();
@@ -192,7 +192,7 @@ final class MasterKeyRequestTest {
         assertEquals("The next secret for the MasterKey is empty.", errors.get(Constants.FIELD_NEXT_SECRET));
     }
 
-    /** S1 criterion 1: the next MasterKey is given with the passphrase, not with the account recovery code. */
+    /** The next MasterKey is given with the passphrase, not with the account recovery code. */
     @Test
     void testTheNextSecretIsRefusedWithTheRecoveryCode() {
         final MasterKeyRequest request = new MasterKeyRequest();
@@ -209,7 +209,7 @@ final class MasterKeyRequestTest {
                 errors.get(Constants.FIELD_NEXT_SECRET));
     }
 
-    /** S1 criterion 11b: the four secrets of the request are zeroed (the getters return the fields themselves). */
+    /** The four secrets of the request are zeroed (the getters return the fields themselves). */
     @Test
     void testWipeZeroesTheFourSecretFields() {
         final MasterKeyRequest request = new MasterKeyRequest();
@@ -226,7 +226,7 @@ final class MasterKeyRequestTest {
         assertArrayEquals(new byte[14], request.getNewCredential());
     }
 
-    /** S1 criterion 11b: a request without a next secret, or with none of the fields, is wiped without a failure. */
+    /** A request without a next secret, or with none of the fields, is wiped without a failure. */
     @Test
     void testWipeOfAnEmptyRequestDoesNothing() {
         final MasterKeyRequest request = new MasterKeyRequest();

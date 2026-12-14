@@ -118,6 +118,55 @@ final class StatusTest extends DatabaseSetup {
         assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
     }
 
+    private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", "./", "/.", "//." };
+    private static final String[] COLLAPSING_DOT_LABELS = { " .", " .. ", "\u00A0.\u00A0", "\u3000..", "a/ ..", "x/.. ", "\u2003../x" };
+    private static final String[] DOT_BUT_NOT_DOTS = { ". .", "a/ ./b", "a/. ./b", "a./b", "a/.b", "a.b", ".env", ".a", "a..", "...", "a/", "/", "%", "%2E", "%41" };
+
+    @Test
+    void testALabelWhichNoPathCanCarryIsRefusedWhenMade() {
+        final StatusBean status = status();
+
+        for (final String label : DOT_LABELS) {
+            final StatusKeyResponse refused = status.createKey(session(Constants.ADMIN_ACCOUNT), label);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), label);
+            assertTrue(refused.getReturnMessage().contains("'.' or '..'"), refused.getReturnMessage());
+        }
+        assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testALabelWhichBecomesADotPartAfterTheSpacesAreMadePlainIsRefused() {
+        final StatusBean status = status();
+
+        for (final String label : COLLAPSING_DOT_LABELS) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), status.createKey(session(Constants.ADMIN_ACCOUNT), label).getReturnCode(), label);
+        }
+        assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testALabelWithDotsWhichIsNoDotPartIsMadeAndWithdrawn() {
+        final StatusBean status = status();
+
+        for (final String label : DOT_BUT_NOT_DOTS) {
+            assertTrue(status.createKey(session(Constants.ADMIN_ACCOUNT), label).isOk(), label);
+            final StatusKeyResponse withdrawn = status.deleteKey(session(Constants.ADMIN_ACCOUNT), label);
+            assertTrue(withdrawn.isOk(), label + ": " + withdrawn.getReturnMessage());
+        }
+        assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testTheRuleOfThePathIsOnTheStoredLabel() {
+        for (final String label : DOT_LABELS) {
+            assertNotNull(StatusManager.pathFlaw(label), label);
+        }
+        for (final String label : DOT_BUT_NOT_DOTS) {
+            assertNull(StatusManager.pathFlaw(label), label);
+        }
+        assertNull(StatusManager.pathFlaw(null));
+    }
+
     @Test
     void testALabelIsThereOnceAndHasALength() {
         final StatusBean status = status();

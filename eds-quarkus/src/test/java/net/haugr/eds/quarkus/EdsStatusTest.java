@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -32,7 +33,9 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
+import io.vertx.core.json.JsonObject;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -69,6 +72,46 @@ final class EdsStatusTest {
         // of the application.
         RestAssured.basePath = Constants.REST_API;
         MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
+    }
+
+    private static final String[] HOSTILE_LABELS = { "a/b", "50%", "a%2Fb", "x%25y", "a?b#c", "\u00E4 b", "a\\b", "a/", "/", "%", "%41", "q;r", "a+b", "a,b",
+            "x/%2e%2e", "a  b", "a.", ".a", "a..", "...", ". .", "a/ ./b", "a/. ./b", "a./b", "a/.b", ".env" };
+    private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", " .", " .. ", "\u00A0.\u00A0", "\u3000..", "a/ ..", "x/.. " };
+
+    /** The label as a client writes it in the path: every byte but the unreserved ones as %HH in upper case. */
+    private static String pathOf(final String label) {
+        return URLEncoder.encode(label, StandardCharsets.UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~");
+    }
+
+    private static String label(final String label) {
+        return new JsonObject().put("label", label).encode();
+    }
+
+    @Test
+    void testAStatusKeyWithAHostileLabelIsWithdrawn() {
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        for (final String label : HOSTILE_LABELS) {
+            final String stored = label.replaceAll("  +", " ");
+            final String key = as(admin).body(label(label)).when().post("/status/keys")
+                    .then().statusCode(200).body("keys", hasItem(stored)).extract().path("key");
+            as(admin).when().get("/status/keys").then().statusCode(200).body("keys", hasItem(stored));
+            as(key).when().get("/status").then().statusCode(200);
+            given().urlEncodingEnabled(false).header("Authorization", "Bearer " + admin)
+                    .when().delete("/status/keys/" + pathOf(label)).then().statusCode(200).body("keys", not(hasItem(stored)));
+            as(key).when().get("/status").then().statusCode(ReturnCode.AUTHENTICATION_WARNING.getHttpCode());
+        }
+    }
+
+    @Test
+    void testALabelWhichNoPathCanCarryIsRefusedWhenMade() {
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        for (final String label : DOT_LABELS) {
+            as(admin).body(label(label)).when().post("/status/keys")
+                    .then().statusCode(ReturnCode.VERIFICATION_WARNING.getHttpCode()).body("returnMessage", containsString("'.' or '..'"));
+        }
+        as(admin).when().get("/status/keys").then().statusCode(200).body("keys", not(hasItem(".")))
+                .body("keys", not(hasItem("..")))
+                .body("keys", not(hasItem("a/./b")));
     }
 
     @Test

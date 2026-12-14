@@ -165,6 +165,16 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         return response;
     }
 
+    /**
+     * The flaw of a label which no path can carry (STUB).
+     *
+     * @param label The label as it is stored
+     * @return The flaw, or null
+     */
+    public static String pathFlaw(final String label) {
+        return null;
+    }
+
     public StatusKeyResponse createKey(final byte[] token, final String label) {
         administrator(token);
         final String trimmed = labelOf(label);

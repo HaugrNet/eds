@@ -224,9 +224,9 @@ public final class Member implements Serializable {
     }
 
     /**
-     * Sets whether the Member is the first Stone Administrator.
+     * Sets whether the Member is the Stone Administrator.
      *
-     * @param firstAdministrator True for the first Stone Administrator
+     * @param firstAdministrator True for the Stone Administrator
      */
     public void setFirstAdministrator(final boolean firstAdministrator) {
         this.firstAdministrator = firstAdministrator;

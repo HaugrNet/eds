@@ -691,6 +691,7 @@ Each limit is argued in its chapter; this is the list, one sentence each.
 - A leaked account recovery code is a leaked passphrase.
 - Look-alike letters of different scripts are different names.
 - A bearer credential (a Session token, an invitation token, a download token, an account recovery code) which leaks, together with a copy of the database which still held its row and the MasterKey, opens what it opens without a passphrase: the Member's keys, the Circle of the invitation, the one object of a download token. A copy which held its row keeps opening that content for ever, whatever happens in the stone afterwards; a row which the stone has deleted is not in a copy made after ("The claim").
+- Nothing in the database stops a second `ACTIVE` key row for one Circle: only the start of a rotation, under the lock of the Circle, writes these rows, and a key over the Circle and the status would make a rotation wait, on PostgreSQL, for every upload, copy and move in flight; whoever can write the table can do worse.
 - A database holder can replay, delete, and restore an older database.
 - A MasterKey replacement does not cut off a copy of the database made before it.
 - The running stone's memory holds the MasterKey and, during a request, content of non-chamber Circles.

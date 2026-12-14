@@ -3050,7 +3050,11 @@ Circle locks the Circle's row first, so the two never wait for each other.
 `CASCADE`, index `key_circle_idx`); `algorithm` VARCHAR(256) default `AES_GCM_256`;
 `status` VARCHAR(256) default `ACTIVE` (a Circle has one `ACTIVE`, and while it is rotated
 also a `RETIRING` one; the row of a retired secret is deleted when no object is left on
-it); `row_mac`, the seal of the id, the Circle, the algorithm and the status (which row is
+it; the database does not keep this: no unique key covers the Circle and the status, because on
+PostgreSQL a key which contains the status turns the change of the status at the start of a rotation into a
+change of a key, which waits for every write in flight into the Circle (each holds a share of the row of the
+key) while the start holds the lock of the Circle and those writes need that lock to end; the start of a
+rotation, under the lock of the Circle and in one transaction, is the only code which writes these rows); `row_mac`, the seal of the id, the Circle, the algorithm and the status (which row is
 `ACTIVE` and which `RETIRING` decides whether a rotation which is due starts; the start of a rotation reads the rows
 anew after the lock of the Circle, and a Circle with no `ACTIVE` row is an integrity failure). The secret itself is only
 kept wrapped, with the Trustees.

@@ -5,21 +5,16 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 Tolk is for scripts and for administrators. It has three tasks: files by the name of their room, monitoring of stones,
 and configuring of stones. People use Rune; there is no terminal client for people.
 
-State of the code: the file commands, `tolk status` with `--watch`, the status keys, and the settings which can be read
-and changed have been tried against a stone, on Linux only. The stones view `tolk monitor` and its settings screen have
-been tested against the fake stone, the model and a pipe, not on a real terminal. Never tried: a run against two real
-stones, the view on a real terminal, a change of a setting through the view against a real stone, Windows and macOS. No
-binary is released. Bare `tolk` prints the help.
+Bare `tolk` prints the help.
 
-One of the three plans of EDS 2.0: `PLAN.md` (the backend), `RUNE.md` (Rune, the PWA), `TOLK.md` (this file). The
-backend's contract is in `PLAN.md` (chapter "Clients API"), the crypto and the data transfer in `PLAN.md` (chapters
-"Crypto" and "Streaming"), the status of a stone in `STATUS.md`, chambers in `E2E.md`, the features in `FEATURES.md`.
-The twelve rules of `DOD-LEVELS.md` ("The twelve rules") apply to Tolk as well.
+The other plans: `PLAN.md` (the backend), `RUNE.md` (Rune, the PWA), `TOLK.md` (this file). The backend's contract is in
+`PLAN.md` (chapter "Clients API"), the crypto and the data transfer in `PLAN.md` (chapters "Crypto" and "Streaming"), the
+status of a stone in `STATUS.md`, chambers in `E2E.md`, the features in `FEATURES.md`. The twelve rules of
+`DOD-LEVELS.md` ("The twelve rules") apply to Tolk as well.
 
 Contents: What Tolk is; Module; Behaviour (the container, the agent, acts which last, output, exit codes); Commands;
 Task 1, files (How a file is named); Task 2, monitoring (The status of stones); Task 3, configuring; End-to-end;
-Text, addresses and files from outside; Reference; Texts and languages; Tests; Not in Tolk; Not built: running a
-stone; Open decisions.
+Text, addresses and files from outside; Reference; Texts and languages; Tests; Not in Tolk; Running a stone.
 
 ## What Tolk is
 
@@ -44,7 +39,7 @@ Tolk and Rune are two clients of one stone, for different people. Rune is the GU
 scripts and administrators, and Rune is not what Tolk monitors or configures. Tolk follows Rune in what it says and can
 do for files, settings, texts and exit codes only (see "Texts and languages"); it does not follow Rune in rooms,
 members, chat or anything else Rune does for people. Tolk works with the files stored in rooms and, as an exception,
-with chambers: today it refuses a chamber (see "End-to-end"). Features are out of Tolk: it holds copies of five
+with chambers: it refuses a chamber (see "End-to-end"). Features are out of Tolk: it holds copies of five
 feature declarations only (chat, calendar, plans, location, calls), to offer them to a stone.
 
 ## Module
@@ -143,7 +138,8 @@ limits are in "Reference".
 **Unattended scripts.** As an explicit opt-in, the container's passphrase may come from a protected file named in
 `TOLK_PASSPHRASE_FILE`, like an SSH key without a passphrase. Tolk looks for the unlocked container in this order: a
 running agent; the file, if the variable names one; a prompt, if a person is at the terminal; otherwise it fails with
-exit code 3. A file which group or others have any right to is warned of on standard error with each command which
+exit code 3. The file's trailing carriage returns and line feeds are removed. `tolk init` with no
+terminal and no `TOLK_PASSPHRASE_FILE` ends with exit code 3. A file which group or others have any right to is warned of on standard error with each command which
 reads it, and is still read (as the stone warns of a MasterKey file others can read); Windows has no such mode bits and
 gives no warning.
 
@@ -203,15 +199,21 @@ login, so Tolk and Rune with one account do not end each other's session.
   Streaming). No plaintext reaches the client's disk.
 - `tolk get -o <file>` continues an interrupted download with `Range` and `If-Range`.
 - `--output json` gives machine-readable output: stable English keys, times as ISO-8601 UTC, sizes in bytes, whatever
-  language and clock are chosen. Errors carry `returnCode`, the EDS `returnMessage` and the translated `message`.
+  language and clock are chosen. An error is written to standard error as `{"error": {"code", "message", "returnCode", "returnMessage", "reason"}}`: `code`
+  is the exit code, `message` the translated text, `returnCode` and `returnMessage` are EDS's and are left out when the
+  stone gave none, `reason` is there only for a refusal by Tolk (exit code 7). For a command with targets the error of each target stands in `results` instead (see below).
 - Never prompts when nobody is at a terminal. Stones and their credentials come from the container in
   `~/.config/tolk/config.json`, through the agent or `TOLK_PASSPHRASE_FILE`; without either it fails immediately.
   Passphrases are never taken from a flag or an environment variable. A command which deletes (`rm`) asks only at a
-  terminal, never in a script (see "Open decisions").
+  terminal (standard input and output are terminals, `CI` unset, no `--no-input`); in a script it deletes without
+  asking. At a terminal the answers `y`, `yes`, `j` and `ja` (any case) delete, anything else ends with "Nothing was
+  deleted." and exit code 1; `--yes` (`-y`) skips the question.
 - Targets are addresses, `stone:room/path`; several may be given, and `@group` names a list from the container
   (`tolk group set|add|remove`, `tolk groups`). A command with several targets prints
   `{"results": [{"target", "ok", "result" | "error"}]}` with `--output json`, in the order given, and its exit code is
-  the failures' common code, or 1 if they differ.
+  the failures' common code, or 1 if they differ. The `error` of a target is `{"code", "message", "returnCode",
+  "returnMessage", "reason"}` with the last three left out when empty; the failure is also written to standard error as
+  it happens, unless the output is JSON.
 - An address that ends in `/`, or names a room or an existing folder, is the folder a file goes into under its own
   name; otherwise its last part is the new name.
 
@@ -267,12 +269,25 @@ and `--lang en|de`; these may also stand before the command.
 | `tolk stone info [<name>]` | version, the URL the stone was registered with, `database`, and test or production (`persistent`), from the version operation; no login needed | |
 | `tolk stone features [list\|offer <feature>\|offer all\|withdraw <feature>]` | see below | `--stone` |
 
-A stone's name has letters, digits, dot, dash and underscore, starts with a letter or digit, and is at most 64 characters. The first stone registered is the default. A stone may be
-kept with a status key only, without an account (`tolk register stone <name> --url … --status-key`). Also accepted:
-`tolk list rooms|groups`, `tolk stones`, `tolk stone list`.
+A stone's name has letters, digits, dot, dash and underscore, starts with a letter or digit, and is at most 64 characters;
+a group's name follows the same rule. The first stone registered with an account is the default (or the one given
+`--default`); a stone kept with a status key only (`tolk register stone <name> --url … --status-key`) never becomes the
+default by registering, so with no other stone `tolk ls` and the other file commands say "No stones yet".
+`update stone --rename` moves the stone's entry and rewrites the stone name in the targets of every group; `--default`
+or having been the default keeps the default on the new name. `remove stone` also drops the group targets which name
+the stone, and when the stone was the default the alphabetically first of the stones left becomes the default (none if
+there is none). A name already taken is a usage error (exit code 2), an unknown stone exit code 4.
+Verbs and nouns are case-insensitive. Also accepted: `tolk list rooms|room|group|groups`, `tolk stones`,
+`tolk stone list`, `tolk server …` and `tolk haugr …` for `tolk stone …`, `tolk stone keys` for `tolk stone key`, and
+`tolk group rm` for `tolk group remove`.
 
 `tolk stone info --output json` is `{"stone", "url", "version", "database", "persistent", "kind"}` with `kind` one of
-`test`, `production`, `unknown`.
+`test`, `production`, `unknown`; `persistent` is `null` (and `kind` `unknown`) when the stone does not say.
+`tolk list stones --output json` is `{"stones": [{"name", "url", "account", "default", "loggedIn"}], "groups":
+{<name>: [addresses]}}`, the stones by name, `stones` an empty list when there are none. `tolk register stone` and
+`tolk update stone` print `{"stone", "url", "account"}` and, when the stone made an account recovery code,
+`"accountRecoveryCode"` (see "Text, addresses and files from outside"); a registration with a status key only prints
+nothing in JSON.
 
 `tolk stone features` lists the features the stone offers: the name, whether it is offered, its version, and the
 version Tolk holds. Tolk knows five declarations (`chat`, `calendar`, `plans`, `location`, `calls`; `internal/features`,
@@ -291,10 +306,10 @@ others). `--output json` is `{"stone", "features": [{"feature", "offered", "vers
 | `tolk send <file\|-> <address> …` | upload a file, or standard input | `--name`, `--type`, `--replace`, `-p` (`--parents`) |
 | `tolk get <address>` | download | `-o` (`--out`) `<file\|folder\|->`, `--force`, `--max-size` |
 | `tolk cp <address> <address> …` | copy, also between stones | `--replace`, `-p` (`--parents`) |
-| `tolk mv <address> <address>` | move within a stone (another folder or room, also under a new name); folders cannot be moved | |
+| `tolk mv <address> <address>` | move within a stone (another folder or room, also under a new name); Tolk does not test for a folder, the stone refuses to move one and Tolk reports its refusal | |
 | `tolk rename <address> <name>` | rename | |
 | `tolk mkdir <address>` | make a folder | `-p` (`--parents`) |
-| `tolk rm <address> …` | delete | `--yes` (`-y`) |
+| `tolk rm <address> …` | delete a file or an empty folder (the stone refuses a folder with something in it) | `--yes` (`-y`) |
 
 JSON of a file command with one or more targets is `{"results": [...]}`; the `result` of `ls` is
 `{"entries": [{"id", "name", "type": "file"|"folder", "added", "size", "mediaType"}]}` (`size` and `mediaType` for files
@@ -302,7 +317,12 @@ only); of `send` and `cp` `{"id", "name", "size", "etag"}`; of `mkdir` `{"id"}`;
 `{"id", "name"}`; of `rm` `{"id", "deleted": true}`; of `mv` `{"id", "name", "room"}`. `get` prints
 `{"id", "name", "file", "size", "resumed"}`. `rooms` prints
 `{"rooms": [{"stone", "id", "name", "avatar", "access": "read"|"write"|"admin"|"none", "member"}]}`.
-`tolk groups` prints `{"groups": …}`, `tolk group …` `{"group", "members"}`.
+`tolk groups` prints `{"groups": {<name>: [addresses]}}`; `tolk group set|add|remove …` prints `{"group", "members"}`
+where `members` is the number of addresses the group now has, not a list. `tolk group` and `tolk group list` list the
+groups. A group keeps stone-qualified addresses: an address without a stone gets the default stone at the time and
+keeps it, and the stone must exist (exit code 4). `set` replaces the list, `add` appends what is not there, `remove`
+with addresses takes those out and without addresses deletes the group (an unknown group is exit code 4); a leading `@`
+on the name is accepted; `set` and `add` need at least one address.
 
 **Monitoring** (see "Task 2")
 
@@ -336,10 +356,13 @@ at the same time through memory, without a length. A file registered for content
 `--replace` replaces the content of an existing file. Progress goes to standard error when it is a terminal. `cp` always
 streams through Tolk. Names starting with a dot are refused as hidden, also behind spaces (`" .env"`, a no-break space,
 a tab: the stone trims a name before it tests it), and so is an empty name; the stone refuses them too (406) in a room.
-Where the account can only read, `send`, `mkdir`, `mv`, `rename` and `rm` stop early with Rune's text "You can only
+`mv` within one room is one request (a new folder and a new name together, none when nothing changes); between two
+rooms it is the stone's move and then, when the name differs, a rename. A destination whose name is taken by another
+object is refused. Where the account can only read, `send`, `cp`, `mkdir`, `mv`, `rename` and `rm` stop early with Rune's text "You can only
 read in this room." and exit code 6 (EDS refuses anyway). `--` ends the flags. A size (`--max-size`,
-`TOLK_MAX_DOWNLOAD`) which is not a number (`nan`) or is above 0 and below one byte (`1e-5`) is a usage error, exit
-code 2; `0` is no limit. Every message which tells what was done prints the names as they are (a `%` in a name stays),
+`TOLK_MAX_DOWNLOAD`) is a number of bytes or a number with `B`, `KB`, `MB`, `GB`, `TB` (powers of 1000) or `KiB`, `MiB`,
+`GiB`, `TiB` (powers of 1024), in any case; `0`, `unlimited` and `none` are no limit. A size which is not a number
+(`nan`), is negative or is above 0 and below one byte (`1e-5`) is a usage error, exit code 2. Every message which tells what was done prints the names as they are (a `%` in a name stays),
 with escape bytes of names from the stone removed.
 
 ### How a file is named
@@ -372,18 +395,19 @@ A file is named by the room it lies in, as a read-only path prefix: `[stone:]roo
 
 `tolk status` (a table of the stones, or JSON), `tolk status --watch` (a live view in the terminal), `tolk list stones`,
 status keys per stone (`tolk stone key`), and `tolk monitor`, the stones view. All use the shared view of
-`internal/status` with bars, curves and levels. A run against two real stones and a look at the view on a real terminal
-of each system have not been made.
+`internal/status` with bars, curves and levels.
 
 ### The status of stones
 
-Tolk's part of the status of a stone (`STATUS.md`): the design, the backend and the convention both clients follow are
+Tolk's part of the status of a stone (`STATUS.md`): the backend and the convention both clients follow are
 in `STATUS.md`. What Tolk does:
 
 - Status keys per stone in the container. A stone's entry can keep a status key (`tolk update stone --status-key`, or
   `tolk stone key create --keep`), and a stone can be kept with a status key only, without an account
   (`tolk register stone <name> --url … --status-key`). `tolk stone key` lists, creates and withdraws keys on a stone
-  (a new key is shown once), and `tolk stone name` reads or sets how the stone calls itself.
+  (a new key is shown once), and `tolk stone name` reads or sets how the stone calls itself. `--output json` of
+  `stone key` and `stone key withdraw` is `{"stone", "keys": [labels]}`; of `stone key create` `{"stone", "label",
+  "key", "url"}`; of `stone name` without a name `{"stone", "name"}`, with a name the `stone set` shape below.
 - `tolk status [stone …]`: a table (stone, state, storage, people, requests per second, processor share, memory), the
   busiest first and a stone which does not answer before all, or with `--output json` the latest numbers by their names:
   `{"stones": [{"stone", "url", "problem"?, "name", "version", "awake", "started", "database", "load", "inventory",
@@ -393,7 +417,8 @@ in `STATUS.md`. What Tolk does:
   round; it is for people (`--output json` is a usage error there).
 - `internal/status` is what Rune's `status.ts` is: the samples which are new (a stone which started anew counts from the
   beginning, at most 720 samples are kept), the latest numbers, the day on which the storage is full, and how near a limit
-  a number is. The limits are the same as Rune's:
+  a number is. The limits are the same as Rune's, except that Rune has a sixth level for refused or failed
+  requests, which Tolk does not have:
 
   | Measure | Watch (`! `) | Near (`!!`) |
   |---|---|---|
@@ -445,25 +470,63 @@ The settings of a stone are read with `tolk stone settings` and changed with `to
 stone refuses what the role of the account does not allow. `tolk stone set` refuses a key the stone does not have (exit
 code 4), the stone's internal setting `eds.is.ready` (usage), and a value outside `allowedValues` before anything is
 sent; the change carries the passphrase (see "Acts which last"). `--output json` is
-`{"stone", "settings", "allowedValues"}`. Tolk's own settings are `tolk settings` (see "Reference").
+`{"stone", "settings", "allowedValues"}`: with `stone settings` every setting except `eds.is.ready`, with `stone set`
+and `stone name <name>` only the key which was changed (as the stone now holds it); `allowedValues` has an entry only
+for a setting for which the stone lists values. Tolk's own settings are `tolk settings` (see "Reference").
 
 ### The settings screen
 
 The settings screen of the stones view (key `s` on a stone) lists the settings the stone gives (never `eds.is.ready`)
 with the default, a mark for a value which needs care and a flag for a rule broken.
 
+- **Kinds.** Tolk checks a value by the kind of its setting before it asks the stone (`internal/stonesettings`, `Table`,
+  one row per standard setting: key, kind, default, whether a change counts at once or only for what is made after it,
+  the group it is shown in). Of the 45 rows, 34 are whole numbers (digits only), 4 are `true` or `false`, 4 are choices
+  (the algorithms of the crypto: symmetric, asymmetric, password based, hash; the stone lists the values) and 3 are
+  text (`eds.system.locale`, `eds.stone.name`, `eds.cors.value`). A value is at most 256 characters, may be empty only
+  for `eds.stone.name` and `eds.cors.value`, and when the stone lists values for a key it must be one of them. A
+  change carries a mark of care in the confirm for these values: `weakens` for `eds.show.all.circles` and
+  `eds.show.trustees` set to `true`, `eds.auth.max.failed.attempts` and `eds.auth.delay.base.millis` set to `0`, and
+  `eds.recovery.enabled` set to `false`; `lockout` for `eds.auth.concurrent.passphrases` set to `0` or `1` and
+  `eds.auth.passphrase.wait.millis` set to `0`. The defaults of the rows are those of the stone.
 - **Keys.** Up and down (`k`, `j`), PgUp and PgDn, `g` and `G`, and the mouse select a setting. Enter or `e` edits one
   value (checked here for its kind, the range is the stone's), and `y` after a confirm sends exactly that one key. `x`
-  applies the fix a flag offers, where a setting ends it (else the flag says to see the hints). `Tab` goes to the next
+  opens the edit with the first fix a flag offers, where a setting ends it, for the person to confirm (else the flag says to
+  see the hints). The fixes are `eds.stream.max.downloads` one below the budget for `STREAMS-POOL`,
+  `eds.data.max.total.size` `0` for `TOTAL-INLINE` (the other offer is `eds.data.max.inline.size` set to the ceiling),
+  `eds.status.load.interval.seconds` `5` for `LOAD-OFF`, and none for `IN-MEMORY`. `Tab` goes to the next
   flag, `[` and `]` page through a hint. `p` states the stone's pool of database connections (kept for the run only).
-  `r` reads again, `l` asks for the administrator login or forgets it, Esc goes back, `q` ends the view.
+  `r` reads again, `l` asks for the administrator login or forgets it, Esc goes back (while a read or a change waits for
+  the stone, Esc gives up waiting and sends nothing more), `q` and Ctrl-C end the view.
+- **Sub-modes.** Five modes take the keys, and Ctrl-C ends the view in each:
+  - *The list* (above).
+  - *The prompt* for the login: first the account (only for a stone which has none in the container; Enter takes it),
+    then the passphrase, typed without echo into the 512-byte buffer (what does not fit is not taken). Backspace removes
+    the last character, Ctrl-U everything typed, Enter takes it (an empty passphrase is not taken), Esc wipes it and
+    goes back to the confirm (for a change) or to the list. A paste is added, a trailing line break cut.
+  - *The edit* of the selected value, beginning from the value the stone has. A choice or a boolean is changed with the
+    arrow keys or space; other kinds are typed (Backspace, Ctrl-U, paste). Enter checks the value by its kind
+    and shows the reason below it when it is wrong, or "That is the value the stone has: nothing to change"; else it goes
+    to the confirm. Esc leaves.
+  - *The confirm*: only `y` sends the change; any other key leaves and sends nothing. With no login held, the prompt
+    comes first.
+  - *The pool*: a whole number from 1 to 100000 for the stone's pool of database connections, Enter takes it, Esc leaves.
+  A key which the table does not know the kind of is shown read-only; a login which the stone refused for a change as
+  not the Stone Administrator's (403) is held as read-only until `l` forgets it.
+- **The stone's answer to a change.** 401: the login is forgotten and the prompt is closed with the stone's text. 403: the
+  login is marked read-only and the edit closed. 406 and 492 (the value is refused, or the setting is wrong): the
+  stone's text shows under the edit, which stays open. 503: "the stone is busy, try again", the edit stays open. No
+  answer at all (the call failed on its way): the outcome is unknown, so the settings are read again and the value
+  the stone holds is shown, never "not changed". Any other code: the stone's text under the edit.
+- **The flags screen** (key `f` on the main screen, when the view has a way to read settings): the flags of every stone;
+  up and `k`, down and `j`, PgUp and PgDn scroll, Esc goes back, `q` and Ctrl-C end the view.
 - **Credentials.** Reading needs a session of any administrator (the container's own, so no login); a change needs the
   Stone Administrator's passphrase, so the view asks for the account and passphrase at the first change of a stone (a
   stone kept with a status key only: also for reading, with `l`). See "Acts which last".
 - **Rules.** Four rules over one stone's values, each a pure function (`internal/stonesettings`):
   `STREAMS-POOL` (the limit of streams is 0 or not below the budget of the pool: the stone keeps a reserve of a fifth of
-  the pool, at least 4, so the streams can starve every write; the fix lowers the limit, or names `EDS_DB_POOL_SIZE` for
-  the container), `TOTAL-INLINE` (the ceiling for all content is below the largest inline content), `LOAD-OFF` (no load
+  the pool, at least 4, so the streams can starve every write; the fix lowers the limit to one below the budget, and the finding names `EDS_DB_POOL_SIZE` with a larger pool
+  for the container), `TOTAL-INLINE` (the ceiling for all content is below the largest inline content), `LOAD-OFF` (no load
   gathered) and `IN-MEMORY` (the stone is on the in-memory database). The finding of `STREAMS-POOL` is at level watch when the pool is
   assumed and near when it is stated. The pool constants (default 30, reserve, the largest pool 100000, the stream cap
   1000) are those of the stone's own `PoolSize.java`, and a test compares them.
@@ -482,17 +545,18 @@ with the default, a mark for a value which needs care and a flag for a rule brok
 ## End-to-end
 
 A chamber is a room whose content Rune encrypts on the device of each member (`E2E.md`). Tolk works with room files and,
-as an exception, with chambers; chamber support is not built, so Tolk refuses them.
+as an exception, with chambers; it does not read or write a chamber's files, and refuses them.
 
-- **What Tolk does today.** A file command (`send`, `get`, `ls`, `mkdir`, `mv`, `cp`, `rm`) on a chamber, or with a
+- **The refusal.** A file command (`send`, `get`, `ls`, `mkdir`, `mv`, `cp`, `rename`, `rm`) on a chamber, or with a
   chamber as source or destination, is refused with exit code 7 and a message which says it is a chamber and to use
-  Rune; nothing is written. With `--output json` the error carries a `reason`: `chamber`, or `unknown` when the stone
-  gives no answer Tolk can use. Tolk recognises a chamber by the stone's flag `chamber` of the Circle row or by a
-  non-empty `circleKey`, either is enough (a false flag with a shared value is refused too), the row being joined to the
-  Trustees by the Circle ID; if the row is not there it refuses (it fails closed). A command with several targets
-  refuses the chamber ones, goes on with the rest, and exits with 7 at the end; `stone:*` skips chambers the same way.
-  A member with READ only gets exit 6 ("you can only read") for a write verb on a chamber, because the permission is
-  checked first; nothing is written either way.
+  Rune; nothing is written. With `--output json` the error carries a `reason`: `chamber`, or `unknown` when Tolk has no
+  row of the stone for the room and cannot tell (a room Tolk cannot tell about is refused too). Tolk recognises a
+  chamber by the stone's flag `chamber` of the Circle row or by a non-empty `circleKey`, either is enough (a false flag
+  with a shared value is refused too), the row being joined to the Trustees by the Circle ID; if the row is not there it
+  refuses (it fails closed). A command with several targets refuses the chamber ones, goes on with the rest, and exits
+  with 7 at the end; `stone:*` expands to every room the account is in, chambers included, and reports each chamber as
+  a refused target (exit code 7), the other rooms being processed. A member with READ only gets exit code 6 ("you can
+  only read") for a write verb on a chamber, because the permission is checked first; nothing is written either way.
 - **No chamber code.** Tolk has no code which makes, joins, keys or reads a chamber: no key pair, no device memory, no
   sealing of content. It lists a chamber in `tolk rooms` like any other room (the JSON of `rooms` has no mark of its own
   for a chamber). Tolk has no chat, calendar, plans, location or entries, so no code is left which could write feature
@@ -500,25 +564,10 @@ as an exception, with chambers; chamber support is not built, so Tolk refuses th
 - **Known limits.** Tolk cannot know a chamber the stone hides from it. A chamber which the stone presents with neither
   mark (the flag false and no shared value) is not recognised: a stone which lies about both is not stopped. Tolk keeps
   no memory of which rooms it saw as chambers. `send` and `cp` read the destination room's own row once before a name is
-  sent and refuse it unless it is plain, so a row which says chamber now is refused even if the list said room (a room
-  never becomes a chamber, since the kind is chosen when the Circle is made and the stone keeps it); `mkdir`, `rename`
-  and `mv` rely on the list.
-- **Not built: chamber support.** The goal is that Tolk reads and writes the files of a chamber, including their
-  encrypted names, with the same base algorithms as Rune (the convention of `E2E.md`, the shared suite with the
-  post-quantum algorithms preferred and the elliptic-curve ones as the fallback). What it needs is designed in `E2E.md`;
-  what that asks of a client of this kind:
-  - the content of a file is bound to its Data Object: Tolk registers the object first (`POST /data`), takes the id from
-    the answer, seals with `file|<id in lower case>` and then PUTs, never with the content inline in `addData` or
-    `updateData` (the stone refuses `data` inline there in a chamber with `ILLEGAL_ACTION`); a thumbnail is bound to the
-    file's id (`thumbnail|<file id>`);
-  - the stone's own copy and move are refused for a chamber (`ILLEGAL_ACTION`; content, thumbnails and entries of a
-    chamber without `EDSE` or under 70 bytes are refused with `VERIFICATION_WARNING`), so `tolk cp` and `tolk mv` between
-    rooms of which one is a chamber must read, open and seal anew, as Rune does;
-  - the contexts are taken from the vector file of Rune (every content vector keeps its own full `context`; the list
-    `refused` holds bytes a reader must refuse), not from memory;
-  - how a name is protected in a chamber (the Name Key) and how Tolk shows and addresses a file which Rune wrote under a
-    ciphertext name;
-  - where keys live on a computer which has no browser is open.
+  sent and refuse it unless it is plain, so a row which says chamber at that moment is refused even if the list said
+  room (a room never becomes a chamber, since the kind is chosen when the Circle is made and the stone keeps it);
+  `mkdir`, `rename` and `mv` rely on the list. Tolk has no key storage, so on a computer without a browser nothing keeps
+  the keys of a chamber.
 
 ## Text, addresses and files from outside
 
@@ -572,7 +621,7 @@ What a stone or another member sends is data, not instructions to the terminal.
   from 0 without `If-Range` (and is an error if the stone answers a part again). If the content changed (another ETag)
   the download starts over. In a directory where others may create files but not remove those of others (a sticky one,
   such as `/tmp`) a part which somebody else planted cannot be removed to start over, and the download ends with exit
-  code 1 and the text of the failed write; that is accepted. It is bounded by what the stone announced
+  code 1 and the text of the failed write. It is bounded by what the stone announced
   (`Content-Length`) and by 8 GiB, or `--max-size` or `TOLK_MAX_DOWNLOAD` (0 is no limit): a stone which announces more
   is not asked for it, and one which sends on is stopped, the part removed. An interruption of the network leaves the
   part, to be continued.
@@ -608,12 +657,12 @@ read the settings of the account in a stone; Rune stores language, clock, theme 
 
 | Setting | Values | Default |
 |---|---|---|
-| `language` | `auto`, `en`, `de` | `auto`: `LC_ALL`, `LC_MESSAGES`, then `LANG`; English if none matches |
+| `language` | `auto`, `en`, `de` | `auto`: the first of `LC_ALL`, `LC_MESSAGES`, `LANG` which is set decides: `de` if its value begins with `de`, else `en` (also when none is set) |
 | `clock` | `24`, `12`, `auto` | `24`; `auto`: 12 hours for the locales that use them (`en_US`, …), else 24 |
 | `appearance` | `auto`, `light`, `dark` | `auto`: the terminal's background |
 | `theme` | `rune`, `fjord`, `moss`, `contrast` | `rune` |
 
-`--lang` overrides the language for one call. `tolk settings` prints the four, `tolk settings <key>` one, and
+`--lang` overrides the language for one call; an unknown value, in the flag or in the setting, gives English. `tolk settings` prints the four, `tolk settings <key>` one, and
 `tolk settings <key> <value>` sets it (a value outside the list is a usage error).
 
 **Environment**
@@ -622,12 +671,14 @@ read the settings of the account in a stone; Rune stores language, clock, theme 
 |---|---|
 | `TOLK_PASSPHRASE_FILE` | a file with the container's passphrase, for unattended scripts; `tolk init` takes a new container's passphrase from it too, without asking |
 | `TOLK_CONFIG_DIR` | where `config.json` is, instead of the system's config directory (`~/.config/tolk` on Linux; `os.UserConfigDir()` elsewhere) |
-| `TOLK_AGENT_DIR` | the directory of the agent's socket |
+| `TOLK_AGENT_DIR` | the directory of the agent's socket; without it `$XDG_RUNTIME_DIR/tolk` if `XDG_RUNTIME_DIR` is set |
 | `TOLK_ALLOW_HTTP` | `true` allows plain `http://` to stones which are not on this computer, for one run (see "Text, addresses and files from outside") |
-| `TOLK_MAX_DOWNLOAD` | the largest download, in bytes or with KB, MB, GB, KiB, MiB, GiB; 0 is no limit; default 8 GiB |
+| `TOLK_MAX_DOWNLOAD` | the largest download, in bytes or with `B`, `KB`, `MB`, `GB`, `TB` (powers of 1000) or `KiB`, `MiB`, `GiB`, `TiB` (powers of 1024), any case; `0`, `unlimited` and `none` are no limit; default 8 GiB |
 | `EDS_CLAIM_CODE` | the one-time claim code of a new stone, read by `register stone` and `update stone` only and sent only to that stone |
 | `CI`, `NO_COLOR`, `TERM`, `COLORTERM` | no prompts; no colour; the colours a terminal has (`TERM=dumb` makes `tolk monitor` refuse) |
 | `LC_ALL`, `LC_MESSAGES`, `LANG`, `LC_TIME` | language; the region for dates |
+| `LC_ALL`, `LC_CTYPE`, `LANG` | the first which is set decides whether the stones view draws Unicode (its value names UTF-8) or ASCII only |
+| `WT_SESSION` | on Windows, set by Windows Terminal: the stones view draws Unicode; without it ASCII only |
 | `TZ` | the time zone for the times shown |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the proxy (`CONNECT`); `HTTP_PROXY` applies to `http://` stones, `HTTPS_PROXY` to `https://` ones, and `localhost` and loopback addresses are never proxied |
 
@@ -640,13 +691,13 @@ container: `{"default", "stones": {<name>: {"url", "account", "passphrase", "sta
 the temp directory; on Windows below the user's cache directory); a path over 100 bytes is refused. The directory must
 be of the user and mode 0700, the socket is made 0600 (the umask is closed while it is made) and verified, and on Linux
 and macOS the kernel's answer about the process at the other end (SO_PEERCRED, LOCAL_PEERCRED) must be the user's own,
-or the connection is closed unanswered. On Linux the agent is made non-dumpable (`PR_SET_DUMPABLE 0`), so other
-processes of the user cannot read its memory with ptrace or `/proc/<pid>/mem`. What this does not do, as with
+or the connection is closed unanswered; on other systems there is no such check and only the directory's and the socket's modes keep other users out (on Windows the directory is below the user's cache directory). On Linux the agent is made non-dumpable (`PR_SET_DUMPABLE 0`), so other
+processes of the user cannot read its memory with ptrace or `/proc/<pid>/mem`; on macOS and Windows it is not made non-dumpable. What this does not do, as with
 `ssh-agent`: a process of the same user which can act as the user (run Tolk, or change its environment or the user's
 files) gets what the user gets. `tolk __agent` is the hidden command that runs it; `tolk login` starts it detached and
 passes the unlocked container on its standard input. `login --lifetime` defaults to 0, until logout (an explicit
 negative value is a usage error); when a lifetime passes, the agent logs out of the stones and stops. 90 seconds per
-connection, 2 seconds to reach it.
+connection, 2 seconds to reach it. `tolk login` waits up to 5 seconds for the agent to be running, and says what the agent wrote on its standard error if it is not. When the agent stops it ends the sessions on the stones, with 15 seconds in all, and forgets the container.
 
 The protocol is one JSON request and one JSON answer per connection. A request has `op`, and `stone`, `renew`,
 `container` and `allowHttp` where the operation needs them. The operations: `ping`; `stones` (the stones without their
@@ -654,7 +705,7 @@ passphrases, whether each is logged in, and the groups); `session` (the URL and 
 stone if none is named; the agent logs in when it has none, or when `renew` is true, which is how a 401 is answered);
 `secrets` (the URL and the status key of a stone, never the passphrase); `load` (replace the container; the sessions of
 stones whose URL, account or passphrase changed are dropped); `logout` (end the sessions and stop). The answer has `ok`,
-`error` (an exit code and message), and what the operation returns, and `expires` when the agent stops by itself.
+`error` (an exit code and message), and what the operation returns, and `expires` when the agent stops by itself. The fields of the answer: `ok`; `error` (an exit error with the Go field names `Code`, `Message`, `ReturnCode`, `ReturnMessage`, `Reason`, no JSON tags); `stones` (a list of `{name, url, account, default, loggedIn}`, by name) and `groups` (name to addresses) for `stones`; `url` and `token` for `session`; `url` and `statusKey` for `secrets`; `expires` (RFC 3339) when the agent has a lifetime.
 
 **Stone addresses.** A URL without a scheme gets `https://`, and a URL without a path gets `/api/v1`.
 
@@ -694,8 +745,7 @@ EDS would refuse anyway, with Rune's text for it.
 - The contract test (`TestClientMatchesContract`) reads `openapi.json` and checks each operation, its schemas and every
   field of the Go types against it.
 - The command tests run against `internal/fakestone`, a stone in memory (rooms, files, content with ranges, sessions that
-  can be expired, settings, the status by key and by session, and knobs to make it busy, asleep or gone), also under the
-  race detector. They cover the file commands, the refusal of chambers, the unknown (deleted) commands, the status
+  can be expired, settings, the status by key and by session, and knobs to make it slow, hang, asleep or leave measures out, and to expire the sessions). They cover the file commands, the refusal of chambers, the unknown (deleted) commands, the status
   table and live view, `tolk monitor` without a terminal, resuming a download, hardening of names and paths, proxies and
   plain http, the claim and recovery codes.
 - The service, the agent (peer checks, plain http), the container (`config`), the message table, the i18n completeness
@@ -704,7 +754,7 @@ EDS would refuse anyway, with Rune's text for it.
   own. The stones view is tested against a model and a pipe (`internal/tui`), with fixtures of screens.
 - Against a real stone: `accessories/test/flow-gate.sh --tolk <binary>` runs `webui/scripts/flow/together.ts`, Rune and
   Tolk as two people on one stone: Tolk lists the rooms, refuses the files of a chamber with exit code 7, refuses the
-  commands it no longer has with exit code 2, lists and changes a setting through `tolk stone settings` and
+  commands Tolk does not have (rooms, members, invitations, chat and the like) with exit code 2, lists and changes a setting through `tolk stone settings` and
   `tolk stone set`, and the gate runs `tolk monitor` without a terminal and
   wants exit code 2 and the words `tolk status`.
 
@@ -730,25 +780,11 @@ None of the following is a task of Tolk. It is not in the code; it is never a pr
   icon in Rune), live refresh of a room.
 - A bare `tolk` does not start a screen; it prints the help.
 
-## Not built: running a stone
+## Running a stone
 
-On hold. Running a stone (the first account and the claim code, `masterkey generate/load/rotate/finish`, and start,
-stop, restart, status and logs of a stone's container) is done today by `eds.sh`, not by Tolk. The direction is that it
-moves to Tolk, as part of configuring, and that `eds.sh` keeps building, packaging, testing and releasing: Tolk would
-keep the MasterKey in its local encrypted container and give it to a locked stone over HTTPS, start and stop stone
-containers (Linux and Podman only for 2.0; no smartcard or token support), and the first account would stay with Tolk
-(`register stone --claim-code-stdin` exists already). The scope for 2.0 would be the simplest setup: one administrator responsible for one or more stones; several
-administrators, a key server, secret sharing and an unlock watcher wait for a later version. The stone's side of a
-replacement of the MasterKey without a key file on the server (the field `nextSecret` of the unlock request) is in the
-contract. Nothing of Tolk's side is designed in detail or built, and nothing in this file depends on it.
-
-## Open decisions
-
-- Whether bare `tolk` on a terminal starts the stones view instead of printing the help.
-- `rm` asks only when standard input and output are both terminals; a script which runs `tolk rm` deletes without being
-  asked. Whether it should refuse without `--yes` when nobody can be asked is open.
-- `TOLK_PASSPHRASE_FILE` with rights for group or others is warned of and still read. Whether to refuse such a file, as
-  `ssh` does (it would refuse files that work today), is open.
-- Whether the stone should refuse a change of one's own access, or of the only administrator's, for every client (see
-  `RUNE.md`, "Open").
-- Where a client of 2.0 keeps keys on a computer without a browser (chambers; see "End-to-end").
+Tolk does not run a stone: it does not start, stop, restart, install, build or update a stone or its container, it does
+not generate, load or rotate a MasterKey and does not keep one, and it does not set up a database, TLS or a proxy. It
+registers a stone which exists, claims a new one with the claim code (`register stone --claim-code-stdin`), reads its
+status and changes its settings through the stone's API. What only the container of a stone can change is named in the
+hints (`EDS_*`), never changed. Starting and stopping a stone, its first account and the MasterKey are done with
+`eds.sh` and `RUNNING.md`.

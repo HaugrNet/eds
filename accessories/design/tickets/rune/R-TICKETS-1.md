@@ -50,7 +50,7 @@ Acceptance (to be confirmed by the owner, in the owner's words): "In a room I sw
   panes and calls `pane.show(circle)`. The closest example is `plans-pane.ts` (a list, entries `about` a parent,
   `allEntries(..., kind, about)`), with `features/plans.ts` as the pure module and `scripts/test-features.ts` as
   its Node test.
-- Tolk: TOLK-NEXT.md deletes features, chat and chambers' feature code from Tolk (T3); Tolk's copy of the declaration
+- Tolk: its feature, chat and chambers' feature code is deleted (T3); Tolk's copy of the declaration
   names (`eds-cli/internal/features/features.go`, `Names`) goes with it. v1 does not touch Tolk.
 
 ## L1 Requirement
@@ -319,7 +319,7 @@ hierarchy and the links between tickets are hidden from it; the stone knows only
 existing limit, which `parent` and `to` make more visible: the seal binds the content to the Circle and the context (`tickets|ticket`), not to the entry id (`E2E.md`, "Content"), so a hostile stone can copy one ticket's ciphertext
 onto another entry of the same kind in the same room; for tickets this would restructure the tree (a copied ticket with a `parent`) or move a link. It is the limit all features have (a message replaced by another message), accepted for 2.0 in `SECURITY.md`'s terms, not solved here. The pane marks a chamber as the other features do.
 
-Tolk: no command (Tolk has no feature and TOLK-NEXT deletes the rest of its feature code). A script which wants tickets
+Tolk: no command (Tolk has no feature and its remaining feature code is deleted). A script which wants tickets
 speaks to the stone's resource API, as anything may. Deferred.
 
 Deferred (named so nobody expects them): a tree view and drag and drop for the hierarchy, a rollup of statuses and progress over all descendants, a rule that a parent can not be Done with open children, links across rooms, more link types ("is caused by", "follows"), a graph of links, priorities, due dates and a calendar link, custom workflows and statuses, a
@@ -455,7 +455,7 @@ Rune: `eds-quarkus/src/main/webui/src/features/declarations/tickets.json` (new),
 (label), `src/notifications.ts` or the pane (the assignment notice, 1a-late only), i18n sources and generated texts (`messages.json`/the i18n
 check), `src/styles.css`, `scripts/test-features.ts`, `scripts/flow/*` (step), `scripts/click/click.ts` (step). Stone tests:
 `eds-core/src/test/java/net/haugr/eds/core/FeatureConventionsTest.java` (one case). Documents: `accessories/design/FEATURES.md`, `RUNE.md`.
-Not Tolk: its list of feature names (`eds-cli/internal/features/features.go`) is deleted by TOLK-NEXT T3.
+Not Tolk: its list of feature names (`eds-cli/internal/features/features.go`) is deleted by T3.
 
 ## Undo
 

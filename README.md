@@ -23,12 +23,13 @@ files to the data objects of an app.
   never stores, additionally seals everything the database holds.
 - **Chambers.** A Circle is made either a room or a *chamber*, and that choice is final. In a
   chamber the Members' own devices hold the keys, and the server takes no part in the encryption.
-- **Features.** A room holds more than files: a chat, a calendar, locations and plans. The
+- **Features.** A room holds more than files: a chat, a calendar, locations, plans, calls and tickets. The
   server guards and stores them without knowing what they are.
 - **Three kinds of administrator**, kept apart. The *System Administrator* is whoever is
   responsible for the host. In a cloud they are the users' main adversary: they have the
-  database, but not the MasterKey. The *Stone Administrator* administers the stone: the
-  account that claimed a fresh stone, and every account with the ADMIN member role. A
+  database, but not the MasterKey. The *Stone Administrator* is the account that claimed a
+  fresh stone, and it alone changes the stone as a whole. Other accounts with the ADMIN member
+  role are administrators: they create and invite users and read what the stone lists. A
   *Circle Administrator* is a Member with the ADMIN trust level in a Circle.
 - **Integrity and hardening.** Stored data and database rows are authenticated, so any
   alteration is detected. The MasterKey can be replaced while the stone runs, logins are
@@ -106,40 +107,62 @@ described in [`SECURITY.md`](accessories/design/SECURITY.md).
 | `eds-core` | The stone's logic: cryptography, managers, persistence, sockets |
 | `eds-quarkus` | The server: REST layer, configuration, container; also serves Rune |
 | Rune | The web app, part of the server JAR |
-| Tolk (`eds-cli`) | The command line for files and scripts, and a full-screen view of your stones (`tolk monitor`) which also shows and changes their settings, written in Go |
+| Tolk (`eds-cli`) | The command line for files and scripts, and a full-screen view of your stones (`tolk monitor`) which also shows and changes their settings, written in Go; it does not work with chambers |
 | `eds-testing` | Test stone, FitNesse suites, integration and load tests |
 
 EDS is written in Java 25 and Jakarta EE 11 and runs on [Quarkus](https://quarkus.io/), as a
 JAR or as a container. In production it uses a [PostgreSQL](https://www.postgresql.org/)
 database and creates its tables itself. For tests and demos, a test stone uses an in-memory
 H2 database. The REST API is described by `eds-api/src/main/resources/openapi.json`. This
-file is the API contract: the build fails if the code differs from it.
+file is the API contract: a unit test fails if the code differs from it.
 
-## Build, run and operate
+## Build, run and test
 
-[RUNNING.md](RUNNING.md) explains how to do things: build from source (`eds.sh`, the SBOM,
+You need Java 25 (Maven comes as `./mvnw`). Podman is needed for containers and for
+PostgreSQL in the integration tests; Go is needed for Tolk. The build downloads Node
+for Rune itself.
+
+```bash
+./mvnw install                 # build the stone with Rune; unit tests and the FitNesse suites, on H2
+./mvnw install -DskipTests     # the same without the tests
+./eds.sh build                 # EDS, Rune, the container and Tolk (add --test to run the tests)
+EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar   # a test stone on in-memory H2
+./eds.sh start                 # or: the container (a test stone while no database is set)
+```
+
+A test stone loses everything when it stops. Integration tests on PostgreSQL are `./mvnw -Pit verify`;
+the load test is `./mvnw -Pload verify -pl eds-testing`.
+[RUNNING.md](RUNNING.md) explains the rest: build from source (`eds.sh`, the SBOM,
 Tolk), set up PostgreSQL, run the stone as a JAR or a container, handle the MasterKey, set
 up HTTPS, back up and restore, and run the long-running tests.
 
 ## Design and plans
 
-The design documents are in [`accessories/design/`](accessories/design/README.md): the
-requirements and the Definition of done, the design of the backend, and the plan for the
-open issues. The code refers to them by name (for example `PLAN.md` and `E2E.md`).
+The design documents are in [`accessories/design/`](accessories/design/README.md), whose
+README lists them. The main ones:
+
+- [`REQUIREMENTS.md`](accessories/design/REQUIREMENTS.md): why EDS exists, for whom, and what
+  it must do.
+- [`PLAN.md`](accessories/design/PLAN.md): how the stone is built.
+- [`SECURITY.md`](accessories/design/SECURITY.md): what each layer protects against, and
+  what it does not.
+- [`E2E.md`](accessories/design/E2E.md), [`FEATURES.md`](accessories/design/FEATURES.md),
+  [`STATUS.md`](accessories/design/STATUS.md): chambers, the features of a room, and the
+  status of a stone.
+- [`RUNE.md`](accessories/design/RUNE.md), [`TOLK.md`](accessories/design/TOLK.md): the two clients.
+
+The code refers to them by name (for example `PLAN.md` and `E2E.md`).
 
 ## Status
 
-This is the development branch of EDS 2.0, a major and breaking upgrade of 1.2 (new domain
-and project name, Java 25, Jakarta EE 11). The final 1.2 can be downloaded from
-[haugr.net](https://haugr.net/). The current phase is testing and working through the
-findings, to keep the stability high. The open findings are in
-`accessories/design/FINDINGS.md`.
+EDS 2.0 is under development and in test before its release; the version of the tree is
+`2.0-SNAPSHOT`. What is still open is kept in `accessories/design/FINDINGS.md`.
 
 ## Quality
 
 Quality is checked by unit and integration tests (including the FitNesse suites, which run
-in every build with tests), a SonarQube quality gate, and an SBOM that is scanned for
-vulnerabilities in every build. Code may be submitted to the main repository only when it
+in every build with tests), a SonarQube quality gate, and SBOMs scanned for vulnerabilities
+with `./eds.sh build --sbom` and in the CI workflow. Code may be submitted to the main repository only when it
 has no open issues of any kind. Comments explain intentions and reasons; commented-out code
 is removed.
 

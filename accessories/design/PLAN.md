@@ -7,41 +7,45 @@ EDS is a server, called a stone, which stores data encrypted and lets Members sh
 Circles. Everything is encrypted on the stone with keys which the stone's database never
 holds in the clear: a copy of the database alone is not readable. This file is the design of
 the backend, `eds-api`, `eds-core` and `eds-quarkus` (with `eds-testing`, which tests them),
-as it is built. It holds the overview of the backend, the rules every change follows, the
-decisions which cross chapters, and the chapters, one per area. What is still open is at the
-end of each chapter, and in `FINDINGS.md`.
+as it is built: it holds the overview of the backend, the rules every change follows, the
+decisions which cross chapters, and the chapters, one per area. It is meant to suffice to
+rebuild the stone; where the code and this file disagree, the file is wrong.
 
 ## The documents
 
 | File | Holds |
 |---|---|
+| `README.md` | Where to start: what EDS is, and how the documents fit together |
+| `REQUIREMENTS.md` | What the stone and its clients must do |
 | `PLAN.md` | The backend: this file |
-| `SECURITY.md` | The threat model, the decisions on safe defaults, what is accepted |
+| `SECURITY.md` | The threat model, the safe defaults, what is accepted |
 | `E2E.md` | Rooms and chambers: end-to-end encryption, which the stone takes no part in |
-| `FEATURES.md` | Features by declaration (chat, calendar, location, plans), the socket's use of them |
+| `FEATURES.md` | Features by declaration (chat, calendar, location, plans, ...), the socket's use of them |
 | `STATUS.md` | The status of a stone, for those who look after several |
 | `RUNE.md`, `TOLK.md` | The web app and the command line client; the stone's side of what they use is here |
-| `DOD-LEVELS.md`, `ITERATIONS.md` | How a ticket is worked, and how work is iterated until it is done |
-| `FINDINGS.md` | What a review found and is still open; temporary (Rules, 5) |
+| `RUNNING.md` (project root) | Settings, variables, the database and the operation of a stone |
+| `DOD-LEVELS.md`, `ITERATIONS.md` | How a change is worked and checked |
 
-Code comments refer to these files and their chapters by name (for example `PLAN.md, Crypto C6`),
-so the names of the chapters, phases and sections below are kept.
+Code comments refer to this file and its chapters by name (for example `PLAN.md, Crypto C6`,
+"The order of the locks" or "Claiming a fresh stone"), so the titles of the chapters and sections
+below are kept.
 
 ## Chapters
 
-| Chapter | Phases | Covers |
+| Chapter | Sections | Covers |
 |---|---|---|
-| *OpenAPI* | O1–O5 | The API contract: operations, roles, shapes, return codes, how it is generated and checked |
-| *Crypto* | C1–C6 | MasterKey, key hierarchy, algorithms, sessions, data format; rotating a Circle Secret (C6) |
-| *Streaming* | S1–S5 | Streaming upload and download, ranges, storage access, transactions, safe serving, receiving request bodies, the places of the streams, the storage ceiling |
-| *Clients API* | L1–L6 | The contract as the source of the clients, the ID-based resource API, the socket (L4), download tokens and thumbnails, what the clients needed of the stone, features and entries |
-| *Several sessions* | N1 | More than one session per Member |
+| *Claiming a fresh stone* | | The claim code, the Stone Administrator, several administrators |
+| *OpenAPI* | | The API contract: operations, roles, shapes, return codes, how it is generated and checked |
+| *Crypto* | §1 to §5, C6 | MasterKey, key hierarchy, algorithms, sessions, data format, invitations, chambers; rotating a Circle Secret (C6) |
+| *Streaming* | S1 to S5 | Streaming upload and download, ranges, storage access, transactions, safe serving, receiving request bodies, the places of the streams, the storage ceiling |
+| *Clients API* | L1 to L5, After L5 | The contract as the source of the clients, the ID-based resource API, the socket (L4), download tokens and thumbnails (L5), what the clients rely on, features and entries |
+| *Several sessions* | | More than one session per Member |
 | *Several stones on one database* | | Stones which share a database: the peers channel, claims, settings |
 | *The schema and its migrations* | | Tables, versions, migrations, the golden file |
-| *Transactions and locks* | | The transaction of a request, isolation, the order of the locks |
+| *Transactions and locks* | | The transaction of a request, isolation, the order of the locks, stale writes |
 | *Authenticated rows* | | Row seals: what the database cannot be made to say |
 | *Limits against anonymous load* | | What an unauthenticated request may cost |
-| *Replacing the MasterKey* | | The rotation of the MasterKey |
+| *Replacing the MasterKey* | | The replacement of the MasterKey |
 
 ## The backend
 
@@ -50,9 +54,9 @@ so the names of the chapters, phases and sections below are kept.
 | Module | Holds |
 |---|---|
 | `eds-api` | The contract as Java: the interfaces `Management` and `Share`, requests, responses, DTOs, the enums (`ReturnCode`, `TrustLevel`, `MemberRole`, `CredentialType`, `Action`, ...), `Constants`, the name rule, and the contract `openapi.json` as a resource. It has no runtime dependency: Jakarta EE and MicroProfile OpenAPI are `provided`. |
-| `eds-core` | All the logic: the CDI beans, the managers, the crypto, the database access, the REST services, the socket, the streaming support, the peers channel, the status, the build-time OpenAPI support. Plain Java and JCE for the crypto; no framework of its own beyond the Jakarta APIs. |
+| `eds-core` | All the logic: the CDI beans, the managers, the crypto, the database access, the REST services, the socket, the streaming support, the peers channel, the status. The build-time OpenAPI support runs in it. Plain Java and JCE for the crypto; no framework of its own beyond the Jakarta APIs. |
 | `eds-quarkus` | The runtime: Quarkus configuration, the choice of the database, startup, the HTTP layer (transport policy, headers, body limits and gates, the client's source), the schedules, the health checks. It builds the runnable JAR. |
-| `eds-testing` | FitNesse acceptance suites on a Java client generated from the contract, and the load and rotation tests, which run the stone alone in a container with a PostgreSQL container beside it. |
+| `eds-testing` | FitNesse acceptance suites on a Java client generated from the contract (on H2, or on PostgreSQL with the profile `it`), and the load, rotation and peer tests, which run the stone alone in a container with a PostgreSQL container beside it. |
 | `eds-cli` | Tolk, the command line client (Go; `TOLK.md`). Built only with the profile `cli`; not part of the backend. |
 
 Rune, the web app, is in `eds-quarkus/src/main/webui` (`RUNE.md`); it is built into the JAR
@@ -60,47 +64,36 @@ unless the stone alone is built.
 
 ### Technology and versions
 
-| Part | Version |
+The exact versions are in the root `pom.xml`; these are the choices.
+
+| Part | Choice |
 |---|---|
 | Java | 25 (`java.version`), Temurin in the containers and in CI |
 | Maven | 3.9.9 through the wrapper `./mvnw` |
 | Quarkus | 3.40.1.1: `quarkus-rest`, `quarkus-rest-jackson` (the JSON provider), `quarkus-websockets`, `quarkus-hibernate-orm`, `quarkus-hibernate-validator`, `quarkus-scheduler`, `quarkus-smallrye-health`, `quarkus-arc`, `quarkus-jdbc-postgresql`, `quarkus-jdbc-h2` |
-| Jakarta EE API | 11.0.0 (provided) |
-| MicroProfile | OpenAPI API 4.1.1, Health API 4.0.1 (provided) |
+| Jakarta EE API, MicroProfile | Jakarta EE 11.0.0, MicroProfile OpenAPI API 4.1.1 and Health API 4.0.1 (all `provided`) |
 | Hibernate ORM | 7.4.9.Final in the runtime (the Quarkus BOM); 6.6.40.Final in the tests of `eds-core` |
-| Databases | PostgreSQL (production; the tests run against a PostgreSQL 18 container, `docker.io/library/postgres:18` of `accessories/test/postgres.sh`, the only version tried; the schema needs 10 or later for `GENERATED BY DEFAULT AS IDENTITY`, and the code uses advisory locks, `FOR SHARE` and `LISTEN`/`NOTIFY`); H2 in memory for a test stone and for the unit tests: H2 2.4.240 (`version.h2` of the root `pom.xml`, which is also the jar inside `eds-stone.jar`; `quarkus.datasource.h2.db-version` tells Quarkus' Hibernate dialect 2.4.240, the same version) |
-| OpenAPI | SmallRye OpenAPI 4.2.0 (`smallrye-open-api-maven-plugin`), output OpenAPI 3.0.3; `openapi-generator` 7.26.0 for the generated clients |
-| Tests | JUnit 5.13.1 (`eds-api`, `eds-core`), JUnit 6.1.3 in `eds-quarkus` (the version of the Quarkus BOM), AssertJ 3.27.7, Jersey test framework 4.0.2, FitNesse 20260313, rest-assured |
-| Quality | JaCoCo 0.8.13 (merged report), SonarQube (`sonar-maven-plugin` 5.1.0.4751), CycloneDX 2.9.1 SBOMs scanned with Syft and Grype |
+| Databases | PostgreSQL (production; the tests run against a PostgreSQL 18 container, the only version tried; the schema needs 10 or later for `GENERATED BY DEFAULT AS IDENTITY`, and the code uses advisory locks, `FOR SHARE` and `LISTEN`/`NOTIFY`); H2 in memory for a test stone and for the unit tests (`version.h2` of the root `pom.xml`, which is also the jar inside `eds-stone.jar`; `quarkus.datasource.h2.db-version` tells Quarkus' Hibernate dialect the same version) |
+| OpenAPI | SmallRye OpenAPI (`smallrye-open-api-maven-plugin`), output OpenAPI 3.0.3; `openapi-generator` for the generated clients |
+| Tests | JUnit 5 (`eds-api`, `eds-core`), JUnit 6 in `eds-quarkus` (the version of the Quarkus BOM), AssertJ, Jersey test framework, FitNesse, rest-assured |
+| Quality | JaCoCo (merged report), SonarQube, CycloneDX SBOMs scanned with Syft and Grype |
 | Container | `docker.io/library/eclipse-temurin:25-jre-alpine` (run), `25-jdk-alpine` (build), rootless Podman |
 
 Rule: plain Java and JCE on the server; no new third-party library without agreement.
 
-### Build, test and run
-
-| Goal | Command |
-|---|---|
-| Build everything, run the unit tests and the FitNesse suites (on H2) | `./mvnw install` |
-| The same, with the SonarQube analysis and its quality gate | `./eds.sh build --test` (needs `SONAR_HOST_URL`, `SONAR_TOKEN`; `--no-sonar` leaves it out) |
-| Build only, no tests | `./mvnw install -DskipTests`, or `./eds.sh build` |
-| Add the SBOMs and their scan | `./eds.sh build --sbom` (profile `sbom`) |
-| The tests on PostgreSQL, in a container made by `accessories/test/postgres.sh` | `./mvnw -Pit verify` |
-| The load test (30 minutes by default) and the big-data test of a Circle Secret's rotation | `./mvnw -Pload verify -pl eds-testing`, `./mvnw -Protation verify -pl eds-testing` |
-| The stone alone (no Rune): `eds-quarkus/target/eds-stone.jar` | `./mvnw -Dstone -pl eds-quarkus package`, or `./eds.sh build stone` |
-| Update the contract after a deliberate API change | `./mvnw install -Deds.contract.update=true` (*OpenAPI*) |
-| Run a test stone (in-memory H2, everything is lost when it stops) | `EDS_TEST_STONE=true java -jar eds-quarkus/target/eds-rune.jar` |
-| Run on PostgreSQL | `EDS_DB_URL=jdbc:postgresql://host:5432/eds EDS_DB_USERNAME=... EDS_DB_PASSWORD=... java -jar eds-quarkus/target/eds-rune.jar` |
-| Build and run the container | `./eds.sh build rune` (or `stone`), `./eds.sh start`, `stop`, `status`, `logs` |
+### Building
 
 The build order is `eds-api`, `eds-core`, `eds-quarkus`, `eds-testing`. `eds-core` generates the
 specification in `process-classes` and its tests compare it with the contract in `eds-api`;
 `eds-quarkus` has the runner JAR, which `eds-testing` starts on ports of its own for the
 FitNesse suites. Coverage of all modules is merged by JaCoCo into
-`eds-quarkus/target/jacoco-aggregate`, which SonarQube reads. The settings, variables, the
-database setup and the operation of a stone are in `RUNNING.md`; the tests and their
-properties are in `eds-testing/README.txt`. CI (`.github/workflows/build.yml`) runs
-`mvn -Psbom install`, builds both images, and scans the SBOMs; it fails on High or Critical
-findings.
+`eds-quarkus/target/jacoco-aggregate`, which SonarQube reads. A deliberate change of the API is
+written into the contract with `-Deds.contract.update=true` (*OpenAPI*). The stone alone (no
+Rune) is the profile `stone`, `eds-quarkus/target/eds-stone.jar`.
+
+The commands (`./mvnw`, `./eds.sh`), the profiles `it`, `load`, `rotation` and `sbom`, CI, the
+settings and variables, the database setup and the operation of a stone are in `RUNNING.md` and
+`./eds.sh --help`; the tests and their properties are in `eds-testing/README.txt`.
 
 ### Packages and responsibilities
 
@@ -109,24 +102,27 @@ findings.
 | `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `Utilities` |
 | `api.requests`, `api.responses`, `api.dtos` | The request and response objects (each request validates itself, `validate()`), the data objects, the socket frame |
 | `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions` |
-| `core.services` | The JAX-RS services: one per area, `EDSApplication` (`@ApplicationPath("/api/v1")`), `CommonService` (runs a request, builds the answer), `FailureMapper`, `OriginFilter` (CORS), `StatusFilter`, `BodyCounter`, `SpecificationService` |
+| `core.services` | The JAX-RS services: one per area, `EDSApplication` (`@ApplicationPath("/api/v1")`), `CommonService` (runs a request, builds the answer), `FailureMapper`, the filters `OriginFilter` (CORS), `IdCaseFilter` (the case of ids), `StatusFilter`, `BodyCounter`, and `SpecificationService` |
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
-| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager`, `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant` |
+| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `SettingsSeal`, `ContentSizes` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
 | `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`; the schema `META-INF/eds-schema.sql` |
-| `core.stream` | Ranges, the prepared download, the pace and write limits, the policy for serving untrusted content (*Streaming*) |
+| `core.stream` | Ranges, the prepared download, `StreamLimit`, `WriteLimit`, `PoolSize` and `LockTimeout`, `RateFloor`, `StreamTransaction`, `ContentStreamer`, `ContentCopier`, `ConnectionSource`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
-| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone |
+| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`SanityReport`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `PeerStartup`, `TransportPolicy`/`SecureTransport`/`PlainHttpSelection`, `PlainPath`, `ApiHeaders`, `BodyLimit`/`BodyReceiver`/`BodyGate`, `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer`, the health checks |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
-1. The HTTP layer (`eds-quarkus`) applies the transport policy, the body limits and gates, the
-   security headers and the client's source; a body is received whole before it is read.
+1. The HTTP layer (`eds-quarkus`) applies, as route filters in the order of their priorities,
+   `SourceFilter` (the client's source), `SecureTransport` (the transport policy), `PlainPath`, `ApiHeaders`
+   (the security headers) and `BodyLimit` (the class and limit of the body); then `BodyReceiver`
+   receives a body whole before it is read, and the filters of `eds-core` `IdCaseFilter` and
+   `OriginFilter` run before the path is matched; `BodyCounter` counts what the JSON reader takes.
 2. A JAX-RS service of `eds-core` matches the path, and `CommonService` runs the call. The
    JSON API answers HTTP 200 with the outcome in the body; the resource API and the content
    endpoints answer with the HTTP status of the return code (*OpenAPI*).
@@ -144,10 +140,6 @@ findings.
 
 ## Rules
 
-- Finish one phase before starting the next; each phase has its own "done when"
-  criteria.
-- After each phase: `mvn clean install` passes, and a short summary of what changed
-  and any deviations from the plan.
 - When chapters overlap, the earlier chapter decides: *OpenAPI* for how the API is
   documented, *Crypto* for anything crypto, *Streaming* for data transfer and
   serving content. Later chapters, and the plans of the clients, refer to them instead of redefining.
@@ -156,116 +148,11 @@ findings.
 - EDS 2.0 is a clean break: no in-place upgrade from CWS or EDS 1.x
   (*Crypto* Non-goals).
 - Plain Java/JCE on the server; no new third-party libraries without agreement.
-
-### Definition of done
-
-The work on a ticket follows the levels of `DOD-LEVELS.md` (requirements, then the solution
-reviewed before any code, then the change, then the verification and the review after); the
-rules below all stay, and that file says at which level each is checked.
-
-The user's rules for every change, of the backend, Rune or Tolk, whoever makes
-it and on whichever computer. A change which doesn't meet all of them isn't done,
-isn't committed as done, and isn't described as done.
-
-1. **The build is green.** `mvn clean install` of every module passes from a clean
-   tree (`./eds.sh build --test` for all three parts). Nothing is left for later
-   with a failing step. The unit tests, the FitNesse suites, Tolk's tests and the flow
-   tests of Rune and Tolk against a stone of their own (`accessories/test/flow-gate.sh`,
-   a step of `./eds.sh build --test`) are all part of it (`./eds.sh build tolk --test`
-   for Tolk alone, without the flow tests, which need all three parts).
-2. **All tests pass.** No failure and no error, the flow tests of Rune and Tolk
-   included. A skipped test is skipped for a
-   stated reason only: the tests of PostgreSQL without a PostgreSQL database, and
-   those which read Rune's sources in a tree without Rune.
-3. **Coverage is at least 95 %**, overall and of the new code, as JaCoCo measures
-   it for all modules together (`eds-quarkus/target/jacoco-aggregate`, which
-   SonarQube reads). Testing is where bugs are caught; a change brings its tests.
-   The rule is the backend's: Rune and Tolk were made to close the feature gap, and
-   their coverage starts with their real work, once the backend is complete.
-4. **SonarQube finds nothing new.** Every build is analysed by the user's own
-   SonarQube (`https://dawn.dk/sonar`, which checks more than SonarQube Cloud), and
-   its quality gate passes. Known issues in code a change touches are fixed with
-   it. An issue which seems a false positive is put to the user, not marked so.
-5. **The review is thorough.** Before a commit, a review of the consequences, not
-   only of the diff: a change in one place can break another. It follows every
-   caller and every other way into the same logic (all endpoints which check a
-   passphrase, not only the one changed), the transactions and what runs at the
-   same moment, the data model, the contract, and what Rune and Tolk rely on. It
-   is made by a reviewer which didn't write the change. Each finding is fixed, or
-   written down as open with the reason in the findings plan (`FINDINGS.md`), whatever
-   its kind, security included. The findings plan is temporary: at the end it is
-   empty, or holds only actual issues which are considered non-blocking for the 2.0
-   release. It is not a record of what was fixed; a fixed finding leaves it.
-6. **A bug gets a test which fails without its fix**, and a security rule gets
-   tests of its abuse: another account, the same moment, values out of range.
-7. **What is claimed was checked.** A commit message or a plan says what was
-   verified, with the numbers (tests run, coverage, the quality gate); anything
-   assumed is called an assumption.
-8. **Decisions are written into the plans** in the same commit as the change, as
-   work goes on from more than one computer; a note kept elsewhere is lost there.
-9. **The branches are the user's.** History is rewritten or branches made, moved
-   or pushed only when the user asks, and only as asked. One exception: when an
-   iteration meets every other rule, its iteration branch is merged into
-   `feature/refactor` without asking (`ITERATIONS.md`); pushing, rewriting and
-   deleting stay with the user.
-10. **The design documents say how the system is built.** They don't describe
-    commits or refer to bug tickets; what was found and is still open lives in
-    the findings plan (rule 5), and nowhere else.
-11. **The SBOM run is made, and read as a hint.** The SBOMs are generated and
-    scanned (`./eds.sh build --sbom`) with each change. A failed run doesn't block
-    the change; it says that a dependency, a base image or a package needs updating,
-    and that is looked into and either updated or written down in the findings
-    plan (rule 5).
-12. **Improvements don't create findings.** A change is reviewed as a whole
-    against the whole code base, and a fresh review of the result finds nothing the
-    change caused; findings caused by a change are misses, and the review is
-    repeated until a round has none. Work is made on an iteration branch with a
-    sub-branch per agent, and reaches `feature/refactor` only when every criterion
-    is met. How this is done is in `ITERATIONS.md`.
-
-## Build order
-
-The chapters were built in this order, and each builds on the ones before it:
-
-- **OpenAPI first**: it changes no behaviour, so it is low-risk, and it gives the later
-  chapters a complete spec and a test that keeps it complete while the API changes.
-- **Crypto next**: it fixes the storage format, the key hierarchy and the authentication
-  model (sessions), which everything else builds on; with a clean break there is no reason to
-  build features on an older format.
-- **Streaming third**: it needs the per-object keys (C4), the chunked format (*Crypto* §4) and
-  sessions (C3), and it adds the content endpoints.
-- **Clients API last**: the contract (L1) is written once, against the final API.
-
-| Phase | Content |
-|---|---|
-| O1–O5 | Generated OpenAPI with its checks; documentation of every operation and schema; the completeness test fails the build (*OpenAPI*) |
-| C1 | No RSA and no signatures; HMAC invitation tokens |
-| C2 | Crypto API with explicit nonce and AAD; the MasterKey: HKDF, version and key check value, random IVs, no fallback; without a source EDS stays locked |
-| C3 | Member keys (ML-KEM-1024 with P-384, hybrid), sessions |
-| C4 | Circle Secret, Trustees, HKDF object keys, the data format (chunk size 64 KiB, header, test vectors) |
-| C5 | The streaming crypto API: encrypting stream, range decryptor, re-encryption helper |
-| C6 | Rotating a Circle Secret: on removal and at intervals, a background job |
-| S1 | Storage access: streamed writes, batched range reads |
-| S2 | The upload endpoint |
-| S3 | Download, ranges, safe-serving headers |
-| S4 | The JSON inline limit, copy and move, the sanity job |
-| S5 | Streaming through the test client and the FitNesse suites |
-| L1 | The OpenAPI contract for the final API, the ID-based resource API |
-| L2 | The contract served at runtime; the path layout (the server stays code-first) |
-| L3 | FitNesse on the client generated from the contract |
-| L4 | The socket: one WebSocket, `/api/v1/socket`, for the features of a Circle (chat, calendar, presence, signals), over the general entries |
-| L5 | The stone's side of the web app: download tokens and thumbnails |
-| after L5 | What Rune and Tolk needed of the stone: see "After L5" in *Clients API* |
-| L6 | Tolk (`TOLK.md`) |
-| N1 | Several sessions per Member |
-
-The phases of the crossing plans (E1 to E6, T1 to T6, M1 to M3) are in `E2E.md`, `TOLK.md`,
-`RUNE.md` and `FEATURES.md`.
+- The design documents say how the system is built; they hold no bug tickets and no history.
 
 ## Decisions that cross chapters
 
-Points that more than one chapter or plan depends on. Each is decided in the chapter named
-first.
+Points that more than one chapter or plan depends on. Each is described in the chapter named first.
 
 - **OpenAPI version**: 3.0.3, for the widest support of generators; a move to 3.1 is a
   later, separate step (*OpenAPI*).
@@ -282,11 +169,9 @@ first.
   origin is allowed until `eds.cors.value` names it; every answer under `/api` carries
   `Cache-Control: no-store` and `nosniff`; connections have an idle timeout, and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
-  numeric setting has a range; unexpected errors tell the client a reference, not the cause.
-  The decisions and what was rejected are in `SECURITY.md`, "Safe defaults of the server", the
-  settings and variables in `RUNNING.md`.
-- **Chunk size** of the data format: 64 KiB, decided in *Crypto* C4; it shapes the range reads
-  of *Streaming*.
+  numeric setting has a range (the ranges are in the contract); unexpected errors tell the client
+  a reference, not the cause. The reasons and what was rejected are in `SECURITY.md`, "Safe defaults
+  of the server", the settings and variables in `RUNNING.md`.
 - **Test or production system**: the version operation reports `database` and `persistent`, so
   a client can show a test system (in-memory H2) as such (*Clients API*).
 - **Download token or session cookie** for media elements: a download token for one Data
@@ -300,112 +185,115 @@ first.
 - **Chat and thumbnails**: both use the *Crypto* §4 format. The chat is a feature
   (`FEATURES.md`): an entry per message (`eds_entries`, with a Data Object of the Data Type
   `entry`) in the hidden folder `.chat` of the Circle. A thumbnail is made by the client and
-  stored encrypted as a child of its Data Object.
-- **Path layout**: the web app at `/`, the REST API and the socket (`/api/v1/socket`) below
-  `/api/v1`, health at `/q/health` on the management port (*Clients API*).
+  stored encrypted as a child of its Data Object. The calendar's two kinds of entry, and every
+  other rule of a feature, are the declaration's, none of the stone's or the schema's (`FEATURES.md`).
 - **One name rule** for everything the stone shows, in `eds-api` (`NameRule`); an account name
   is held to more; Data Object names may be longer (512 characters) because a chamber
-  encrypts them. See *OpenAPI*, "Conventions of the wire format".
-- **Display names** are not unique, never empty and plain text; the account name is the
-  identity.
+  encrypts them. It is set out once, in *Clients API*, "Names, ids and values".
 - **A failed request leaves nothing**: every `EDSException` marks the JTA transaction
   rollback-only (see "How a request travels"). An expired session is not removed by the request
   which finds it expired, as that removal would be rolled back with it; the hourly sanitizer
   (`SanitizerBean`, `SanityManager.clearExpired`) removes expired sessions.
-- **The Stone Administrator has no set name.** A stone without accounts makes whoever
-  claims it first its Stone Administrator, under the name given (`AbstractManager.claimStone`;
-  those who come at the same moment are let in one at a time). It is known by the sealed mark
-  which the claim gives its row (`stone_administrator`, `stoneAdministrator()`; see
-  *Authenticated rows*, "Two hardenings"): that
-  account can't be deleted or lose its role, only it gives the MasterKey, and it may change
-  its name. The name `admin` is kept for it: the claim may give it and the Stone
-  Administrator may take it by a rename, but no account is created or invited with it and no
-  other account is renamed to it, so `admin` never stands for another account. Once a stone
-  has an account, an unknown name is refused, `admin` as any other. `Constants.ADMIN_ACCOUNT`
-  is only what the tests and examples use. Rune and Tolk know the Stone Administrator by its
-  role, not its name. `eds.sh` and `stone` ask for the name for `masterkey load`.
-- **A one-time claim code for a fresh stone** (claiming a fresh stone). The rule stays: whoever
-  claims a stone without accounts is its Stone Administrator. But the claim needs a code, so
-  someone who reaches a new stone before its owner can't take it (nor, on a locked fresh
-  stone, choose its MasterKey source through `POST /masterKey`).
-  - **When.** The gate is on while the stone has no accounts and it is not a test stone
-    (the start of a test stone, `EDS_TEST_STONE=true`, opens the claim, as FitNesse and the H2 tests need; only on the
-    in-memory database: the database chosen decides, so beside `EDS_DB_URL` the flag is
-    ignored). `ClaimCode` (`core.managers`) has four states: closed (no stone started
-    yet: the state of the process from its first moment, in which nothing claims the stone,
-    so a request which is earlier than the start, or meets a start which failed, claims
-    nothing; R9-AUTHZ-1), open (a test stone only: its start opens the claim, and the unit
-    tests say so in their setup), armed, and spent (claimed, or the stone had accounts when
-    it started, or an account was seen: nothing claims it until a restart, which makes a new
-    code; it fails closed).
-  - **The code.** `EDS_CLAIM_CODE` (or the property `eds.claim.code`) if the operator sets it
-    (trimmed, at least 16 characters, else the stone does not start, checked in
-    `DatabaseStartup` before the database is tried); otherwise a random 128-bit code, base32
-    in groups of four, printed once per start in the log as a WARN banner
-    (`StartupBean.armClaim`, which `DatabaseStartup` calls once the start has returned READY). In memory only, never logged again, never in a
-    response, never stored; cleared once the claim is seen committed.
-  - **The request.** `claimCode`, an optional string (at most 128 characters) of
-    `Authentication`, so every request which carries an account name and passphrase can carry
-    it. A request which would claim the stone without the right code is answered exactly as a
-    login of an unknown account (`AUTHENTICATION_WARNING`: same return code and message, same
-    dummy passphrase cost), so nothing tells that the stone is unclaimed. The code is compared
-    with `MessageDigest.isEqual`; the generated code is forgiving to type (case, dashes and
-    spaces ignored), the operator's is compared as given (trimmed).
-  - **Where.** `AbstractManager.claimStone`, which the login ends in (`verifyAccount` and
-    `verifyAccountHere`; `mayClaimTheStone` names the login), and the MasterKey request, with
-    `MasterKeyManager.checkPermitted`, which decides before the secret or its URL is read, so a
-    stranger can't make the stone read a URL or choose the key protection. Only these two
-    claim: the claim chooses the first passphrase, so it is when the account recovery code of
-    the Stone Administrator is made, and only their answers carry it. Every other request with
-    an unknown name on a stone without accounts is answered as an unknown account, with the
-    right code too, and leaves the code. A source in a file which the claimer names is refused
-    if its group or other users of the computer may read it, or another user owns it
-    (`MasterKeyFileMode`): such a file is no secret. The code is checked before the lock of the
-    first account, so wrong codes take no place in the queue; the count is checked again under
-    the lock, so the claim stays atomic, also with several stones on one database: one wins,
-    and the others find an account. Each stone has its own code and none is shared.
-  - **A claim which fails.** The code is not cleared when the account is made, but when a
-    request sees that the stone has an account (`ClaimCode.consume`, in `claimStone`, after the
-    lookup of the account in `verifyAccount`, and in `checkPermitted`). So a claim whose
-    transaction is rolled back leaves the code, and the next claim with it works; the code of a
-    committed claim ends with the next request, and meanwhile it can claim nothing, as the
-    count under the lock finds the account.
-  - **The clients.** Rune needs a first-run field for the code (`RUNE.md`). Tolk takes
-    `--claim-code-stdin`, `EDS_CLAIM_CODE` (read only by `register stone` and `update stone`,
-    and sent only to that stone) and, with a warning, `--claim-code`; `eds.sh` and `stone` show
-    the code after a start and give it to `masterkey load`.
-- **Several administrators.** A stone may have more than one Stone Administrator; the first
-  has a place no other has: besides the MasterKey, it alone creates an administrator, changes
-  a role and deletes an administrator (`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`).
-  Since ACCESS-1 (decided 2026-12-07) the mark, not the role, also decides the settings
-  (read: every administrator), the features of the stone, the Data Types, the deletion of
-  any account and a Circle made for another Member; a Circle is run by the mark or the trust
-  level `ADMIN` in it. Other administrators create and invite users and read the lists of the
-  stone, but cannot delete the users they made (a mistyped invitation is removed by the Stone
-  Administrator; AUTH-6 would let them withdraw their own). **An invitation always makes a user**: one which asks for `ADMIN` is refused, as a
-  stolen link must not give more; an account with a passphrase goes through channels the
-  administrator controls, so that may be an administrator. The member data has
-  `firstAdministrator`, so the clients mark the first and offer the choice of role only to it.
-  In the texts of the API, "Stone Administrator only" is the first administrator, the mark;
-  where an operation allows every administrator, the text says "an administrator" (status,
-  status keys, create, invite; *OpenAPI*, "Roles").
-- **The calendar has two kinds**: `event` (about oneself: WRITE adds; author and
-  Administrators change and remove) and `activity` (for others and the group: Administrators
-  add, change and remove). It is a rule of the declaration, none of the stone or the schema.
-  The stone can't know whom an entry is for (it is in the encrypted content), so it enforces
-  by kind and Rune chooses the kind from the For field; a modified client could label an event
-  about someone else as `event`, which still shows its author and which Administrators can
-  remove. A stone keeps the declaration it was given, so one with an older calendar answers
-  an `activity` with "declares no kind" until its Stone Administrator replaces it
-  (`FEATURES.md`, Calendar).
 - **Schema version**: 4, the version of EDS 2.0, the first release of this model
-  (`SchemaMigrations.FIRST_VERSION`). EDS 2.0 has no upgrade in place from 1.x or from a
-  development build: a database of an older version is refused at startup, and so is a newer
-  one. From 2.0 on, each change of the schema is a migration, see *The schema and its
-  migrations*. Each chapter says what it changed in the tables.
-- **An index for each foreign key**, as PostgreSQL makes none by itself: deleting a room with
-  many Data Objects otherwise scanned whole tables for every row and ran into the timeout of
+  (`SchemaMigrations.FIRST_VERSION`). A database of an older version is refused at startup, and so
+  is a newer one. Each later change of the schema is a migration, see *The schema and its
+  migrations*.
+- **An index for each foreign key**, as PostgreSQL makes none by itself: without one, deleting a
+  room with many Data Objects scans whole tables for every row and runs into the timeout of
   the transaction. `SchemaIndexTest` keeps the rule.
+
+## Claiming a fresh stone
+
+A stone without accounts has no owner. Whoever claims it first with the right one-time code is its
+Stone Administrator; this chapter says how the claim works, what the Stone Administrator is, and
+how a stone has several administrators.
+
+### The Stone Administrator
+
+A stone without accounts makes whoever claims it first its Stone Administrator, under the name
+given (`AbstractManager.claimStone`; those who come at the same moment are let in one at a time).
+The name must satisfy the rule of account names (else "The account name is not valid"), and is
+checked before the lock of the first account. The account is known by the sealed mark which the
+claim gives its row (`stone_administrator`, `stoneAdministrator()`; see *Authenticated rows*, "Two
+hardenings"): it can't be deleted or lose its role, only it gives the MasterKey, and it may change
+its name. The name `admin` is kept for it: the claim may give it and the Stone Administrator may
+take it by a rename, but no account is created or invited with it and no other account is renamed to
+it, so `admin` never stands for another account. Once a stone has an account, an unknown name is
+refused, `admin` as any other. `Constants.ADMIN_ACCOUNT` is only what the tests and examples use.
+Rune and Tolk know the Stone Administrator by its role, not its name. `eds.sh` and `stone` ask for
+the name for `masterkey load`.
+
+### The claim code
+
+The rule stays: whoever claims a stone without accounts is its Stone Administrator. But the claim
+needs a code, so someone who reaches a new stone before its owner can't take it (nor, on a locked
+fresh stone, choose its MasterKey source through `POST /masterKey`).
+
+- **When.** The gate is on while the stone has no accounts and it is not a test stone. The start of
+  a test stone (`EDS_TEST_STONE=true`) opens the claim, as FitNesse and the H2 tests need; only on
+  the in-memory database: the database chosen decides, so beside `EDS_DB_URL` the flag is ignored.
+  `ClaimCode` (`core.managers`) has four states: closed (no stone started yet: the state of the
+  process from its first moment, in which nothing claims the stone, so a request which is earlier
+  than the start, or meets a start which failed, claims nothing), open (a test stone only: its start
+  opens the claim, and the unit tests say so in their setup), armed, and spent (claimed, or the stone
+  had accounts when it started, or an account was seen: nothing claims it until a restart, which
+  makes a new code; it fails closed).
+- **The code.** `EDS_CLAIM_CODE` (or the property `eds.claim.code`) if the operator sets it
+  (trimmed, at least 16 characters, else the stone does not start, checked in `DatabaseStartup`
+  before the database is tried); otherwise a random 128-bit code, base32 in groups of four, printed
+  once per start in the log as a WARN banner (`StartupBean.armClaim`, which `DatabaseStartup` calls
+  once the start has returned READY). In memory only, never logged again, never in a response, never
+  stored; cleared once the claim is seen committed.
+- **The request.** `claimCode`, an optional string (at most 128 characters) of `Authentication`, so
+  every request which carries an account name and passphrase can carry it. A request which would
+  claim the stone without the right code is answered exactly as a login of an unknown account
+  (`AUTHENTICATION_WARNING`: same return code and message, same dummy passphrase cost), so nothing
+  tells that the stone is unclaimed. That refusal is not counted in the delay of wrong passphrases
+  (`AbstractManager.unclaimedStone`; an unknown name on a stone with accounts is counted): the claim
+  code is a 128-bit secret, a wait slows no guess, and a wait would be held under the lock of the
+  first account. The code is compared with `MessageDigest.isEqual`; the generated code is forgiving
+  to type (case, dashes and spaces ignored), the operator's is compared as given (trimmed).
+- **Where.** `AbstractManager.claimStone`, which the login ends in (`verifyAccount` and
+  `verifyAccountHere`; `mayClaimTheStone` names the login), and the MasterKey request, with
+  `MasterKeyManager.checkPermitted`, which decides before the secret or its URL is read, so a
+  stranger can't make the stone read a URL or choose the key protection. Only these two claim: the
+  claim chooses the first passphrase, so it is when the account recovery code of the Stone
+  Administrator is made, and only their answers carry it. Every other request with an unknown name on
+  a stone without accounts is answered as an unknown account, with the right code too, and leaves the
+  code. A source in a file which the claimer names is refused if its group or other users of the
+  computer may read it, or another user owns it (`MasterKeyFileMode`): such a file is no secret.
+- **What the claim also needs.** The stone has no account and no Circle: a stone which has Circles has
+  had accounts, so `claimStone` answers as for an unknown account when `countCircles()` is not 0. The
+  code is checked before the lock of the first account (the rows of `eds_versions`,
+  `lockForTheFirstAccount`), so wrong codes take no place in the queue; the count is checked again
+  under the lock, so the claim stays atomic, also with several stones on one database: one wins, and
+  the others find an account. Each stone has its own code and none is shared.
+- **A claim which fails.** The code is not cleared when the account is made, but when a request sees
+  that the stone has an account (`ClaimCode.consume`, in `claimStone`, after the lookup of the account
+  in `verifyAccount`, and in `checkPermitted`). So a claim whose transaction is rolled back leaves the
+  code, and the next claim with it works; the code of a committed claim ends with the next request,
+  and meanwhile it can claim nothing, as the count under the lock finds the account.
+- **The clients.** Rune has a first-run field for the code (`RUNE.md`). Tolk takes
+  `--claim-code-stdin`, `EDS_CLAIM_CODE` (read only by `register stone` and `update stone`, and sent
+  only to that stone) and, with a warning, `--claim-code`; `eds.sh` and `stone` show the code after a
+  start and give it to `masterkey load`.
+
+### Several administrators
+
+A stone may have more than one Stone Administrator; the first has a place no other has: besides the
+MasterKey, it alone creates an administrator, changes a role and deletes an administrator
+(`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`). The mark, not the role, also decides the
+settings (reading: every administrator), the features of the stone, the Data Types, the deletion of
+any account and a Circle made for another Member; a Circle is run by the mark or the trust level
+`ADMIN` in it. Other administrators create and invite users and read the lists of the stone, but
+cannot delete the users they made: a mistyped invitation is removed by the Stone Administrator.
+
+**An invitation always makes a user**: one which asks for `ADMIN` is refused, as a stolen link must
+not give more; an account with a passphrase goes through channels the administrator controls, so that
+may be an administrator. The member data has `firstAdministrator`, so the clients mark the first and
+offer the choice of role only to it. In the texts of the API, "Stone Administrator only" is the first
+administrator, the mark; where an operation allows every administrator, the text says "an
+administrator" (status, status keys, create, invite; *OpenAPI*, "Roles").
 
 ## OpenAPI
 
@@ -773,16 +661,6 @@ with the fields in `returnMessage`.
 description for every setting, and `OperationDocsTest` the parsing of the operation files. The gate is on (`ENFORCE_COMPLETENESS`), so
 `mvn install` fails on an incomplete specification.
 
-#### Phases
-
-| Phase | What was built |
-|---|---|
-| O1 | Groundwork: annotations in `eds-api`, the filter, the completeness test, OpenAPI 3.0.3 output |
-| O2 | The global model: overview, authentication, the HTTP-200 model, the generated return-code table, the framework errors |
-| O3 | Schemas: descriptions, constraints, examples; response types referenced |
-| O4 | Operations: fields used, permissions, return codes, examples; the per-tag Markdown |
-| O5 | The completeness test fails the build; every operation gets an operation ID; the specification validates |
-
 ### Rule for the later chapters
 
 Every change of the API updates the annotations, the operation text and the contract in the
@@ -821,8 +699,8 @@ everything the stone seals, sessions and tokens, the Circle Secret and its rotat
 format of Data Objects, passphrase handling, chambers as the stone stores them, randomness, constant-time
 handling and what lives in memory. This chapter decides everything crypto; the chapters *Streaming* (data
 transfer, storage, sanity job), *Clients API*, *Several sessions*, *Authenticated rows* and *Replacing the
-MasterKey* refer to it. Labels the code refers to are kept: Crypto §1, §2, §2a, §3, §4, §5, C2 to C6,
-"Algorithm baseline", "Invitations", "Locking and stale writes" and "The order of the locks". API changes
+MasterKey* refer to it. Labels the code refers to: Crypto §1, §2, §2a, §3, §4, §5, C6,
+"Algorithm baseline" and "Invitations"; the lock sections are in *Transactions and locks*. API changes
 made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapters").
 
 ### Goals
@@ -888,7 +766,7 @@ Decisions and rejected options:
 - **HKDF replaces PBKDF2 for all high-entropy inputs** (the MasterKey root, the Circle Secret, session
   tokens, invitation tokens, recovery codes).
 - **P-521 rejected**: not part of CNSA 2.0, no gain over P-384. **X25519/X448 and RSA dropped**: not in the
-  CNSA/BSI baseline. **Pure ML-KEM-1024** may become an opt-in later; hybrid is the only mode.
+  CNSA/BSI baseline. **Pure ML-KEM-1024** is not offered; hybrid is the only mode.
 - **AES-CBC, PBE-CBC, AES-GCM-128/192 and SHA-256 transformations are not offered.**
 
 ### Key hierarchy
@@ -1390,49 +1268,7 @@ needs no change; rooms and content already in a chamber are untouched.
   `SecretKeySpec` and `PBEKeySpec`, and the heap. A heap dump, core file or swap page of a running stone
   holds the MasterKey; see `SECURITY.md`.
 
-### Phases
-
-The stone was built in six phases; this is what each delivered, as the code is now. The names stay as the
-code refers to them.
-
-#### Phase C1: Remove RSA and signatures
-
-The signature API, services, managers, DAO, entity, table and fixtures are gone; invitations are HMAC tokens
-(above); `KeyAlgorithm` was trimmed, `HashAlgorithm` has `SHA_384` and `SHA_512` only, and the hash setting
-is checked against `HashAlgorithm`.
-
-#### Phase C2: MasterKey and the crypto API
-
-- `Crypto.seal` / `open` take an explicit `Nonce` (a raw 12-byte type) and AAD, or prepend a random nonce
-  (`seal(key, aad, plain)` returns `nonce | ciphertext | tag`); `Constants.GCM_TAG_BITS` = 128 and
-  `GCM_NONCE_BYTES` = 12; `Crypto.deriveKey` is HKDF-SHA512 for a 32-byte AES key.
-- `MasterKey` with HKDF purpose keys and a version and KCV in `eds_masterkey`; no `"admin"` fallback; random
-  nonces for every MasterKey encryption; HMAC tokens for lookups (`session_checksum`, invitations);
-  `EntropyVerifier` on the source (§1).
-- Without a source the stone stays locked (the "or stays locked" option of §1); the MasterKey request unlocks
-  it (KCV match plus the Stone Administrator's credentials) or sets up version 1 on a fresh database.
-  `ManagementBean.loadMasterKey` loads it after the database is ready, in a transaction for the first setup; the key of a first setup is taken out again unless that transaction commits (`SettingsSharing.afterRollback`).
-
-#### Phase C3: Member keys and sessions
-
-- ML-KEM-1024 + P-384 pairs, double-wrapped private keys, PBKDF2-HMAC-SHA512, sessions as in §2a.
-- `MemberKeysTest` (double wrap, no passphrase test without the MasterKey, hybrid KEM round trip,
-  tampering of each part); session tests with the PBKDF2 counter unchanged across Session requests.
-
-#### Phase C4: Circle Secret, trustees, data objects
-
-- The hybrid KEM with a documented combiner and published vectors; double-wrapped Trustee rows; HKDF
-  object keys with a per-object salt; AAD everywhere; the format of §4 with its chunk size, header and
-  vectors; `eds_data.initial_vector` dropped.
-- `KeyHierarchyTest`: MasterKey-only and Member-key-only recovery fail; rows are bound to Circle and Member.
-
-#### Phase C5: Streaming crypto API
-
-`jce/DataStreams` as in §4: encrypting stream with known length, chunk decryptor with range planning,
-chunk-by-chunk re-encryption; storage access, endpoints, transactions and the sanity job are in *Streaming*.
-Tested in `DataStreamsTest`.
-
-#### Phase C6: Rotating a Circle Secret
+### C6: Rotating a Circle Secret
 
 **Why.** A Member who leaves a Circle loses their Trustee row, and with it EDS's copy of the Circle Secret
 for them. What they may have kept is another matter: a client which held the Circle Secret in memory, or a
@@ -1597,255 +1433,15 @@ unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the sock
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
 
-#### Locking and stale writes
+**Locks.** The rules against stale writes and the order of the locks, which every writer of the Circle
+follows, the rotation included, are in *Transactions and locks* ("Locking and stale writes" and "The order of
+the locks").
 
-A lock takes the row; it doesn't reload an entity which the persistence context holds already, and Hibernate
-writes every column of an entity it saves. A request which read the Circle, waited for a lock the rotation
-held and then saved wrote the rotation's work back to what it had read (the new external key was lost).
-The rules:
+### Known limits
 
-- **Lock, then read, then change.** A row which is written whole is locked and read anew before it is
-  changed; what was read before the lock isn't used for what is written. `CommonDao.lockCircle` does it
-  (`refresh(circle, PESSIMISTIC_WRITE)`), as does `findAndLockCircle`. A change made to the entity before the
-  call is written first (only its changed columns), then read over. The queries which lock
-  (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their callers read it with
-  `dao.refresh` before they write it.
-- **A Circle deleted while a request waited for its lock** is answered, not failed: `lockCircle` gives
-  IDENTIFICATION_WARNING (404, "No Circle could be found with the given Id."), `lockCircles` (the passphrase
-  choice and the rotation of the keys, which name no Circle) gives SERVICE_BUSY (503, try again).
-- **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
-  requesting Member's Trustee row anew under the lock and checks its level again
-  (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the
-  Circle (`ProcessCircleManager`: update, rotate, delete), the invitation into a Circle
-  (`ProcessMemberManager`), and the features and entries (`FeatureManager`, which also checks that the feature
-  is still switched on). The Trustee which is changed or removed is read anew too, and one which is gone is
-  answered as gone; the count of the other Administrators reads each of them anew.
-- **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
-  change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
-  requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
-  it locks a Circle (`AbstractManager.holdOwnAccount`; under the Circle's lock `stillAdministratorOf` accepts
-  the Stone Administrator's mark, a field of the own row which never moves and takes no hold, or the Trustee row
-  read anew: the role alone is no longer enough). A write which only the role allows and which locks no
-  Circle holds and checks it just before it writes (`confirmAdministratorRole`).
-- **Before the commit, for a write which doesn't lock the Circle.** An upload streams for up to
-  `eds.stream.transaction.timeout.seconds`; a Member removed meanwhile must not have written into the Circle.
-  Uploads, the requests of `processData` (add, update, copy, move, delete) and thumbnails hold each Trustee
-  row they used, shared (`CommonDao.holdTrusteeIfThere`), once their content and object rows are written and
-  before their stored bytes are (`AbstractManager.confirmTrusteesAndWriteStoredBytes`, which calls
-  `confirmUsedTrustees`), and are refused if it is gone or has a lower level: a removal or a
-  demotion committed before is seen, one which comes after waits for the commit. The row of the target
-  Circle of a copy or move is one of them. The same check refuses a write whose Circle Secret was rotated,
-  from start to end, meanwhile. Tested: `AuthorizationRaceH2Test` and `AuthorizationRacePostgresTest`.
-- **A second line: `@DynamicUpdate` on the Circle**, so a save of one column writes that column only, and
-  never the external key which a rotation stored. It doesn't replace the lock.
-- **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
-  which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
-  only turns a missed refresh into an error, which the test of each writer catches in the build.
-- The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none) and the
-  rotation (`RotationManager.begin`), all under the Circle's lock; bulk statements don't touch the column.
-
-#### The order of the locks
-
-It decides what may wait for what, so no two requests wait for each other. From the first to the last a
-transaction takes:
-
-1. the requesting Member's own row (shared, for a request the role ADMIN may authorize), then the row of
-   another Member it changes or deletes, and the row of every Member to whose public key it wraps a Circle
-   Secret (shared, read anew): the rotation of a Member's keys locks the row before it reads the Member's
-   Trustee rows, so it either came first and the new key is read, or it waits for the commit and then finds
-   the new Trustee row with the others and wraps it anew. Two wraps take no Member row and need none: the
-   rotation of a Circle Secret (the job) reads the Trustees and their Members only after it locked the
-   Circle, in a transaction of its own, and the rotation of a Member's keys locks all the Member's Circles
-   before it reads its Trustee rows anew; the acceptance of an invitation wraps to the account's own new keys
-   under its own row, locked; then, for a change of the settings, the manifest row of the settings (exclusive,
-   `CommonDao.lockSettings`), a leaf: that transaction takes no Circle, content, Data Object, Trustee or stored-bytes
-   lock after it. The row is chosen because every stone which passes the seal check has it, no request may name it, and
-   the seal of the names stands for the settings as a whole; it is locked explicitly, not by a write (a change of the
-   value of a setting leaves the names, and so the manifest, as it was). Under it the passphrase floors are read anew. The wait for it is not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers, with their Member hold) is left out of the count and waits as the database lets it, until the end of the transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper does, which is a no-op for a manager without the limit;
-2. the Circles, in the order of their IDs; then, for the end of a rotation only, the key row of the retiring
-   secret, with `SKIP LOCKED` and never waited for (below);
-3. the content rows of a Data Object and its thumbnails, in the order of their IDs
-   (`DataDao.lockContentWithThumbnails`; the move, the update with data, the upload, the thumbnail and the
-   delete all take them together before anything else changes);
-4. the row of the Data Object or folder (`lockObject`, `lockMetadata`), or a key share of it or of its
-   folder, which a row added to it takes;
-5. the Trustee rows, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`): the Feature writers take their own under the Circle
-   lock (2), before the rows (3) and (4); the data writers (upload, add, update, copy, move, delete, thumbnail) take theirs
-   after the rows (3) and (4) which they changed, as the check before the commit, and before the stored bytes (6). A copy or move
-   between two Circles holds two Trustee rows of the Member, in the order of their IDs, while the rotation of the Member's keys
-   (which locks the Member's Circles first) changes them in the order it read them: if the two meet, one is rolled back as a
-   deadlock and answered busy, and a retry succeeds;
-6. the stored bytes of the Circles (`eds_circle_storage`), in the order of their IDs; every writer takes them after its Trustee
-   row (5): the data writers hold their changes from the first one and write them after the Trustee hold
-   (`AbstractManager.confirmTrusteesAndWriteStoredBytes`);
-7. the rows of `eds_versions` (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
-   taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
-   fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
-
-The invariant of the settings lock: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
-Trustee or stored-bytes row; every transaction which takes both takes the Member row first. The writers of the manifest row (M)
-and of the settings rows (S), with the Member row (m):
-
-| Writer | Takes, in order |
-|---|---|
-| `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
-| `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
-| `MasterKeyManager.forgetStoredSource` | S delete, then UPDATE of M; the Member writes of the unlock come before |
-| `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
-| `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
-| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations), MasterKey rows, Sessions; no M |
-| `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
-| the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
-
-By it the shape of R10-DATA-3 (two writers which take the same two rows in opposite orders) does not occur, on H2 or on
-PostgreSQL. A queued exclusive Member writer may delay a later shared hold on PostgreSQL: a wait, not a cycle. The table
-includes the implicit write locks (UPDATEs); a search for `lock`, `hold` and `PESSIMISTIC` alone does not find them.
-
-The rule the tests enforce is "the Trustee row before the stored bytes, for every writer"; it is not one total order for
-all rows, there are two classes of writer. The Feature writers (add, change, remove, close, switch, prune) take the Circle (2), the
-Trustee row (5), the content rows (3), the objects (4) and the stored bytes (6). The data writers take the content rows (3), the
-objects (4), the Trustee rows (5) and the stored bytes (6). They differ in where the Trustee row sits against (3) and (4), which
-is safe because the row sets are disjoint: a data writer never touches the content row of an entry (it refuses entry rows,
-`FeatureFolder.refuseIf`, and thumbnails), a Feature writer touches entry rows only, the sweep of the entries of those who left
-(`removeLeft`) takes no Trustee lock, and on PostgreSQL the Trustee hold is shared. A change which lets a data writer touch an
-entry row, or a Feature writer a Data Object, recreates a cycle on H2 (a data write holding the stored bytes and waiting for a
-Trustee row which an entry write of the same Member holds while it waits for those bytes: R10-DATA-3). The Trustee hold of a data
-writer begins after the stream and before the stored bytes, so nothing is held on the stored bytes while a body streams.
-
-The refusals of R9-E2E-7 (`ChamberContent`) take no lock and read no row beyond those the writer already holds: they use the flag of the
-Circle entity which `findTrustee` (`findTargetTrustee`, `findSourceEntity`) has loaded, which never changes (`updatable = false`, in the
-row seal), and the length and the first bytes of what the request brings. They fire before the first row a data writer takes (the content
-rows, class 3), before the Circle lock of `addEntry`, and in `changeEntry` after the Circle lock, `allowed()` and `refuseClosed` and before
-the first write; the check of the first four bytes of a body passes inside `writeContent`, where the rows are held already, as for the
-unchanged stream. A refused request has held none of the stored bytes, and the rollback of the exception releases what it took.
-
-The delete and the move of a Data Object take its row (4) after its content rows (3), so what is stored for
-it is read after the first content of an object which has none yet (an upload holds the row of the object
-until it commits) is counted, and the bytes of that content are taken from the Circle with it. A narrow
-window is left: if the first upload commits while the delete or the move waits for the row, the content row
-which it then finds is taken after the row of the object, and a thumbnail writer which holds that content
-row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
-503), nothing is damaged, and a retry works.
-
-The removal of a feature, a prune of entries and the sweep of the entries of those who left (`RotationManager.removeLeft`, one batch of
-at most 100 in a transaction of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`,
-`deleteEntries`): the content rows in the order of their IDs (3), the rows of the Data Objects (4), then the stored bytes taken
-down by the sum of the parts (6), and the rows deleted last. The removal of a feature does it in the same statements for any number
-of entries; a prune does it in groups of 500, holds the stored bytes until the last group and writes them once, so no group locks
-content rows after the stored bytes. An add which prunes has written the stored bytes of its own new content before (6 before 3, as
-before; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past its age and
-the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
-
-The delete of a Circle locks the Circle, then all its content rows, then all its Data Objects and folders
-(exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
-Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
-rows first deadlocked with every upload of the Circle. Now the delete waits until the uploads which hold its
-rows are committed, and uploads which come later wait for the delete without holding anything. A content is
-deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
-is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
-which the rotation holds while it replaces them. A copy or move holds the source's content row while it reads
-it, and reads its secret from that row (the rotation could otherwise replace content and secret between two
-reads). It then reads the source Trustee row again, without a lock; a row which a removal of the Member
-deleted while the copy waited for the content ends the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own row, which holds a key share of the folder (4): added first,
-it waited for the row while the delete of a Circle, which held the row, waited for the folder. A copy which
-waits for a name another transaction has not committed holds the row meanwhile, at most for the lock
-timeout; a writer of the same source waits for it, and so do another copy of the same source and the rotation's
-re-encryption of that object (a hot object which is copied again and again can keep the rotation from re-encrypting it
-for a while; this is not new). The deletion of a Member
-(`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its
-Circles, reads each Circle again and marks its rotation due, before anything changes, and checks under the
-locks that the Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and
-a Circle deleted meanwhile is passed over. A second delete of a Circle which waited for the first is answered
-`IDENTIFICATION_WARNING` (`CommonDao.lockCircleIfThere`); a rotation put off for a deleted Circle is
-forgotten with it. On H2 (tests and trials) the delete waits up to H2's lock timeout and is answered busy if
-an upload streams longer. Copies of one object run one after the other (H2 has no `FOR SHARE`); a delete of a
-Circle waits for a large copy. A Trustee added to a Circle while the deletion of its Member waits for another
-Circle goes with the Member, and its Circle isn't marked for a rotation (a known limit).
-
-The end of the rotation of a Circle Secret (the job) takes the Circle (2), then the key row of the retiring
-secret, with `SKIP LOCKED` and never waited for, and only then changes the Trustee rows (5): a write which has
-put a row on the retiring secret holds that key row and takes its Trustee row after it, so an end which changed the
-Trustee rows first and then waited for the key row waited for the write, which waited for its Trustee row. The
-end takes no content row, Data Object row or stored bytes after the key row, so nothing takes the key row after
-them either.
-
-Every operation which locks, and what it checks again once it holds the lock:
-
-| Manager, operation | Locks | Checked again after the lock |
-|---|---|---|
-| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | the mark, or the Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone; the Stone Administrator's own row, if it has one, held anew (`holdTrusteeIfThere`): a row removed meanwhile is none, so a rotation is only set due and an external key is refused |
-| `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
-| `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
-| `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
-| `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
-| `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
-| `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
-| `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
-| `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
-| `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
-| `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
-| `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
-| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
-| `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
-| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
-| `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
-| `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the passphrase floors read anew (a floor is only raised); a request which changes nothing takes no lock |
-| `StatusManager` keys | own Member (shared) | role ADMIN |
-| `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
-| `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
-
-Tests of the rotation: `CircleRotationTest` (eds-core, H2, each test in a room of its own with settings of its
-own): due after creation, removal, the period and the deletion of an account; started by a Trustee's read and
-not by the Stone Administrator's; asked for by a Circle administrator; reads, writes, a move out and a new
-Trustee during the rotation; entries read and changed by their author during it; interrupted and continued; a
-second removal during it; a rotation of the Member's keys during it; pending invitations deleted; swapped
-wrapped secrets refused; an object which fails its check; the ETag kept; external key, Trustee secrets and
-entries afterwards; a Circle deleted during a rotation. `LeaverEntriesTest` (the entries of those who left, by the
-four ways of leaving, the step with its batches and its retries), and in `AbstractFeatureRaceTest` (H2 and
-PostgreSQL) the step beside adds and removals, and its order of the locks. `AbstractRotationLockOrderTest` (H2 in every build,
-PostgreSQL in `-Pit`) holds the rows as the job and the delete of the Circle do, and holds the start of a
-rotation open while each request waits; `PostgresLockModeTest` checks the lock modes; `DataStreamsTest` for
-`rotate`, `SocketHubTest` for the frames, `ManagementBeanSettingsTest` for the settings; `EdsRotationTest`
-(eds-quarkus) over HTTP with the runner of the stone; FitNesse (`EDS.API`): the rotation after the removals
-of the Trustees section, and one asked for, with the data read afterwards. The load test rotates too: its
-administrator asks for the rotation of a shared room now and then (1 in 20 of its actions), and the users'
-requests start it; what they keep is compared byte for byte at the end.
-
-**The big-data test.** `CircleRotationIT` in `eds-testing`, under its own Maven profile `rotation`
-(`./mvnw -Protation verify -pl eds-testing`). It needs PostgreSQL: it refuses to start without `EDS_DB_URL`
-(with `EDS_DB_USERNAME`, `EDS_DB_PASSWORD`) and an empty database, and starts the stone alone on it. It
-fills a Circle with content of the given amount through the API (streamed uploads, objects of random sizes
-generated from a seed so nothing is kept on the client), removes a Trustee, starts the rotation with another
-Trustee's session and waits for its end by the Circle's `rotation`, while (optionally) a user keeps reading
-ranges, uploading and deleting. Afterwards every object is downloaded and compared; in the database no object
-and no Trustee row is left on an old secret and one `eds_keys` row remains for the Circle; the removed
-Member can't read; the stone is alive with no ERROR in its log. The report (`target/rotation-report.txt`):
-time and MB/s of upload and rotation, objects per second, heap and CPU from the stone's status samples.
-
-| Property                     | Meaning                                              | Default |
-|------------------------------|------------------------------------------------------|---------|
-| `eds.rotation.size`          | Amount of content, e.g. `512MiB`, `25GiB`             | `2GiB`  |
-| `eds.rotation.object.max`    | Largest object, at most the stone's maximum (1000 MiB)| `256MiB`|
-| `eds.rotation.object.min`    | Smallest object                                       | `1KiB`  |
-| `eds.rotation.threads`       | `eds.circle.secret.rotation.threads` of the stone     | `2`     |
-| `eds.rotation.uploads`       | Uploads at a time while the Circle is filled          | `4`     |
-| `eds.rotation.concurrent`    | Users at work during the rotation                     | `true`  |
-| `eds.rotation.seed`          | Repeat a run's sizes and content                      | random  |
-| `eds.rotation.jvm`           | Options for the stone's JVM, e.g. `-Xmx512m`          |         |
-
-The heap of the stone may be set far below the amount of content, which is the point: a 25 GiB run with
-`-Xmx512m` shows that memory stays bounded by the parts.
-
-### Open points
-
-- Whether to offer pure ML-KEM-1024 as an opt-in, and how it is selected per Circle.
-- Maximum object size: *Streaming*, "Open points".
+- Maximum object size: *Streaming*, "Limits".
 - Secrets are not wiped completely from the heap: the `PBEKeySpec` in `Crypto.derivePasswordKey` is not
-  cleared, and JSON strings and `SecretKeySpec` copies remain (`FINDINGS.md`, CRYPTO-6).
+  cleared, and JSON strings and `SecretKeySpec` copies remain.
 
 ## Streaming
 
@@ -1857,7 +1453,7 @@ stone's threads and database connections. The endpoints are in the contract
 
 Related:
 - *Crypto* §4 defines the chunked storage format (keys, nonces, header, AAD), §2a
-  sessions and download tokens, and Phase C5 the streaming crypto API. This chapter
+  sessions and download tokens, and §4 the streaming crypto API. This chapter
   doesn't repeat them.
 - *Clients API* has the REST surface, the settings table and the socket. Rune and
   Tolk are built on these endpoints (`RUNE.md`, `TOLK.md`).
@@ -3747,7 +3343,7 @@ the delete of a Circle, stones which start at once) and `NameRacePostgresTest`.
 Every request runs in one JTA transaction of its bean (`@Transactional`); the stone sets no
 isolation level for it (nothing in the code, `application.properties` or the persistence setup does), so the
 database default applies: `READ COMMITTED` on PostgreSQL unless the operator changed the database's
-`default_transaction_isolation`, and on H2 2.x. The rules of *Locking and stale writes* (lock, then read the row
+`default_transaction_isolation`, and on H2 2.x. The rules of "Locking and stale writes" (lock, then read the row
 anew) rely on `READ COMMITTED`, where a locked row is read as last committed. What matters is locked
 explicitly. The exceptions: a download is read in a read-only `REPEATABLE READ` transaction
 of its own (*Streaming*; set with `SET TRANSACTION` on PostgreSQL only), and so is the connection which
@@ -3756,11 +3352,230 @@ own with `eds.stream.transaction.timeout.seconds` (default 3600); and the count 
 reset of failed passphrases run in `REQUIRES_NEW` transactions so a failing request cannot
 roll them back.
 
-**The order of the locks** for requests which touch a Circle is in *Crypto*, "The order of
-the locks": the requesting Member's own row, then other Members' rows, the Circles by id, the
-content rows, the row of the object or folder, the Trustee rows (shared), and the stored bytes of the Circles
-(`eds_circle_storage`): the Trustee row before the stored bytes, for every writer.
-What the chapters here add:
+### Locking and stale writes
+
+A lock takes the row; it doesn't reload an entity which the persistence context holds already, and Hibernate
+writes every column of an entity it saves. A request which read the Circle, waited for a lock the rotation
+held and then saved would write the rotation's work back to what it had read (the new external key would be
+lost). The rules:
+
+- **Lock, then read, then change.** A row which is written whole is locked and read anew before it is
+  changed; what was read before the lock isn't used for what is written. `CommonDao.lockCircle` does it
+  (`refresh(circle, PESSIMISTIC_WRITE)`), as does `findAndLockCircle`. A change made to the entity before the
+  call is written first (only its changed columns), then read over. The queries which lock
+  (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their callers read it with
+  `dao.refresh` before they write it.
+- **A Circle deleted while a request waited for its lock** is answered, not failed: `lockCircle` gives
+  IDENTIFICATION_WARNING (404, "No Circle could be found with the given Id."), `lockCircles` (the passphrase
+  choice and the rotation of the keys, which name no Circle) gives SERVICE_BUSY (503, try again).
+- **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
+  requesting Member's Trustee row anew under the lock and checks its level again
+  (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the
+  Circle (`ProcessCircleManager`: update, rotate, delete), the invitation into a Circle
+  (`ProcessMemberManager`), and the features and entries (`FeatureManager`, which also checks that the feature
+  is still switched on). The Trustee which is changed or removed is read anew too, and one which is gone is
+  answered as gone; the count of the other Administrators reads each of them anew.
+- **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
+  change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
+  requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
+  it locks a Circle (`AbstractManager.holdOwnAccount`; under the Circle's lock `stillAdministratorOf` accepts
+  the Stone Administrator's mark, a field of the own row which never moves and takes no hold, or the Trustee row
+  read anew: the role alone is not enough). A write which only the role allows and which locks no
+  Circle holds and checks it just before it writes (`confirmAdministratorRole`).
+- **Before the commit, for a write which doesn't lock the Circle.** An upload streams for up to
+  `eds.stream.transaction.timeout.seconds`; a Member removed meanwhile must not have written into the Circle.
+  Uploads, the requests of `processData` (add, update, copy, move, delete) and thumbnails hold each Trustee
+  row they used, shared (`CommonDao.holdTrusteeIfThere`), once their content and object rows are written and
+  before their stored bytes are (`AbstractManager.confirmTrusteesAndWriteStoredBytes`, which calls
+  `confirmUsedTrustees`), and are refused if it is gone or has a lower level: a removal or a
+  demotion committed before is seen, one which comes after waits for the commit. The row of the target
+  Circle of a copy or move is one of them. The same check refuses a write whose Circle Secret was rotated,
+  from start to end, meanwhile (C6, "A write which took the secret before the rotation started").
+- **A second line: `@DynamicUpdate` on the Circle**, so a save of one column writes that column only, and
+  never the external key which a rotation stored. It doesn't replace the lock.
+- **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
+  which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
+  only turns a missed refresh into an error, which the test of each writer catches in the build.
+- The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none) and the
+  rotation (`RotationManager.begin`), all under the Circle's lock; bulk statements don't touch the column.
+
+### The order of the locks
+
+The order decides what may wait for what, so no two requests wait for each other. From the first to
+the last a transaction takes the classes below; a class which the request does not need is left out.
+
+1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
+   authorize), then the row of another Member it changes or deletes, and the row of every Member to whose
+   public key it wraps a Circle Secret (shared, read anew). The rotation of a Member's keys locks the row
+   before it reads the Member's Trustee rows, so it either came first and the new key is read, or it waits for
+   the commit and then finds the new Trustee row with the others and wraps it anew. Two wraps take no Member
+   row and need none: the rotation of a Circle Secret (the job) reads the Trustees and their Members only after
+   it locked the Circle, in a transaction of its own, and the rotation of a Member's keys locks all the Member's
+   Circles before it reads its Trustee rows anew; the acceptance of an invitation wraps to the account's own
+   new keys under its own row, locked. The settings manifest row is a leaf after this class (below).
+2. **The Circles**, in the order of their IDs; then, for the end of a rotation only, the key row of the
+   retiring secret, with `SKIP LOCKED` and never waited for (below).
+3. **The content rows** of a Data Object and its thumbnails, in the order of their IDs
+   (`DataDao.lockContentWithThumbnails`; the move, the update with data, the upload, the thumbnail and the
+   delete all take them together before anything else changes).
+4. **The row of the Data Object or folder** (`lockObject`, `lockMetadata`), or a key share of it or of its
+   folder, which a row added to it takes.
+5. **The Trustee rows**, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`). The Trustee row comes
+   before the stored bytes for every writer (below). A copy or move between two Circles holds two Trustee rows
+   of the Member, in the order of their IDs, while the rotation of the Member's keys (which locks the Member's
+   Circles first) changes them in the order it read them: if the two meet, one is rolled back as a deadlock and
+   answered busy, and a retry succeeds.
+6. **The stored bytes** of the Circles (`eds_circle_storage`), in the order of their IDs; every writer takes
+   them after its Trustee row (5): the data writers hold their changes from the first one and write them after
+   the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`).
+7. **The rows of `eds_versions`** (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
+   taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
+   fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+**The Trustee row before the stored bytes.** The rule the tests enforce is "the Trustee row before the stored
+bytes, for every writer"; it is not one total order for all rows, there are two classes of writer. The Feature
+writers (add, change, remove, close, switch, prune) take the Circle (2), the Trustee row (5), the content rows
+(3), the objects (4) and the stored bytes (6). The data writers (upload, add, update, copy, move, delete,
+thumbnail) take the content rows (3), the objects (4), the Trustee rows (5), as the check before the commit, and
+the stored bytes (6). They differ in where the Trustee row sits against (3) and (4), which is safe because the
+row sets are disjoint: a data writer never touches the content row of an entry (it refuses entry rows,
+`FeatureFolder.refuseIf`, and thumbnails), a Feature writer touches entry rows only, the sweep of the entries of
+those who left (`removeLeft`) takes no Trustee lock, and on PostgreSQL the Trustee hold is shared. A change which
+lets a data writer touch an entry row, or a Feature writer a Data Object, recreates a cycle on H2 (a data write
+holding the stored bytes and waiting for a Trustee row which an entry write of the same Member holds while it
+waits for those bytes). The Trustee hold of a data writer begins after the stream and before the stored bytes,
+so nothing is held on the stored bytes while a body streams.
+
+**The settings manifest.** A change of the settings takes the manifest row of the settings (exclusive,
+`CommonDao.lockSettings`) after the administrator's own Member row: it is a leaf, and that transaction takes no
+Circle, content, Data Object, Trustee or stored-bytes lock after it. The row is chosen because every stone which
+passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
+whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
+manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
+not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted
+writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers,
+with their Member hold) is left out of the count and waits as the database lets it, until the end of the
+transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper
+does, which is a no-op for a manager without the limit.
+
+The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
+Trustee or stored-bytes row; every transaction which takes both takes the Member row first. The writers of the
+manifest row (M) and of the settings rows (S), with the Member row (m):
+
+| Writer | Takes, in order |
+|---|---|
+| `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
+| `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
+| `MasterKeyManager.forgetStoredSource` | S delete, then UPDATE of M; the Member writes of the unlock come before |
+| `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
+| `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
+| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations), MasterKey rows, Sessions; no M |
+| `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
+| the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
+
+So two writers which take the same two rows in opposite orders do not exist, on H2 or on PostgreSQL. A queued
+exclusive Member writer may delay a later shared hold on PostgreSQL: a wait, not a cycle. The table includes the
+implicit write locks (UPDATEs); a search for `lock`, `hold` and `PESSIMISTIC_WRITE` alone does not find them.
+
+**Chamber refusals.** The refusals of `ChamberContent` take no lock and read no row beyond those the writer
+already holds: they use the flag of the Circle entity which `findTrustee` (`findTargetTrustee`,
+`findSourceEntity`) has loaded, which never changes (`updatable = false`, in the row seal), and the length and
+the first bytes of what the request brings. They fire before the first row a data writer takes (the content
+rows, class 3), before the Circle lock of `addEntry`, and in `changeEntry` after the Circle lock, `allowed()`
+and `refuseClosed` and before the first write; the check of the first four bytes of a body passes inside
+`writeContent`, where the rows are held already, as for the unchanged stream. A refused request has held none of
+the stored bytes, and the rollback of the exception releases what it took.
+
+**The delete and the move of a Data Object** take its row (4) after its content rows (3), so what is stored for
+it is read after the first content of an object which has none yet (an upload holds the row of the object
+until it commits) is counted, and the bytes of that content are taken from the Circle with it. A narrow
+window is left: if the first upload commits while the delete or the move waits for the row, the content row
+which it then finds is taken after the row of the object, and a thumbnail writer which holds that content
+row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
+503), nothing is damaged, and a retry works.
+
+**Removing entries.** The removal of a feature, a prune of entries and the sweep of the entries of those who left
+(`RotationManager.removeLeft`, one batch of at most 100 in a transaction of its own, so one group) take the order
+as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
+rows of the Data Objects (4), then the stored bytes taken down by the sum of the parts (6), and the rows deleted
+last. The removal of a feature does it in the same statements for any number of entries; a prune does it in
+groups of 500, holds the stored bytes until the last group and writes them once, so no group locks content rows
+after the stored bytes. An add which prunes has written the stored bytes of its own new content before (6 before
+3; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past
+its age and the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
+
+**The delete of a Circle** locks the Circle, then all its content rows, then all its Data Objects and folders
+(exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
+Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
+rows first would deadlock with every upload of the Circle. So the delete waits until the uploads which hold its
+rows are committed, and uploads which come later wait for the delete without holding anything. A content is
+deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
+is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
+which the rotation holds while it replaces them. A second delete of a Circle which waited for the first is
+answered `IDENTIFICATION_WARNING` (`CommonDao.lockCircleIfThere`); a rotation put off for a deleted Circle is
+forgotten with it. On H2 (tests and trials) the delete waits up to H2's lock timeout and is answered busy if
+an upload streams longer; copies of one object run one after the other (H2 has no `FOR SHARE`), and a delete of a
+Circle waits for a large copy.
+
+**A copy or move** holds the source's content row while it reads it, and reads its secret from that row (the
+rotation could otherwise replace content and secret between two reads). It then reads the source Trustee row
+again, without a lock; a row which a removal of the Member deleted while the copy waited for the content ends
+the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own
+row, which holds a key share of the folder (4): added first, it would wait for the row while the delete of a
+Circle, which held the row, waits for the folder. A copy which waits for a name another transaction has not
+committed holds the row meanwhile, at most for the lock timeout; a writer of the same source waits for it, and
+so do another copy of the same source and the rotation's re-encryption of that object (a hot object which is
+copied again and again can keep the rotation from re-encrypting it for a while).
+
+**The deletion of a Member** (`ProcessMemberManager.rotateAfterLeaving`) locks the Member, then its Circles,
+reads each Circle again and marks its rotation due, before anything changes, and checks under the locks that the
+Member isn't the last Trustee of a Circle; a Member deleted meanwhile is answered as gone and a Circle deleted
+meanwhile is passed over. A Trustee added to a Circle while the deletion of its Member waits for another Circle
+goes with the Member, and its Circle isn't marked for a rotation (a known limit).
+
+**The end of the rotation of a Circle Secret** (the job) takes the Circle (2), then the key row of the retiring
+secret, with `SKIP LOCKED` and never waited for, and only then changes the Trustee rows (5): a write which has
+put a row on the retiring secret holds that key row and takes its Trustee row after it, so an end which changed the
+Trustee rows first and then waited for the key row would wait for the write, which waits for its Trustee row. The
+end takes no content row, Data Object row or stored bytes after the key row, so nothing takes the key row after
+them either.
+
+**Reading during a rotation.** A reader of Trustee rows which is overtaken by the end of a rotation (the retiring
+key row is deleted between the statement which read the Trustee and the one which read the key) is served, or
+answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
+which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
+PostgreSQL): `holdTrusteeIfThere` and `MasterKeyRotationManager.Table`.
+
+Every operation which locks, and what it checks again once it holds the lock:
+
+| Manager, operation | Locks | Checked again after the lock |
+|---|---|---|
+| `ProcessCircleManager` update, rotate, delete | own Member (shared), Circle; the delete also its content, Data Objects, Trustees | the mark, or the Trustee row (`stillAdministratorOf`); the Circle read anew; a deleted Circle is answered as gone; the Stone Administrator's own row, if it has one, held anew (`holdTrusteeIfThere`): a row removed meanwhile is none, so a rotation is only set due and an external key is refused |
+| `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
+| `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
+| `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
+| `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+| `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
+| `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
+| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
+| `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
+| `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
+| `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
+| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
+| `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
+| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
+| `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
+| `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the passphrase floors read anew (a floor is only raised); a request which changes nothing takes no lock |
+| `StatusManager` keys | own Member (shared) | role ADMIN |
+| `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
+| `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
+
+### Further rules of the order
 
 - *The first content of an object*: where an object has no content row, the writer locks the
   object's row (`FOR UPDATE`) and looks again (`DataDao.findContentInfoForWrite`): the second
@@ -3790,7 +3605,7 @@ What the chapters here add:
 rows; it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
 timeout for an upload which streams, and is answered busy if the upload takes longer.
 Its Trustee hold is exclusive, so two requests of one Member which hold two Trustee rows or a Trustee row
-and the Member's keys (a copy or move between two Circles against `rotateKeys`, item 5 of the order above) can
+and the Member's keys (a copy or move between two Circles against `rotateKeys`, class 5 of the order above) can
 deadlock there as on PostgreSQL, and are answered busy; a data write and an entry write of the same Member in
 one Circle cannot, as both take the Trustee row before the stored bytes.
 

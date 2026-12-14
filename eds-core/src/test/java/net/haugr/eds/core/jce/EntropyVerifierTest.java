@@ -769,7 +769,7 @@ final class EntropyVerifierTest {
     }
 
     /**
-     * Random secrets are still accepted at the rates which the owner accepted:
+     * Random secrets are still refused at these rates:
      * about 3 % of random 15 lower case letters at the passphrase bar and about 42 % of random 22
      * letters and digits at the 128 bit bar are refused although they are random; 20000 samples measured 3.2 %
      * and 43 %. The bounds lie a little above the numbers of these seeds, so that the estimate cannot get

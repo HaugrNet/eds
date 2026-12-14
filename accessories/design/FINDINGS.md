@@ -110,7 +110,7 @@ No row blocks 2.0 today.
 
 | ID | Severity | What | Next step or who decides | Note |
 |---|---|---|---|---|
-| R9-TOLK-9 | Medium | Tolk's third task (configuring: hints for what needs the container, a check that settings fit together) is only begun. | Decide which settings Tolk sets and which checks it makes; build. Chambers: T9 (parked). | `TOLK-NEXT.md` |
+| R9-TOLK-9 | Medium | Tolk's third task (configuring: hints for what needs the container, a check that settings fit together) is only begun. | Decide which settings Tolk sets and which checks it makes; build. Chambers: T9 (parked). | `TOLK.md` |
 | R9-TOLK-4 | Low | `rm` answers its own question "yes" when standard output is no terminal. | Owner decides whether `--yes` is needed where nobody can be asked (T6d, parked). | `tickets/tolk/T6.md` |
 | R9-TOLK-5 | Low | Container and agent: two logins at once leave an agent that keeps the open container; the start of the agent has no lock; Sessions outlive `tolk logout`. | Lock for the whole change; lock file for the agent; log out in `load` and on SIGTERM. | `tickets/tolk/T6.md` |
 | AUTHZ4-9 | Low | Tolk reads a group- or world-readable `TOLK_PASSPHRASE_FILE` with only a warning. | Refuse unless an override is set (T6e, parked). | `tickets/tolk/T6.md` |

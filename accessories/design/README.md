@@ -82,8 +82,6 @@ for the decisions and the limits that are accepted.
 
 - **`RUNE.md`**: Rune, the web app, served by the stone.
 - **`TOLK.md`**: Tolk, the command line client for the terminal and for scripts.
-- **`TOLK-NEXT.md`**: the plan which narrows Tolk to its three tasks; where it and
-  `TOLK.md` disagree, it rules.
 
 ## Working material
 

@@ -276,7 +276,7 @@ fresh stone, choose its MasterKey source through `POST /masterKey`).
   in `verifyAccount`, and in `checkPermitted`). So a claim whose transaction is rolled back leaves the
   code, and the next claim with it works; the code of a committed claim ends with the next request,
   and meanwhile it can claim nothing, as the count under the lock finds the account.
-- **The clients.** Rune has a first-run field for the code (`RUNE.md`). Tolk takes
+- **The clients.** Rune has no field for the code: a fresh stone is claimed with Tolk or the scripts (`RUNE.md`). Tolk takes
   `--claim-code-stdin`, `EDS_CLAIM_CODE` (read only by `register stone` and `update stone`, and sent
   only to that stone) and, with a warning, `--claim-code`; `eds.sh` and `stone` show the code after a
   start and give it to `masterkey load`.

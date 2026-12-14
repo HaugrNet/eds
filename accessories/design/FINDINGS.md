@@ -17,7 +17,7 @@ still resolve there. Several IDs on one row are one flaw found more than once. A
 - **Low**: a small fault, a hardening gap, a test that fails sometimes, or a question of taste.
 - **Info**: a note or a line of code; no one gains anything from it.
 
-**What is not here.** Accepted limits (they are in `SECURITY.md`, "Accepted limits, gathered", and the chapters it
+**What is not here.** Accepted limits (they are in `SECURITY.md`, "Known limits", and the chapters it
 points to), decided questions, and the work of the clients that is only planned (see "Parked").
 No row blocks 2.0 today.
 

@@ -62,7 +62,7 @@ old ones.
   merged textually: take one side and regenerate them from the merged code
   (`MemberEntityTest#testPreparingTestData -Deds.testdata=<file>`,
   `-Deds.contract.update=true`).
-- Branches are the owner's (rule 9 of the Definition of done): no history is
+- Branches are the owner's (rule 9 of "The twelve rules" of DOD-LEVELS.md): no history is
   rewritten, nothing is pushed, no branch is deleted or made outside this scheme
   unless the owner asks, and only as asked. The one exception is the merge of an
   iteration branch into `feature/refactor` when every other criterion of section 4
@@ -87,7 +87,7 @@ plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
 2. **Fix streams.** One agent per stream, in its worktree (brief: section 5). A
    fix is the root cause, not the proof of concept; it searches the whole code base
    for the same pattern and other ways into the same logic; it brings tests that
-   fail without it (rule 6 of the Definition of done) and updates the documents it
+   fail without it (rule 6 of "The twelve rules" of DOD-LEVELS.md) and updates the documents it
    makes untrue.
    **Independent review of each stream before it is merged.** A fix is a change
    and has the same flaw rate as any change (three rounds in a row found more
@@ -111,7 +111,7 @@ plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
    the loop continues from step 3. The loop ends when a round finds nothing which
    a change of the iteration caused and nothing new of any severity that the owner
    does not accept as open (an accepted finding stays in `FINDINGS.md` with the
-   reason, per rule 5 of the Definition of done).
+   reason, per rule 5 of "The twelve rules" of DOD-LEVELS.md).
 7. **Load test, final verification, report** (sections 3, 7 and 8) on the tree
    which the last clean review round saw. If the tree changes after that review, the
    review is not valid for it: a change after the last clean round means one more

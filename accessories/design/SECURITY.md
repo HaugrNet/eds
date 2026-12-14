@@ -36,7 +36,7 @@ EDS does not try to be safe among strangers. A group where everybody knows every
   - *A database writer:* the same, who can also change rows; with the MasterKey as well, any row (see "What a database writer can still do").
   - *The operator:* an administrator driving the live API.
   - *The host's System Administrator:* has the machine, the container, the database and the memory of the running stone.
-- **Three kinds of administrator**, never mixed:
+- **Four kinds of administrator**, never mixed:
   - The **System Administrator** is responsible for the host a stone runs on. In a cloud this is the adversary the stone is built to withstand as far as the database and the disk go: they hold the database, but not the MasterKey if it comes from a source which is gone after the start. A System Administrator who reads the memory of the running stone is not defended against (see "Deliberately not defended").
   - The **Stone Administrator** is the account which claimed the stone (a sealed fact, see "What the database holds"). It alone does the acts of the stone as a whole: it changes the settings, offers and withdraws the features, changes the Data Types, deletes accounts, makes a Circle for another Member, replaces the MasterKey, makes and unmakes administrators; and it runs every Circle, as the Circle Administrator does, without a trust level in it.
   - An **administrator** is any account with the member role `ADMIN`, which only the Stone Administrator gives. It creates and invites users and reads what the stone lists (the settings, the Data Types, the Members, the Circles and their Trustees, the status), but the role alone does not run a Circle or change the stone.

@@ -16,7 +16,8 @@ what is put in a Circle can be read only by its members. The stone opens a locke
 box only while it handles a request of a member of it, and a dump of its database
 holds nothing readable: whoever runs the server sees only ciphertext. A Circle is
 made either a room or a **chamber**, and the choice is final: in a chamber the members' own devices hold the keys and
-the stone takes no part in the encryption.
+encrypt the content before it is sent. The stone still encrypts what it receives, but it takes
+no part in the end-to-end layer and never sees the content in the clear.
 
 ## Scope
 
@@ -37,10 +38,10 @@ What the stone must be, and when work on it is finished.
   go-live), and the Definition of done on one page. The open points that wait for the
   owner (operational aspects such as servers, certificates and where TLS ends) are
   listed there.
-- **`PLAN.md`, "Definition of done"**: the twelve rules every change meets (build,
+- **`DOD-LEVELS.md`, "The twelve rules"**: the rules every change meets (build,
   tests, coverage, SonarQube, review, tests for fixes, claims checked, decisions
   written down, branches, documents, SBOM, no new findings from improvements).
-- **`DOD-LEVELS.md`**: the order in which a ticket is worked (ticket, requirements,
+- **`DOD-LEVELS.md`** also holds the order in which a ticket is worked (ticket, requirements,
   solution reviewed before any code, implementation, verification, close), with the
   gates, stop rules and budgets.
 
@@ -64,20 +65,18 @@ for the decisions and the limits that are accepted.
 - **`SECURITY.md`**: the adversary's view: what each layer protects against and what
   it does not, the safe defaults, what someone who only has the database can do, and
   the limits that are accepted.
-- **`FEATURES.md`**: what a room can hold besides files (chat, calendar, location,
-  plans, calls). A feature is a declaration; the stone guards and stores entries
+- **`FEATURES.md`**: what a room can hold besides files (chat, calendar, plans,
+  tickets, location, calls, documents). A feature is a declaration; the stone guards and stores entries
   without knowing what they mean.
-- **`E2E.md`**: chambers: how a room is upgraded so that the stone never sees the
-  keys, and what the stone still sees.
+- **`E2E.md`**: chambers, the Circles whose content the clients encrypt, and what the
+  stone still sees.
 - **`STATUS.md`**: the status of a stone (load and inventory) for those who look
   after several stones, and the status keys which read it and nothing else.
 
 ## The open issues
 
-- **`FINDINGS.md`**: the findings plan: bugs, improvements and checks still open, with
-  their severity, scope, relevance for 2.0 and the decisions taken. It is temporary:
-  a finding that is worked leaves its details, and its decision goes into the design
-  document it belongs to.
+- **`FINDINGS.md`**: the bugs, improvements and checks still open, with their severity,
+  scope and relevance for 2.0.
 
 ## Clients (out of scope)
 
@@ -88,8 +87,8 @@ for the decisions and the limits that are accepted.
 
 ## Working material
 
-- **`tickets/`**: the notes on which single changes were designed and reviewed. Working
-  material, not a source for the design: the design is in the documents above.
+- **`tickets/`**: working notes on single changes. Not a source for the design: the design
+  is in the documents above.
 
 ## Reading order
 
@@ -98,8 +97,8 @@ To understand the stone well enough to rebuild it: `REQUIREMENTS.md`, `PLAN.md`,
 
 ## Rules for these documents
 
-They describe the system as it is. They name no finding, ticket, round or decision date:
-what is open is in `FINDINGS.md`, and a decision is written as the rule it made, with its reason.
+They describe the system as it is. What is open is in `FINDINGS.md`; a rule is written
+with its reason.
 
 ## Where the rest lives
 

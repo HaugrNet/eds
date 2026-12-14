@@ -68,7 +68,7 @@ mistyped rule is never silently no rule.
 | kind `leave` | optional; only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the next rotation of the Circle Secret (see "An author who has left"); absent: the entries stay. Refused for a kind which another kind is `about` (nothing of another Member goes with a departure) |
 | kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
 
-- **A stored declaration which the rules now refuse** (an `age` beyond ten years, a cycle of `about`, a
+- **A stored declaration which the rules refuse** (an `age` beyond ten years, a cycle of `about`, a
   chain of 17 kinds or more) is parsed again on every use of its feature, so a signal, a listing
   of entries and every add, change, remove and close answers VERIFICATION_WARNING (406) until the Stone
   Administrator replaces it with a valid declaration.

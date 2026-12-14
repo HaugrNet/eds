@@ -28,6 +28,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import net.haugr.eds.core.managers.StatusManager;
 import net.haugr.eds.quarkus.PlainPath.Reason;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +72,24 @@ final class PlainPathNamesTest {
             return Reason.DOT;
         }
         return name.contains("~") ? Reason.UNRESERVED_ESCAPE : null;
+    }
+
+    private static final String[] EXTRA_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", "./", "/.", ". .", "a/ ./b", "a/. ./b", "a./b", "a/.b", ".env", "...", "%2E", "%41" };
+
+    // The rule of the stone for the label of a status key and the rule of the path agree: a label is refused by one if and only if the path of it is DOT for the other.
+    @Test
+    void testTheRuleOfTheStatusKeyAndTheRuleOfThePathAgree() throws IOException {
+        final JsonArray vectors = vectors();
+        final List<String> names = new ArrayList<>(List.of(EXTRA_LABELS));
+        for (int i = 0; i < vectors.size(); i++) {
+            names.add(vectors.getJsonObject(i).getString("name"));
+        }
+        for (final String name : names) {
+            final Reason expected = (StatusManager.pathFlaw(name) != null) ? Reason.DOT : null;
+            for (final String base : BASES) {
+                assertEquals(expected, PlainPathTest.of(base + URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20").replace("%7E", "~")), "[" + name + "]");
+            }
+        }
     }
 
     @Test

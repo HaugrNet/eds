@@ -2206,7 +2206,7 @@ Whichever proxy it is:
   or `..` or ending in a dot, and no `%` escape, `;`, `\` or `#`; but in the two names, the Data Type
   of `/dataTypes/<name>` and the label of `/status/keys/<label>`, where whatever is not a letter,
   digit or one of `-._~!$&'()*+,:=@` is written as `%HH` in upper case (Rune and Tolk do; a name
-  which is `.` or `..`, or has such a part between `%2F`, can't be addressed). A client must not end
+  which is `.` or `..`, or has such a part between `%2F`, can't be addressed; the stone refuses such a label for a status key when it is made, and a Data Type of that name is withdrawn through `POST /dataTypes/deleteDataType`). A client must not end
   its base address with a slash (`//api/v1/...` is refused; Tolk and Rune trim it), and a proxy must
   not rewrite the path (decode, lower-case the hex, merge slashes): the stone answers such a request
   with `400`. The stone logs the first such

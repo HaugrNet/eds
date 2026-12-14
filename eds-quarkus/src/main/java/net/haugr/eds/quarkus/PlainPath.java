@@ -42,7 +42,9 @@ import org.slf4j.LoggerFactory;
  * hold what a person wrote, as the clients write it (RFC 3986: the unreserved characters, the sub-delimiters and
  * {@code :@}, raw; every other byte {@code %HH}, in upper case, never an escape of an unreserved character, and
  * no component {@code .} or {@code ..} between escaped slashes, which a proxy would resolve). A name which is
- * {@code .} or {@code ..}, or has such a component, can't be addressed by path. The query is no part of the rule.
+ * {@code .} or {@code ..}, or has such a component, can't be addressed by path: a status key is refused such a label when it is
+ * made ({@code StatusManager.pathFlaw}, which a test keeps in step with this rule), a Data Type is withdrawn through the body
+ * route. The query is no part of the rule.
  * Only the API is checked. A malformed escape the router can't read is refused on any path: today before this filter
  * is reached, by the router itself with a bare 400 (the header filters of the configuration, {@code quarkus.http.filter.*.matches},
  * match the path); the refusal here is the second line, should they go.</p>

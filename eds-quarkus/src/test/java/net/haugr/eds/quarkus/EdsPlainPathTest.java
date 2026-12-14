@@ -18,6 +18,8 @@ package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,8 +35,10 @@ import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
+import io.vertx.core.json.JsonObject;
 import jakarta.inject.Inject;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
@@ -222,8 +226,11 @@ final class EdsPlainPathTest {
                     .when().delete("/dataTypes/" + name).then().statusCode(200);
         }
         for (final String label : new String[] { "plain-path-label", "plain-path-a%2Fb", "plain-path-%C3%A6%20b" }) {
-            final Response response = given().urlEncodingEnabled(false).header("Authorization", "Bearer " + session).when().delete("/status/keys/" + label);
-            assertFalse(response.asString().contains(TEXT), label + ": " + response.asString());
+            final String stored = URLDecoder.decode(label, StandardCharsets.UTF_8);
+            given().urlEncodingEnabled(false).header("Authorization", "Bearer " + session).contentType(ContentType.JSON)
+                    .body(new JsonObject().put("label", stored).encode()).when().post("/status/keys").then().statusCode(200).body("keys", hasItem(stored));
+            given().urlEncodingEnabled(false).header("Authorization", "Bearer " + session).when().delete("/status/keys/" + label)
+                    .then().statusCode(200).body("keys", not(hasItem(stored)));
         }
     }
 

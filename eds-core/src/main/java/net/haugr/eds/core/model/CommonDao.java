@@ -496,6 +496,7 @@ public class CommonDao {
             entityManager.refresh(manifest, LockModeType.PESSIMISTIC_WRITE);
         } catch (EntityNotFoundException e) {
             // Gone between the read and the lock.
+            LOGGER.warn("The manifest of the settings was gone between the read and the lock.", e);
             throw new RecordIntegrityException();
         }
     }

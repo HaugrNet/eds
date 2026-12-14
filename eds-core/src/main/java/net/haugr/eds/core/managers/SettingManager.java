@@ -88,6 +88,17 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     /** The settings which are floors of a passphrase: a request may only raise them, never lower them below the stored value. */
     private static final Set<StandardSetting> FLOORS = EnumSet.of(StandardSetting.PASSPHRASE_MIN_LENGTH, StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS);
 
+    /** The bounds of each floor, from the lowest to the highest value which the stone applies. */
+    private record Bounds(int lowest, int highest) {
+    }
+
+    private static final Map<StandardSetting, Bounds> BOUNDS = Map.of(
+            StandardSetting.PASSPHRASE_MIN_LENGTH, new Bounds(Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH),
+            StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, new Bounds(Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS));
+
+    /** The memory of the stone is set by the threads of different requests, which share it, so one lock is shared by all managers. */
+    private static final Object MEMORY = new Object();
+
     /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
     private final Map<String, String> toSet = new HashMap<>();
     /** What the request deleted, to be removed from the memory of the stone when its transaction commits. */
@@ -175,7 +186,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     private void setInMemory(final String key, final String value) {
         final StandardSetting floor = StandardSetting.find(key);
         // Compared and set under one lock, as the two threads of two requests may come here together.
-        synchronized (settings) {
+        synchronized (MEMORY) {
             if ((floor != null) && FLOORS.contains(floor) && (floorOf(floor, settings.get(key)) > floorOf(floor, value))) {
                 return;
             }
@@ -191,7 +202,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                 final int stored = storedFloor(floor);
                 if (floorOf(floor, requested) < stored) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + floor.getKey() + "' must be at least " + stored
-                            + ": a floor of the stone is only raised, never lowered; use " + stored + " to " + highestOf(floor) + '.');
+                            + ": a floor of the stone is only raised, never lowered; use " + stored + " to " + BOUNDS.get(floor).highest() + '.');
                 }
             }
         }
@@ -211,11 +222,9 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     }
 
     private static int floorOf(final StandardSetting floor, final String value) {
-        return Settings.bounded(floor, value, (floor == StandardSetting.PASSPHRASE_MIN_LENGTH) ? Settings.MIN_PASSPHRASE_LENGTH : Settings.MIN_PASSPHRASE_ENTROPY_BITS, highestOf(floor));
-    }
+        final Bounds bounds = BOUNDS.get(floor);
 
-    private static int highestOf(final StandardSetting floor) {
-        return (floor == StandardSetting.PASSPHRASE_MIN_LENGTH) ? Settings.MAX_PASSPHRASE_LENGTH : Settings.MAX_PASSPHRASE_ENTROPY_BITS;
+        return Settings.bounded(floor, value, bounds.lowest(), bounds.highest());
     }
 
     /** The settings as they are once the request has committed: the answer shows what the client asked for. */

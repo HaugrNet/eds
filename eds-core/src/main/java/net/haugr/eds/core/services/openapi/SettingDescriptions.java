@@ -72,7 +72,8 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.PASSPHRASE_MIN_LENGTH, "Fewest characters of a new passphrase of an account, 15 to 128; 15 (the default) is the NIST minimum. "
                 + "The Stone Administrator may raise it, never set it below its current value; it never applies to an account which exists, only to a passphrase chosen afterwards.");
         DESCRIPTIONS.put(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, "Lowest estimated entropy, in bits, of a new passphrase of an account, 64 to 128; 64 is the default. "
-                + "The Stone Administrator may raise it, never set it below its current value; it never applies to an account which exists, only to a passphrase chosen afterwards. The MasterKey source always needs 128 bits.");
+                + "The Stone Administrator may raise it, never set it below its current value; it never applies to an account which exists, "
+                + "only to a passphrase chosen afterwards. The MasterKey source always needs 128 bits.");
         DESCRIPTIONS.put(StandardSetting.INVITATION_TIMEOUT, "Lifetime of an invitation, in hours, 1 to 720.");
         DESCRIPTIONS.put(StandardSetting.INVITATION_MAX_PENDING, "Invitations of new names which a Member who is not an administrator, with everybody invited by them "
                 + "and by those, may have pending at once, 0 to 10000; 20 is the default, 0 means no limit. The Stone Administrator and the accounts with the role ADMIN are not limited.");

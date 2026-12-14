@@ -206,7 +206,7 @@ mistyped rule is never silently no rule.
   also when the feature is listed and an entry is past its age (not by a timer; until then an old
   entry stays in the database, as ciphertext). A listing, a count and the read of one entry never
   show an entry past its age, in any state of the feature: for `READONLY` and `OFF` it is hidden and
-  not deleted (a `READONLY` feature, which showed such entries before, hides them now), until the
+  not deleted (a `READONLY` feature hides them), until the
   feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
   no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
   it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
@@ -442,7 +442,7 @@ them (chat, calendar, plans, location, calls).
   Administrators change or remove it. An `activity` is for other people and for the group (visits,
   outings, sports, parties): only Administrators add, change and remove it. Everyone in the room
   reads both. Author is the rule for change and remove, and the Administrators may always.
-- **The limit, accepted**: whom an entry is for is inside the encrypted content, which the stone
+- **Known limit**: whom an entry is for is inside the encrypted content, which the stone
   never reads. The stone enforces by kind, and the client chooses the kind from the For field. A
   modified client could label an event about someone else as a plain `event`; that still shows
   its author and Administrators can remove it. The protection is the kind rule, the author rule
@@ -726,9 +726,9 @@ them (`tolk stone features`, in `TOLK.md`).
 Nothing of a feature is in the stone's code. The chat is a feature on the general parts, with the declaration above,
 and the folder `.chat` is the feature's like any other.
 
-## Open decisions
+## What this version does not have
 
-What this version does not have.
+None of the following is built.
 
 - **Rate limits for the resource API** and per Member: the socket has budgets (above), the resource
   API has none (`SECURITY.md`).

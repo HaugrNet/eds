@@ -17,7 +17,7 @@ keys that come from the Member's passphrase. The stone sees the content while it
 That is the default, as a shop built on EDS cannot ask its customers for keys.
 
 E2E adds a layer in the clients below the one of the stone: the client encrypts, the stone
-encrypts what it gets as it always did, and never sees the content. It is optional per Circle.
+encrypts what it gets as it does for any content, and never sees the content. It is optional per Circle.
 
 - **EDS does not take part in it.** The stone offers a few places to store values it cannot
   read, and rules for who writes and reads them. Algorithms, key formats and the exchange of
@@ -88,7 +88,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   get the shared value.
 - **A room has no shared value.** A `circleKey` in the request which creates it, in `updateCircle` or in
   `setSecrets` is refused with `ILLEGAL_ACTION` (405, return code 5): "A room has no shared value: the kind of
-  a Circle is chosen when it is made." The secrets of Trustees in a room stay the clients' business, as before.
+  a Circle is chosen when it is made." The secrets of Trustees in a room stay the clients' business.
 - **A chamber has its shared value from its creation.** The request which creates it carries the shared
   value of version 1 (JSON with `"e2e": 1` and `"version": 1`, an integer read exactly); without one, or with one
   which is not of the convention or of another version, it is refused with `VERIFICATION_WARNING` (406). A chamber is
@@ -114,8 +114,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   `updateData` with `data` in a chamber are refused with `ILLEGAL_ACTION` (the id of the Data Object, which the
   content is sealed for, is made by `addData`, so inline content cannot carry it). The stone's own copy and move are
   refused with `ILLEGAL_ACTION` when the source or the target is a chamber, the same chamber included (the content
-  is sealed for one Circle and one Data Object, and a copy is a new Data Object). Rooms are unchanged, and so is
-  content which is in a chamber already: it is read as before. The answers are codes; their texts are in the OpenAPI
+  is sealed for one Circle and one Data Object, and a copy is a new Data Object). Rooms are not affected. The answers are codes; their texts are in the OpenAPI
   contract.
 - **What is not checked:** that the content of a chamber is encrypted well, for the right context, under a key
   version which exists. The stone cannot tell; it reads the magic and the length, not the format, the suite or the key
@@ -168,7 +167,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
 | `fetchMembers` | returns `vault` with the requester's own account only |
 | set secrets | `POST /trustees/setSecrets` and `PUT /circles/{circleId}/secrets` (action `SECRETS`): an optional `circleKey`, optional `keyVersion` and a list of `memberId` and `secret`; Circle Administrator; one transaction |
 
-The ID-based resource API has the same fields as its POST twins, except for the acts which last: `addTrustee` and a trust level in `alterTrustee` have no resource form and need the passphrase in the body. `PUT /circles/{circleId}` takes no `circleKey`, `PUT /circles/{circleId}/secrets` is the resource form of `setSecrets`, and `PUT /circles/{circleId}/trustees/{memberId}` takes the `secret` form of `alterTrustee`.
+The ID-based resource API has the same fields as its POST twins, except for the acts which last: `addTrustee` and a trust level in `alterTrustee` is refused on the resource form (406) and needs the passphrase in the JSON operation. `PUT /circles/{circleId}` takes no `circleKey`, `PUT /circles/{circleId}/secrets` is the resource form of `setSecrets`, and `PUT /circles/{circleId}/trustees/{memberId}` takes the `secret` form of `alterTrustee`.
 
 ### Why the backend needs no later change
 
@@ -212,8 +211,8 @@ Rune is `eds-quarkus/src/main/webui/src/e2e/`. Tolk does not implement the conve
 | Wrapping under a secret | HKDF-SHA-512, AES-256-GCM |
 | Content | the chunked format of `PLAN.md`, Crypto §4, with keys and labels of its own |
 
-All of it is in the browser's WebCrypto and in Go's standard library, so neither client needs a
-library. It is not post-quantum; every stored value names its suite, so a later suite can live
+All of it is in the browser's WebCrypto, so Rune needs no library; another client needs AES-GCM,
+HKDF-SHA-512 and ECDH on P-384 from its platform. It is not post-quantum; every stored value names its suite, so a later suite can live
 beside this one without the stone noticing.
 
 ### The Member's keys
@@ -234,7 +233,7 @@ beside this one without the stone noticing.
   The stone still shows the keys (`publicKey` and `vault`), so the client can tell that the account has keys and this
   device does not hold them, and offer the two ways in above. The stone never learns any of this, and **no backup of
   the account key goes to the stone**: a replacement of the vault needs the passphrase, so every chamber made or joined
-  would ask for it (see "Open decisions"). Rune's handling is in `RUNE.md`.
+  would ask for it (see "What version 1 does not have", the list of the account's chambers). Rune's handling is in `RUNE.md`.
 - **Recovery:** the account key, written down, is the **chamber recovery key**, the client's alone.
   The stone has its own, different secret for the passphrase of the account, the *account recovery
   code* (`SECURITY.md`, "The account recovery code"): the stone makes it and must never be given the
@@ -358,8 +357,8 @@ contexts from the file, not from memory.
 
 ### The formats, version 1
 
-Text is UTF-8. `b64u` is Base64, URL-safe, without padding. `HKDF` is HKDF-SHA-512 to 32 bytes;
-without a salt it uses its default. `seal(key, aad, data)` is AES-256-GCM and gives `nonce (12) |
+Text is UTF-8. `b64u` is Base64, URL-safe, without padding. `HKDF(input, salt, label)` is HKDF-SHA-512 to 32 bytes, in that argument order, with the label as UTF-8 for `info`;
+without a salt it uses its default. The AAD of `seal` is UTF-8 too. The `circleId`, `memberId` and Data Object id go into labels and contexts as the stone gives them, in lower case. `seal(key, aad, data)` is AES-256-GCM and gives `nonce (12) |
 ciphertext | tag (16)`, the nonce random. Labels start with `eds-e2e/v1/`. JSON is written without
 blanks; readers take any order of fields and pass over fields they do not know.
 
@@ -370,9 +369,9 @@ blanks; readers take any order of fields and pass over fields they do not know.
 | Private key | the P-384 scalar, 48 bytes, big-endian |
 | Public point | uncompressed: `0x04 | X (48) | Y (48)` |
 | `Member.publicKey` | `eds-e2e:1:1:` and `b64u(public point)`: the convention, its version, the suite |
-| Fingerprint | SHA-256 of the public point, the first 16 bytes, as eight groups of four hex digits |
+| Fingerprint | SHA-256 of the public point, the first 16 bytes, as eight groups of four lower-case hex digits, separated by single spaces |
 | Account key | 32 random bytes |
-| Recovery key | the account key as Base32 without padding, in groups of four with hyphens (13 groups) |
+| Recovery key | the account key as Base32 (RFC 4648 alphabet, upper case, no padding), in groups of four separated by hyphens (13 groups); a reader ignores blanks, hyphens and case |
 | Device link | `<Rune's address>#device=` and `b64u(account key)` |
 | `Member.vault` | `{"e2e":1,"suite":1,"salt":b64u(32 random bytes),"key":b64u(seal(k, label, private key))}` with `label = eds-e2e/v1/vault|<memberId>` and `k = HKDF(account key, salt, label)` |
 
@@ -383,14 +382,14 @@ blanks; readers take any order of fields and pass over fields they do not know.
 | Room key | 32 random bytes, with a version from 1 |
 | `Trustee.secret`, to a public key | `{"e2e":1,"suite":1,"by":"key","version":v,"epk":b64u(ephemeral public point),"key":b64u(seal(k, label, room key))}` with `label = eds-e2e/v1/secret|<circleId>|<memberId>|<v>`, `shared` the X coordinate of ECDH between the ephemeral private key and the Member's public point, and `k = HKDF(shared, epk | member's point, label)` |
 | `Trustee.secret`, of an invitation | `{"e2e":1,"suite":1,"by":"invite","version":v,"key":b64u(seal(k, label, room key))}` with `label = eds-e2e/v1/invite|<circleId>|<invited name>|<v>` and `k = HKDF(invite secret, no salt, label)`. The name is the one in the link, as it is |
-| `Circle.circleKey` | `{"e2e":1,"suite":1,"version":v,"earlier":{"1":b64u(seal(k, base|1, room key 1)), …}}` with `base = eds-e2e/v1/earlier|<circleId>|<v>` and `k = HKDF(room key v, no salt, base)`. A new chamber has `"earlier":{}` |
+| `Circle.circleKey` | `{"e2e":1,"suite":1,"version":v,"earlier":{"1":b64u(seal(k, base|1, room key 1)), …}}` with `base = eds-e2e/v1/earlier|<circleId>|<v>`, `k = HKDF(room key v, no salt, base)`, and the AAD of each old key is `base|<old version>`. A new chamber has `"earlier":{}` |
 | Invitation link | `<Rune's address>#invite=` and `b64u` of `{"n":name,"t":token,"k":b64u(invite secret)}`; `k` only for a chamber |
 
 **Content**: a file, a thumbnail, an entry of a feature.
 
 ```
 header = "EDSE" | 0x01 (format) | 0x01 (suite) | room key version (4, big-endian)
-       | 0x01 | chunk size (4, big-endian) | salt (32) | nonce prefix (7)        = 54 bytes
+       | 0x01 (flag; a reader refuses any other value) | chunk size (4, big-endian) | salt (32) | nonce prefix (7)        = 54 bytes
 key    = HKDF(room key of that version, salt, eds-e2e/v1/content|<circleId>|<version>)
 aad    = header | "|" circleId "|" context
 chunk  = AES-256-GCM(key, nonce = prefix | chunk index (4, big-endian) | last (1 or 0), aad)
@@ -409,6 +408,9 @@ The first word tells the kinds apart, so a feature must not be called `file`, `t
 (a Stone Administrator who installed such a declaration would make `<feature>|<kind>` collide with the context of a file, a thumbnail or a name);
 Rune's own test checks the declarations it ships (`FEATURES.md`). An entry of a feature in a
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
+
+A file is stored with `PUT /data/{dataId}/content`, a thumbnail with `PUT /data/{dataId}/thumbnail`: the body is the sealed bytes and the
+`Content-Type` header names the thumbnail's media type (`image/jpeg`, `image/png` or `image/webp`), which the stone checks and stores as given.
 
 **What a reader refuses**: a writer is refused first, by the stone, for content of a chamber without `EDSE`; content which is
 there without it is shown by a client as not protected;
@@ -440,8 +442,8 @@ check never finds two alike and two files of one name can stand in one folder. T
 (`nameKey` in the API, Base64url without padding, 1 to 128 characters, `MAX_NAME_KEY_LENGTH`, column
 `eds_metadata.name_key`, returned in `Metadata.nameKey`): a request which carries one is refused with
 `IDENTIFICATION_WARNING` when another Data Object or folder of the same folder has the same Name Key, with a unique
-constraint on `(parent_id, name_key)` behind the check. `ADD` stores the key given or none; `UPDATE` with a new
-`dataName` replaces it with the one given or drops it; `COPY` and `MOVE` store only the one the request gives. No
+constraint on `(parent_id, name_key)` behind the check. `ADD` stores the key given or none; `UPDATE` with a Name Key and no new `dataName` adds it to the present name; with a new
+`dataName` it replaces the old key with the one given or drops it; with neither the old key stays; `COPY` and `MOVE` store only the one the request gives. No
 client of this repository sends a Name Key.
 
 **Name Key (not built).** The convention does not define how a client derives a Name Key (the key, the input and the
@@ -456,17 +458,16 @@ normalisation), and `vectors.json` has no vector for it.
   kept: that a Member reports, to which room and when, and the length of the sealed signal.
 - Who is connected, and to which rooms; and of a call who calls whom and when, never what is said
   (`FEATURES.md`, "What protects a call").
-- That a room is a chamber: it is the stone's own flag, chosen at creation. This adds nothing the stone could not see before, as the
-  shared value was there already.
+- That a room is a chamber: it is the stone's own flag, chosen at creation. The stone reads the shared value, so the flag adds nothing it could not see.
 
 And limits of what is protected:
 
 - **Rune is served by the stone.** A stone that turns against its users can serve a changed Rune. In a
   browser, E2E protects against a copy of the database and a curious operator, not against an operator who
   changes the app. A client which does not take its code from the stone would not have this limit. Rune's "About" says so.
-- **A chamber is built against a stone which reads, not against one which lies.** Both clients remember
-  the first public key they saw for a Member, so a stone which gives its own key before any administrator
-  has seen the real one gets the room key. They do not remember which version of a room key they have
+- **A chamber is built against a stone which reads, not against one which lies.** Rune remembers
+  the first public key it saw for a Member, so a stone which gives its own key before any administrator
+  has seen the real one gets the room key. It does not remember which version of a room key they have
   seen, so a stone can hand a Member a secret from before a Member was removed (the compare-and-set of
   the key version keeps two Administrators apart, not a lying stone). The author and time of an entry are
   the stone's own, so it can show one Member's entry as another's. `SECURITY.md`, "What a chamber protects
@@ -491,8 +492,8 @@ And limits of what is protected:
 - **The keys of a chamber are wrapped with P-384 alone** (suite 1), while a room's keys in the stone use ML-KEM-1024 with P-384. A hybrid post-quantum suite is not part of version 1.
 - **A room never becomes a chamber** (nor the other way round): the kind is chosen at creation, so a
   device's cache of a room's kind is not out of date for that reason.
-- **Content is bound to its Data Object, but names and entries are not.** The stone can no
-  longer serve the bytes of one file at the address of another, or a thumbnail for a file. It can still, with
+- **Content is bound to its Data Object, but names and entries are not.** The stone cannot
+  serve the bytes of one file at the address of another, or a thumbnail for a file. It can still, with
   a listing which lies, pair a sealed name with another object (Rune then shows the other file's content
   under that name: a name is sealed before the object has an id, and is bound to the Circle only), and it
   can serve the sealed body of one entry of a feature as another's of the same kind (the id of an entry is
@@ -509,7 +510,7 @@ In `RUNE.md`, "Rooms and chambers".
 
 Tolk does not use chambers (`TOLK.md`, "End-to-end").
 
-## Open decisions
+## What version 1 does not have
 
 What version 1 does not have. None of it is built.
 

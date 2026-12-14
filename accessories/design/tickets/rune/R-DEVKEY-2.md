@@ -82,8 +82,8 @@ What the code and the documents say today (read on this tree, 2026-12-13)
       that was joined once;
   (d) the written recovery key stays what it is: the last way back, never required;
   (e) the three devices of the story work: Firefox and Chrome on a computer, Safari on an iPhone (and the same on Android).
-- Must stay: the vault format and the room key formats (no change of version 1, no migration; E2E.md "Why the backend needs no later
-  change"); no new field in the model; no change of the Member's public key; Tolk can follow the same text format (T9).
+- Must stay: the vault format and the room key formats (no change of version 1, no migration; E2E.md "What a later wish needs from the
+  stone"); no new field in the model; no change of the Member's public key; Tolk can follow the same text format (T9).
 - Not in this ticket: removing one device from the account (no option below can do it except C; the honest answer today is "make new
   keys", see Risks); Safari's seven-day rule (R-DEVKEY-1); a post-quantum suite (PQC-1).
 - Tolerated: a person must be logged in on the new device (the passphrase of the account is asked there as always; it is the login,

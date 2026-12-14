@@ -4,10 +4,10 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 This document describes what the stone offers for end-to-end encryption (E2E) and the
 convention Rune follows on top of it. The clients' part is written down so that other
-clients (OpenSSL scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`. Tolk does not work
-with chambers (`TOLK.md`, "End-to-end"); what it does there is to refuse. Code comments cite this file as `E2E.md`.
-`FEATURES.md` builds on it (entries of features in a chamber); `SECURITY.md` has the
-attackers and what a chamber protects against.
+clients (OpenSSL scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`.
+Tolk does not work with chambers (`TOLK.md`, "End-to-end"); what it does there is to
+refuse. Code comments cite this file as `E2E.md`. `FEATURES.md` builds on it (entries of
+features in a chamber); `SECURITY.md` has the attackers and what a chamber protects against.
 
 ## The idea
 
@@ -24,7 +24,7 @@ encrypts what it gets as it does for any content, and never sees the content. It
 - **The login is not touched.** The passphrase over TLS authenticates the Member and opens the
   stone's layer. E2E has keys of its own.
 - **The clients are released on their own.** The stone stores the values and applies the rules
-  above, and what a client does with them is its own; a change of the backend needs a migration.
+  above, and what a client does with them is its own. A change of the stone's schema after the first release is a migration (`PLAN.md`, "Versions and migrations").
 
 Words (in Rune; Tolk does not work with chambers): a **room** is a Circle without E2E, the stone is trusted (the default);
 a **chamber** (German "Kammer") is a Circle with E2E. The variant is chosen when the Circle is
@@ -167,7 +167,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
 
 The ID-based resource API has the same fields as its POST twins, except for the acts which last: `addTrustee` has no resource form, and a trust level in `alterTrustee` is refused on the resource form (406): both need the passphrase in the JSON operation. `PUT /circles/{circleId}` takes no `circleKey`, `PUT /circles/{circleId}/secrets` is the resource form of `setSecrets`, and `PUT /circles/{circleId}/trustees/{memberId}` takes the `secret` form of `alterTrustee`.
 
-### Why the backend needs no later change
+### What a later wish needs from the stone
 
 | Later wish | Needs from the stone |
 |---|---|

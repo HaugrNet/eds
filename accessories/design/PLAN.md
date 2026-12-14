@@ -172,7 +172,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
   `Cache-Control: no-store` and `nosniff`; connections have an idle timeout, and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
   numeric setting has a range (the ranges are in the contract); unexpected errors tell the client
-  a reference, not the cause. The reasons and what was rejected are in `SECURITY.md`, "Safe defaults
+  a reference, not the cause. The reasons and what is not used are in `SECURITY.md`, "Safe defaults
   of the server", the settings and variables in `RUNNING.md`.
 - **Test or production system**: the version operation reports `database` and `persistent`, so
   a client can show a test system (in-memory H2) as such (*Clients API*).
@@ -730,7 +730,12 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
   every stored secret unreadable (kill-switch). It can be replaced while the stone runs (*Replacing the
   MasterKey*).
 - DB-only attacker: learns nothing usable and has nothing to run offline passphrase guessing against.
-- Attacker with the MasterKey but no user credentials: can't read Circle data either (double wrapping), except the one object of a leaked download token (`SECURITY.md`, "The claim").
+- Attacker with the MasterKey but no user credentials: can't read Circle data either (double wrapping), except
+  what a leaked bearer credential opens in a copy of the database which still holds its row: the one object of a
+  download token, the Circle of an invitation token, the Member's keys with a Session token or an account
+  recovery code. The stone ends each credential by deleting its row or grant, not by the clock, so a copy made
+  before the deletion (an expired Session or invitation which the hourly sanity job has not yet deleted
+  included) still holds it (`SECURITY.md`, "The claim").
 - What the database shows without the MasterKey (names, exact sizes, times) is in `SECURITY.md`.
 
 ### Algorithm baseline
@@ -875,7 +880,11 @@ same server have the same mark without the address being told.
   an account an administrator made; never by `createMember`. `rotateKeys` and an invalidation end it (the
   wrapper holds the old keys); a change of the passphrase replaces it with a new one (or ends it when
   `eds.recovery.enabled` is false); a recovery burns it and makes a new one. `eds.recovery.enabled`
-  (default true) is the switch of the stone.
+  (default true) is the switch of the stone. A new code by `recovery` ISSUE replaces the wrapper, `recovery`
+  REMOVE clears it, and deleting the account removes the row. A later change of the passphrase keeps the private
+  key (the first choice of an account an administrator made gives new keys, as `rotateKeys` does), so the wrapper in a copy of the database opens the same keys as the current one: with the MasterKey
+  and the code it opens the Member's keys offline, whatever the passphrase has become since; a wrapper
+  which `rotateKeys`, an invalidation or that first choice ended opens only the old keys (`SECURITY.md`, "The claim").
 - **Recovery** is the unauthenticated `updateMember` with `credentialType` RECOVERY (and the MasterKey
   request, for the Stone Administrator): one refusal, after the same work (two AEAD layers of the size of a
   real wrapper, with a dummy wrapper made once per MasterKey), for every failure (unknown name, no code, a
@@ -927,7 +936,7 @@ same server have the same mark without the address being told.
   the MasterKey request, never per record. HKDF-SHA512 then extracts a PRK from the root (salt
   `eds/masterkey`) and expands one key per purpose with the `info` labels `eds/mk/wrap` (32 bytes, the key of
   the sealed values), `eds/mk/hmac` (64 bytes, lookup tokens), `eds/mk/rows` (32 bytes, seals of rows),
-  `eds/mk/peers` (32 bytes, the stones' channel) and `eds/mk/kcv` (32 bytes). Rejected: Argon2id (not in the
+  `eds/mk/peers` (32 bytes, the stones' channel) and `eds/mk/kcv` (32 bytes). Not used: Argon2id (not in the
   JCE), `PBKDF2WithHmacSHA512` through a `char[]` (a source of arbitrary bytes has no faithful text form), a
   stretch for each record (the cost would be paid per request).
 - **Every sealed value has a subkey of its own** (`ValueSeal`). Key and nonce of a value are 44 bytes of
@@ -1028,14 +1037,19 @@ requests).
   for this content (§4); it opens this content and no other, so the token holds neither the Session token
   nor any key of the Member. Nothing is stored. It is checked at every use: it opens only with the
   MasterKey, for the object of the URL, before its expiry (`eds.download.token.lifetime.minutes`, default
-  60, at most the end of the Session), while its Session is still in the database (a logout or a new
-  passphrase ends it), while the Member still is a Trustee of the Circle with a right to read, and while the
+  60, at most the end of the Session), while its Session is still in the database (every end of a Session
+  in *Several sessions* ends it, and so does a replacement of the MasterKey, which ends every Session),
+  while the Member still is a Trustee of the Circle with a right to read, and while the
   content is the one it was made for (new content or a re-encryption at a rotation of the Circle Secret
   ends it; the client asks for a new token). Every failure answers `AUTHENTICATION_WARNING` ("The download
   token is invalid or has expired."). The AAD holds the Session's lookup hash, which is made from a token
-  the stone never keeps and is in the database only while the Session is: a logged URL, the MasterKey and
-  a copy of the database give one object, if the copy was made while the Session lived, for as long as the
-  content is not re-encrypted. A bearer secret in a URL for up to 60 minutes is accepted.
+  the stone never keeps and is in the database only while the Session is. A logged URL alone opens the object
+  at the live stone until the token ends. A logged URL, the MasterKey and a copy of the database which still
+  holds the Session row give the object as the copy holds it, also after the stone refuses the token: the
+  expiry is inside the sealed payload, which the MasterKey opens, so it does not stop a holder of the
+  MasterKey and such a copy, and the content in the copy is not changed by a later replacement or
+  re-encryption. Only the deletion of the Session row, or a replacement or re-encryption of the content (the object key depends on the header salt), before the copy is made keeps the object out of a copy.
+  A bearer secret in a URL for up to 60 minutes is accepted (`SECURITY.md`, "The claim").
 
 ### 3. Circle Secret and trustees
 
@@ -1202,9 +1216,13 @@ does that work) and no fixed-IV MasterKey encryption.
   "eds/invitation/grant|<memberId>|<circleId>")`, outside with the MasterKey seal, both with the binding in
   the AAD. Neither a copy of the database nor the MasterKey alone opens it; only the token, which EDS doesn't
   keep. On acceptance the Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
-  it goes with the invited Member (expiry) or the Circle; the start of a rotation deletes the pending
+  it goes with the invited Member or the Circle (foreign keys); the start of a rotation deletes the pending
   invitations into the Circle (they can't be sealed anew without the token), and a grant whose secret is no
-  longer the Circle's active one is dropped at acceptance.
+  longer the Circle's active one is dropped at acceptance. A replacement of the MasterKey sets the expiry of the
+  pending invitations to its take-over. After the expiry (`eds.invitation.timeout.hours`) the stone refuses the
+  invitation, but the invited account and its grants stay until the hourly sanity job deletes them
+  (`member.removeExpiredInvitations`) or the name is invited again; a copy of the database which holds them
+  opens with the token and the MasterKey (`SECURITY.md`, "The claim").
 - `inviteMember` takes the access as `trustLevel` (READ, WRITE as the default, or ADMIN). An inviter who
   isn't an administrator must name a Circle they administer (`AUTHORIZATION_WARNING`, with or without a
   Circle), and the invited Member always gets the role STANDARD. A name that exists already is added to the
@@ -2743,10 +2761,10 @@ others' Session.
 |---|---|
 | Login | One is added. The Member's Sessions are ordered by expiry (then id); as many of the earliest are removed as needed so that at most `eds.session.max.per.member` (default 10, accepted range 1 to 1000) remain with the new one, unless logins of the account run at the same moment (a soft limit: k of them leave up to k-1 more, and the next login ends the surplus) |
 | Logout | The Session of the request is removed; the Member's others stay. A logout without a Session ends nothing |
-| A request with an expired Session | The row is removed and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
-| A new passphrase is set (the Member's own change, recovery with a new passphrase, accepting an invitation, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |
+| A request with an expired Session | The row stays (a failed request leaves nothing, so the removal which the request makes is rolled back; the sanity job deletes it) and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
+| A new passphrase is set or the Member gets new keys (the Member's own change, recovery with a new passphrase, accepting an invitation, `rotateKeys`, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |
 | Deleting the account | The Sessions go with it (foreign key `ON DELETE CASCADE`) |
-| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`) |
+| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`) while the stone is unlocked, and at the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
 | Replacement of the MasterKey | All Sessions removed at the take-over; the stragglers at the retirement |
 
 A **download token** is bound to the Session it was made with (its AAD is
@@ -2757,6 +2775,12 @@ when that Session has expired.
 
 A Member has no list of their Sessions and no "log out everywhere" request; a new
 passphrase ends every Session.
+
+**What a copy of the database holds.** A Session token, the MasterKey and a copy of the database which holds
+the Session row open the Member's private keys, whatever the stone does afterwards. The stone ends a Session
+by deleting the row (the events above), not by the clock: an expired Session stays in the database, refused by
+the stone, until the sanity job deletes it, and a copy made in between still holds it (`SECURITY.md`, "The
+claim").
 
 ## Several stones on one database
 
@@ -3749,7 +3773,10 @@ From the moment the new MasterKey takes over, a leaked old source opens nothing 
 written from then on, and nothing in the database as it is then. It does not reach back: a
 copy of the whole database (or of a part of it) from before the replacement still opens with
 the old source, as it holds values sealed with it. That is the nature of a key which was
-leaked, and it is stated in `SECURITY.md` and `RUNNING.md`.
+leaked, and it is stated in `SECURITY.md` and `RUNNING.md`. The same holds for the rows of the bearer
+credentials: the replacement deletes every Session and sets the pending invitations to expire, but a copy from
+before still holds those rows and opens them with the old source and the credential (`SECURITY.md`, "The
+claim").
 
 ### The operator's part
 

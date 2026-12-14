@@ -438,7 +438,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 assertEquals(1, answers.stream().filter(ProcessMemberResponse::isOk).count(), answers.toString());
                 final ProcessMemberResponse loser = answers.stream().filter(answer -> !answer.isOk()).findFirst().orElseThrow();
                 assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), loser.getReturnCode(), loser.getReturnMessage());
-                assertEquals(ACCOUNT_TAKEN, loser.getReturnMessage());
+                // Either answer is right: the loser is stopped by the check of the name (taken), by the check of what the name looks like
+                // (the winner commits between the two checks), or by the unique key of the insert (taken).
+                assertTrue(ACCOUNT_TAKEN.equals(loser.getReturnMessage()) || ACCOUNT_LOOKS_LIKE.equals(loser.getReturnMessage()), loser.getReturnMessage());
             }
             assertEquals(1, count(LockSql.COUNT_MEMBERS_NAMED, name.toLowerCase(Locale.ROOT)));
         }

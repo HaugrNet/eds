@@ -538,7 +538,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /settings` | administrator; the Stone Administrator, with the passphrase, to change | `settings` map; `{}` only reads (a session reads); always returns all settings; the table of standard settings and their defaults is generated into the contract |
+| `POST /settings` | administrator; the Stone Administrator, with the passphrase, to change | `settings` map; `{}` only reads (a session reads); always returns all settings; a passphrase floor (`eds.passphrase.min.length`, `eds.passphrase.min.entropy.bits`) can only be raised, a lower value is `SETTING_WARNING` and the whole request is refused; the table of standard settings and their defaults is generated into the contract |
 | `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`), and optionally `nextSecret` (memory only, S1); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |
@@ -828,12 +828,20 @@ Labels of AADs (a change makes existing data unreadable):
 | Circle Secret of a Trustee | `eds/trustee\|<circleId>\|<memberId>\|<keyId>` | `eds/trustee-outer\|<circleId>\|<memberId>\|<keyId>` |
 | Circle Secret of an invitation | `eds/invitation/grant\|<memberId>\|<circleId>` | `eds/invitation/grant-outer\|<memberId>\|<circleId>` |
 | Download token | n/a | `eds/download\|<dataId>\|<session checksum>` |
+| Shared value of a Circle (chamber) | `eds/circle/external-key\|<circleId>` (subkey label and AAD) | n/a |
+| Secret of a Member in a Circle | `eds/trustee/external-key\|<circleId>\|<memberId>` (subkey label and AAD) | n/a |
+| Author of an entry | `eds/entry/author\|<circleId>\|<feature>\|<external id of the entry's content row>` (subkey label and AAD) | n/a |
 
 The IDs are the external IDs (UUIDs); `<keyId>` is the row id of the Circle Secret (`eds_keys.id`);
 `<algorithm>` is the `KeyAlgorithm` name; `<expiry>` is the Session expiry in epoch seconds (UTC); the salt
 stamp is the Base64 of SHA-256 over the Base64 text of the Member's salt. HMAC labels: `eds/session/lookup`
 (Session checksum) and `eds/invitation` (invitation token); `HMAC-SHA512(hmac key, label | 0x00 | value)`,
-Base64.
+Base64. Three more labels are not in the table: `eds/entry/owner|<circleId>|<memberId>` is the label of
+the Circle subkey whose output is the owner tag of an entry (by which a Member's own entries are found); the
+messages between stones use the AAD `eds/peers/v2/<sender stone id>` (and `eds/peers/v2/piece/...` for the pieces
+of a long message; *Several stones on one database*); and the status marks a database server by the first 8 bytes, as 16 hex characters,
+of SHA-256 over `eds/status/database|<host and port of the JDBC URL>` (`StatusManager.mark`), so that stones on the
+same server have the same mark without the address being told.
 
 ### Account keys and the account recovery code
 
@@ -1335,7 +1343,16 @@ keyId)`). A move or copy out of the Circle reads with the old or the new secret,
 A download that runs while its object is switched over finishes on its snapshot (PostgreSQL, `REPEATABLE
 READ`); a download prepared on the retiring secret reads the content's secret again in the transaction which
 streams it (`ContentDownload.reading`). The re-encryption keeps the header of the content, so the ETag stays
-and a client which resumes with `If-Range` is served the range.
+and a client which resumes with `If-Range` is served the range. A reader of Trustee rows which the end of a
+rotation overtakes is served, or answered `SERVICE_BUSY` (*Transactions and locks*, "The order of the locks",
+"Reading during a rotation").
+
+**The seal of a rotation.** The rows which hold its state are sealed (*Authenticated rows*): `eds_keys` (the
+Circle, the algorithm and the status), `eds_trustees` (`key_id`, `previous_key_id` and `previous_circle_key`) and
+`eds_circles` (`rotate_circle_key_due`). So a writer of the database who has not the MasterKey can neither start a
+rotation, nor cut one short, nor change when one is due; which row is `ACTIVE` and which `RETIRING` decides
+whether a due rotation starts, the start reads the rows anew after the lock of the Circle, and a Circle with no
+`ACTIVE` row is an integrity failure.
 
 **A write which took the secret before the rotation started.** The writes of content (uploads,
 `processData` add, update, copy and move, thumbnails) lock no Circle: they take the Circle Secret from the
@@ -1496,7 +1513,7 @@ Non-goals:
   folder ("Folders have no content."), an entry of a feature and a thumbnail; with
   `IDENTIFICATION_WARNING` "The Data Object could not be found." if it doesn't exist
   or isn't the Member's to see.
-- In a chamber the body must begin with `EDSE` and be at least 70 bytes (R9-E2E-7; `ChamberContent`): a known length under 70
+- In a chamber the body must begin with `EDSE` and be at least 70 bytes (`ChamberContent`): a known length under 70
   is refused with `VERIFICATION_WARNING` at once, before any row is held; any other body is checked as it is read, so one with a
   wrong start stops at its fourth byte, and one of unknown length which ends under 70 bytes is refused when it has ended; each is
   rolled back and answered with the fixed text, not the "rolled back" prefix. A room's body is not looked at.
@@ -2114,26 +2131,11 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
 
 ### Authentication of requests
 
-Every request is authenticated; `login` is the only operation which starts a session.
+Every request is authenticated; `login` is the only operation which starts a session. The credentials of
+the JSON API, the bearer session of the resource API and the content endpoints, the sessions, and the acts
+which need the passphrase in the request (a session is answered `VERIFICATION_WARNING`) are set out in
+*OpenAPI*, "Authentication"; a Member has several sessions (*Several sessions*).
 
-- **JSON API** (`POST /<area>/<operation>`): the body carries `accountName`, `credential`
-  (Base64 of the passphrase in UTF-8, or of the session token; at most 1024 bytes
-  decoded, checked before authentication) and `credentialType`: `PASSPHRASE` (default), `SESSION` (the
-  `accountName` omitted), `INVITATION` (accepting an invitation, `updateMember`) or
-  `RECOVERY` (an account recovery code, 32 bytes; `updateMember`, and the MasterKey
-  request of the Stone Administrator). `claimCode` (at most 128 characters) is the one-time
-  code of an unclaimed stone.
-- **Resource API and content endpoints**: only `Authorization: Bearer <session token>` (the
-  security scheme `session`); a missing or malformed header is `AUTHENTICATION_WARNING`
-  "The Authorization header with a Session token is missing."
-- **Sessions**: `login` returns a random session token once; the stone keeps a keyed hash
-  and the member's private keys wrapped under the token and the MasterKey (*Crypto* §2a).
-  A session can't start another (a login needs the passphrase), so a stolen one ends when it
-  expires (`eds.session.timeout.minutes`). Requests with a session run no PBKDF2. A Member
-  has several sessions (`eds.session.max.per.member`, *Several sessions*).
-- Operations which need the passphrase (a new passphrase, deleting the own account, key
-  rotation, recovery codes, invalidating) answer `VERIFICATION_WARNING` when called with a
-  session.
 - **An account made by an administrator** has `mustChangePassphrase` until its owner
   chooses a passphrase: until then only `login`, `updateMember` with a new passphrase,
   `fetchMembers` of the own account and `logout` are allowed; every other request answers
@@ -2167,57 +2169,11 @@ Trustee") or "The current Account is not allowed to perform the given action."
 
 ### Responses and return codes
 
-Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, true for 200).
+Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, true for 200). The return codes,
+what each means, the HTTP status of each, the answers the stone gives itself (an unexpected error with a
+reference, a conflict with another request, a pool without a free connection), the errors which never reach EDS
+and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and return codes".
 
-- **The JSON API answers HTTP 200** whatever the outcome; the outcome is the return code.
-  The **resource API and the content endpoints answer with the HTTP status of the return
-  code**, with the same JSON body. Uncaught failures are answered in the same shape
-  (`FailureMapper`); only requests which never reach EDS get another status: malformed
-  JSON or invalid field values (400), a missing body (400), an unknown path (404), a wrong
-  method (405), a wrong content type (415), a body too large (413), chunked HTTP/1.1 (411),
-  a body too slow (408), and the HTTPS refusals above.
-- **Return codes** (`ReturnCode`; the HTTP status is the code for 4xx and 5xx under 90,
-  else 400 or 500):
-
-| Code | Name | HTTP | Meaning |
-|---|---|---|---|
-| 200 | `SUCCESS` | 200 | Done |
-| 400 | `WARNING` | 400 | General warning |
-| 401 | `AUTHENTICATION_WARNING` | 401 | Wrong passphrase, unknown account, missing, unknown or expired session or token |
-| 403 | `AUTHORIZATION_WARNING` | 403 | Known account without the role or trust level |
-| 404 | `IDENTIFICATION_WARNING` | 404 | Not found, not visible to the Member, or a name already used (see the operation) |
-| 405 | `ILLEGAL_ACTION` | 405 | Not allowed as such (a folder has no content, the last Trustee can't leave, ...) |
-| 406 | `VERIFICATION_WARNING` | 406 | Missing or invalid request information; the message lists the fields |
-| 409 | `INTEGRITY_WARNING` | 409 | Would break data integrity (a folder which isn't empty, an unknown Data Type) |
-| 412 | `PRECONDITION_FAILED` | 412 | `If-Match`, `keyVersion` or a concurrent same-name write |
-| 413 | `CONTENT_TOO_LARGE` | 413 | Over the content, inline, thumbnail or body limit |
-| 416 | `RANGE_NOT_SATISFIABLE` | 416 | `Range` outside the content |
-| 428 | `PASSPHRASE_CHANGE_REQUIRED` | 428 | The Member must choose a passphrase first |
-| 492 | `SETTING_WARNING` | 400 | A setting may not be added, changed or deleted |
-| 500 | `ERROR` | 500 | Unexpected; the message has a reference the log has |
-| 502 | `NETWORK_ERROR` | 502 | A source of the MasterKey couldn't be read |
-| 503 | `SERVICE_BUSY` | 503 | Try again shortly; never the caller's fault |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | The storage ceiling |
-| 591 | `CRYPTO_ERROR` | 500 | A key couldn't be unlocked, the stone is locked (no MasterKey), or another crypto failure |
-| 592 | `INTEGRITY_ERROR` | 500 | Stored data damaged |
-| 593 | `SETTING_ERROR` | 500 | A setting couldn't be read |
-| 594 | `DATABASE_ERROR` | 500 | The database isn't ready or isn't valid, or a database operation failed |
-| 595 | `CONSTRAINT_ERROR` | 500 | A unique constraint (e.g. an existing account name) |
-| 596 | `ILLEGAL_SERVICE` | 500 | Never raised in practice |
-
-- **Unexpected errors** are `500` with "An unexpected error occurred; the log of the stone
-  has the details under the reference <8 hex characters>." The text of the cause is never
-  sent. A conflict with another request (deadlock, lock given up, serialization failure,
-  concurrent update) is `503` with "The request conflicted with another change of the same
-  data and was not carried out; try again shortly."; nothing was changed. A pool of the database
-  without a free connection for 5 seconds is `503` with "The stone had no free database
-  connection for the request and did not carry it out; try again shortly.".
-- **`SERVICE_BUSY`** (503) is answered, as the operation says, when: the source holds its
-  whole share of the memory for request bodies, or the pools of that memory are full ("Receiving
-  request bodies"); the stone checks as many passphrases as `eds.auth.concurrent.passphrases`
-  allows (with a share per source); an upload or download is over the stream
-  limits; the request conflicted; a socket frame is over its budget. The request may be sent
-  again as it is.
 - **The stone isn't ready**: while it is locked (the MasterKey isn't loaded) operations
   answer `591` `CRYPTO_ERROR`; while its database isn't ready or isn't valid, `594`
   `DATABASE_ERROR`; `/q/health/ready` is DOWN in both cases. The MasterKey request (the Stone
@@ -2285,14 +2241,14 @@ Every response body is JSON with `returnCode` and `returnMessage` (and `ok`, tru
 
   A Data Object may also carry a `nameKey` (a client's keyed hash of the name, at most 128 characters,
   Base64url) which keeps the name unique without reading it.
-- **Limits of values** (`Constants`): `ref` and short strings 256; `avatar` 32 (the ID of a
-  picture the clients know); `Member.settings` 4096 (a JSON object as text, stored as it is,
-  returned to the Member only); `vault` 65536 and a Trustee `secret` 65536; `publicKey` and
-  `circleKey` 32768; `secrets` of one `setSecrets` 500; `mediaType` 255; `fetchData`
-  `pageSize` 1 to 100 (default 100), `pageNumber` from 1; entry pages 1 to 200 (default
-  50); a feature name 32; a declaration 16384 characters; a signal 32768 characters; the
-  content of an announced entry 16384 characters of Base64; a thumbnail 262144 bytes; a
-  setting key and its value 256 characters each.
+- **Status key labels** are labels (1 to 75 characters, the label rule of `NameRule`) and in addition have no
+  part, between `/` and `\`, which is `.` or `..`, as no path can carry it (`StatusManager.pathFlaw`: refused
+  with `VERIFICATION_WARNING` when the key is made). `PlainPath` lets a label through in `/status/keys/<label>`
+  only with upper-case `%HH` escapes of what needs one.
+- **Limits of values**: in *OpenAPI*, "Conventions of the wire format". Besides: `ref` and short strings
+  256; `fetchData` `pageNumber` from 1, `pageSize` 1 to 100 (default 100); entry pages 1 to 200 (default 50);
+  the content of an announced entry 16384 characters of Base64; a setting key and its value 256 characters
+  each.
 
 ### Settings of the stone
 
@@ -3750,26 +3706,10 @@ unlocked stone only confirms that it is its MasterKey: "The secret is not the Ma
 this EDS…" otherwise). A stored `eds.masterkey.url` setting (the database holds no source) is removed once the
 stone is unlocked.
 
-**Strength.** A secret must have at least 15 symbols and an estimated 128 bits of entropy
-(`EntropyVerifier`; the floor for account passphrases, `eds.passphrase.min.*`, is lower).
-
-**Key schedule in short.** The raw bytes are stretched once, when a source is given (start,
-request, a replacement), with PBKDF2-HMAC-SHA512 over the secret with the salt and the
-iterations stored in `eds_masterkey` (32 random bytes; 600,000 iterations for a new one;
-1,000 to 10,000,000 accepted), so every stone of the database derives the same root. HKDF-SHA512
-(salt `eds/masterkey`) derives from it one key for each purpose: `eds/mk/wrap` (the
-sealed values), `eds/mk/hmac` (lookup tokens, 64 bytes), `eds/mk/rows` (row seals),
-`eds/mk/peers` (messages between stones), `eds/mk/kcv` (the key check value, stored with the
-version; each guess of a source costs one stretch). Only the derived keys are kept in
-memory.
-
-**What a sealed value looks like** (`ValueSeal`, also *Crypto* §1): `format 0x01 | MasterKey
-version (2 bytes, big endian) | salt (16 random bytes) | AES-256-GCM ciphertext | tag (16)`.
-The key and the nonce (44 bytes) of each value come from `HKDF(purpose key, salt, info =
-purpose label | 0 | version | 0 | AAD)`, so no key meets the limit of random nonces and a
-value moved to another place does not open. The format and the version are authenticated;
-the first four Base64 characters of a stored value tell the version (`MasterKey.versionOf`).
-A version is at most 65,535.
+**Strength, key schedule and sealed values.** The strength a secret must have, the stretch of its raw bytes
+with PBKDF2-HMAC-SHA512 (salt and iterations in `eds_masterkey`, so every stone of the database derives the same
+root), the HKDF keys for each purpose, the key check value and the format of a sealed value (`ValueSeal`: format,
+MasterKey version, salt, ciphertext, tag; the first four Base64 characters tell the version) are in *Crypto* §1.
 
 **Versions and states.** Each MasterKey is a row of `eds_masterkey` with a version, its key
 check value, salt and iterations, and a state:

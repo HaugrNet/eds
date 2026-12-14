@@ -122,10 +122,12 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail.
 - PRECONDITION_FAILED: `If-Match` doesn't match the ETag of the stored content; it is checked before the body is read, so for a chamber it comes before the answer for a body which does not begin with `EDSE`, and after the one for a known length under 70 bytes.
+- PRECONDITION_FAILED: `If-None-Match: *` was sent and the Data Object has content already (nothing is stored, the thumbnail stays). Checked under the lock of the upload, after `If-Match` (both headers can never hold at once), before the body is read, with the same order for a chamber as for `If-Match`.
 - CONTENT_TOO_LARGE: The content is larger than `eds.stream.max.object.size`. With `Content-Length`, refused before the body is read; without, when the body passes the limit.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`; the content it replaces doesn't count. With `Content-Length`, checked before the body is read; without, while and after it is read.
 - SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the body is read, try again shortly. Also while the body arrives, if the place goes to another request: the upload is rolled back (the content it would have replaced stays), try again shortly. Also if another write of the same object or Circle held the upload up: it is rolled back as well, try again shortly.
 - VERIFICATION_WARNING: The upload failed and was rolled back: the body ended early, or it arrived slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start).
+- VERIFICATION_WARNING: `If-None-Match` is not `*` (a list, an ETag, a weak ETag or an empty value); nothing is read or stored. Refused after the answers for the Data Object and for the Member's rights in its Circle (404, 405, 403), so a Member who may not write there is told nothing of the header, and before the one for a chamber's content which is too short.
 - VERIFICATION_WARNING: In a chamber, the content is shorter than the shortest content of the convention (70 bytes; a known length is refused before the body is read, an unknown one when the body has ended), or does not begin with its header (the four bytes `EDSE`, refused when they are read); nothing is stored and the previous content stays. A room's content is not looked at.
 
 **Headers:**
@@ -135,7 +137,8 @@ permission: PROCESS_DATA
 | `Authorization` | yes | `Bearer <session token>`, the token from `login`, Base64-encoded. Credentials can't be used, the body is the raw content. |
 | `Content-Length` | no | Length of the content. Give it whenever it is known: the limits are then checked before the body is read, and the content goes to the database as it arrives. Without it (chunked transfer, e.g. from a pipe) the body is read to its end. |
 | `Content-Type` | yes | `application/octet-stream`. The media type for serving is part of the Data Object, not taken from here. |
-| `If-Match` | no | Only replace the content if its current ETag matches: one ETag, or several separated by commas in one header line (a second `If-Match` line is not read); `*` alone for any existing content. A weak ETag (`W/`) never matches. |
+| `If-Match` | no | Only replace the content if its current ETag matches: one ETag, or several separated by commas in one header line (send one line: with several lines only one is read, the first over HTTP/1.1 and the last over HTTP/2); `*` alone for any existing content. A weak ETag (`W/`) never matches. |
+| `If-None-Match` | no | Only `*` is read: store the content only if the Data Object has none yet, so that a first save does not replace the first save of another (`412` if there is content). Any other value is `406`: not the list or the weak comparison of RFC 9110, and not "unless this is the current version". Send one header line: with several lines only one is read, the first over HTTP/1.1 and the last over HTTP/2, so the others are not honoured. Without it the upload replaces as before; the guarantee holds only against writers which send it. |
 
 Uploads the content of a Data Object as a raw stream, replacing any existing
 content. Register the Data Object first with `addData` (without `data`). The content
@@ -167,7 +170,7 @@ permission: FETCH_DATA
 | `Authorization` | yes, or `token` | `Bearer <session token>`, as for the upload. Without it, the query parameter `token` must hold a download token for this Data Object (`POST /data/{dataId}/token`); the header wins if both are given. |
 | `Range` | no | One byte range: `bytes=first-last`, `bytes=first-` or `bytes=-suffix`. Multiple ranges, or an invalid one, give the full content. |
 | `If-Range` | no | An ETag: serve the `Range` only if the content still has it, otherwise the full content. Stops a player from mixing two uploads. |
-| `If-None-Match` | no | Not read: the content is sent with `Cache-Control: private, no-store`, and the answer is always `200` or `206`, never `304`. |
+| `If-None-Match` | no | Not read by the download (the upload reads it, see above): the content is sent with `Cache-Control: private, no-store`, and the answer is always `200` or `206`, never `304`. |
 
 Downloads the content of a Data Object as a raw stream: `200` with the full
 content, or `206 Partial Content` with `Content-Range` for a range. Only the chunks

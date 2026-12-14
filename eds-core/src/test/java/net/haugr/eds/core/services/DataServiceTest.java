@@ -64,7 +64,7 @@ final class DataServiceTest extends DatabaseSetup {
         // Without its Bean every call fails unexpectedly.
         final DataService service = new DataService();
 
-        try (Response response = service.uploadContent("data", "Bearer AAAA", "4", null, new ByteArrayInputStream(new byte[4]))) {
+        try (Response response = service.uploadContent("data", "Bearer AAAA", "4", null, null, new ByteArrayInputStream(new byte[4]))) {
             assertEquals(ReturnCode.ERROR.getHttpCode(), response.getStatus());
             assertEquals(ReturnCode.ERROR.getCode(), ((EDSResponse) response.getEntity()).getReturnCode());
             assertNull(response.getHeaderString(HttpHeaders.ETAG));
@@ -75,13 +75,14 @@ final class DataServiceTest extends DatabaseSetup {
     void testAnUploadWhichLostARaceIsAnsweredAsBusy() {
         final ShareBean losing = new ShareBean(entityManager, settings) {
             @Override
-            public ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch) {
+            public ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch,
+                    final String ifNoneMatch) {
                 throw new PessimisticLockException("Another upload of the same object holds its row.");
             }
         };
         final DataService service = new DataService(losing);
 
-        try (Response response = service.uploadContent("data", "Bearer AAAA", "4", null, new ByteArrayInputStream(new byte[4]))) {
+        try (Response response = service.uploadContent("data", "Bearer AAAA", "4", null, null, new ByteArrayInputStream(new byte[4]))) {
             assertEquals(ReturnCode.SERVICE_BUSY.getHttpCode(), response.getStatus());
             assertEquals(ReturnCode.SERVICE_BUSY.getCode(), ((EDSResponse) response.getEntity()).getReturnCode());
         }

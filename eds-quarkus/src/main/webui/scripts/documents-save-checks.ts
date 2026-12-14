@@ -90,6 +90,10 @@ class Stone {
   commits = 0;
   reads = 0;
   writes: { text: string; ifMatch: string | null }[] = [];
+  /** Whether each write (in the order of `writes`) asked for If-None-Match: *, which the stone meets with 412 if it has content. */
+  createOnly: boolean[] = [];
+  /** The stone has content (the text is stored), as a file which another client made or saved. */
+  hasContent = true;
   /** The next write commits, and its answer is lost. */
   loseAnswer = false;
   /** Every write meets another's (412), without a change. */
@@ -128,8 +132,9 @@ class Stone {
         }
         return { text: this.text, etag: this.etag, unprotected: this.stored.unprotected === true };
       },
-      write: async (text, ifMatch) => {
+      write: async (text, ifMatch, createOnly = false) => {
         this.writes.push({ text, ifMatch });
+        this.createOnly.push(createOnly);
         if (text.length > MAX_DOCUMENT_BYTES) {
           return { problem: 'too-large' as const };
         }
@@ -140,9 +145,10 @@ class Stone {
         if (this.gone) {
           throw new ContentStatus(404);
         }
-        if (this.conflictAlways || (ifMatch !== null && ifMatch !== this.etag)) {
+        if (this.conflictAlways || (ifMatch !== null && ifMatch !== this.etag) || (createOnly && this.hasContent)) {
           throw new ContentConflict();
         }
+        this.hasContent = true;
         this.text = text;
         this.version++;
         this.commits++;
@@ -394,9 +400,36 @@ export async function saveChecks(same: Same): Promise<void> {
   {
     const clock = new Virtual();
     const stone = new Stone(clock, '');
+    stone.hasContent = false;
     const [r] = await clock.run(saveMerged(
       { base: '', etag: null, first: true, mine: '# New\n', lastPut: null, lastMine: null }, stone.ports(), clock));
-    same('V28: the first save of a file without content has no If-Match', [r.kind, stone.writes[0].ifMatch], ['saved', null]);
+    same('V28: the first save of a file without content has no If-Match and asks for create-only',
+      [r.kind, stone.writes[0].ifMatch, stone.createOnly], ['saved', null, [true]]);
+  }
+  {
+    // V28b: another editor saved the first text while this one was typing: the first save is refused (412), reads, merges, both stay.
+    const clock = new Virtual();
+    const stone = new Stone(clock, '');
+    stone.hasContent = false;
+    const open = saveMerged({ base: '', etag: null, first: true, mine: doc('MINE'), lastPut: null, lastMine: null }, stone.ports(), clock);
+    stone.text = doc('THEIRS');
+    stone.hasContent = true;
+    const [r] = await clock.run(open);
+    same('V28b: a first save which meets the first text of another: saved, merged, both texts, two writes, the second with their ETag and no flag',
+      [r.kind, r.kind === 'saved' && r.merged !== null, stone.text.includes('MINE'), stone.text.includes('THEIRS'), stone.writes.length,
+        stone.writes[1]?.ifMatch, stone.createOnly], ['saved', true, true, true, 2, '"v1"', [true, false]]);
+  }
+  {
+    // V28b: a first save whose answer was lost, saved again: it meets its own text (412), takes it as saved, writes nothing more.
+    const clock = new Virtual();
+    const stone = new Stone(clock, '');
+    stone.hasContent = false;
+    stone.loseAnswer = true;
+    const first = { base: '', etag: null, first: true, mine: doc('MINE'), lastPut: null, lastMine: null };
+    const [lost] = await clock.run(saveMerged(first, stone.ports(), clock));
+    const [again] = await clock.run(saveMerged({ ...first, lastPut: lost.kind === 'not-saved' ? lost.lastPut : null, lastMine: doc('MINE') }, stone.ports(), clock));
+    same('V28b: a first save whose answer was lost, saved again: saved, the stone has MINE once',
+      [lost.kind, again.kind, stone.text, stone.commits], ['not-saved', 'saved', doc('MINE'), 1]);
   }
   {
     const clock = new Virtual();

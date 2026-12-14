@@ -703,7 +703,7 @@ description); there is no rich editor.
 `autocapitalize` off, `translate="no"`: the text is not sent to a browser's services). The state of a draft is the
 pure `document-edit.ts`: what is saved, what is typed, the ETag read, a save under way. Save (also Ctrl or Cmd+S)
 is on only when there is something to save; it replaces the content with `If-Match` of the ETag read (a file
-without content has none for its first write) and refuses over 512 KiB before sending. A save is a save for all
+without content has none for its first write, which says `If-None-Match: *` instead: store only if there is still no content) and refuses over 512 KiB before sending. A save is a save for all
 (see "Saving with others"): it never ends in a refusal because someone else saved first; a failed connection
 keeps the typed text and says "Not saved yet: others are saving at the same time (or the connection failed). Your text
 is kept; Save again." Text which is not saved is guarded: Close document, opening another document, a room change,
@@ -716,14 +716,16 @@ open (a second asker is given the first one's answer). The pane keeps, for a doc
 was opened with (`document-room.ts`): at a room change with Cancel the document stays in its own room with its own
 access, and a document opened afterwards gets the access of ITS room. A content read without an ETag is read only
 (never an unconditional write); only a file without content (404 on the read: it opens as an empty editor) has a first
-write without If-Match. On opening the focus goes to the text area (Edit) or the page, the status line says "Opened
+write without If-Match, with `If-None-Match: *`. On opening the focus goes to the text area (Edit) or the page, the status line says "Opened
 ..."; on closing it goes back to the opener, or to the pane if that is gone. A document which could not be formatted
 (too complex) is tried again when the Member returns to View after editing.
 
 **New document.** The files pane's toolbar has New document (disabled, with the reason, for who can only read). It asks
 for the name in a dialog of Rune's own, adds ".md" once (`documentName`), refuses an empty name or one with a dot
 first (`refuseName`), makes the file (`createDocument`: the file is registered with the media type text/markdown,
-then its first text, an empty one, is written without If-Match; if the write fails, THAT registration and nothing
+then its first text, an empty one, is written without If-Match and without the create-only header (a failed
+write removes the file, which a refusal of a create-only write would wrongly do to the first text of another; the window is
+the gap between the two requests, and the creator's text then replaces it, a limit); if the write fails, THAT registration and nothing
 else is removed, so no empty .md stays) and opens it in the Documents pane in Edit. In a room the stone refuses a
 taken name and Rune shows its message; in a chamber the stone sees only ciphertext, so Rune lists the whole folder
 (every page of 100, `listFolder` in `folder-names.ts`, the names revealed) and refuses a name taken by the fold
@@ -736,6 +738,12 @@ When several people edit one document, a save is a save for all. The stone's `If
 Rune answers a 412 itself (`saveMerged` in `document-save.ts`: pure, on ports and a clock). It waits (150 ms, doubling
 to 1.5 s, with up to half as much again), reads what is stored now (THEIRS), merges it with the text (MINE) from the
 ORIGINAL base (`merge.ts`) and writes again with the ETag of THEIRS.
+
+The first save of a file without content has no ETag to guard it, so it sends `If-None-Match: *` (`createOnly` of
+`replaceContent`, `put` and `write`): if another saved the first text meanwhile, the stone answers 412, and the same
+merge runs from the empty base, so both texts stay (between the markers, as for any conflicting edit). A first save
+whose answer was lost, saved again, meets its own text (412) and takes it as saved. The guarantee holds only against
+writers which send the header; a script, Tolk or an older Rune replaces as before.
 
 - A write which committed while its answer was lost is recognised, not repeated: the draft remembers the text of the
   write (`lastPut`) and the text it was made from (`lastMine`). If the stored text is `lastPut`, the next Save merges

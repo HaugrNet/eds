@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -152,6 +153,123 @@ final class ShareBeanUploadTest extends DatabaseSetup {
 
         final ProcessDataResponse response = bean.uploadContent(login(MEMBER_1), dataId, new ByteArrayInputStream(generateData(10)), 10, "*");
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), response.getReturnCode());
+    }
+
+    // =========================================================================
+    // If-None-Match: * (a create-only upload)
+    // =========================================================================
+
+    /** Criterion 1: the star on a file without content stores it, with or without blanks around it. */
+    @Test
+    void testIfNoneMatchStarOnAFileWithoutContent() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        for (final String value : new String[] { "*", " * " }) {
+            final String dataId = register(bean, "create only '" + value + "'");
+            final byte[] content = generateData(120);
+
+            final ProcessDataResponse response = bean.uploadContent(token, dataId, new ByteArrayInputStream(content), content.length, null, value);
+            assertTrue(response.isOk(), response.getReturnMessage());
+            assertNotNull(response.getEtag());
+            assertArrayEquals(content, fetch(bean, MEMBER_1, dataId));
+        }
+    }
+
+    /** Criterion 2: the star on a file with content is 412; the content, its ETag and the thumbnail stay. */
+    @Test
+    void testIfNoneMatchStarOnAFileWithContent() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = register(bean, "created already");
+        final byte[] first = generateData(100);
+        final String etag = bean.uploadContent(token, dataId, new ByteArrayInputStream(first), first.length, null).getEtag();
+        assertTrue(bean.storeThumbnail(token, dataId, "image/png", new byte[] { 1, 2, 3 }).isOk());
+
+        final ProcessDataResponse refused = bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(50)), 50, null, "*");
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), refused.getReturnCode());
+        assertEquals(412, ReturnCode.PRECONDITION_FAILED.getHttpCode());
+        assertTrue(refused.getReturnMessage().contains("If-None-Match"), refused.getReturnMessage());
+        assertNull(refused.getEtag());
+        entityManager.clear();
+        assertArrayEquals(first, fetch(bean, MEMBER_1, dataId));
+        assertEquals(1, thumbnailsOf(dataId), "the thumbnail is still there");
+        // The ETag is the one it was: an upload which names it is accepted.
+        assertTrue(bean.uploadContent(token, dataId, new ByteArrayInputStream(generateData(20)), 20, etag, null).isOk());
+    }
+
+    /** Criterion 3: any other value is 406 on a file with and on one without content, and nothing is stored or changed. */
+    @Test
+    void testIfNoneMatchOtherValues() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String with = register(bean, "other values, with content");
+        final byte[] kept = generateData(100);
+        final String etag = bean.uploadContent(token, with, new ByteArrayInputStream(kept), kept.length, null).getEtag();
+        final String without = register(bean, "other values, without content");
+
+        for (final String value : new String[] { "\"x\"", "W/\"x\"", "*, \"x\"", "", " ", etag }) {
+            final ProcessDataResponse onContent = bean.uploadContent(token, with, new ByteArrayInputStream(generateData(30)), 30, null, value);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), onContent.getReturnCode(), "'" + value + "' " + onContent.getReturnMessage());
+            assertTrue(onContent.getReturnMessage().contains("If-None-Match is only understood as '*'"), onContent.getReturnMessage());
+            final ProcessDataResponse onNothing = bean.uploadContent(token, without, new ByteArrayInputStream(generateData(30)), 30, null, value);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), onNothing.getReturnCode(), "'" + value + "' " + onNothing.getReturnMessage());
+        }
+        entityManager.clear();
+        assertArrayEquals(kept, fetch(bean, MEMBER_1, with));
+        // Nothing was stored for the file without content: the star still creates it.
+        assertTrue(bean.uploadContent(token, without, new ByteArrayInputStream(generateData(30)), 30, null, "*").isOk());
+    }
+
+    /**
+     * Criterion 3b: a malformed value is 406 only for a Member who may write here; every other refusal keeps its answer. The thumbnail and
+     * the feature entry are in {@code AbstractChamberContentTest}, which has a Circle with the feature on.
+     */
+    @Test
+    void testIfNoneMatchErrorOrder() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String file = register(bean, "order");
+        final String thumbnail = bean.storeThumbnail(token, file, "image/png", new byte[] { 1, 2, 3 }).getDataId();
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setDataName("a folder");
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+        final String folder = bean.processData(request).getDataId();
+        final ByteArrayInputStream body = new ByteArrayInputStream(generateData(10));
+        final String bad = "\"x\"";
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.uploadContent(token, folder, body, 10, null, bad).getReturnCode(), "folder");
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(),
+                bean.uploadContent(token, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f", body, 10, null, bad).getReturnCode(), "unknown id");
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.uploadContent(generateData(32), file, body, 10, null, bad).getReturnCode(), "bad token");
+        // member5 may write nowhere; member3 may write in circle3 but only read here.
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.uploadContent(login(MEMBER_5), file, body, 10, null, bad).getReturnCode(), "no WRITE anywhere");
+        final ProcessDataResponse reader = bean.uploadContent(login(MEMBER_3), file, body, 10, null, bad);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), reader.getReturnCode(), "READ here: " + reader.getReturnMessage());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), bean.uploadContent(token, thumbnail, body, 10, null, bad).getReturnCode(), "thumbnail");
+
+        final Settings small = newSettings();
+        small.set(StandardSetting.STREAM_MAX_OBJECT_SIZE.getKey(), "100");
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), prepareShareBean(small).uploadContent(token, file, body, 101, null, bad).getReturnCode(), "too large");
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.uploadContent(token, file, new ByteArrayInputStream(generateData(10)), 10, null, bad).getReturnCode(), "writer");
+    }
+
+    /** Criterion 4: both headers cannot hold at once, with content or without. */
+    @Test
+    void testIfMatchAndIfNoneMatchTogether() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String with = register(bean, "both, with content");
+        final String etag = bean.uploadContent(token, with, new ByteArrayInputStream(generateData(100)), 100, null).getEtag();
+        final String without = register(bean, "both, without content");
+
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(),
+                bean.uploadContent(token, with, new ByteArrayInputStream(generateData(10)), 10, etag, "*").getReturnCode());
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(),
+                bean.uploadContent(token, without, new ByteArrayInputStream(generateData(10)), 10, "*", "*").getReturnCode());
+        assertTrue(bean.uploadContent(token, without, new ByteArrayInputStream(generateData(10)), 10, null, "*").isOk());
     }
 
     /**
@@ -506,6 +624,11 @@ final class ShareBeanUploadTest extends DatabaseSetup {
                 throw e.getCause();
             }
         });
+    }
+
+    private long thumbnailsOf(final String dataId) {
+        return ((Number) entityManager.createNativeQuery("SELECT COUNT(*) FROM eds_metadata m JOIN eds_metadata p ON p.id = m.parent_id WHERE p.external_id = ? AND m.id <> p.id")
+                .setParameter(1, dataId).getSingleResult()).longValue();
     }
 
     private String register(final ShareBean bean, final String name) {

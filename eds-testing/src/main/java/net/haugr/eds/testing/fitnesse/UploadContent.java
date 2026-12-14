@@ -32,6 +32,7 @@ public final class UploadContent extends EDSRequest<ProcessDataResponse> {
     private String dataId = null;
     private byte[] content = null;
     private String ifMatch = null;
+    private String ifNoneMatch = null;
 
     public void setDataId(final String dataId) {
         this.dataId = getId(Converter.preCheck(dataId));
@@ -55,6 +56,10 @@ public final class UploadContent extends EDSRequest<ProcessDataResponse> {
         this.ifMatch = Converter.preCheck(ifMatch);
     }
 
+    public void setIfNoneMatch(final String ifNoneMatch) {
+        this.ifNoneMatch = Converter.preCheck(ifNoneMatch);
+    }
+
     /**
      * Whether the response has an ETag.
      *
@@ -67,7 +72,7 @@ public final class UploadContent extends EDSRequest<ProcessDataResponse> {
     @Override
     public void execute() {
         final byte[] bytes = (content != null) ? content : new byte[0];
-        response = CallShare.uploadContent(requestUrl, credential, dataId, bytes, ifMatch);
+        response = CallShare.uploadContent(requestUrl, credential, dataId, bytes, ifMatch, ifNoneMatch);
     }
 
     @Override
@@ -76,5 +81,6 @@ public final class UploadContent extends EDSRequest<ProcessDataResponse> {
         dataId = null;
         content = null;
         ifMatch = null;
+        ifNoneMatch = null;
     }
 }

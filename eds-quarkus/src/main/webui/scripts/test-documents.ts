@@ -201,7 +201,7 @@ function fakeStone(chamber: boolean, files: Record<string, FakeFile> = {}) {
     log: [] as string[],
     /** The Data Objects which the chamber sealed content for, in order. */
     sealedIds: [] as string[],
-    puts: [] as { dataId: string; ifMatch: string | null; body: Uint8Array }[],
+    puts: [] as { dataId: string; ifMatch: string | null; createOnly: boolean; body: Uint8Array }[],
     /** Statuses to answer the next PUTs with, instead of the stone's own. */
     scripted: [] as number[],
     registered: 0,
@@ -239,16 +239,17 @@ function fakeStone(chamber: boolean, files: Record<string, FakeFile> = {}) {
       stone.sealedIds.push(dataId);
       return chamber ? passed(new Blob([await sealedFor(room, dataId, raw) as Uint8Array<ArrayBuffer>])) : passed(plain);
     },
-    put: async (dataId, body, ifMatch) => {
+    put: async (dataId, body, ifMatch, createOnly = false) => {
       const raw = new Uint8Array(await body.arrayBuffer());
-      stone.puts.push({ dataId, ifMatch, body: raw });
+      stone.puts.push({ dataId, ifMatch, createOnly, body: raw });
       stone.log.push(`put ${dataId} ${ifMatch ?? '-'}`);
       const file = stone.files.get(dataId);
       const status = stone.scripted.shift();
       if (status !== undefined && status !== 200) {
         return { status, etag: null };
       }
-      if (!file || (ifMatch !== null && (file.content === null || file.etag !== ifMatch))) {
+      // If-None-Match: * is a precondition of its own: the stone stores only if the file has no content (412 if it has).
+      if (!file || (ifMatch !== null && (file.content === null || file.etag !== ifMatch)) || (createOnly && file.content !== null)) {
         return { status: file ? 412 : 404, etag: null };
       }
       file.content = raw;
@@ -329,6 +330,18 @@ for (const chamber of [false, true]) {
   same(`4: ${where}: the first write of a file without content`,
     await replaceContent(stone.ports, 'empty', 'room-1', 'First.', null), { etag: `"e${stone.puts.length}"` });
   same(`4: ${where}: sent no If-Match`, stone.puts[stone.puts.length - 1].ifMatch, null);
+  // A create-only first write: the flag reaches the stone, which refuses it where there is content already.
+  stone.files.set('hollow', { content: null, etag: null });
+  same(`12: ${where}: a create-only write to a file without content is stored`,
+    await replaceContent(stone.ports, 'hollow', 'room-1', 'Mine.', null, true), { etag: `"e${stone.puts.length}"` });
+  same(`12: ${where}: it sent the flag and no If-Match`,
+    [stone.puts[stone.puts.length - 1].createOnly, stone.puts[stone.puts.length - 1].ifMatch], [true, null]);
+  const kept = stone.files.get('hollow')!.content;
+  await failsWith(`12: ${where}: a create-only write to a file which has content is a conflict`,
+    () => replaceContent(stone.ports, 'hollow', 'room-1', 'Late.', null, true), ContentConflict, 412);
+  same(`12: ${where}: the content is still the first`, stone.files.get('hollow')!.content, kept);
+  same(`12: ${where}: the flag is used only with no If-Match`,
+    stone.puts.filter((put) => put.createOnly && put.ifMatch !== null).length, 0);
   // Over the limit: nothing is sent.
   const sent = stone.puts.length;
   same(`13: ${where}: a text over 512 KiB is refused, with nothing sent`,
@@ -364,6 +377,7 @@ for (const chamber of [false, true]) {
     stone.log.filter((entry) => entry.startsWith('register')), ['register new-1 folder-1 Notes.md']);
   same('4: its content is the text, written without If-Match',
     [textOf(stone.files.get('new-1')!.content!), stone.puts[0].ifMatch], ['# Notes\n', null]);
+  same('12: and without the create-only flag, as its failure removes the file it made', stone.puts[0].createOnly, false);
 
   stone.scripted.push(500);
   await failsWith('4: a failed write is thrown',

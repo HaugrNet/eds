@@ -74,6 +74,11 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
 
     /** The answer to an upload which the database failed, without the database's own text. */
     static final String DATABASE_FAILED = "The upload failed and was rolled back, as the database failed; the stone's log has the cause.";
+    /** The answer to an If-None-Match which is not the star. */
+    static final String IF_NONE_MATCH_STAR_ONLY = "If-None-Match is only understood as '*' (store only if the Data Object has no content); "
+            + "a list or an ETag is not read.";
+    /** The answer to an upload with If-None-Match: * to a Data Object which has content. */
+    static final String CONTENT_EXISTS = "The content exists already (If-None-Match).";
     private static final int MAX_CAUSES = 12;
     /** How long the end of an upload waits for a lock, at least: the work of hours must not be lost for a row held a few seconds. */
     private static final long TAIL_LOCK_WAIT_MILLIS = 30_000;
@@ -81,13 +86,16 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private final InputStream content;
     private final long length;
     private final String ifMatch;
+    private final String ifNoneMatch;
     private String circleExternalId = null;
 
-    public UploadDataManager(final Settings settings, final EntityManager entityManager, final InputStream content, final long length, final String ifMatch) {
+    public UploadDataManager(final Settings settings, final EntityManager entityManager, final InputStream content, final long length, final String ifMatch,
+            final String ifNoneMatch) {
         super(settings, new DataDao(entityManager));
         this.content = content;
         this.length = length;
         this.ifMatch = ifMatch;
+        this.ifNoneMatch = ifNoneMatch;
     }
 
     /**
@@ -163,6 +171,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private ProcessDataResponse store(final MetadataEntity metadata, final boolean lengthKnown, final long maxSize, final InputStream body) {
         circleExternalId = metadata.getCircle().getExternalId();
         final TrusteeEntity trustee = findTrustee(circleExternalId);
+        // Only the star is understood: a value which is not is refused, as ignoring it would drop a protection the caller thinks it has.
+        // After the refusals of the Data Object and the Member, so that a caller who may not write here is told nothing of the header.
+        throwConditionalException((ifNoneMatch != null) && !"*".equals(ifNoneMatch.trim()), ReturnCode.VERIFICATION_WARNING, IF_NONE_MATCH_STAR_ONLY);
         // A chamber takes only content which begins as the convention's does: a body of known length which is too short is
         // refused here, before any row is held; any other is checked as it is read.
         ChamberContent.refuseShort(metadata.getCircle(), length);
@@ -181,6 +192,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         if (existing != null) {
             id = (Long) existing[0];
             checkIfMatch(id);
+            // Create-only: the content exists, so the first writer was another (the rows are held, so this is the answer to the later one).
+            throwConditionalException(ifNoneMatch != null, ReturnCode.PRECONDITION_FAILED, CONTENT_EXISTS);
             dao.updateContentKey(id, trustee.getKey());
         } else {
             checkIfMatch(-1);

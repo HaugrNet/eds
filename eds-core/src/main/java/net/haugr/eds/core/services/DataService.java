@@ -126,6 +126,7 @@ public class DataService {
      * @param authorization Authorization header with the Session token
      * @param contentLength Content-Length header
      * @param ifMatch       Optional If-Match header
+     * @param ifNoneMatch   Optional If-None-Match header, only "*" is understood
      * @param content       The raw content
      * @return Response with the new ETag
      */
@@ -136,8 +137,9 @@ public class DataService {
     @APIResponse(responseCode = "200", description = "The content was stored; the ETag header has its new ETag.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body. In a chamber, 406 (VERIFICATION_WARNING) "
-            + "with a fixed text for content which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
+    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body. 412 (PRECONDITION_FAILED) if If-Match does not hold, "
+            + "or if If-None-Match: * is sent and the Data Object has content already; 406 (VERIFICATION_WARNING) for an If-None-Match which is not '*'. "
+            + "In a chamber, 406 with a fixed text for content which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
     @APIResponse(responseCode = "5xx", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
@@ -161,15 +163,19 @@ public class DataService {
             // header table of the operation instead.
             @Parameter(hidden = true)
             @HeaderParam(HttpHeaders.CONTENT_LENGTH) final String contentLength,
-            @Parameter(description = "Only replace the content if its current ETag matches (one, or several separated by commas in one header line), or any content exists for '*' alone.")
+            @Parameter(description = "Only replace the content if its current ETag matches (one, or several separated by commas in one header line), or any content exists for '*' alone. "
+                    + "Send one header line: with several lines only one is read.")
             @HeaderParam(HttpHeaders.IF_MATCH) final String ifMatch,
+            @Parameter(description = "Only store the content if the Data Object has none yet, for '*' alone (a first save which must not replace another's). Any other value, "
+                    + "a list or an ETag, is refused with 406. Send one header line: with several lines only one is read.")
+            @HeaderParam(HttpHeaders.IF_NONE_MATCH) final String ifNoneMatch,
             @RequestBody(description = "The raw content.", required = true,
                     content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM,
                             schema = @Schema(type = SchemaType.STRING, format = "binary")))
             final InputStream content) {
         final long length = parseLength(contentLength);
         final Response response = CommonService.runStreamRequest(settings,
-                () -> shareBean.uploadContent(CommonService.bearerToken(authorization), dataId, content, length, ifMatch),
+                () -> shareBean.uploadContent(CommonService.bearerToken(authorization), dataId, content, length, ifMatch, ifNoneMatch),
                 Constants.REST_DATA_BASE + Constants.REST_DATA_CONTENT);
         // A request which failed (a lost race, an unexpected error) is
         // answered by the runner with the plain EDS answer, which has no ETag.

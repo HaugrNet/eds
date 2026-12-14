@@ -13,8 +13,8 @@ import { merge, textEdits, type Merged, type TextEdit } from './merge.ts';
 export interface SavePorts {
   /** The content as it is stored now; a refusal throws a ContentStatus. */
   read(): Promise<ReadContent | { problem: DocumentProblem }>;
-  /** Replaces the content (If-Match: ifMatch, null only for the first write of a file without content). */
-  write(text: string, ifMatch: string | null): Promise<{ etag: string } | { problem: 'too-large' }>;
+  /** Replaces the content (If-Match: ifMatch, null only for the first write of a file without content, which is also `createOnly`). */
+  write(text: string, ifMatch: string | null, createOnly?: boolean): Promise<{ etag: string } | { problem: 'too-large' }>;
 }
 
 export interface Clock {
@@ -119,9 +119,9 @@ function ended(error: unknown, lastPut: string | null): SaveResult {
 export async function saveMerged(input: SaveInput, ports: SavePorts, clock: Clock): Promise<SaveResult> {
   const { mine } = input;
   let lastPut = input.lastPut;
-  const write = async (text: string, ifMatch: string | null): Promise<{ etag: string } | { problem: 'too-large' }> => {
+  const write = async (text: string, ifMatch: string | null, createOnly = false): Promise<{ etag: string } | { problem: 'too-large' }> => {
     try {
-      return await clock.within(ports.write(text, ifMatch), requestMs(text.length));
+      return await clock.within(ports.write(text, ifMatch, createOnly), requestMs(text.length));
     } catch (error) {
       if (!(error instanceof ContentConflict) && uncertain(error)) {
         lastPut = text;
@@ -137,7 +137,7 @@ export async function saveMerged(input: SaveInput, ports: SavePorts, clock: Cloc
     const started = clock.now();
     try {
       if (round === 1 && attempts === 0) {
-        const written = await write(mine, input.first ? null : input.etag);
+        const written = await write(mine, input.first ? null : input.etag, input.first);
         return 'problem' in written ? { kind: 'too-large' } : { kind: 'saved', text: mine, etag: written.etag, merged: null };
       }
       const wait = attempts === 0 ? 0 : backoffMs(attempts - 1, clock.random());

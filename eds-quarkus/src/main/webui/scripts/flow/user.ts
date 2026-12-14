@@ -23,6 +23,7 @@ import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerF
 import { gone, type TicketBody } from '../../src/features/tickets';
 import { serverSettings } from '../../src/server';
 import { socket } from '../../src/socket';
+import { ContentConflict } from '../../src/document-io';
 import { copyToRoom, createDocument, fileView, listedThumbnail, moveToRoom, readContent, replaceContent, revealFor, thumbnailView, viewOf } from '../../src/media';
 import { listFolder } from '../../src/folder-names';
 import type { SocketFrame } from '../../src/api';
@@ -525,6 +526,18 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   saveDocument: async (circleId: string, dataId: string, text: string, etag: string) => {
     const saved = await replaceContent(dataId, circleId, text, etag);
     return 'etag' in saved ? saved.etag : saved.problem;
+  },
+  // The first save of a document as Rune's pane sends it (no If-Match, create-only): its ETag, or 'conflict' when the stone has content already.
+  saveFirst: async (circleId: string, dataId: string, text: string) => {
+    try {
+      const saved = await replaceContent(dataId, circleId, text, null, true);
+      return 'etag' in saved ? 'saved' : saved.problem;
+    } catch (error) {
+      if (error instanceof ContentConflict) {
+        return 'conflict';
+      }
+      throw error;
+    }
   },
   // The number of busy answers (503) which this user's content PUTs were tried again after.
   busyRetries: async () => busyRetries,

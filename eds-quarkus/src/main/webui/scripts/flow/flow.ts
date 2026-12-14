@@ -430,6 +430,12 @@ try {
   const alicesId = await admin.do('userId', 'flow-alice');
   await alice.do('setAccess', chamber, bobsId, 'WRITE');
 
+  // Two people save the first text of one file which has no content at once: one is stored, the other has a conflict to merge.
+  const contentless = await alice.do('nameFile', chamber, 'first-save.md');
+  const firstSaves = await Promise.all([alice.do('saveFirst', chamber, contentless, 'From alice.\n'), bob.do('saveFirst', chamber, contentless, 'From bob.\n')]);
+  same('two first saves at once: one is stored and one is a conflict', [...firstSaves].sort(), ['conflict', 'saved']);
+  same('and the stored text is the winner\'s', (await alice.do('readDocument', chamber, contentless)).text, firstSaves[0] === 'saved' ? 'From alice.\n' : 'From bob.\n');
+
   step('a calendar shared by two');
   const dinner: CalendarEvent = { uid: 'flow-dinner@rune', title: 'Dinner', allDay: false, start: '2026-12-04T19:00', end: '2026-12-04T21:00', zone: 'Europe/Berlin', place: 'Hearth', other: [] };
   const dinnerId = await alice.do('addTo', chamber, 'calendar', 'event', { v: 1, ics: writeEvent(dinner) }, undefined, entryName(dinner));

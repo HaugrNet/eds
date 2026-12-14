@@ -99,7 +99,8 @@ public final class CallShare {
      * only for this call, replaces the body with the file content; everything
      * else (path, headers, authorization, response) is the generated code.</p>
      */
-    public static ProcessDataResponse uploadContent(final String url, final byte[] session, final String dataId, final byte[] content, final String ifMatch) {
+    public static ProcessDataResponse uploadContent(final String url, final byte[] session, final String dataId, final byte[] content, final String ifMatch,
+            final String ifNoneMatch) {
         Path file = null;
         try {
             file = Files.createTempFile("eds-upload-", ".bin");
@@ -114,7 +115,7 @@ public final class CallShare {
                     throw new StopTestException("The upload file is missing", e);
                 }
             });
-            return Calls.run(url, ProcessDataResponse.class, () -> new DataApi(client).uploadContent(dataId, path.toFile(), ifMatch, Calls.bearer(session)));
+            return Calls.run(url, ProcessDataResponse.class, () -> new DataApi(client).uploadContent(dataId, path.toFile(), ifMatch, ifNoneMatch, Calls.bearer(session)));
         } catch (IOException e) {
             throw new StopTestException("Cannot prepare the upload", e);
         } finally {

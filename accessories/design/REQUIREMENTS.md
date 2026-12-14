@@ -235,7 +235,7 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   Data Types (administrator-defined labels).
 - Content is stored in parts (no size limit of the database field); the largest
   object is 1000 MiB by default; content up to 10 MiB may be sent inline in JSON, larger
-  content uses the content endpoints (upload, download, ranges, `HEAD`, `If-Match`),
+  content uses the content endpoints (upload, download, ranges, `HEAD`, `If-Match`, and `If-None-Match: *` for a create-only first upload),
   with download tokens (60 minutes, bound to the Session) for media elements.
 - A ceiling for all stored content together (`eds.data.max.total.size`, 0 means 2 GiB
   on a test stone and 250 GiB on a production stone), with a running total kept for

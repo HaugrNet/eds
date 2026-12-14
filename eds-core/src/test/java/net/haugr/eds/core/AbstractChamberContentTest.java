@@ -293,6 +293,48 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), conflict.getReturnCode(), conflict.getReturnMessage());
     }
 
+    /** Criterion 5: in a chamber the length is refused before the star; a good body is 412 on content and stored on none. */
+    @Test
+    void testTheStarOfIfNoneMatchInAChamber() {
+        final Circles circles = circles();
+        final byte[] token = session(MEMBER_1);
+        final byte[] kept = sealedLike(100, "EDSE");
+        final String with = object(token, circles.chamber(), "star, with content", kept);
+        final String without = object(token, circles.chamber(), "star, without content", null);
+
+        assertRefused(ReturnCode.VERIFICATION_WARNING, TOO_SHORT, upload(token, with, sealedLike(69, "EDSE"), 69, null, "*"), "short, with content");
+        final ProcessDataResponse exists = upload(token, with, sealedLike(100, "EDSE"), 100, null, "*");
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), exists.getReturnCode(), exists.getReturnMessage());
+        assertArrayEquals(kept, read(token, with));
+        final byte[] first = sealedLike(90, "EDSE");
+        assertTrue(upload(token, without, first, 90, null, "*").isOk());
+        assertArrayEquals(first, read(token, without));
+        // Without a known length the check of the start comes while the body is read, after the precondition.
+        final ProcessDataResponse again = upload(token, without, sealedLike(300, "EDSE"), -1, null, "*");
+        assertEquals(ReturnCode.PRECONDITION_FAILED.getCode(), again.getReturnCode(), again.getReturnMessage());
+    }
+
+    /** Criterion 3b, the rest: a malformed value is 406 with its own text before the length of a chamber; a feature entry is 405 first. */
+    @Test
+    void testAMalformedIfNoneMatchComesBeforeTheLengthOfAChamberAndAfterTheEntry() {
+        final Circles circles = circles();
+        final byte[] token = session(MEMBER_1);
+        final String file = object(token, circles.chamber(), "malformed", sealedLike(100, "EDSE"));
+        final String malformed = "If-None-Match is only understood as '*'";
+
+        final ProcessDataResponse malformedShort = upload(token, file, sealedLike(69, "EDSE"), 69, null, "\"x\"");
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), malformedShort.getReturnCode());
+        assertTrue(malformedShort.getReturnMessage().startsWith(malformed), malformedShort.getReturnMessage());
+        assertRefused(ReturnCode.VERIFICATION_WARNING, TOO_SHORT, upload(token, file, sealedLike(69, "EDSE"), 69, null, "*"), "valid star, short");
+        // A member who may only read here is refused with 403, never 406.
+        final ProcessDataResponse reader = upload(session(MEMBER_3), file, sealedLike(100, "EDSE"), 100, null, "\"x\"");
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), reader.getReturnCode(), reader.getReturnMessage());
+        // A feature entry has no content to upload: 405 whatever the header says.
+        final String entry = entryIn(circles.room(), "chat", bytesOf(20));
+        final ProcessDataResponse onEntry = upload(token, entry, bytesOf(20), 20, null, "\"x\"");
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), onEntry.getReturnCode(), onEntry.getReturnMessage());
+    }
+
     @Test
     void testARefusedUploadReleasesTheStreamPlaceOfTheMember() {
         final Circles circles = circles();
@@ -739,6 +781,10 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
 
     private ProcessDataResponse upload(final byte[] token, final String dataId, final byte[] bytes, final long length, final String ifMatch) {
         return inOwn(em -> new ShareBean(em, settings).uploadContent(copy(token), dataId, new ByteArrayInputStream(bytes), length, ifMatch));
+    }
+
+    private ProcessDataResponse upload(final byte[] token, final String dataId, final byte[] bytes, final long length, final String ifMatch, final String ifNoneMatch) {
+        return inOwn(em -> new ShareBean(em, settings).uploadContent(copy(token), dataId, new ByteArrayInputStream(bytes), length, ifMatch, ifNoneMatch));
     }
 
     private byte[] read(final byte[] token, final String dataId) {

@@ -47,8 +47,8 @@ export interface DocumentPorts {
   reveal(room: string, dataId: string, stored: Blob): Promise<Passed>;
   /** Makes plain content ready for the stone, for the Data Object: as it is in a room, sealed in a chamber (for that object). */
   protect(room: string, dataId: string, plain: Blob): Promise<Passed>;
-  /** `PUT /data/{id}/content` with `If-Match` if given; the status and the ETag of the answer. */
-  put(dataId: string, body: Blob, ifMatch: string | null): Promise<{ status: number; etag: string | null }>;
+  /** `PUT /data/{id}/content` with `If-Match` if given, and `If-None-Match: *` if `createOnly` (only if there is no content); the status and the ETag of the answer. */
+  put(dataId: string, body: Blob, ifMatch: string | null, createOnly?: boolean): Promise<{ status: number; etag: string | null }>;
   /** Registers a new file (the name protected in a chamber); `discard` removes that registration again, best effort. */
   register(room: string, folderId: string | null, name: string): Promise<{ dataId: string; discard(): void }>;
 }
@@ -93,12 +93,13 @@ export async function readContent(
 
 /**
  * Replaces the content of a file with the text, only if the content still has the ETag read (`ifMatch`; null for the
- * first write of a file without content). Returns the new ETag. A content changed meanwhile throws ContentConflict
+ * first write of a file without content, which says `createOnly` as well: the stone then refuses it, as a conflict, if
+ * another saved the first content meanwhile). Returns the new ETag. A content changed meanwhile throws ContentConflict
  * and writes nothing; any other refusal throws a ContentStatus; a text over the limit gives the problem. A failure
  * never removes the file: it is the Member's, and its content as it was.
  */
 export async function replaceContent(
-  ports: DocumentPorts, dataId: string, room: string, text: string, ifMatch: string | null,
+  ports: DocumentPorts, dataId: string, room: string, text: string, ifMatch: string | null, createOnly = false,
 ): Promise<{ etag: string } | { problem: 'too-large' }> {
   const encoded = encodeDocument(text);
   if ('problem' in encoded) {
@@ -106,7 +107,7 @@ export async function replaceContent(
   }
   const sealed = await ports.protect(room, dataId, new Blob([encoded.bytes as Uint8Array<ArrayBuffer>]));
   try {
-    const answer = await ports.put(dataId, sealed.blob, ifMatch);
+    const answer = await ports.put(dataId, sealed.blob, ifMatch, createOnly);
     if (answer.status === 412) {
       throw new ContentConflict();
     }

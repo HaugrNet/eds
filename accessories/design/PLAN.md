@@ -379,7 +379,7 @@ caller can correct, 5xx an error of the stone):
 | 405 | `ILLEGAL_ACTION` | 405 | not allowed in this situation (copy a folder, change the Stone Administrator, change or delete a default Data Type, a MasterKey other than its own) |
 | 406 | `VERIFICATION_WARNING` | 406 | the request failed validation; `returnMessage` lists the fields |
 | 409 | `INTEGRITY_WARNING` | 409 | the action would break the data structure (a folder which is not empty, an unknown Data Type or folder) |
-| 412 | `PRECONDITION_FAILED` | 412 | `If-Match` doesn't match the ETag; the `keyVersion` of a secrets request isn't the Circle's |
+| 412 | `PRECONDITION_FAILED` | 412 | `If-Match` doesn't match the ETag, or `If-None-Match: *` was sent and the content exists; the `keyVersion` of a secrets request isn't the Circle's |
 | 413 | `CONTENT_TOO_LARGE` | 413 | content over `eds.stream.max.object.size`, `data` over `eds.data.max.inline.size`, a thumbnail over 262144 bytes |
 | 416 | `RANGE_NOT_SATISFIABLE` | 416 | a `Range` outside the content |
 | 428 | `PASSPHRASE_CHANGE_REQUIRED` | 428 | the Member must choose a new passphrase first |
@@ -521,7 +521,7 @@ secret alone and answers 406 for a trust level (`alterTrustee`).
 |---|---|---|
 | `POST /data/addData`, `updateData`, `copyData`, `moveData`, `deleteData` | `WRITE` | `dataName` up to 512 characters, unique in its folder ignoring case; `data` up to `eds.data.max.inline.size` (default 10 MiB) as Base64; `typeName` (`data` default, `folder`); `mediaType`; a thumbnail, an entry or a folder can't be copied or moved; in a chamber content is sealed by its client and the stone refuses `data` inline, a copy or a move with a chamber on either side, and content, thumbnails and entries without the `EDSE` header or under 70 bytes |
 | `POST /data/fetchData` | `READ` | a folder (default: the root) or one object with metadata; `pageNumber`, `pageSize` (at most 100); names starting with a dot are hidden unless `includeHidden` |
-| `PUT /data/{dataId}/content` | `WRITE` | raw stream, `Content-Type: application/octet-stream`; `Content-Length` optional; `If-Match`; one transaction with its own timeout, rolled back on failure; answers the new `ETag` |
+| `PUT /data/{dataId}/content` | `WRITE` | raw stream, `Content-Type: application/octet-stream`; `Content-Length` optional; `If-Match`; `If-None-Match: *` (create-only); one transaction with its own timeout, rolled back on failure; answers the new `ETag` |
 | `GET`, `HEAD /data/{dataId}/content` | `READ` | `200` or `206`; one `Range`, `If-Range`; only the media types `image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `video/webm` are served inline, everything else as an attachment of `application/octet-stream`; the headers are in *Streaming* |
 | `POST /data/{dataId}/token` | `READ` | a download token for one content (`eds.download.token.lifetime.minutes`, default 60, at most the session) |
 | `PUT /data/{dataId}/thumbnail` | `WRITE` | JPEG, PNG or WebP, at most 262144 bytes; replaces an existing one |
@@ -1567,6 +1567,21 @@ Non-goals:
   commas in one header line, or `*` alone for any existing content) makes the upload conditional: a mismatch is `412`
   (`PRECONDITION_FAILED`, "The content has changed (If-Match)."). With no content
   yet, only no header passes.
+- `If-None-Match: *` (create-only; surrounding blanks are ignored) stores the content only if the Data Object has none:
+  with content already it is `412` ("The content exists already (If-None-Match).", nothing stored, the
+  thumbnail stays), checked in the same place as `If-Match` and after it, under the locks of the upload and before the
+  body is read, so of two first writes at once one is stored and the other is `412`. Any other value, an empty one, a list,
+  an ETag or a weak ETag, is `406` (`VERIFICATION_WARNING`, "If-None-Match is only understood as '*' ..."): it is not
+  ignored, as that would drop a protection the caller thinks it has. The `406` comes in the order of the refusals: 401 (no
+  token, or an empty one), 413 (a known length over the limit), 401 (a token which is no Session, or an expired one) and 403
+  (a Member who may write nowhere), 404, 405 (a folder, an
+  entry, a thumbnail), 403 (no WRITE in this Circle), then this `406`, then the `406` of a chamber's known length under
+  70 bytes, then the `412` of the headers. It deviates from RFC 9110 on purpose (a list of ETags and the weak comparison
+  are not read; send one header line, as with several lines only one is read, the first over HTTP/1.1 and the last over
+  HTTP/2, and the others are not honoured). A Data Object with a damaged content row has content
+  for this purpose. The guarantee holds only against writers which send the header: an unconditional upload (scripts,
+  Tolk, older clients), the inline `data` of `updateData` and Rune's own first write of a new document (`createDocument`)
+  replace as before.
 - A place among the streams is taken after the session and the Data Object are
   checked and before the body is read ("Stream places"); the next upload or
   download over the limit is answered `503` at once. The body must keep the
@@ -2123,7 +2138,7 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   several stones): HTTPS origins, or plain HTTP on `localhost`, `127.0.0.1` or `[::1]`,
   separated by commas or blanks, no path, never `*` or `null`. Allowed: methods `GET,
   HEAD, POST, PUT, DELETE, OPTIONS`; headers `Content-Type, Authorization, Range,
-  If-Range, If-Match`; exposed `Content-Length, Content-Range, Content-Disposition, ETag`; no
+  If-Range, If-Match, If-None-Match`; exposed `Content-Length, Content-Range, Content-Disposition, ETag`; no
   credentials (cookies aren't used). A request from another origin gets no CORS headers.
 - **Plain HTTP**: without a certificate the stone is plain HTTP (a quick start, tests, a
   stone behind a proxy doing TLS). With one (`EDS_TLS_CERT`, `EDS_TLS_KEY`, port 8443),
@@ -3459,6 +3474,8 @@ Every operation which locks, and what it checks again once it holds the lock:
   locked through its content row, so the delete of a Circle, which takes the content rows
   before the rows it deletes, never waits for a writer which holds an object's row while it
   waits for a content row.
+- *Create-only* (`If-None-Match: *` on the upload) adds no lock: it is answered from the content row which the lock above
+  finds, so the second of two first writes is refused after it has waited for the first.
 - *A folder which is deleted* is locked (`FOR UPDATE`) before its children are counted.
 - *No lock on the parent for a write into it*: on PostgreSQL the foreign key takes a `FOR KEY
   SHARE` lock on the parent row when the child is inserted; a lock taken earlier would hold

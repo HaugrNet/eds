@@ -570,7 +570,7 @@ export class EdsDocuments extends HTMLElement {
     const { request } = loaded;
     return {
       read: () => readContent(request.metadata.dataId as string, request.room, request.metadata.circleId),
-      write: (text, ifMatch) => replaceContent(request.metadata.dataId as string, request.room, text, ifMatch),
+      write: (text, ifMatch, createOnly) => replaceContent(request.metadata.dataId as string, request.room, text, ifMatch, createOnly),
     };
   }
 

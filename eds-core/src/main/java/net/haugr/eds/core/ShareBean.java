@@ -372,16 +372,18 @@ public class ShareBean {
      * @param content      The raw content
      * @param length       Content-Length, or -1 if not given
      * @param ifMatch      If-Match header, or null
+     * @param ifNoneMatch  If-None-Match header, or null; only "*" is understood: store only if the Data Object has no content
      * @return Response, with the new ETag
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
-    public ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch) {
+    public ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch,
+            final String ifNoneMatch) {
         final Set<String> circles = new LinkedHashSet<>();
         final ProcessDataResponse result = StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
             ProcessDataResponse response;
 
             try {
-                final UploadDataManager manager = new UploadDataManager(settings, entityManager, content, length, ifMatch);
+                final UploadDataManager manager = new UploadDataManager(settings, entityManager, content, length, ifMatch, ifNoneMatch);
                 manager.limitWrites(writes);
                 response = manager.perform(UploadDataManager.request(sessionToken, dataId));
                 if (response.isOk()) {
@@ -398,6 +400,23 @@ public class ShareBean {
         dataChanged(result, circles, dataId);
 
         return result;
+    }
+
+    /**
+     * An upload without If-None-Match: for the tests of this package, which call it with the five arguments they had before the
+     * header. It is not part of the API of the bean and is not meant to be called through the container: the bean is transactional, so a call
+     * through its proxy would enter this method in a transaction and then the form with six, which suspends it. It is package-private and
+     * the resource (another package) calls the form with six, so that cannot happen in production; the tests of this package use {@code new ShareBean}.
+     *
+     * @param sessionToken The Session token from the Authorization header
+     * @param dataId       The Data Object
+     * @param content      The raw content
+     * @param length       Content-Length, or -1 if not given
+     * @param ifMatch      If-Match header, or null
+     * @return Response, with the new ETag
+     */
+    ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch) {
+        return uploadContent(sessionToken, dataId, content, length, ifMatch, null);
     }
 
     public ProcessDataTypeResponse processDataType(final ProcessDataTypeRequest request) {

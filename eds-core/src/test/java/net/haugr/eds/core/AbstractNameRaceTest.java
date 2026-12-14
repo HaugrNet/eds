@@ -300,6 +300,61 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertStoredBytesAreTheSumOfTheParts(circle);
     }
 
+    /** Criterion 6: of two first uploads with If-None-Match: * at once, one is stored and the other is 412 with nothing stored. */
+    @Test
+    void testTwoCreateOnlyFirstUploadsAtOnceStoreOneAndRefuseOne() throws Exception {
+        final String circle = createCircle("two create only uploads");
+        final byte[] token = token(MEMBER_1);
+
+        for (int round = 0; round < 5; round++) {
+            final String file = addCommitted(circle, "Create only " + round, Constants.DATA_TYPENAME, 0);
+            final CyclicBarrier together = new CyclicBarrier(2);
+            final List<Integer> codes = new ArrayList<>();
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final List<Future<ProcessDataResponse>> uploads = List.of(
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file,
+                                new ByteArrayInputStream(generateData(300)), 300, null, "*"))),
+                        executor.submit(() -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file,
+                                new ByteArrayInputStream(generateData(400)), 400, null, "*"))));
+
+                for (final Future<ProcessDataResponse> upload : uploads) {
+                    codes.add(upload.get(60, TimeUnit.SECONDS).getReturnCode());
+                }
+            }
+            assertEquals(1, codes.stream().filter(code -> code == ReturnCode.SUCCESS.getCode()).count(), "round " + round + ": " + codes);
+            assertEquals(1, codes.stream().filter(code -> code == ReturnCode.PRECONDITION_FAILED.getCode()).count(), "round " + round + ": " + codes);
+            assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        }
+        assertStoredBytesAreTheSumOfTheParts(circle);
+    }
+
+    /** Criterion 8b: a writer with the star against one without (an older client): 200 for the one, 200 or 412 for the other, one row. */
+    @Test
+    void testACreateOnlyUploadAgainstAnUnconditionalOneAtOnce() throws Exception {
+        final String circle = createCircle("create only against unconditional");
+        final byte[] token = token(MEMBER_1);
+
+        for (int round = 0; round < 5; round++) {
+            final String file = addCommitted(circle, "Mixed " + round, Constants.DATA_TYPENAME, 0);
+            final CyclicBarrier together = new CyclicBarrier(2);
+            final ProcessDataResponse createOnly;
+            final ProcessDataResponse unconditional;
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                final Future<ProcessDataResponse> star = executor.submit(
+                        () -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(300)), 300, null, "*")));
+                final Future<ProcessDataResponse> plain = executor.submit(
+                        () -> atTheSameTime(together, em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(400)), 400, null)));
+                createOnly = star.get(60, TimeUnit.SECONDS);
+                unconditional = plain.get(60, TimeUnit.SECONDS);
+            }
+            assertTrue(unconditional.isOk(), "round " + round + ": " + unconditional.getReturnMessage());
+            final int code = createOnly.getReturnCode();
+            assertTrue((code == ReturnCode.SUCCESS.getCode()) || (code == ReturnCode.PRECONDITION_FAILED.getCode()), "round " + round + ": " + code + " " + createOnly.getReturnMessage());
+            assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        }
+        assertStoredBytesAreTheSumOfTheParts(circle);
+    }
+
     @Test
     void testTwoThumbnailsAtOnceLeaveOne() throws Exception {
         final String circle = createCircle("two thumbnails");

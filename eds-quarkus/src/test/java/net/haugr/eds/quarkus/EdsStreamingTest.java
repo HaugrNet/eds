@@ -19,6 +19,7 @@ package net.haugr.eds.quarkus;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -139,6 +140,98 @@ final class EdsStreamingTest {
                 .when().put(CONTENT, dataId)
                 .then().statusCode(200);
         assertArrayEquals(fourth, fetch("etag-member", dataId));
+    }
+
+    /** The create-only upload over HTTP: the star stores the first content and refuses the second, other values are 406. */
+    @Test
+    void testCreateOnlyUploadOverHttp() throws IOException, InterruptedException {
+        final Target target = newTarget("create-only-member");
+        final String token = target.token();
+        final String dataId = target.dataId();
+        final byte[] first = bytes(5_000);
+        given().header("Authorization", "Bearer " + token).header("If-None-Match", "\"x\"")
+                .contentType("application/octet-stream").body(first)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(406).body("returnCode", equalTo(406));
+        given().header("Authorization", "Bearer " + token).header("If-None-Match", "*")
+                .contentType("application/octet-stream").body(first)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200).header("ETag", notNullValue());
+        assertArrayEquals(first, fetch("create-only-member", dataId));
+        given().header("Authorization", "Bearer " + token).header("If-None-Match", "*")
+                .contentType("application/octet-stream").body(bytes(100))
+                .when().put(CONTENT, dataId)
+                .then().statusCode(412).body("returnCode", equalTo(412)).header("ETag", nullValue());
+        assertArrayEquals(first, fetch("create-only-member", dataId));
+        // Without the header the second PUT replaces, as before.
+        final byte[] second = bytes(700);
+        given().header("Authorization", "Bearer " + token)
+                .contentType("application/octet-stream").body(second)
+                .when().put(CONTENT, dataId)
+                .then().statusCode(200);
+        assertArrayEquals(second, fetch("create-only-member", dataId));
+
+        // Without a Content-Length: the star on existing content is 412 and the content stays; on none it is stored.
+        final HttpResponse<String> refused = chunkedWith(token, dataId, bytes(150_000), "*");
+        assertEquals(412, refused.statusCode(), refused.body());
+        assertArrayEquals(second, fetch("create-only-member", dataId));
+        final Target empty = newTarget("create-only-chunked");
+        final byte[] piped = bytes(150_000);
+        final HttpResponse<String> stored = chunkedWith(empty.token(), empty.dataId(), piped, "*");
+        assertEquals(200, stored.statusCode(), stored.body());
+        assertArrayEquals(piped, fetch("create-only-chunked", empty.dataId()));
+    }
+
+    /**
+     * Two lines of one header on one PUT, which the documents say not to send: which one is read depends on the protocol, the first
+     * over HTTP/1.1 and the last over HTTP/2 (the JDK client asks for it with an upgrade). Pinned here, so a change of it is seen.
+     * The file has content, so a read star of If-None-Match is 412 and any other value 406; for If-Match a read star replaces (200)
+     * and a stale ETag is 412.
+     */
+    @Test
+    void testTwoLinesOfOneHeader() throws IOException, InterruptedException {
+        final Target target = newTarget("two-lines-member");
+        given().header("Authorization", "Bearer " + target.token()).contentType("application/octet-stream").body(bytes(100))
+                .when().put(CONTENT, target.dataId()).then().statusCode(200);
+        final String star = "*";
+        final String other = "\"x\"";
+        // HTTP/1.1: the first line is read.
+        assertEquals(412, twoLines(target, "HTTP_1_1", "If-None-Match", star, other).statusCode());
+        assertEquals(406, twoLines(target, "HTTP_1_1", "If-None-Match", other, star).statusCode());
+        assertEquals(200, twoLines(target, "HTTP_1_1", "If-Match", star, other).statusCode());
+        assertEquals(412, twoLines(target, "HTTP_1_1", "If-Match", other, star).statusCode());
+        // HTTP/2: the last line is read.
+        assertEquals(406, twoLines(target, "HTTP_2", "If-None-Match", star, other).statusCode());
+        assertEquals(412, twoLines(target, "HTTP_2", "If-None-Match", other, star).statusCode());
+        assertEquals(412, twoLines(target, "HTTP_2", "If-Match", star, other).statusCode());
+        assertEquals(200, twoLines(target, "HTTP_2", "If-Match", other, star).statusCode());
+    }
+
+    private static HttpResponse<String> twoLines(final Target target, final String version, final String name, final String first, final String second)
+            throws IOException, InterruptedException {
+        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.valueOf(version)).build()) {
+            return client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + RestAssured.port + "/" + RestAssured.basePath.replaceAll("^/", "") + "/data/" + target.dataId() + "/content"))
+                            .header("Authorization", "Bearer " + target.token())
+                            .header("Content-Type", "application/octet-stream")
+                            .header(name, first).header(name, second)
+                            .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes(100)))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    private static HttpResponse<String> chunkedWith(final String token, final String dataId, final byte[] body, final String ifNoneMatch) throws IOException, InterruptedException {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + RestAssured.port + "/" + RestAssured.basePath.replaceAll("^/", "") + "/data/" + dataId + "/content"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/octet-stream")
+                            .header("If-None-Match", ifNoneMatch)
+                            .PUT(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     @Test

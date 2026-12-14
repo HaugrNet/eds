@@ -293,6 +293,12 @@ final class EdsStatusTest {
                 .when().options("/data/x/content")
                 .then().statusCode(204)
                 .header("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("If-Match"));
+        // The create-only first upload of a document sends If-None-Match: *, so the preflight must allow it too.
+        given().header("Origin", "http://localhost").header("Access-Control-Request-Method", "PUT")
+                .header("Access-Control-Request-Headers", "if-none-match, authorization")
+                .when().options("/data/x/content")
+                .then().statusCode(204)
+                .header("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("If-None-Match"));
         given().header("Origin", "https://elsewhere.example").header("Access-Control-Request-Method", "GET")
                 .when().options("/status")
                 .then().header("Access-Control-Allow-Origin", nullValue());

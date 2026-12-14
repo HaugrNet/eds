@@ -519,7 +519,7 @@ const documentPorts: DocumentPorts = {
   },
   reveal: (room, dataId, stored) => revealBlob(room, { file: dataId }, stored),
   protect: (room, dataId, plain) => protectBlob(room, { file: dataId }, plain),
-  put: async (dataId, body, ifMatch) => {
+  put: async (dataId, body, ifMatch, createOnly = false) => {
     try {
       const response = await fetch(`${BASE_PATH}/data/${encodeURIComponent(dataId)}/content`, {
         method: 'PUT',
@@ -527,6 +527,7 @@ const documentPorts: DocumentPorts = {
           Authorization: `Bearer ${session()?.token ?? ''}`,
           'Content-Type': 'application/octet-stream',
           ...(ifMatch === null ? {} : { 'If-Match': ifMatch }),
+          ...(createOnly ? { 'If-None-Match': '*' } : {}),
         },
         body,
       });
@@ -560,10 +561,13 @@ export function readContent(dataId: string, room: string, named: string | undefi
   return readDocument(documentPorts, dataId, room);
 }
 
-/** Replaces the content of a file with the text if it still has the ETag read (null: a file without content). */
-export async function replaceContent(dataId: string, room: string, text: string, ifMatch: string | null) {
+/**
+ * Replaces the content of a file with the text if it still has the ETag read (null: a file without content). With `createOnly`
+ * (the first save of such a file) the stone stores it only if there is still no content, else it is a ContentConflict.
+ */
+export async function replaceContent(dataId: string, room: string, text: string, ifMatch: string | null, createOnly = false) {
   try {
-    return await replaceDocument(documentPorts, dataId, room, text, ifMatch);
+    return await replaceDocument(documentPorts, dataId, room, text, ifMatch, createOnly);
   } finally {
     // The token of the old content ends with it: the next read asks for a new one instead of meeting a refusal.
     tokens.delete(dataId);

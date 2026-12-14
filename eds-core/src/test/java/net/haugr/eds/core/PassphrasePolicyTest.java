@@ -223,6 +223,7 @@ final class PassphrasePolicyTest extends DatabaseSetup {
         // The manager noted nothing: what it would set in the memory when the transaction commits is nothing.
         final Settings other = newSettings();
         final SettingManager manager = new SettingManager(other, entityManager);
+        manager.limitAttempts(new AuthLimitBean(entityManager, other));
         final SettingRequest again = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         again.setSettings(Map.of(LENGTH_KEY, "50", BITS_KEY, "70"));
         assertThrows(EDSException.class, () -> manager.perform(again));
@@ -280,10 +281,10 @@ final class PassphrasePolicyTest extends DatabaseSetup {
 
         // One out of the range counts as the nearest limit: 500 is 128, and 30 would lower it.
         storeFloor(LENGTH_KEY, "500");
+        mine.set(LENGTH_KEY, "500");
         assertRefused(bean, LENGTH_KEY, "30", "The value for '" + LENGTH_KEY + "' must be at least 128: a floor of the stone is only raised, never lowered; use 128 to 128.");
         assertTrue(change(bean, LENGTH_KEY, "128").isOk());
 
-        mine.set(LENGTH_KEY, "500");
         final ProcessMemberResponse refused = create(bean, "hundred", "hdkxzvbmtpjwrfy".repeat(7).substring(0, 100));
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
         assertTrue(refused.getReturnMessage().contains("at least 128 characters"), refused.getReturnMessage());

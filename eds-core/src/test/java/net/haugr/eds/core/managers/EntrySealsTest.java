@@ -108,7 +108,7 @@ final class EntrySealsTest {
         assertFalse(EntrySeals.reseal(retiring, current, CIRCLE_ID, entry));
         assertArrayEquals(author, entry.getAuthor());
         assertEquals(EntrySeals.ownerTag(other, CIRCLE_ID, MEMBER_ID), entry.getOwnerTag());
-        // R4-2: not in silence, the entry is a failed row, as when it is read.
+        // Not in silence, the entry is a failed row, as when it is read.
         assertTrue(RowSealAlarm.failures() >= failures + 1);
     }
 

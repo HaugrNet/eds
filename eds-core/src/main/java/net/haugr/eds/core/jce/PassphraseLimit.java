@@ -45,7 +45,7 @@ import org.slf4j.LoggerFactory;
  * <p>A request takes its place before it looks the account up, and keeps it
  * until its passphrase is checked ({@link #take(int, long)}), so it waits for
  * a place before it holds a connection of the database, and before an attempt
- * is counted for the lock of the account (#68): a busy answer is no attempt.
+ * is counted for the lock of the account: a busy answer is no attempt.
  * The derivation within takes no second place.</p>
  *
  * <p>The places are shared fairly between the sources of the requests

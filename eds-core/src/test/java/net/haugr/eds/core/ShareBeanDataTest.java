@@ -288,7 +288,7 @@ final class ShareBeanDataTest extends DatabaseSetup {
     void testIdsInUpperCaseAreTheSameIds() {
         final String upperCircle1 = CIRCLE_1_ID.toUpperCase(Locale.ROOT);
         final String upperCircle2 = CIRCLE_2_ID.toUpperCase(Locale.ROOT);
-        // NEW-2: an id in upper or mixed case is the id, in every request (it was 'not found').
+        // An id in upper or mixed case is the id, in every request (it was 'not found').
         final ShareBean bean = prepareShareBean();
         final String folderId = bean.processData(addWithNameKey(MEMBER_1, CIRCLE_1_ID, null, nameKey(), Constants.FOLDER_TYPENAME)).getDataId();
 

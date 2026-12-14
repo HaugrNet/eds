@@ -35,7 +35,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * <p>The seal of a Trustee is computed over the ids of the keys as they are in the row (R10-DATA-2): the
+ * <p>The seal of a Trustee is computed over the ids of the keys as they are in the row: the
  * bytes are the ones of the association, the ids follow the setters and the write, and a row which was changed in
  * the database still fails.</p>
  *

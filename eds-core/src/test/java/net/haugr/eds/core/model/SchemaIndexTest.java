@@ -37,7 +37,7 @@ import org.junit.jupiter.api.Test;
  * columns. PostgreSQL doesn't create one for a foreign key, H2 does, so a
  * missing index only shows on PostgreSQL, and only when a table is large: a
  * delete which cascades reads the whole child table for each row it removes.
- * The load test of 2026-11-20 found it, when a Circle with 19,441 Objects
+ * A load test found it, when a Circle with 19,441 Objects
  * took 205 seconds to delete (2 seconds with the index).</p>
  *
  * <p>The test reads the script itself, so it needs no PostgreSQL.</p>

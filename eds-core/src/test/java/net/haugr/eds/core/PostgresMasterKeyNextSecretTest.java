@@ -53,7 +53,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>S1 criterion 11, on PostgreSQL ({@code lockSetup} is PostgreSQL only): a request which gives the next key while
+ * <p>On PostgreSQL ({@code lockSetup} is PostgreSQL only): a request which gives the next key while
  * the request which starts the replacement waits for the lock of the setup. The start has read the key the stone
  * holds before it waits (as {@code MasterKeyRotationManager} does), so the stone must never take a different key
  * meanwhile: the same key is a success, another one is refused, and the row {@code NEXT} which the start then writes

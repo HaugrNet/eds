@@ -91,7 +91,7 @@ final class RowSealIdentityTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 4 (R9-CRYPTO-1): a key row moved to another Circle, a seal copied from one key row to another, and
+     * A key row moved to another Circle, a seal copied from one key row to another, and
      * two key rows which exchanged their IDs fail their seal. The key rows which a Trustee or a content row names
      * can't be moved or deleted with SQL (the foreign keys have no cascade), so these are rows of their own which
      * nothing references.

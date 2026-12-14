@@ -43,7 +43,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.BeforeEach;
 
 /**
- * <p>What the tests of the seal of the rotation state (R9-CRYPTO-1: the key rows and the previous key of a Trustee)
+ * <p>What the tests of the seal of the rotation state (the key rows and the previous key of a Trustee)
  * share: a room of their own, a rotation which is due or begun, and the SQL of a database writer who doesn't have
  * the MasterKey. The rooms are new for each test, so nothing else offers their secrets.</p>
  *

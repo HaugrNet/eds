@@ -86,7 +86,7 @@ final class ClaimCodeTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Before the start of the stone has set the gate (R9-AUTHZ-1, criterion 2)
+    // Before the start of the stone has set the gate
     // =========================================================================
 
     @Test

@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
  */
 final class KeyEntityTest extends DatabaseSetup {
 
-    /** Criterion 6 (R9-CRYPTO-1): the row is sealed when it is persisted and when its status changes. */
+    /** The row is sealed when it is persisted and when its status changes. */
     @Test
     void testEntity() {
         final Settings mySettings = newSettings();
@@ -75,7 +75,7 @@ final class KeyEntityTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 6: a column which is not updatable (the Circle) set on a managed entity still fires the update
+     * A column which is not updatable (the Circle) set on a managed entity still fires the update
      * callback, which seals the new value while the column keeps the old one, so the row fails its seal at the next
      * load: fail closed, nothing does it.
      */
@@ -93,7 +93,7 @@ final class KeyEntityTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 4 (R9-CRYPTO-1): the check of a key row reads the ID of its Circle from the lazy association, and
+     * The check of a key row reads the ID of its Circle from the lazy association, and
      * does not load the row of the Circle. It guards the hot path: every request which loads a Trustee loads its
      * key row.
      */

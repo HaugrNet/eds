@@ -59,7 +59,7 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>A Session can be stolen, so the acts which give lasting access to
  * somebody else, or take an account or a Circle away, need the passphrase of
- * the Member in the same request (AUTH-4): creating an account, inviting,
+ * the Member in the same request: creating an account, inviting,
  * changing the role of an account, changing the settings, deleting a Circle,
  * deleting another account, adding a Trustee and changing the access of a
  * Trustee. A request which carries a Session is answered 406, nothing is

@@ -38,8 +38,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * <p>The seal of a Trustee covers the previous key of a rotation which is under way (R9-CRYPTO-1, the extension,
- * criteria 19 to 21), so a writer who cuts the rotation short with SQL is not believed.</p>
+ * <p>The seal of a Trustee covers the previous key of a rotation which is under way,
+ * so a writer who cuts the rotation short with SQL is not believed.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -56,7 +56,7 @@ final class TrusteeSealTest extends RotationFixture {
             }}""";
 
     /**
-     * Criterion 19: the previous key set to NULL, or its wrap changed, in the middle of a rotation: the request of
+     * The previous key set to NULL, or its wrap changed, in the middle of a rotation: the request of
      * the Trustee fails, and so does the job, loudly, with and without a feature whose entries are swept.
      */
     @ParameterizedTest
@@ -92,7 +92,7 @@ final class TrusteeSealTest extends RotationFixture {
     }
 
     /**
-     * Criterion 20: the honest writers of the previous key keep every Trustee row sealed: a Trustee added while a
+     * The honest writers of the previous key keep every Trustee row sealed: a Trustee added while a
      * rotation is under way, a Member who changes their keys during it, and the end of the rotation.
      */
     @Test

@@ -92,7 +92,7 @@ final class FeatureDeclarationTest {
                 }}""", MAX);
 
         assertEquals(FeatureDeclaration.Leave.REMOVE, declaration.kind("position").leave());
-        // Without the rule, the entries of a Member who left stay (R5-FEAT-4).
+        // Without the rule, the entries of a Member who left stay.
         assertEquals(FeatureDeclaration.Leave.KEEP, declaration.kind("track").leave());
     }
 
@@ -207,7 +207,7 @@ final class FeatureDeclarationTest {
 
     @Test
     void testALeaveRuleOfAKindWhichNothingIsAboutIsAccepted() {
-        // R5-FEAT-4: the kind itself may be about another, and a null rule is no rule.
+        // The kind itself may be about another, and a null rule is no rule.
         final FeatureDeclaration declaration = FeatureDeclaration.parse(kind(
                 "\"a\":{\"add\":\"READ\",\"size\":1},\"b\":{\"add\":\"READ\",\"size\":1,\"about\":\"a\",\"leave\":\"remove\"},\"c\":{\"add\":\"READ\",\"size\":1,\"leave\":null}"), MAX);
 

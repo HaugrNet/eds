@@ -86,7 +86,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
  *   no kind is about itself.</li>
  *   <li><b>leave</b>: optional; only "remove" is known: when the author of an
  *   entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the
- *   next rotation of the Circle Secret (R5-FEAT-4). Absent means the entries stay. It is refused for a kind
+ *   next rotation of the Circle Secret. Absent means the entries stay. It is refused for a kind
  *   which another kind is about.</li>
  *   <li><b>size</b>: the largest content of an entry, in bytes.</li>
  * </ul>

@@ -163,7 +163,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private ProcessDataResponse store(final MetadataEntity metadata, final boolean lengthKnown, final long maxSize, final InputStream body) {
         circleExternalId = metadata.getCircle().getExternalId();
         final TrusteeEntity trustee = findTrustee(circleExternalId);
-        // A chamber takes only content which begins as the convention's does (R9-E2E-7): a body of known length which is too short is
+        // A chamber takes only content which begins as the convention's does: a body of known length which is too short is
         // refused here, before any row is held; any other is checked as it is read.
         ChamberContent.refuseShort(metadata.getCircle(), length);
         // The thumbnail no longer matches the new content, and is deleted

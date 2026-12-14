@@ -665,7 +665,7 @@ final class FeaturesTest extends DatabaseSetup {
 
     @Test
     void testAnAdministratorRemovesTheEntriesOfAMemberWhoLeft() {
-        // R5-FEAT-4: the author is the only one who may remove a vote, and when the author has left, nobody could.
+        // The author is the only one who may remove a vote, and when the author has left, nobody could.
         final FeatureBean features = features();
         on(features);
         final Entry note = add(features, MEMBER_1, "note", null, null, "a note").getEntries().getFirst();
@@ -1016,7 +1016,7 @@ final class FeaturesTest extends DatabaseSetup {
 
     @Test
     void testRemovingAnEntryRefusesWhileSomethingAboutItIsClosed() {
-        // R6-FEAT-3: a closed entry can't be removed, so it does not go with its open parent either.
+        // A closed entry can't be removed, so it does not go with its open parent either.
         final String declaration = """
                 {"feature": "tree", "version": 1, "kinds": {
                   "post":    {"add": "WRITE", "remove": ["author"], "size": 100},

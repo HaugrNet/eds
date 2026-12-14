@@ -31,7 +31,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Keeps the count of the attempts at the passphrase of an account, which
- * locks it once too many are made within a window (#68), see
+ * locks it once too many are made within a window, see
  * {@link AuthAttempts}. The Beans give it to their managers, which call it
  * where the passphrase is checked ({@code AbstractManager.checkPassphrase}).</p>
  *

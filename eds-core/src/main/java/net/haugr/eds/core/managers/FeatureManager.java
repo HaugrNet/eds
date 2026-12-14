@@ -790,8 +790,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Refuses if anything about the entry, as deep as the removal goes, is closed: the
-     * removal takes along what is about the entry, and a closed entry can't be removed
-     * (R6-FEAT-3). Open it first. Only for the removal of an entry; what a kind no longer
+     * removal takes along what is about the entry, and a closed entry can't be removed.
+     * Open it first. Only for the removal of an entry; what a kind no longer
      * keeps is pruned whatever its state.
      */
     private void refuseClosedBelow(final EntryEntity entry, final int depth) {
@@ -843,7 +843,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * (removed from it, or the account deleted), as nobody else could, and the
      * entry, a position for one, would stay for good. A kind which declares
      * {@code leave: remove} (a position, a track) loses such an entry anyway, in the next rotation of
-     * the Circle Secret (RotationManager.removeLeft, R5-FEAT-4); this covers the time until then, and
+     * the Circle Secret (RotationManager.removeLeft); this covers the time until then, and
      * the kinds which keep the entries of a Member who left. A kind which
      * nobody may remove stays so. The Trustees are read under the lock of the
      * Circle, so the author who is removed at this moment is seen as removed or not.

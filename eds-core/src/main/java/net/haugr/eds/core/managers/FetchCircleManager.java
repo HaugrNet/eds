@@ -118,7 +118,7 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
                 // While the secret is rotated, all content of the Circle is on
                 // the previous or the current one; counted on the keys, by
                 // their index, not by a join through all Metadata of the
-                // Circle (the load run of 2026-11-23).
+                // Circle.
                 final long done = (current != null) ? dao.countDataOnKey(current) : 0;
                 rotation.setStarted(circle.getSecretRotated());
                 rotation.setObjects(done + dao.countDataOnKey(previous));

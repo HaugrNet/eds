@@ -64,7 +64,7 @@ final class ProxyTemplatesTest {
         final String script = Files.readString(file, StandardCharsets.UTF_8);
 
         // nginx: the limit of the server, and the larger one in the location of the content only, which passes on the plain upload
-        // or download only (T5-1): a map of the method, the length and encoding of the body and the URI as the client wrote it.
+        // or download only: a map of the method, the length and encoding of the body and the URI as the client wrote it.
         assertEquals(List.of(API_MEBIBYTES, FILE_MEBIBYTES), limits(NGINX_LIMIT, script), "the server allows the API's size, the upload of content a file's");
         final int server = script.indexOf("client_max_body_size 17m;");
         final int upload = script.indexOf("location ~ ^/api/v1/data/[^/]+/content/?$");
@@ -100,7 +100,7 @@ final class ProxyTemplatesTest {
 
     @Test
     void testCaddyReceivesAnOrdinaryBodyWholeBeforeItDialsTheStoneButStreamsAnUpload() throws IOException {
-        // HTTP4-2: Caddy passes a body on as it arrives, so a client which sends a byte a second holds a body of the stone
+        // Caddy passes a body on as it arrives, so a client which sends a byte a second holds a body of the stone
         // for as long as it likes; with request_buffers an ordinary body (17 MiB at most) reaches the stone whole. The upload
         // of a file must not be buffered: it is streamed to the database. Checked with Caddy 2.11 (a body sent a byte at a
         // time reached the stone only once complete, and a 20 MiB upload still streamed).

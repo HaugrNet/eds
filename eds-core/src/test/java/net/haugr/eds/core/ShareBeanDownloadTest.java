@@ -374,7 +374,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         }
 
         /**
-         * A client which doesn't take what is written to it (AVAIL-1) is ended
+         * A client which doesn't take what is written to it is ended
          * after the write timeout, instead of holding the connection of the
          * database for good. It is no damage of the content, the interrupt
          * which ended the write doesn't stay with the thread, and the next
@@ -495,7 +495,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
     }
 
     /**
-     * The places of the downloads (AVAIL-1) are taken for the Member who
+     * The places of the downloads are taken for the Member who
      * downloads, as many as the limits allow, and come back when they are closed.
      */
     @Test

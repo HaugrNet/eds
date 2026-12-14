@@ -116,7 +116,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // Every administrator reads the settings, only the Stone Administrator changes them: a request which
         // carries settings is a change, also when the values equal the stored ones. Refused before anything
         // is looked at, so the answer tells an administrator nothing about the values. A change needs the passphrase
-        // too, not a Session (AUTH-4), after that.
+        // too, not a Session, after that.
         if (!request.getSettings().isEmpty()) {
             Arrays.fill(request.getCredential(), (byte) 0);
             requireStoneAdministrator();
@@ -143,7 +143,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         // update the settings in the DB & the Settings Object. The Stone
         // Administrator allowed it: its own row is held, and read anew first.
         // A floor is only raised: under the lock of the settings, which a second change waits for, the floors are
-        // read anew and compared, and nothing is written before a refusal (R10-AUTH-1).
+        // read anew and compared, and nothing is written before a refusal.
         if (!changedEntries.isEmpty()) {
             confirmAdministratorRole();
             dao.lockSettings();

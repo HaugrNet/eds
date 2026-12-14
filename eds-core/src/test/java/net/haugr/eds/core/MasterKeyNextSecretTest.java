@@ -58,9 +58,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>S1: the stone takes the next MasterKey with the request which gives it the current one (the optional
- * {@code nextSecret} of the MasterKey request), in memory only, with the same checks as a next key from a source. The
- * names of the tests say the acceptance criterion of round9/S1.md they prove.</p>
+ * <p>The stone takes the next MasterKey with the request which gives it the current one (the optional
+ * {@code nextSecret} of the MasterKey request), in memory only, with the same checks as a next key from a source.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -237,10 +236,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criteria 2 and 3: a locked and an unlocked stone take the next key
+    // A locked and an unlocked stone take the next key
     // =========================================================================
 
-    /** Criterion 2: a locked stone given the secret, the passphrase and a valid next key holds it, and may replace. */
+    /** A locked stone given the secret, the passphrase and a valid next key holds it, and may replace. */
     @Test
     void testCriterion2ALockedStoneGivenTheNextKeyHoldsItAndTheReplacementStarts() {
         restart();
@@ -257,7 +256,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertTrue(started.isOk(), started.getReturnMessage());
     }
 
-    /** Criterion 3: an unlocked stone takes it too, the same key again is a success, another one is refused. */
+    /** An unlocked stone takes it too, the same key again is a success, another one is refused. */
     @Test
     void testCriterion3AnUnlockedStoneTakesTheNextKeyAndRefusesAnotherOne() {
         final MasterKeyResponse first = give(CURRENT, NEXT);
@@ -274,7 +273,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertArrayEquals(bytes(NEXT), held());
     }
 
-    /** Criterion 3, Q6: an unlocked stone does not take the old secret with the new key as a take-over. */
+    /** An unlocked stone does not take the old secret with the new key as a take-over. */
     @Test
     void testCriterion3AnUnlockedStoneAfterTheTakeOverRefusesTheOldSecret() {
         startReplacement();
@@ -289,10 +288,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criterion 4: refusals leave everything as it was
+    // Refusals leave everything as it was
     // =========================================================================
 
-    /** Criterion 4: too weak, on a locked stone and on an unlocked one. */
+    /** Too weak, on a locked stone and on an unlocked one. */
     @Test
     void testCriterion4ATooWeakNextKeyIsRefusedAndNothingChanges() {
         assertAnswer(ReturnCode.VERIFICATION_WARNING, give(CURRENT, WEAK));
@@ -305,7 +304,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 4: the current key, on a locked and an unlocked stone; an unlocked one keeps the key it held. */
+    /** The current key, on a locked and an unlocked stone; an unlocked one keeps the key it held. */
     @Test
     void testCriterion4TheCurrentKeyIsRefusedAndNothingChanges() {
         assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
@@ -321,7 +320,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 4: a key which was replaced, on a locked and an unlocked stone. */
+    /** A key which was replaced, on a locked and an unlocked stone. */
     @Test
     void testCriterion4ARetiredKeyIsRefusedAndNothingChanges() {
         startReplacement();
@@ -339,7 +338,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 4: with a replacement under way, only the key of the row NEXT, on a locked and an unlocked stone. */
+    /** With a replacement under way, only the key of the row NEXT, on a locked and an unlocked stone. */
     @Test
     void testCriterion4WithAReplacementUnderWayOnlyItsKeyIsAccepted() {
         startReplacement();
@@ -358,10 +357,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criterion 5: what is done before the authentication
+    // What is done before the authentication
     // =========================================================================
 
-    /** Criterion 5: a wrong passphrase gives the answer of today, with a good, a weak or no next key, locked or not. */
+    /** A wrong passphrase gives the answer of today, with a good, a weak or no next key, locked or not. */
     @Test
     void testCriterion5AWrongPassphraseIsAnsweredAsBeforeWhateverTheNextKey() {
         for (final boolean locked : List.of(true, false)) {
@@ -380,7 +379,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 5: a wrong secret is the wrong-secret answer, with a next key or without; a weak one is not read. */
+    /** A wrong secret is the wrong-secret answer, with a next key or without; a weak one is not read. */
     @Test
     void testCriterion5AWrongSecretIsTheWrongSecretAnswerWithAnyNextKey() {
         for (final String next : new String[] {null, NEXT, WEAK, OTHER}) {
@@ -394,7 +393,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 5: the name of another account is answered as a wrong passphrase, locked or not, with a next key. */
+    /** The name of another account is answered as a wrong passphrase, locked or not, with a next key. */
     @Test
     void testCriterion5AnotherAccountsNameIsAnsweredAsAWrongPassphrase() {
         for (final boolean locked : List.of(true, false)) {
@@ -409,10 +408,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criterion 6: only the Stone Administrator
+    // Only the Stone Administrator
     // =========================================================================
 
-    /** Criterion 6: a Member with a good next key is refused as today and no key is kept, locked or not. */
+    /** A Member with a good next key is refused as today and no key is kept, locked or not. */
     @Test
     void testCriterion6OnlyTheStoneAdministratorCanGiveTheNextKey() {
         for (final String account : new String[] {MEMBER_1, MEMBER_2}) {
@@ -429,10 +428,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criteria 7, 8 and 11c: a restart in the window of a replacement
+    // A restart in the window of a replacement
     // =========================================================================
 
-    /** Criterion 7: a stone restarted with a replacement under way is unlocked with both keys and loads the version. */
+    /** A stone restarted with a replacement under way is unlocked with both keys and loads the version. */
     @Test
     void testCriterion7AStoneRestartedInTheWindowIsUnlockedWithBothKeys() {
         startReplacement();
@@ -447,7 +446,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 7, case (a): the replacement has sealed the row of the Stone Administrator with the version 2 already,
+     * The replacement has sealed the row of the Stone Administrator with the version 2 already,
      * and the stone restarted in the window. The next key must be loaded before the administrator is authenticated, or
      * the row can't be read: a stone which loaded it later would refuse the very request which gives it.
      */
@@ -474,7 +473,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
                 .setParameter(1, Constants.ADMIN_ACCOUNT).getSingleResult()).longValue();
     }
 
-    /** Criterion 7: without the next key, the stone unlocks as today, and warns that it has no key for the version. */
+    /** Without the next key, the stone unlocks as today, and warns that it has no key for the version. */
     @Test
     void testCriterion7WithoutTheNextKeyTheStoneUnlocksAsTodayAndWarns() {
         startReplacement();
@@ -491,7 +490,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 8: after the take-over, a locked stone is unlocked with the old and new key, and holds no next key. */
+    /** After the take-over, a locked stone is unlocked with the old and new key, and holds no next key. */
     @Test
     void testCriterion8AfterTheTakeOverALockedStoneIsUnlockedWithTheOldAndTheNewKey() {
         startReplacement();
@@ -512,7 +511,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 8: with neither key right, the answer is the wrong-secret answer of today. */
+    /** With neither key right, the answer is the wrong-secret answer of today. */
     @Test
     void testCriterion8WithNeitherKeyRightTheAnswerIsTheWrongSecretAnswer() {
         startReplacement();
@@ -527,7 +526,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().isUnlocked());
     }
 
-    /** Criterion 11c: a stone restarted in the window and given the next key switches at another stone's take-over. */
+    /** A stone restarted in the window and given the next key switches at another stone's take-over. */
     @Test
     void testCriterion11cAGivenKeyLetsTheStoneSwitchAtTheTakeOverOfAnotherStone() {
         startReplacement();
@@ -542,7 +541,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertEquals(2, MasterKey.getInstance().getVersion());
     }
 
-    /** Criterion 11c: a stone which has the old key alone locks at the take-over of another stone, as today. */
+    /** A stone which has the old key alone locks at the take-over of another stone, as today. */
     @Test
     void testCriterion11cWithoutTheKeyTheStoneLocksAtTheTakeOverOfAnotherStone() {
         startReplacement();
@@ -559,10 +558,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criterion 9: memory only
+    // Memory only
     // =========================================================================
 
-    /** Criterion 9: the key is gone at the take-over, and the replacement ran with no source. */
+    /** The key is gone at the take-over, and the replacement ran with no source. */
     @Test
     void testCriterion9TheKeyIsGoneAtTheTakeOver() {
         startReplacement();
@@ -574,7 +573,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 9: a restart forgets it, and the database has nothing of it: the replacement is refused again. */
+    /** A restart forgets it, and the database has nothing of it: the replacement is refused again. */
     @Test
     void testCriterion9ARestartForgetsTheKeyAndTheDatabaseHoldsNothingOfIt() throws IOException {
         final String before = rowsOfTheMasterKeys();
@@ -592,7 +591,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertEquals(before, rowsOfTheMasterKeys());
     }
 
-    /** Criterion 9: what the replacement writes is the row NEXT, and giving the key again writes nothing more. */
+    /** What the replacement writes is the row NEXT, and giving the key again writes nothing more. */
     @Test
     void testCriterion9OnlyTheReplacementWritesARow() {
         final String before = rowsOfTheMasterKeys();
@@ -607,10 +606,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criteria 10 and 11: the source, and no replacement of a held key
+    // The source, and no replacement of a held key
     // =========================================================================
 
-    /** Criterion 10: the key of the source of the start and the same key by request agree; another one is refused. */
+    /** The key of the source of the start and the same key by request agree; another one is refused. */
     @Test
     void testCriterion10TheSourceAndTheRequestAgreeOrTheSourceWins() throws IOException {
         System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, write(CURRENT).toUri().toString());
@@ -626,7 +625,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertArrayEquals(bytes(NEXT), held(), "the source's key stays");
     }
 
-    /** Criterion 11: a held key is not replaced, whatever its source. */
+    /** A held key is not replaced, whatever its source. */
     @Test
     void testCriterion11AHeldKeyIsNeverReplaced() {
         assertAnswer(ReturnCode.SUCCESS, give(CURRENT, OTHER));
@@ -636,7 +635,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertArrayEquals(bytes(OTHER), held());
     }
 
-    /** Criterion 11: two threads which give different keys at once end with one kept and one refused. */
+    /** Two threads which give different keys at once end with one kept and one refused. */
     @Test
     void testCriterion11TwoDifferentKeysAtOnceEndWithOneWinner() throws InterruptedException, ExecutionException {
         final MasterKey masterKey = MasterKey.getInstance();
@@ -659,7 +658,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 11: the compare-and-set keeps a copy, accepts the same key again and refuses another. */
+    /** The compare-and-set keeps a copy, accepts the same key again and refuses another. */
     @Test
     void testCriterion11KeepNextSecretKeepsACopyAndAcceptsOnlyTheSameKey() {
         final MasterKey masterKey = MasterKey.getInstance();
@@ -674,10 +673,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Criteria 11a and 11b: a request is done or refused as a whole; the wipe
+    // A request is done or refused as a whole; the wipe
     // =========================================================================
 
-    /** Criterion 11a: the settings do not hold, so the unlock fails: nothing is kept and the stone stays locked. */
+    /** The settings do not hold, so the unlock fails: nothing is kept and the stone stays locked. */
     @Test
     void testCriterion11aASettingsFailureLeavesTheStoneLockedWithoutAKey() {
         restart();
@@ -693,7 +692,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 11a, the order: the next key is kept only after the unlock has succeeded. The last step of the unlock
+     * The order: the next key is kept only after the unlock has succeeded. The last step of the unlock
      * after the checks of the key, the removal of a stored source of an older stone, fails here (a trigger of the
      * database), so a stone which kept the key right after its check would stay locked and hold it.
      */
@@ -803,7 +802,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 11a: a locked stone whose passphrase is wrong has no key and is locked. */
+    /** A locked stone whose passphrase is wrong has no key and is locked. */
     @Test
     void testCriterion11aAWrongPassphraseLeavesTheStoneLockedWithoutAKey() {
         restart();
@@ -816,7 +815,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(MasterKey.getInstance().hasNextSecret());
     }
 
-    /** Criterion 11b: the request holds no secret afterwards, in every answer, also when the stone refuses it. */
+    /** The request holds no secret afterwards, in every answer, also when the stone refuses it. */
     @Test
     void testCriterion11bTheRequestHoldsNoSecretAfterwards() {
         for (final String next : new String[] {NEXT, WEAK}) {
@@ -838,7 +837,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** Criterion 11b: also when a Member is refused before anything is read. */
+    /** Also when a Member is refused before anything is read. */
     @Test
     void testCriterion11bARefusedRequestIsWipedToo() {
         final MasterKeyRequest request = request(MEMBER_1, CURRENT, NEXT);
@@ -853,7 +852,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     // The first setup, and the log
     // =========================================================================
 
-    /** Q3: the first setup of a stone does not take a next key; the stone is not set up by the request. */
+    /** The first setup of a stone does not take a next key; the stone is not set up by the request. */
     @Test
     void testTheFirstSetupRefusesTheNextKey() {
         removeTheAccounts();
@@ -901,7 +900,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         return answers;
     }
 
-    /** Criterion 12: no secret in a log, an answer or an exception message, over the cases of 2 to 10. */
+    /** No secret in a log, an answer or an exception message, over the cases of 2 to 10. */
     @Test
     void testCriterion12NoSecretIsLoggedOrAnswered() {
         final List<String> secrets = new ArrayList<>();

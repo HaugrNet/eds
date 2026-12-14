@@ -133,7 +133,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected MemberKeyPair keyPair = null;
     /** The Session of this request, if it came with one. */
     protected SessionEntity session = null;
-    /** The count of the attempts at a passphrase (#68), given by the Bean. */
+    /** The count of the attempts at a passphrase, given by the Bean. */
     private AuthAttempts attempts = null;
     /** The limit of the writes in the write path, given by the Bean; a manager which writes needs it, see {@link #enterWrite()}. */
     private WriteLimit writes = null;
@@ -886,7 +886,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         final boolean existing = member.getId() != null;
         if (existing) {
             dao.save(member);
-            // A new passphrase ends a lock (#68): the attempts were at the
+            // A new passphrase ends a lock: the attempts were at the
             // old one, e.g. at the name of an invitation before it was
             // accepted.
             dao.clearFailedLogins(member.getId());
@@ -1078,7 +1078,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * <p>Gives the account a new passphrase for the account recovery code, and
      * burns the code: it makes a new one. The keys stay, so no Circle, Trustee
      * or rotation is touched. All Sessions of the Member end, and a lock of the
-     * account (#68) with them.</p>
+     * account with them.</p>
      *
      * <p>The new passphrase is checked, and its key derived, after the code
      * was verified and before the account is locked, so nobody who has not the
@@ -1392,7 +1392,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * Gives the manager the count of the attempts at a passphrase (#68),
+     * Gives the manager the count of the attempts at a passphrase,
      * which the Bean keeps in transactions of their own.
      *
      * @param attempts The count, see {@link AuthAttempts}
@@ -1475,7 +1475,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * <p>Opens the keys of an account with its passphrase: the one place
      * where a passphrase is checked, for every request and the MasterKey
-     * request, and so where the lock of an account (#68) applies.</p>
+     * request, and so where the lock of an account applies.</p>
      *
      * <p>Each attempt is counted before the passphrase is checked, so no
      * more are tried than the limit allows, however many come at the same
@@ -1833,7 +1833,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * <p>A Session lets a client act for the Member without the passphrase,
      * and can be stolen. So the acts which give lasting access to somebody
      * else, or take an account or a Circle away, need the passphrase of the
-     * Member in the same request (AUTH-4): the Credential Type must be
+     * Member in the same request: the Credential Type must be
      * PASSPHRASE. The passphrase is proven by the one check of every login
      * ({@link #verifyRequest}), with its counting and delay, so this adds no
      * place to guess it. A request which gave the passphrase is only refused

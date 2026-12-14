@@ -105,7 +105,7 @@ final class PassphraseLimitTest extends DatabaseSetup {
 
     @Test
     void testABusyAnswerIsNoAttemptOfTheLock() throws Exception {
-        // With the lock of #68 on, a request which
+        // With the lock of the account on, a request which
         // is answered as busy mustn't count as an attempt, or a user whose
         // client retries in a busy moment is locked out.
         final Settings settings = newSettings();

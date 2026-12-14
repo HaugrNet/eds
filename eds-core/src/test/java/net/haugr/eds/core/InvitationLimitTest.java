@@ -37,7 +37,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>AUTH-7: a Member who is not an administrator may have only so many
+ * <p>The limit of invitations: a Member who is not an administrator may have only so many
  * invitations of new names pending, and make only so many an hour, counted
  * for the whole chain of the accounts invited by them and by those, so that
  * accepting one's own invitations gives no new quota.</p>

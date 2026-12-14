@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
  * skips in spring. The stone writes its times as the UTC wall clock; bound to
  * the database through the zone of the JVM, such a time does not exist there
  * and was stored an hour later, so a sealed row failed its own seal at the next
- * load (R9-DATA-1). Nothing in the stone converts a time to a local zone.</p>
+ * load. Nothing in the stone converts a time to a local zone.</p>
  *
  * <p>The tests need a JVM in a zone with summer time: the surefire execution
  * "zone-east-of-utc" of the module (Pacific/Auckland), which the default

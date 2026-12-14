@@ -1319,7 +1319,7 @@ final class SocketHubTest extends DatabaseSetup {
 
 
     // =========================================================================
-    // A connection which the hub closes is ended on the wire (R9-HTTP-4)
+    // A connection which the hub closes is ended on the wire
     // =========================================================================
 
     /** Long enough for the close timeout of these tests (200 ms) and then some, short enough for a test which must fail on the base. */
@@ -1327,7 +1327,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testTheAuthTimeoutAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
-        // Criteria 3, 5, 5a and 5b of R9-HTTP-4: before AUTH, a stubborn peer, whose ERROR frame blocks the sender.
+        // Before AUTH, a stubborn peer, whose ERROR frame blocks the sender.
         final SocketHub hurried = new SocketHub(features, 200, clock, 100);
         stoppedHubs.add(hurried);
         try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
@@ -1353,7 +1353,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAWrongAuthAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
-        // Criteria 3 and 5 of R9-HTTP-4, the way of drop().
+        // The way of drop().
         final Peer peer = new Peer(false);
         peer.stubborn = true;
         hub.open(peer);
@@ -1366,7 +1366,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAnOverloadedConnectionWhichDoesNotReadIsAbortedAndLeavesNothing() throws InterruptedException {
-        // Criteria 3 and 5 of R9-HTTP-4, the way of refuse(), for an authenticated peer with a backlog and a blocked sender.
+        // For an authenticated peer with a backlog and a blocked sender.
         final Peer observer = joined(MEMBER_1);
         final Peer deaf = new Peer(false);
         deaf.stubborn = true;
@@ -1388,7 +1388,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAMessageTooBigAbortsOffTheCallingThread() throws InterruptedException {
-        // Criteria 3 and 5a of R9-HTTP-4: tooBig() runs on the event loop, where the library's close would throw.
+        // tooBig() runs on the event loop, where the library's close would throw.
         final Peer peer = new Peer(false);
         peer.stubborn = true;
         hub.open(peer);
@@ -1401,7 +1401,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAnExpiredSessionAbortsAConnectionWhichDoesNotRead() throws InterruptedException {
-        // Criterion 3 of R9-HTTP-4, the way of closeExpired().
+        // The way of closeExpired().
         final Peer deaf = new Peer(false);
         deaf.stubborn = true;
         hub.open(deaf);
@@ -1416,7 +1416,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAConnectionRefusedAtTheDoorIsAbortedToo() throws InterruptedException {
-        // Criterion 3 of R9-HTTP-4: refused for the places of its source before AUTH, it has no Client.
+        // Refused for the places of its source before AUTH, it has no Client.
         for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
             openFrom("203.0.113.9");
         }
@@ -1433,7 +1433,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAnAbortWhichFailsIsLoggedAtDebugOnly() throws InterruptedException {
-        // Criterion 5a and 5b of R9-HTTP-4: abort() may throw a RuntimeException; the hub still lets the connection go.
+        // abort() may throw a RuntimeException; the hub still lets the connection go.
         final SocketHub hurried = new SocketHub(features, 200, clock, 100);
         stoppedHubs.add(hurried);
         try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
@@ -1456,7 +1456,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAConnectionWhoseCloseFailsIsStillAbortedAndLetGo() throws InterruptedException {
-        // Criteria 5a and 5b of R9-HTTP-4: close() may throw a RuntimeException; abort() and the clearing follow all the same,
+        // close() may throw a RuntimeException; abort() and the clearing follow all the same,
         // and nothing is logged above DEBUG for the anonymous connection.
         final SocketHub hurried = new SocketHub(features, 200, clock, 100);
         stoppedHubs.add(hurried);
@@ -1485,7 +1485,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAnAbortIsMadeOnceAlsoWhenTheGracefulCloseHasFinished() throws InterruptedException {
-        // Criteria 3 and 5a of R9-HTTP-4: a client which reads is closed as it was, and the forced close after it
+        // A client which reads is closed as it was, and the forced close after it
         // is the connection's no-op; the hub calls it once all the same.
         final Peer peer = new Peer(true);
         hub.open(peer);
@@ -1502,7 +1502,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testTheCloseTimeoutIsTwoSecondsBeforeAuthAndTheHubsAfter() throws InterruptedException {
-        // Criterion 3 of R9-HTTP-4: T is 2 s before AUTH and the close timeout of the hub (10 s; 3 s here) after.
+        // T is 2 s before AUTH and the close timeout of the hub (10 s; 3 s here) after.
         assertEquals(2_000, SocketHub.PRE_AUTH_CLOSE_TIMEOUT_MILLIS);
         assertEquals(10_000, SocketHub.CLOSE_TIMEOUT_MILLIS);
         final SocketHub slow = new SocketHub(features, 3_000, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000);

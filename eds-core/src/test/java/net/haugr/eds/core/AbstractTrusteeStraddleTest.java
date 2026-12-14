@@ -60,7 +60,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>A reader which loads the Trustees of a Circle while the rotation of its
- * Circle Secret ends (R10-DATA-2). Hibernate reads the Trustee rows first and the
+ * Circle Secret ends. Hibernate reads the Trustee rows first and the
  * keys they name in a statement of their own, and the end of the rotation deletes
  * the retiring key between the two. The tests are deterministic: a statement
  * inspector of the reader's session stops it before that second statement, the

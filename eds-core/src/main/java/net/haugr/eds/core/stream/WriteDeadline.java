@@ -23,7 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The time a client has to take what is written to it (AVAIL-1). A write
+ * <p>The time a client has to take what is written to it. A write
  * to the response blocks while the client's receive window is full, and a
  * client which doesn't read keeps it full for good, and the thread, and the
  * connection of the database of its download, blocked with it. A deadline

@@ -179,8 +179,8 @@ final class PqcValues {
     }
 
     /**
-     * The shared value of a chamber at the given version, with the keys before it sealed under the current one: the
-     * form of E2E.md, {@code earlier} with one sealed room key of 60 bytes (80 characters) for each version below.
+     * The shared value of a chamber at the given version, with the keys before it sealed under the current one:
+     * {@code earlier} holds one sealed room key of 60 bytes (80 characters) for each version below.
      *
      * @param version The version of the shared value, 1 or more
      * @return The JSON text, with {@code version - 1} earlier keys
@@ -196,7 +196,7 @@ final class PqcValues {
     }
 
     /**
-     * The vault of a Member in suite 2, JSON of the form of E2E.md, with the private keys as bytes of the given size.
+     * The vault of a Member, JSON with the suite 2 mark and the private keys as bytes of the given size.
      *
      * @param privateBytes The size of the private keys which are sealed in it
      * @return The JSON text
@@ -205,7 +205,7 @@ final class PqcValues {
         return "{\"e2e\":1,\"suite\":2,\"salt\":\"" + b64u(random(32)) + "\",\"key\":\"" + b64u(seal(random(ROOM_KEY_BYTES), "eds-e2e/v1/vault", random(privateBytes))) + "\"}";
     }
 
-    /** @return The sealed value: nonce, ciphertext and tag, as {@code seal} of E2E.md */
+    /** @return The sealed value: nonce, ciphertext and tag, as {@code seal} of E2E.md, "The formats, version 1" */
     private static byte[] seal(final byte[] key, final String label, final byte[] plain) {
         try {
             final byte[] nonce = random(NONCE_BYTES);

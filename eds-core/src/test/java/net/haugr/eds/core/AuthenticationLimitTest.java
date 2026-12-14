@@ -64,7 +64,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests the authentication attempt limits (#68): an account is locked after
+ * <p>Tests the authentication attempt limits: an account is locked after
  * too many wrong passphrases within a window, the lock heals itself, and an
  * accepted passphrase clears the count. Only a wrong passphrase counts, and a
  * locked account gets the same answer as a wrong passphrase. The feature is

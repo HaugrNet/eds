@@ -79,7 +79,7 @@ final class SchemaManagerTest {
 
     /**
      * A database made before the chamber flag of eds_circles has the schema version 4, so only the column probe
-     * notices it: the start stops, and the log says to create the database anew (R9-E2E-6, criterion 22).
+     * notices it: the start stops, and the log says to create the database anew.
      */
     @Test
     void testDatabaseMadeBeforeTheChamberFlagIsRefused() throws Exception {
@@ -126,7 +126,7 @@ final class SchemaManagerTest {
     }
 
     /**
-     * A database made from the script as it was before the key rows were sealed (R9-CRYPTO-1, criterion 13): the
+     * A database made from the script as it was before the key rows were sealed: the
      * script of today with the column {@code row_mac} of {@code eds_keys} cut out. The start stops, and the log says
      * to create the database anew.
      */

@@ -45,9 +45,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The key rows of a Circle (R9-CRYPTO-1) are sealed, so a row which a writer without the MasterKey put in or
+ * <p>The key rows of a Circle are sealed, so a row which a writer without the MasterKey put in or
  * changed with SQL fails when it is loaded, and the rotation which is due is never told "nothing to do" because
- * of it. Each test is a criterion of the ticket, named in its comment.</p>
+ * of it.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -66,7 +66,7 @@ final class KeySealTest extends RotationFixture {
               "note": {"add": "WRITE", "remove": ["author", "administrators"], "leave": "remove", "size": 100}
             }}""";
 
-    /** Criterion 1: a row put in by SQL, ACTIVE or RETIRING, in a Circle whose rotation is due. */
+    /** A row put in by SQL, ACTIVE or RETIRING, in a Circle whose rotation is due. */
     @ParameterizedTest
     @ValueSource(strings = { "ACTIVE", "RETIRING" })
     void testAKeyRowPutInBySqlFailsTheBeginAndIsCounted(final String status) {
@@ -90,7 +90,7 @@ final class KeySealTest extends RotationFixture {
         }
     }
 
-    /** Criterion 3 (a): a changed algorithm of the ACTIVE row. */
+    /** A changed algorithm of the ACTIVE row. */
     @Test
     void testAChangedAlgorithmFailsTheBegin() {
         final String room = room("testAChangedAlgorithmFailsTheBegin");
@@ -105,7 +105,7 @@ final class KeySealTest extends RotationFixture {
         CircleRotations.finished(handoff);
     }
 
-    /** Criterion 3 (b): the status of the only ACTIVE row changed, or the row moved to another Circle. */
+    /** The status of the only ACTIVE row changed, or the row moved to another Circle. */
     @ParameterizedTest
     @ValueSource(strings = { "status", "circle" })
     void testAChangedStatusOrCircleFailsTheListAndTheBegin(final String change) {
@@ -130,7 +130,7 @@ final class KeySealTest extends RotationFixture {
         entityManager.clear();
     }
 
-    /** Criterion 3a2: no ACTIVE row is an integrity failure; an ACTIVE row of another id is a race which is legal. */
+    /** No ACTIVE row is an integrity failure; an ACTIVE row of another id is a race which is legal. */
     @Test
     void testNoActiveRowIsAnIntegrityFailureButAnotherIdIsNot() {
         final String room = room("testNoActiveRowIsAnIntegrityFailureButAnotherIdIsNot");
@@ -150,7 +150,7 @@ final class KeySealTest extends RotationFixture {
         CircleRotations.finished(handoff);
     }
 
-    /** Criterion 8: a bad seal in a due rotation stops the job loudly once, and the Circle is held back for an hour. */
+    /** A bad seal in a due rotation stops the job loudly once, and the Circle is held back for an hour. */
     @Test
     void testTheRotationJobStopsLoudlyOnceAndIsHeldBack() {
         final String room = room("testTheRotationJobStopsLoudlyOnceAndIsHeldBack");
@@ -177,7 +177,7 @@ final class KeySealTest extends RotationFixture {
     }
 
     /**
-     * Criterion 8b: a tampered retiring row in the middle of a rotation is not hidden by the end step, with a
+     * A tampered retiring row in the middle of a rotation is not hidden by the end step, with a
      * feature whose entries are swept for the Members who left and without one.
      */
     @ParameterizedTest
@@ -204,7 +204,7 @@ final class KeySealTest extends RotationFixture {
     }
 
     /**
-     * Criterion 5: creation seals the first row, the start seals the new one and the old one as RETIRING, the end
+     * Creation seals the first row, the start seals the new one and the old one as RETIRING, the end
      * deletes it; twice in a row.
      */
     @Test
@@ -227,7 +227,7 @@ final class KeySealTest extends RotationFixture {
     }
 
     /**
-     * Criterion 9: a whole old row put back with its old seal verifies; the limit is accepted (R5-CRYPTO-1), and this
+     * A whole old row put back with its old seal verifies; the limit is accepted, and this
      * documents it.
      */
     @Test

@@ -52,7 +52,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Who may do what in the stone (ACCESS-1): the role ADMIN is no longer
+ * <p>Who may do what in the stone: the role ADMIN is no longer
  * enough for the acts of the stone as a whole, which only the Stone
  * Administrator (the account with the mark) does: changing the settings,
  * deleting another account, making a Circle for another Member, offering

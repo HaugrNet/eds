@@ -473,7 +473,7 @@ final class WriteLimitTest extends DatabaseSetup {
      * rollback, and the limit is the connection's: the Entity Manager of the
      * tests gives its connection back to the pool at the end of a
      * transaction and takes one for the next, which may be another, with
-     * whatever limit a test before left on it (R9-TEST-1: the three tests
+     * whatever limit a test before left on it (the three tests
      * failed or passed by the order in which the pool gave its connections).
      */
     private Session sessionWhichKeepsItsConnection() {

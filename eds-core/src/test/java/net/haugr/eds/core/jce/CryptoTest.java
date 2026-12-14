@@ -263,7 +263,7 @@ final class CryptoTest extends DatabaseSetup {
         assertNotNull(key);
     }
 
-    /** What any implementation of PBKDF2-HMAC-SHA512 gives for the text, which the stone must match (CRYPTO-7). */
+    /** What any implementation of PBKDF2-HMAC-SHA512 gives for the text, which the stone must match. */
     private static byte[] reference(final String text, final byte[] salt, final int iterations) throws Exception {
         final javax.crypto.SecretKeyFactory factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512");
 

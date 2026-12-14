@@ -40,7 +40,7 @@ import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Features with many entries (R5-FEAT-2, R5-FEAT-3): the removal of a feature
+ * <p>Features with many entries: the removal of a feature
  * and a prune which a rule change makes need a number of statements which does not
  * grow with the entries, and what a listing, a count and the read of one entry
  * show is the same set. H2 can't show the 60 seconds of a transaction, so the
@@ -273,7 +273,7 @@ final class FeaturesLargeTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // R6-FEAT-9b
+    // A feature which a Circle takes during its removal
     // =========================================================================
 
     @Test

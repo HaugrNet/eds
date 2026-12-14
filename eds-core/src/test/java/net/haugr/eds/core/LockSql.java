@@ -192,7 +192,7 @@ enum LockSql {
             case COUNT_SESSIONS_OF_MEMBER -> "SELECT COUNT(*) FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id WHERE m.external_id = ?";
             case DELETE_SESSION -> "DELETE FROM eds_sessions WHERE id = ?";
             case DELETE_SESSIONS_OF_MEMBER -> "DELETE FROM eds_sessions WHERE member_id = ?";
-            // What a database writer does to the key rows (R9-CRYPTO-1): a row without a seal, and a changed algorithm.
+            // What a database writer does to the key rows: a row without a seal, and a changed algorithm.
             case INSERT_KEY_ROW -> "INSERT INTO eds_keys (circle_id, algorithm, status) VALUES (?, 'AES_GCM_256', ?)";
             case CHANGE_ALGORITHM_OF_KEY -> "UPDATE eds_keys SET algorithm = 'PBE_GCM_256' WHERE id = ?";
             // The row that a removal of the Trustee waits for, and that a write holds at its end. It is exclusive on both databases.

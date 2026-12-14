@@ -94,7 +94,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             this.entity = entity;
         }
 
-        // No join fetch of the keys of a Trustee here (R10-DATA-2): the step locks the rows (PESSIMISTIC_WRITE), and
+        // No join fetch of the keys of a Trustee here: the step locks the rows (PESSIMISTIC_WRITE), and
         // PostgreSQL refuses FOR UPDATE on the nullable side of the outer join. The rows are read under withoutCheck.
         private String query() {
             return "select e from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";

@@ -24,7 +24,7 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.MemberEntity;
 
 /**
- * <p>The attempts at the passphrase of an account, for its lock (#68). Each
+ * <p>The attempts at the passphrase of an account, for its lock. Each
  * attempt is counted before the passphrase is checked, so no more attempts
  * are tried than the limit allows, however many come at the same moment; an
  * accepted passphrase clears the count again.</p>

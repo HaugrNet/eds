@@ -93,7 +93,7 @@ final class ClaimCodeStatesTest {
     }
 
     /**
-     * R9-AUTHZ-1, criterion 1: until the start of the stone has set the gate,
+     * Until the start of the stone has set the gate,
      * nothing claims the stone. A request which comes before the start is
      * done found the gate open, and claimed the stone without the code.
      */
@@ -112,7 +112,7 @@ final class ClaimCodeStatesTest {
         assertFalse(gate.permits(null));
     }
 
-    /** R9-AUTHZ-1, criterion 1: from the closed gate, each start sets the state it sets from any other. */
+    /** From the closed gate, each start sets the state it sets from any other. */
     @Test
     void testEachStartSetsAClosedGate() {
         final ClaimCode armed = ClaimCode.withComparison(MessageDigest::isEqual);

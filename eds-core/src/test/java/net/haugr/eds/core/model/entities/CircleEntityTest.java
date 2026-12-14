@@ -88,7 +88,7 @@ final class CircleEntityTest extends DatabaseSetup {
         assertFalse(find(CircleEntity.class, room.getId()).isChamber());
     }
 
-    /** The flag and the external key are in the seal: a change by SQL fails the next load (criterion 13). */
+    /** The flag and the external key are in the seal: a change by SQL fails the next load. */
     @Test
     void testAChangeOfTheFlagOrOfTheKeyBySqlFailsTheSeal() {
         final CircleEntity first = prepareCircle(UUID.randomUUID().toString(), "Circle sealed 1");

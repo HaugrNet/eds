@@ -45,7 +45,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A change of the settings is set in the memory of the stone when its
- * transaction has committed, and never when it hasn't (R6-AUTHZ-11): a stone
+ * transaction has committed, and never when it hasn't: a stone
  * which keeps a value which was not stored would differ from the database
  * until it is restarted, and the other stones are not told of it. The
  * transaction is the one of {@link FakeTransactionRegistry}.

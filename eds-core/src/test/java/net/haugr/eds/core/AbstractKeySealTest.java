@@ -46,9 +46,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * <p>The seal of the key rows (R9-CRYPTO-1) on the database of a class of its own, as the tests commit and two
- * connections take part: the rows are read anew after the lock of the Circle (criterion 7), and a row which a
- * database writer put in fails the start of a rotation which is due (criterion 2). They run on H2 in every build
+ * <p>The seal of the key rows on the database of a class of its own, as the tests commit and two
+ * connections take part: the rows are read anew after the lock of the Circle, and a row which a
+ * database writer put in fails the start of a rotation which is due. They run on H2 in every build
  * and on PostgreSQL, the database of the release, in -Pit.</p>
  *
  * @author Kim Jensen
@@ -86,7 +86,7 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 2: a row which a database writer put in, ACTIVE or RETIRING, fails the begin of a rotation which is
+     * A row which a database writer put in, ACTIVE or RETIRING, fails the begin of a rotation which is
      * due.
      */
     @ParameterizedTest
@@ -110,7 +110,7 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 7, the first half: a stone whose context holds the ACTIVE row which another stone's committed
+     * A stone whose context holds the ACTIVE row which another stone's committed
      * rotation has since set to RETIRING answers "rotated since" and does not touch the row.
      */
     @Test
@@ -138,7 +138,7 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 7, the second half: a row whose seal was broken after the stone loaded it into its context fails at
+     * A row whose seal was broken after the stone loaded it into its context fails at
      * the refresh which follows the lock; a query alone would return the row it holds, which is not checked again.
      */
     @Test

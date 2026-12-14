@@ -812,7 +812,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
     @Test
     void testASessionSetsTheFirstKeysButDoesNotReplaceThem() {
-        // Rune and Tolk make the keys of E2E.md after a login with a Session,
+        // Rune makes the keys of E2E.md after a login with a Session,
         // when the account has none; replacing or removing them needs the
         // passphrase.
         final ManagementBean bean = prepareManagementBean();

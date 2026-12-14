@@ -39,7 +39,7 @@ import jakarta.persistence.PreUpdate;
  * Circle has one ACTIVE secret, and while it is rotated also the RETIRING
  * one (PLAN.md, Crypto C6).</p>
  *
- * <p>The row is sealed (R9-CRYPTO-1) with its id, its Circle, its algorithm and its status, as the rows which
+ * <p>The row is sealed with its id, its Circle, its algorithm and its status, as the rows which
  * grant authority are: whether a rotation which is due starts is decided by which row is ACTIVE and which is
  * RETIRING, so a row which a writer without the MasterKey put in or changed fails when it is loaded. The seal
  * names the Circle by its id, which the lazy association gives without loading the row of the Circle. A

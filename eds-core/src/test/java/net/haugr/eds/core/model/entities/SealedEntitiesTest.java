@@ -192,7 +192,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         // of the Member.
         trustee.setCircleKey("wrapped");
         trustee.setExternalKey(new byte[] { 1 });
-        // Covered (R9-CRYPTO-1, the extension): the rotation which is under way.
+        // Covered: the rotation which is under way.
         trustee.setPreviousKey(withId(new KeyEntity(), 3));
         trustee.setPreviousCircleKey("previous wrapped");
 
@@ -202,7 +202,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
         assertEquals("eds_trustees", trustee.sealTable());
         assertEquals("7/8", trustee.sealKey());
 
-        // The end of the rotation: the previous key and its wrap are absent, and the bytes say so (R10-DATA-2: the ids of
+        // The end of the rotation: the previous key and its wrap are absent, and the bytes say so (the ids of
         // the row are the same numbers as the ids of the keys).
         trustee.setPreviousKey(null);
         trustee.setPreviousCircleKey(null);
@@ -466,7 +466,7 @@ final class SealedEntitiesTest extends DatabaseSetup {
     }
 
     /**
-     * R9-CRYPTO-1, criterion 14: the three key rows of the test data are sealed, with the IDs 1 to 3 which the
+     * The three key rows of the test data are sealed, with the IDs 1 to 3 which the
      * statement gives them.
      */
     @Test

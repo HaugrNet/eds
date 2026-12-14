@@ -80,7 +80,7 @@ final class RowSealListenerTest extends DatabaseSetup {
     }
 
     /**
-     * R9-CRYPTO-1: a row which should be there and is not is counted and refused, unless the rows are being sealed
+     * A row which should be there and is not is counted and refused, unless the rows are being sealed
      * anew.
      */
     @Test

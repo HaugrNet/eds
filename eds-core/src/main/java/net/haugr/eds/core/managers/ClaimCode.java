@@ -33,8 +33,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The gate has four states. <b>Closed</b>: nothing claims the stone. It is
  * the state of a process from its first moment until the start of the stone
- * has set the gate, so a request which comes before that claims nothing
- * (R9-AUTHZ-1). <b>Open</b>: the claim needs no code, on a test stone only,
+ * has set the gate, so a request which comes before that claims nothing.
+ * <b>Open</b>: the claim needs no code, on a test stone only,
  * which the start of one says; the unit tests say it too. <b>Armed</b>:
  * a stone without accounts, started as a stone of its own; the code is the
  * operator's ({@value #ENV}, never printed) or a random 128-bit code, printed

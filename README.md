@@ -8,32 +8,44 @@
 
 [EDS](https://haugr.net/), Encrypted Data Share, is a "PGP for the Cloud": a small server,
 the **stone**, that stores data **encrypted** so that a group of people can share it.
-Whoever runs the server sees only ciphertext. A copy of its database, or the MasterKey
-alone, opens nothing. EDS cares only about bytes, so what is shared can be anything from
+The content of a Circle is stored encrypted, so whoever holds a copy of the database sees
+only ciphertext of it. A copy of the database, or the MasterKey alone, does not open the
+content of a Circle. The stone itself sees content in memory while it handles a request of
+a Member; names of rooms and accounts, and outside chambers file names, sizes, times and
+who is in which room, are not hidden (`accessories/design/SECURITY.md`, "What the stone
+still sees"). EDS cares only about bytes, so what is shared can be anything from
 files to the data objects of an app.
 
 ## The design in brief
 
-- **Circles and Members.** People form a *Circle*, a shared, locked room. Everything put
-  into a Circle is encrypted with the Circle's own key, and only its Members can read it.
+- **Circles and Members.** People form a *Circle*, a shared, locked room. The content of
+  everything put into a Circle is encrypted with the Circle's own key, and only its Members
+  can read it.
   The server opens the data only while it handles a request from a Member of that Circle.
 - **Layered keys.** Like PGP, EDS combines asymmetric and symmetric keys. A Member's
   passphrase unlocks the Member's keys, those unlock the Circle's key, and the Circle's key
   unlocks the data. The MasterKey, which the server reads from a source at start-up and
-  never stores, additionally seals everything the database holds.
+  never stores, wraps every key the database holds (the outer layer) and seals the rows which
+  grant authority.
 - **Chambers.** A Circle is made either a room or a *chamber*, and that choice is final. In a
   chamber the Members' own devices hold the keys and encrypt the content before it is sent. The
-  server still encrypts what it receives, but takes no part in the end-to-end layer.
+  server still encrypts what it receives, but takes no part in the end-to-end layer and never
+  sees the content. A chamber is built against a stone which reads, not against one which lies
+  or serves a changed Rune (`accessories/design/SECURITY.md`, "What a chamber protects
+  against").
 - **Features.** A room holds more than files: a chat, a calendar, plans, tickets, locations, calls and documents. The
   server guards and stores them without knowing what they are.
 - **Four roles**, kept apart. The *System Administrator* is whoever is
   responsible for the host. In a cloud they are the users' main adversary: they have the
-  database, but not the MasterKey. The *Stone Administrator* is the account that claimed a
+  database, and not the MasterKey if it comes from a source that is gone after the start. The
+  default setup keeps it in a file on the host; then they have both. The *Stone Administrator* is the account that claimed a
   fresh stone, and it alone changes the stone as a whole. Other accounts with the ADMIN member
   role are administrators: they create and invite users and read what the stone lists. A
   *Circle Administrator* is a Member with the ADMIN trust level in a Circle.
-- **Integrity and hardening.** Stored data and database rows are authenticated, so any
-  alteration is detected. The MasterKey can be replaced while the stone runs, logins are
+- **Integrity and hardening.** Stored content is authenticated, and the rows which grant
+  authority are sealed with a key from the MasterKey, so a changed or moved row is refused.
+  Deleting rows, putting back an older valid row and restoring an older database are not
+  detected. The MasterKey can be replaced while the stone runs, logins are
   slowed and limited per source, and an account can be invalidated.
 
 ### How the keys fit together
@@ -58,8 +70,8 @@ flowchart TD
 ### How data travels
 
 The stone sees plain data only while it handles a request, and only for a Member of the
-Circle. What it writes to the database is ciphertext, and every row is sealed against
-change.
+Circle. What it writes to the database is ciphertext for the content; the rows which grant
+authority are sealed against change.
 
 ```mermaid
 sequenceDiagram
@@ -90,7 +102,7 @@ flowchart LR
         DB[("PostgreSQL<br/>ciphertext, wrapped keys, seals")]
     end
     ADMIN["Whoever runs the server"] -.->|"sees"| DB
-    ADMIN -.->|"has no copy of"| MK2["The MasterKey source<br/>removed after start"]
+    ADMIN -.->|"has no copy of"| MK2["The MasterKey source<br/>read at start; kept off the host to withhold it"]
     MEMBER["Members, by passphrase"] -->|"requests"| MEM
     MEM --> DB
     DEV["A chamber: Members' own devices"] -.->|"hold the keys, the stone<br/>stores only ciphertext it cannot open"| DB

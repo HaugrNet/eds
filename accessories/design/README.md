@@ -13,8 +13,8 @@ to understand why EDS is built the way it is, and to change it.
 EDS (Encrypted Data Share) is a server, the **stone**, that stores data encrypted and
 lets a group of people share it. People form a **Circle** (a shared, locked room);
 what is put in a Circle can be read only by its members. The stone opens a locked
-box only while it handles a request of a member of it, and a dump of its database
-holds nothing readable: whoever runs the server sees only ciphertext. A Circle is
+box only while it handles a request of a member of it, and the content in a dump of
+its database is ciphertext, and a copy of the database or the MasterKey alone does not open it. A Circle is
 made either a room or a **chamber**, and the choice is final: in a chamber the members' own devices hold the keys and
 encrypt the content before it is sent. The stone still encrypts what it receives, but it takes
 no part in the end-to-end layer and never sees the content in the clear.

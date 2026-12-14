@@ -30,7 +30,7 @@ Acceptance (to be confirmed by the owner, in the owner's words): "In a room I sw
   (`tickets`: a lower case letter, then lower case letters, digits or hyphens, at most 32), up to 32 kinds, each with
   `add` (READ/WRITE/ADMIN), `change`/`remove`/`close` (lists of `author`, `adders`, `administrators`), `keep`
   (`all` here), `about` (a kind of the same feature) and `size` (0 to `eds.data.max.inline.size`, 10 MiB). "A new feature
-  is a matter of the clients: the stone does not change for it", and "Why the backend needs no later change" says the
+  is a matter of the clients: the stone does not change for it", and "What a later wish needs from the stone" says the
   same for a new feature and for new kinds: "a declaration".
 - The folder `.tickets` is made by the stone when an Administrator of the room first switches the feature on
   (a root name `.tickets` is refused by the data requests anyway, which refuse every dot name).

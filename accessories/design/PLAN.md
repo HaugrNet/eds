@@ -172,7 +172,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
   `Cache-Control: no-store` and `nosniff`; connections have an idle timeout, and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
   numeric setting has a range (the ranges are in the contract); unexpected errors tell the client
-  a reference, not the cause. The reasons and what was rejected are in `SECURITY.md`, "Safe defaults
+  a reference, not the cause. The reasons and what is not used are in `SECURITY.md`, "Safe defaults
   of the server", the settings and variables in `RUNNING.md`.
 - **Test or production system**: the version operation reports `database` and `persistent`, so
   a client can show a test system (in-memory H2) as such (*Clients API*).
@@ -881,10 +881,10 @@ same server have the same mark without the address being told.
   wrapper holds the old keys); a change of the passphrase replaces it with a new one (or ends it when
   `eds.recovery.enabled` is false); a recovery burns it and makes a new one. `eds.recovery.enabled`
   (default true) is the switch of the stone. A new code by `recovery` ISSUE replaces the wrapper, `recovery`
-  REMOVE clears it, and deleting the account removes the row. A change of the passphrase keeps the private
-  key, so the wrapper in a copy of the database opens the same keys as the current one: with the MasterKey
+  REMOVE clears it, and deleting the account removes the row. A later change of the passphrase keeps the private
+  key (the first choice of an account an administrator made gives new keys, as `rotateKeys` does), so the wrapper in a copy of the database opens the same keys as the current one: with the MasterKey
   and the code it opens the Member's keys offline, whatever the passphrase has become since; a wrapper
-  which `rotateKeys` or an invalidation ended opens only the old keys (`SECURITY.md`, "The claim").
+  which `rotateKeys`, an invalidation or that first choice ended opens only the old keys (`SECURITY.md`, "The claim").
 - **Recovery** is the unauthenticated `updateMember` with `credentialType` RECOVERY (and the MasterKey
   request, for the Stone Administrator): one refusal, after the same work (two AEAD layers of the size of a
   real wrapper, with a dummy wrapper made once per MasterKey), for every failure (unknown name, no code, a
@@ -936,7 +936,7 @@ same server have the same mark without the address being told.
   the MasterKey request, never per record. HKDF-SHA512 then extracts a PRK from the root (salt
   `eds/masterkey`) and expands one key per purpose with the `info` labels `eds/mk/wrap` (32 bytes, the key of
   the sealed values), `eds/mk/hmac` (64 bytes, lookup tokens), `eds/mk/rows` (32 bytes, seals of rows),
-  `eds/mk/peers` (32 bytes, the stones' channel) and `eds/mk/kcv` (32 bytes). Rejected: Argon2id (not in the
+  `eds/mk/peers` (32 bytes, the stones' channel) and `eds/mk/kcv` (32 bytes). Not used: Argon2id (not in the
   JCE), `PBKDF2WithHmacSHA512` through a `char[]` (a source of arbitrary bytes has no faithful text form), a
   stretch for each record (the cost would be paid per request).
 - **Every sealed value has a subkey of its own** (`ValueSeal`). Key and nonce of a value are 44 bytes of
@@ -1048,7 +1048,7 @@ requests).
   holds the Session row give the object as the copy holds it, also after the stone refuses the token: the
   expiry is inside the sealed payload, which the MasterKey opens, so it does not stop a holder of the
   MasterKey and such a copy, and the content in the copy is not changed by a later replacement or
-  re-encryption. Only the deletion of the Session row before the copy is made keeps the object out of a copy.
+  re-encryption. Only the deletion of the Session row, or a replacement or re-encryption of the content (the object key depends on the header salt), before the copy is made keeps the object out of a copy.
   A bearer secret in a URL for up to 60 minutes is accepted (`SECURITY.md`, "The claim").
 
 ### 3. Circle Secret and trustees

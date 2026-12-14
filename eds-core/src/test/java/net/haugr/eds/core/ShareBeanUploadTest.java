@@ -388,7 +388,7 @@ final class ShareBeanUploadTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // R6-HTTP-8: nothing is read from the Data Objects before the Session is checked
+    // Nothing is read from the Data Objects before the Session is checked
     // =========================================================================
 
     @Test

@@ -16,8 +16,8 @@ func (keyless) Stones() ([]agent.StoneInfo, map[string][]string, error) {
 	return []agent.StoneInfo{{Name: "gate", URL: "http://stone/api/v1"}}, nil, nil
 }
 
-// A stone without a key and without an account can not be asked, and says so in a few words
-// (T7, 16); it is not asked to log in.
+// A stone without a key and without an account can not be asked, and says so in a few words;
+// it is not asked to log in.
 func TestStatusOfAStoneWithoutKeyOrAccount(t *testing.T) {
 	access := &keyless{}
 	_, err := NewService(access).Status(context.Background(), "gate", 0, false)

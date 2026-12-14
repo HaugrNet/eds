@@ -1,4 +1,4 @@
-// A save which never ends in an error because someone else saved first (ticket R-DOCS-1, "THE SAVE"), and what the
+// A save which never ends in an error because someone else saved first, and what the
 // editor does when the stone's version changes under it ("THE OTHER EDITORS"). Pure: the stone, the clock and the
 // time out of a request are ports, so scripts/test-documents.ts runs the scenarios on a virtual clock in Node.
 //

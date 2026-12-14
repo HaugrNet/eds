@@ -1,5 +1,5 @@
 // The entries of a folder of a room, all of them (the listing comes in pages of 100), with the names of a chamber
-// revealed. Used where a name has to be told from the others: a new document, a copy, a link (ticket R-DOCS-1).
+// revealed. Used where a name has to be told from the others: a new document, a copy, a link.
 import type { Metadata } from './api';
 import { revealNames } from './e2e/names';
 import { allPages } from './documents.ts';

@@ -194,10 +194,10 @@ public class StatusBean {
     // =========================================================================
 
     /**
-     * The status of the stone, for the Stone Administrator and for the
+     * The status of the stone, for an account with the role ADMIN and for the
      * holder of a status key.
      *
-     * @param token   A status key, or the Session token of the Stone Administrator
+     * @param token   A status key, or the Session token of an account with the role ADMIN
      * @param since   Only samples of the load after this sequence; null for all kept
      * @param history True to add the load of the last day and all kept samples of the inventory
      * @return The status
@@ -234,7 +234,7 @@ public class StatusBean {
         }
     }
 
-    /** A status key is enough; without one it takes the Session of the Stone Administrator. */
+    /** A status key is enough; without one it takes the Session of an account with the role ADMIN. */
     private void authorize(final byte[] token) {
         if ((token == null) || (token.length == 0)) {
             throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "A status key or the Session of the Stone Administrator is needed.");

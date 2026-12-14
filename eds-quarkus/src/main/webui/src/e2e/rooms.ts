@@ -253,7 +253,7 @@ export { base64Content, contentBytes } from './bytes';
 
 /**
  * A signal of a room as the stone takes it: the text as it is in a room,
- * sealed in a chamber (E2E.md, "Signals"). The context says what it is.
+ * sealed in a chamber (FEATURES.md, "The passing position, version 1"). The context says what it is.
  */
 export async function protectSignal(circleId: string, context: string, plain: string): Promise<string> {
   const state = await roomState(circleId);

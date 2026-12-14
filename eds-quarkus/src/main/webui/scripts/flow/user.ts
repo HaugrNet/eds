@@ -444,7 +444,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   },
   // And comes out as Rune's download and preview read it.
   getFile: (circleId: string, dataId: string) => readFile(circleId, dataId, dataId),
-  // R9-E2E-4 (d), a stone which serves the content of one object at the address of another: the content which the stone holds at
+  // A stone which serves the content of one object at the address of another: the content which the stone holds at
   // `readId` is opened as the file `asId` (the id Rune holds for the file it shows). A refusal is the text Rune shows.
   getFileAs: (circleId: string, readId: string, asId: string) => readFile(circleId, readId, asId),
   // What a stone (or a Member with write access) can do: the stored bytes of the file `fromId` are put into the file `toId`, as they are.
@@ -574,7 +574,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     const response = await fetch(`${BASE_PATH}/data/${registered.dataId}/content`, {
       method: 'PUT', headers: { Authorization: `Bearer ${session()?.token ?? ''}`, 'Content-Type': 'application/octet-stream' }, body: new Blob([new Uint8Array(length)]),
     });
-    // The stone's answer, in its words and in Rune's: the stone refuses clear content in a chamber (R9-E2E-7).
+    // The stone's answer, in its words and in Rune's: the stone refuses clear content in a chamber.
     const answer = await response.json().catch(() => ({ returnMessage: '' })) as { returnMessage?: string };
     return { dataId: registered.dataId, status: response.status, returnMessage: answer.returnMessage ?? '', message: friendly(answer.returnMessage) };
   },

@@ -595,7 +595,7 @@ public class CommonDao {
      * and object rows and before the stored bytes, and a write of an entry takes
      * it under the lock of the Trustee's Circle, before its rows.
      *
-     * <p>The query has no join fetch of the keys (R10-DATA-2): it holds a lock, which PostgreSQL refuses on the
+     * <p>The query has no join fetch of the keys: it holds a lock, which PostgreSQL refuses on the
      * nullable side of an outer join, and the Trustee is in the persistence context already.</p>
      *
      * @param trustee The Trustee, as read before
@@ -1289,7 +1289,7 @@ public class CommonDao {
     }
 
     // =========================================================================
-    // Authentication attempt limits (#68)
+    // Authentication attempt limits
     // -------------------------------------------------------------------------
     // The columns failed_logins, first_failed_at and locked_until of
     // eds_members are only read and written here, by single statements, and
@@ -1321,7 +1321,7 @@ public class CommonDao {
     public boolean beginAttempt(final long memberId, final LocalDateTime now, final LocalDateTime windowStart, final int max, final LocalDateTime lockedUntil) {
         // The statements go through the driver with the times bound as they are, so the digits of the stone's UTC
         // clock are stored whatever the zone of the JVM: a JPA native query binds them through that zone, which
-        // does not have the hour it skips in spring (R9-DATA-1). A native query flushes first, doWork does not.
+        // does not have the hour it skips in spring. A native query flushes first, doWork does not.
         entityManager.flush();
         final boolean[] counted = {false};
         entityManager.unwrap(Session.class).doWork(connection -> {

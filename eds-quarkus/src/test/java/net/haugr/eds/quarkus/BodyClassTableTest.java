@@ -126,7 +126,7 @@ final class BodyClassTableTest {
 
     @Test
     void testTheNamesOfThePathsAreInTwoPlacesAndEveryRouteIsPlain() throws IOException, ClassNotFoundException {
-        // T5-1b: the filter lets a name (any text, escaped) through in two places only. Every route of the API, with its
+        // The filter lets a name (any text, escaped) through in two places only. Every route of the API, with its
         // parameters as ids, is plain; and an escaped name is let through in the place of exactly these two parameters.
         final List<String> named = new ArrayList<>();
         for (final Operation operation : operations()) {

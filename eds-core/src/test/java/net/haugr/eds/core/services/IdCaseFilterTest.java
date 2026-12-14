@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * An id in the address of a request is put in lower case before the request
- * is matched (NEW-2); the ids in bodies are tested with the requests.
+ * is matched; the ids in bodies are tested with the requests.
  *
  * @author Kim Jensen
  * @since EDS 2.0

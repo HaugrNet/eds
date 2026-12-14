@@ -93,7 +93,7 @@ final class RowResealerTest extends DatabaseSetup {
     }
 
     /**
-     * Criterion 10 (R9-CRYPTO-1): a key row which was changed with SQL is sealed anew, and the log names the table and
+     * A key row which was changed with SQL is sealed anew, and the log names the table and
      * the row.
      */
     @Test

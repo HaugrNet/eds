@@ -137,8 +137,8 @@ public final class ContentStreamer {
 
     /**
      * Streams the download to the output, in the connection's transaction,
-     * and ends it if the client takes too long to accept what is written
-     * (AVAIL-1): a client which doesn't read would hold the connection, and
+     * and ends it if the client takes too long to accept what is written.
+     * A client which doesn't read would hold the connection, and
      * the transaction, for good.
      *
      * @param connection     JDBC Connection, in a transaction of its own

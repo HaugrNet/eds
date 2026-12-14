@@ -3,7 +3,7 @@ import { dismissHint, hintDismissed, persistenceOnce, shouldHint, standalone, ty
 import { t } from './i18n';
 
 /**
- * The thin part of R-DEVKEY-1: reads the real browser and hands it to the
+ * The thin part of the device storage: reads the real browser and hands it to the
  * rules of device-storage.ts. Nothing here is visible when it fails.
  */
 

@@ -76,7 +76,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             response = createCircle(request);
         } else if (hasAdminRights()) {
             if (action == Action.DELETE) {
-                // Authorized first: a Circle goes for good, so it needs the passphrase, not a Session (AUTH-4).
+                // Authorized first: a Circle goes for good, so it needs the passphrase, not a Session.
                 requirePassphrase(request, "delete a Circle");
             }
             response = performNonCreateActions(request);
@@ -126,7 +126,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final ProcessCircleResponse response;
 
         if ((memberId != null) && member.isStoneAdministrator()) {
-            // The Stone Administrator has no keys, and the first administrator of a chamber holds the key of the room.
+            // The first administrator of a chamber holds the key of the room, so only they make it.
             throwConditionalException(chamber && !Objects.equals(memberId, member.getExternalId()),
                     ReturnCode.ILLEGAL_ACTION, "A chamber is made by its first administrator themselves.");
             final MemberEntity owner = dao.find(MemberEntity.class, memberId);

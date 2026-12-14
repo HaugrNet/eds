@@ -1,6 +1,5 @@
 // Checks where Rune puts its panes (src/pane-geometry.ts): the sizes of the panes for an arrangement and the
 // size of the area, with the smallest and the largest sizes, and the arithmetic the dividers use.
-// Ticket R-PANES-1; the numbers of the acceptance criteria are named in the texts.
 // Run by `npm run build` and `npm test`: node scripts/test-panes.ts
 import { readFileSync } from 'node:fs';
 import {
@@ -288,7 +287,7 @@ for (const [name, tree, missing, w, h, rects] of OLD) {
   same('9: pane-geometry.ts imports nothing', /^\s*import\b/m.test(source), false);
 }
 
-// --- R-DOCS-1, 7a: the Documents pane is a pane like the others: the geometry gives it room, the code names it ---
+// --- The Documents pane is a pane like the others: the geometry gives it room, the code names it ---
 {
   const DOCUMENTS_ROW: GeoNode = row([leaf('rooms'), leaf('chat'), leaf('files'), leaf('documents')], [0.2,
     0.3, 0.25, 0.25]);
@@ -337,14 +336,14 @@ for (const [name, tree, missing, w, h, rects] of OLD) {
   same('7a: documents is a room pane of the app',
     /ROOM_PANES: PaneId\[\] = \['chat', 'files', 'documents', /.test(app), true);
   same('7a: every room has it, as it has the files', /pane === 'files' \|\| pane === 'documents'/.test(app), true);
-  // (R-PANES-3, 5c: the app shows the pane through the workspace, which ends a maximise and uses showPane of layout.ts.)
+  //
   same('7a: the app opens a document by showing the pane, not by toggling it',
     /this\.workspace\.show\('documents'\)/.test(app), true);
   same('7a: the workspace is given the pane', /documents: this\.documentsPane/.test(app), true);
   same('7a: on a phone it shows alone',
     /data-view="documents"\] \.panes \.documents-pane/.test(source('styles.css')), true);
   // The saved arrangement without it stays valid: every pane in the tree is checked against PANES, which only grew.
-  // (R-PANES-3, D3b: `valid` moved to layout-tree.ts, which checks against the names it is given; layout.ts gives PANES and FORMER_PANES.)
+  //
   same('7a: a saved arrangement is read against PANES',
     [/known\.includes\(n\.pane\)/.test(source('layout-tree.ts')),
       /KNOWN: string\[\] = \(PANES as string\[\]\)\.concat\(FORMER_PANES\)/.test(layout), /valid\(parsed, new Set\(\), KNOWN\)/.test(layout)],

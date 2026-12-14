@@ -189,7 +189,7 @@ final class SocketEndpointTest {
 
     @Test
     void testASessionWhichTheHubAbortsIsClosedAgainOffTheCallingThread() throws InterruptedException, IOException {
-        // Criterion 5a of R9-HTTP-4: a session which is not the library's is closed as usual, on a virtual thread, and
+        // A session which is not the library's is closed as usual, on a virtual thread, and
         // never on the event loop, which the too big path is called from.
         final SocketEndpoint endpoint = new SocketEndpoint();
         final FakeSession fake = new FakeSession(true, false);
@@ -206,7 +206,7 @@ final class SocketEndpointTest {
 
     @Test
     void testASessionWhichFailsToAbortIsLeft() throws InterruptedException, IOException {
-        // Criterion 5a of R9-HTTP-4: an exception of the forced close is not passed on.
+        // An exception of the forced close is not passed on.
         final SocketEndpoint endpoint = new SocketEndpoint();
         final FakeSession fake = new FakeSession(true, false);
         fake.failsToForce = true;
@@ -223,7 +223,7 @@ final class SocketEndpointTest {
 
     @Test
     void testASecondAbortAndAnAbortAfterTheCloseAreHarmless() throws IOException {
-        // Criterion 5a of R9-HTTP-4, the fallback path (the real forceClose() is covered by the raw-socket test of eds-quarkus).
+        // The fallback path (the real forceClose() is covered by the raw-socket test of eds-quarkus).
         final FakeSession fake = new FakeSession(true, false);
         try (Session session = fake.session()) {
             final SocketEndpoint.SessionConnection connection = new SocketEndpoint.SessionConnection(session);
@@ -238,7 +238,7 @@ final class SocketEndpointTest {
 
     @Test
     void testALibraryWithoutAForceCloseIsWarnedOfOnceAndTheSessionIsClosed() throws IOException {
-        // Criterion 5a of R9-HTTP-4: the session of a library version which has no forceClose() is closed as usual, and
+        // The session of a library version which has no forceClose() is closed as usual, and
         // the process is warned once, not for each connection.
         SocketEndpoint.NO_FORCE_CLOSE_WARNED.set(false);
         try (LogCapture log = LogCapture.of(SocketEndpoint.class)) {

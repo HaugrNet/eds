@@ -7,8 +7,8 @@ import { t } from '../i18n';
  * a key reads the status of the stone and nothing else, so whoever looks
  * after several stones needs no account on each. A new key is shown once;
  * the stone keeps only its hash. Read-only (`readOnly`, for an administrator
- * who is not the Stone Administrator, whom the stone refuses a new key and a
- * withdrawal, ACCESS-1b): the list is shown, with no form and no Withdraw.
+ * who is not the Stone Administrator: the window offers no new key and no
+ * withdrawal): the list is shown, with no form and no Withdraw.
  */
 export function stoneStatusKeys(readOnly = false): { element: HTMLElement; load: () => Promise<void> } {
   const status = h('p', { class: 'error small', role: 'alert' });

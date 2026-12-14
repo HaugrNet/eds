@@ -14,7 +14,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/stonesettings"
 )
 
-// The screen of the settings of one stone (T8): a box with the settings, a box with the flags of the stone, a box with what only the
+// The screen of the settings of one stone: a box with the settings, a box with the flags of the stone, a box with what only the
 // container can change, a line of what happened last and the keys. A prompt, an edit, a confirm or the pool is a box over it. Like the
 // main screen it is a pure function of the model and its size. Everything a stone says passes through clean.Line.
 

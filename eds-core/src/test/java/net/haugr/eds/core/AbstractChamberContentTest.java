@@ -66,7 +66,7 @@ import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>What the stone refuses of the content of a chamber (R9-E2E-7): content and entries which do not begin with the header of the
+ * <p>What the stone refuses of the content of a chamber: content and entries which do not begin with the header of the
  * convention, inline content, and its own copy and move when the source or the target is a chamber; and what it leaves alone:
  * rooms, the content which is in a chamber already, a move into another folder. Each request is answered in a transaction of its
  * own which commits, as the stone's does, so a refusal which did not roll back would show in the rows. H2 in every build, PostgreSQL

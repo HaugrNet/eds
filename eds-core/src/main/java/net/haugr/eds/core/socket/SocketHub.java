@@ -1485,7 +1485,7 @@ public class SocketHub {
     }
 
     // =========================================================================
-    // The connections of a Member, and what waits unsent (R9-HTTP-5)
+    // The connections of a Member, and what waits unsent
     // =========================================================================
 
     /** Takes a place of the Member for the connection, unless the Member has all it may have. */

@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * <p>What all connections of the stone hold unsent together (R9-HTTP-5): a
+ * <p>What all connections of the stone hold unsent together: a
  * budget of characters, and a share of it for each Member, which counts
  * everything of the Member which is still held, also the frame of a
  * connection which is closed and whose send has not returned. A frame is

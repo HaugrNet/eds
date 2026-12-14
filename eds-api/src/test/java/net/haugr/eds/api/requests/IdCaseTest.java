@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every id which enters the stone is put in lower case, whatever the case it
- * was sent in (NEW-2); an id in upper or mixed case passes the check.
+ * was sent in; an id in upper or mixed case passes the check.
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -1,4 +1,4 @@
-// Rune and Tolk together (E2E.md phase E6): Rune's own modules as one person,
+// Rune and Tolk together (E2E.md, "The convention of the clients"): Rune's own modules as one person,
 // the Tolk binary as another, on one stone. Rune makes and uses chambers; Tolk
 // does not work with them: it registers the stone with the account the stone
 // made, lists the rooms, and refuses a chamber's files with exit code 7. Tolk has no
@@ -188,7 +188,7 @@ try {
   const byOwnID = JSON.parse(tolk(['ls', `both:${lookalike}`, '--output', 'json'])).results;
   same('the room named like the ID is reached by its own ID, and it is not Yard', [byOwnID.length, byOwnID[0].ok, JSON.stringify(byOwnID[0].result).includes('tolk.bin')], [1, true, false]);
 
-  // Last, so that nothing above depends on it: the settings are the stone's, and the name is put back at the end (T8).
+  // Last, so that nothing above depends on it: the settings are the stone's, and the name is put back at the end.
   step('the Stone Administrator registers the stone as root: Tolk lists and changes its settings, and refuses what the stone refuses');
   tolk(['register', 'stone', 'root', '--url', base, '--account', 'admin', '--passphrase-stdin', '--output', 'json'], `${ADMIN}\n`);
   const listed = JSON.parse(tolk(['stone', 'settings', 'root', '--output', 'json'])).settings as Record<string, string>;

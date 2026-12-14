@@ -8,7 +8,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// T3: Tolk has no chat, calendar, plans, location, entries or room features,
+// Tolk has no chat, calendar, plans, location, entries or room features,
 // and no interactive screen. The old verbs are unknown commands.
 
 // The deleted verbs are unknown: exit code 2, the usual text, no request.

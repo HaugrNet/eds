@@ -52,7 +52,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>What happens when two requests change the passphrase floors at the same
- * moment (R10-AUTH-1): a floor may only be raised, so whichever order the two
+ * moment: a floor may only be raised, so whichever order the two
  * run in, the higher value is what is stored in the end. The settings request
  * takes the manifest row of the settings (exclusive) and reads the floors
  * anew under it, so the second request sees what the first committed.</p>

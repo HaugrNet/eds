@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// The knobs of a continued download (T6c): a log of the Range the stone was
+// The knobs of a continued download: a log of the Range the stone was
 // asked for, a stone which answers it with a part which starts elsewhere or
 // says nowhere where it starts, and a signal for a body the client gave up.
 

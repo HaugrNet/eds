@@ -16,7 +16,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 )
 
-// What drives the stones view over the real wiring (T8): the view reads and changes the settings of a fake stone through the Configurer
+// What drives the stones view over the real wiring: the view reads and changes the settings of a fake stone through the Configurer
 // which 'tolk monitor' passes. The output is watched, so a test waits for what the view drew and never for a time.
 
 type awaiting struct {

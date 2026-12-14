@@ -170,7 +170,7 @@ public class ShareBean {
 
     /**
      * Converts the failure of a request into its response, and rolls the
-     * transaction back. The attempts at a passphrase (#68) are counted by the
+     * transaction back. The attempts at a passphrase are counted by the
      * manager, with the {@link AuthLimitBean}, in transactions of their own,
      * so the rollback doesn't undo them.
      *
@@ -276,7 +276,7 @@ public class ShareBean {
 
     /**
      * Takes the place of a download in the limits of the stone and of the
-     * Member (AVAIL-1), before its response starts, so a refusal is a clean
+     * Member, before its response starts, so a refusal is a clean
      * answer. The place is given back by releasing it, when the download ends.
      *
      * @param download The prepared download

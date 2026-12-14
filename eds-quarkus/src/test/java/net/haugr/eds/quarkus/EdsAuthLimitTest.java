@@ -43,7 +43,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>End-to-end test of the authentication attempt limits (#68), over the real
+ * <p>End-to-end test of the authentication attempt limits, over the real
  * REST API and with the real (JTA) transactions. This is the test that proves
  * the count survives the rollback of a failed request: a failed passphrase
  * rolls its request back, yet the three failures still add up and lock the

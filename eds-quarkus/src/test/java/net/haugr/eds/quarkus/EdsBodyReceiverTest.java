@@ -117,7 +117,7 @@ final class EdsBodyReceiverTest {
 
     @Test
     void testManySlowOneByteLoginsDoNotRefuseTheLoginOfTheSameSource() throws Exception {
-        // HTTP4-2: at 32 bodies of one source under way the stone answered every body of that source, an honest login
+        // At 32 bodies of one source under way the stone answered every body of that source, an honest login
         // too, as busy; a one-byte body holds one byte, so it is the bytes which count.
         receiver.caps(4, 4, 4);
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1),
@@ -140,7 +140,7 @@ final class EdsBodyReceiverTest {
     @Test
     void testASourceWhichSendsItsWholeShareIsRefused() throws Exception {
         assumeASecondSource();
-        // Accepted limit, HTTP4-2: behind a proxy which the stone does not trust a whole group is one source, and one
+        // Accepted limit: behind a proxy which the stone does not trust a whole group is one source, and one
         // who really sends the share of the requests before the authentication (1 MiB at a heap of 256 MiB, which costs
         // him about 0.8 Mbit/s) keeps every login of the group answered as busy. SECURITY.md names it; this pins it.
         final BodyGate small = smallGate();
@@ -310,7 +310,7 @@ final class EdsBodyReceiverTest {
 
     @Test
     void testAFullLargePoolStopsOnlyTheLargeBodies() throws Exception {
-        // The flood of round 8 against addData: it fills the pool of the large bodies and, through the pool, only that.
+        // A flood against addData: it fills the pool of the large bodies and, through the pool, only that.
         final BodyGate gate = receiver.gate();
         final long budget = gate.budget(BodyPool.LARGE);
         assertEquals(BodyGate.Fit.TAKEN, gate.take(null, BodyPool.LARGE, budget - gate.held(BodyPool.LARGE)));

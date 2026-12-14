@@ -181,7 +181,7 @@ public class ManagementBean {
      * reaches the transaction interceptor, the transaction is marked
      * rollback-only here, so partial writes are not committed.</p>
      *
-     * <p>The manager counts the attempts at a passphrase (#68) with the
+     * <p>The manager counts the attempts at a passphrase with the
      * {@link AuthLimitBean}, in transactions of their own, so the rollback of
      * the request doesn't undo them.</p>
      *
@@ -217,7 +217,7 @@ public class ManagementBean {
      * The version of the stone and whether it keeps the data, for anybody (also a liveness
      * check): the login page of a client tells a test system from a production system with
      * it. Which database the stone runs on and its storage ceiling are not for anybody:
-     * {@link #version(byte[])} (INPUT-10).
+     * {@link #version(byte[])}.
      *
      * @return The version, and whether the data survives a restart (null until the database was reached)
      */

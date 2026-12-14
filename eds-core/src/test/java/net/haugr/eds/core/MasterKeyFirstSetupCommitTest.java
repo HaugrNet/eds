@@ -44,7 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The MasterKey of a first setup is in the memory of the stone only if the
- * transaction which stored it commits (R6-CRYPTO-2): a stone which kept the
+ * transaction which stored it commits: a stone which kept the
  * key of a setup whose rows were rolled back would say that it is unlocked
  * with no key check value in the database, could not be set up again, and
  * would seal what it holds with a salt which no row names. The transaction

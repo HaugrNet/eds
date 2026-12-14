@@ -168,7 +168,7 @@ final class RowSealAttackTest extends DatabaseSetup {
     // -------------------------------------------------------------------------
 
     /**
-     * R9-CRYPTO-1, criterion 3: a key row which a writer put in or changed fails the list of the Circles of every
+     * A key row which a writer put in or changed fails the list of the Circles of every
      * Member of the Circle, which reads the ACTIVE and the RETIRING rows, as it would fail for any sealed row.
      */
     @Test

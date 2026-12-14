@@ -167,7 +167,7 @@ public final class Crypto {
     }
 
     /**
-     * The chars which PBKDF2 gets for a passphrase (CRYPTO-7). A passphrase is
+     * The chars which PBKDF2 gets for a passphrase. A passphrase is
      * text in UTF-8, which is normalised to NFKC (NIST SP 800-63B), so the same
      * passphrase typed on another system (an accent as one character or as a
      * letter and a combining mark, a full width letter) opens the same

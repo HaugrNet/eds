@@ -15,7 +15,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/stonesettings"
 )
 
-// Configuring (T8): the settings of one stone, read and changed by the stone's own route with a login which the person types in the view.
+// Configuring: the settings of one stone, read and changed by the stone's own route with a login which the person types in the view.
 
 // Login is an account of a stone and its passphrase, typed in the view. The passphrase is a byte slice so that it can be zeroed.
 type Login struct {

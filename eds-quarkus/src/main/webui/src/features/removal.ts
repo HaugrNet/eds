@@ -1,5 +1,5 @@
-// Who may remove an entry of a feature, and what an administrator's removal takes along (FEATURES.md, "An author who
-// has left"). The stone decides by the declaration of the kind; this is what the panes show, so a button is only offered
+// Who may remove an entry of a feature, and what an administrator's removal takes along (FEATURES.md, "Declarations").
+// The stone decides by the declaration of the kind; this is what the panes show, so a button is only offered
 // where the stone will take the call.
 
 /** The most points of a track which an administrator's removal of a position takes along: each is a counted write, and the rest ages out within a day. */

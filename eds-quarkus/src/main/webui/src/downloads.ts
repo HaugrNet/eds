@@ -259,7 +259,7 @@ async function readable(t: Transfer): Promise<Blob> {
     const circleId = t.room;
     try {
       t.amount.textContent = tr('Decrypting…');
-      // Opened for the file this transfer is of: the bytes of another Data Object are refused (R9-E2E-4 (d)).
+      // Opened for the file this transfer is of: the bytes of another Data Object are refused.
       t.plain = await revealFor(t.metadata, circleId, stored, `${t.key}.plain`);
     } catch (e) {
       throw new Fatal(e instanceof Error ? e.message : String(e));

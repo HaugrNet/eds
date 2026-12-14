@@ -1673,7 +1673,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // The Trustee row before the stored bytes (R10-DATA-3)
+    // The Trustee row before the stored bytes
     // -------------------------------------------------------------------------
     // A write of content ends with the check of the Member's Trustee row, which
     // is held until the commit (exclusively on H2). A write of an entry holds
@@ -1791,7 +1791,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
     }
 
-    // Criteria 1 and 2: the entry write of member1 holds the Trustee row and waits for a row (the content row of the entry, which the
+    // The entry write of member1 holds the Trustee row and waits for a row (the content row of the entry, which the
     // holder holds). The data write of member1 in the same Circle comes to wait for the Trustee row. When the holder lets the entry
     // write go on, it needs the stored bytes of the Circle: neither of the two is rolled back as a deadlock.
 
@@ -1861,7 +1861,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertEquals(single(LockSql.SUM_OF_PARTS_OF_CIRCLE, room.circleId()), single(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, room.circleId()));
     }
 
-    // Criterion 3: while the Trustee row of the Member is held, the write waits for it, and has not taken the stored bytes of its
+    // While the Trustee row of the Member is held, the write waits for it, and has not taken the stored bytes of its
     // Circles: another writer takes them, without waiting. Each write changes the stored bytes, by what isn't 0 (a change of 0
     // touches no row, and the test would prove nothing).
 
@@ -1958,7 +1958,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertStoredBytesAreTheParts(writer);
     }
 
-    // Criterion 5, guards (green with the order before as well): a write which is refused at the last check leaves the stored bytes as
+    // A write which is refused at the last check leaves the stored bytes as
     // they were, and none of its rows.
 
     @Test

@@ -10,7 +10,7 @@ import { errorMessage } from '../session';
 import type { FileContext } from './file-actions';
 
 /**
- * R-COPY-1: copies a file to the top level of another room the Member can write in, and leaves the original.
+ * Copies a file to the top level of another room the Member can write in, and leaves the original.
  * The stone does it between two rooms; when either is a chamber Rune reads, decrypts, encrypts and stores
  * (media.ts, copyToRoom). A file of a chamber which goes into a plain room is asked about first: there the
  * stone can read it, and so can whoever runs the stone.

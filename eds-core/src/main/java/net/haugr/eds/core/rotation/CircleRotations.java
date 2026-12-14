@@ -222,7 +222,7 @@ public final class CircleRotations {
 
     /**
      * The rotation of a Circle couldn't end, as an object failed its check or
-     * the entries of Members who left couldn't be removed (R5-FEAT-4):
+     * the entries of Members who left couldn't be removed:
      * the next try waits an hour, instead of every request starting one
      * which fails again.
      *

@@ -29,8 +29,8 @@ import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>The status of a stone (STATUS.md): what it tells about itself to its
- * Stone Administrator and to the holders of a status key. Only general
+ * <p>The status of a stone (STATUS.md): what it tells about itself to the
+ * administrators of the stone and to the holders of a status key. Only general
  * numbers: no names of Members, Circles or files.</p>
  *
  * @author Kim Jensen

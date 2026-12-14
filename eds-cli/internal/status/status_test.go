@@ -71,7 +71,7 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// An unknown measure is NaN in a series for a graph, never 0 (T7, 5); Values, which the live
+// An unknown measure is NaN in a series for a graph, never 0; Values, which the live
 // view of 'tolk status --watch' draws, still says 0.
 func TestSeriesKeepsWhatIsUnknown(t *testing.T) {
 	samples := []client.StatusSample{
@@ -105,7 +105,7 @@ func seriesOf(samples ...client.StatusSample) *client.StatusSeries {
 }
 
 // The view keeps the day, counts the asks in a row which failed, and begins again
-// with a stone which started anew (T7, 7, 19).
+// with a stone which started anew.
 func TestViewKeepsDayFailsAndRestarts(t *testing.T) {
 	w := &View{Name: "work"}
 	day := seriesOf(sample(1, "", map[string]float64{"requests": 5}), sample(2, "", map[string]float64{"requests": 6}))

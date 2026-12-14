@@ -1,4 +1,4 @@
-// A signal of a room (E2E.md, "Signals of a chamber"): in a room the text as
+// A signal of a room (FEATURES.md, "The passing position, version 1"): in a room the text as
 // it is, in a chamber sealed with the room key as a content is, as Base64.
 // Nothing here touches the page or the stone, so Node tests it too.
 import { base64Content, contentBytes, text, utf8 } from './bytes.ts';

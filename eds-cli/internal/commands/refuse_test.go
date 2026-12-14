@@ -11,7 +11,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
-// T1: Tolk refuses a chamber and its files. A chamber is a room whose shared
+// Tolk refuses a chamber and its files. A chamber is a room whose shared
 // value (circleKey) is some text; Tolk has no code for what is in one.
 
 const taxReturn = "tax-return-2026.pdf"
@@ -58,7 +58,7 @@ func refusedWith(t *testing.T, what string, code int, errOut, text string) {
 	}
 }
 
-// Criterion 1 (T1): every verb refuses a chamber, as source and as
+// Every verb refuses a chamber, as source and as
 // destination, and the stone is asked nothing on its data.
 func TestChamberRefusedByEveryVerb(t *testing.T) {
 	work, vaultID := vaultWorld(t)
@@ -91,7 +91,7 @@ func TestChamberRefusedByEveryVerb(t *testing.T) {
 	}
 }
 
-// Criterion 2 (T1), case P1: the name is never sent.
+// The name is never sent.
 func TestChamberNameNeverSent(t *testing.T) {
 	work, vaultID := vaultWorld(t)
 	before := len(work.Requests())
@@ -103,7 +103,7 @@ func TestChamberNameNeverSent(t *testing.T) {
 	}
 }
 
-// Criterion 2 (T1), case P2: the name is not at the stone in clear either.
+// The name is not at the stone in clear either.
 func TestChamberNameInClear(t *testing.T) {
 	work, _ := vaultWorld(t)
 	before := len(work.Requests())
@@ -119,7 +119,7 @@ func TestChamberNameInClear(t *testing.T) {
 	}
 }
 
-// Criterion 3 (T1), case P3: nothing is written before the refusal.
+// Nothing is written before the refusal.
 func TestMkdirRenameMvInChamber(t *testing.T) {
 	work, vaultID := vaultWorld(t)
 	work.PutFile("Vault", "old.bin", []byte("sealed by Rune"))
@@ -146,7 +146,7 @@ func TestMkdirRenameMvInChamber(t *testing.T) {
 	}
 }
 
-// Criterion 3 (T1), case P4: nothing is moved between a chamber and a room.
+// Nothing is moved between a chamber and a room.
 func TestMvBetweenChamberAndRoom(t *testing.T) {
 	work, _ := vaultWorld(t)
 	work.PutFile("Vault", "v.bin", []byte("in the chamber"))
@@ -169,7 +169,7 @@ func TestMvBetweenChamberAndRoom(t *testing.T) {
 	}
 }
 
-// Criterion 3 (T1): for cp a chamber is refused as source and as destination
+// For cp a chamber is refused as source and as destination
 // (also covered in TestChamberRefusedByEveryVerb, here with nothing copied).
 func TestCopyWithAChamber(t *testing.T) {
 	work, _ := vaultWorld(t)
@@ -187,7 +187,7 @@ func TestCopyWithAChamber(t *testing.T) {
 	}
 }
 
-// Criterion 4 (T1): stone:* skips the chambers, works in the plain rooms,
+// Stone:* skips the chambers, works in the plain rooms,
 // says so per chamber and exits 7: a partial success.
 func TestAllRoomsSkipChambers(t *testing.T) {
 	work, vaultID := vaultWorld(t)
@@ -245,7 +245,7 @@ func TestAllRoomsSkipChambers(t *testing.T) {
 	}
 }
 
-// Criterion 5 (T1), case P5: any text is a chamber.
+// Any text is a chamber.
 func TestUnparseableMarkIsAChamber(t *testing.T) {
 	work, _ := vaultWorld(t)
 	for _, text := range []string{"not json", `{"e2e":2}`, `{}`, " "} {
@@ -257,7 +257,7 @@ func TestUnparseableMarkIsAChamber(t *testing.T) {
 	}
 }
 
-// Criterion 5 (T1), case P5: a room of the account without a row is unknown.
+// A room of the account without a row is unknown.
 func TestNoRowIsUnknown(t *testing.T) {
 	work, vaultID := vaultWorld(t)
 	work.SetCircleKey("Vault", "")
@@ -272,7 +272,7 @@ func TestNoRowIsUnknown(t *testing.T) {
 	untouched(t, work.Requests()[before:], vaultID, taxReturn)
 }
 
-// Criterion 6 (T1), case P6, accepted limit (R9-E2E-3, T9): a chamber which the
+// Accepted limit: a chamber which the
 // stone now presents as a room, with no mark at all, is not recognised by
 // send and cp: Tolk keeps no memory of which rooms were chambers.
 func TestStrippedChamberRefusedBeforeAName(t *testing.T) {
@@ -292,8 +292,8 @@ func TestStrippedChamberRefusedBeforeAName(t *testing.T) {
 	}
 }
 
-// Criterion 6 (T1): an accepted limit, written down by this test's name:
-// mkdir, rename and mv do not know a stripped chamber (R9-E2E-3, T9).
+// An accepted limit, written down by this test's name:
+// mkdir, rename and mv do not know a stripped chamber.
 func TestAcceptedLimitStrippedChamberNotRecognisedByMkdirRenameMv(t *testing.T) {
 	work, _ := vaultWorld(t)
 	work.Strip("Vault")
@@ -302,8 +302,8 @@ func TestAcceptedLimitStrippedChamberNotRecognisedByMkdirRenameMv(t *testing.T) 
 	}
 }
 
-// Criterion 6a (T1): mkdir, rename and mv in a plain room need no keys and
-// ask the stone no more than before T1, whatever the state of the keys.
+// Mkdir, rename and mv in a plain room need no keys and
+// ask the stone no more than without the refusal, whatever the state of the keys.
 func TestPlainRoomVerbsAskNothingMore(t *testing.T) {
 	// The request counts of the unchanged code, for keys none and locked.
 	want := map[string]int{"mkdir": 6, "rename": 6, "mv": 8}
@@ -335,7 +335,7 @@ func TestPlainRoomVerbsAskNothingMore(t *testing.T) {
 			}
 		}
 		// send and cp read the destination room's own row once, to see a
-		// chamber which the list does not show (criterion 21): that is the
+		// chamber which the list does not show: that is the
 		// one request they ask more than mkdir and rename.
 		projects := "GET /api/v1/circles/" + work.RoomID("Projects")
 		for _, step := range []struct {
@@ -360,7 +360,7 @@ func TestPlainRoomVerbsAskNothingMore(t *testing.T) {
 	}
 }
 
-// Criterion 7 (T1): the refusal is machine-readable in both shapes, in the
+// The refusal is machine-readable in both shapes, in the
 // language of the person.
 func TestRefusalJSON(t *testing.T) {
 	work, _ := vaultWorld(t)
@@ -394,7 +394,7 @@ func TestRefusalJSON(t *testing.T) {
 	}
 }
 
-// Criterion 11 (T1): targets which fail with 7 and 4 exit 1, as any mixed
+// Targets which fail with 7 and 4 exit 1, as any mixed
 // failures do.
 func TestMixedExit(t *testing.T) {
 	vaultWorld(t)
@@ -408,8 +408,8 @@ func TestMixedExit(t *testing.T) {
 	}
 }
 
-// Criterion 10 (T1): ls of an ordinary room asks the stone what it did
-// before T1 (recorded as a count).
+// Ls of an ordinary room asks the stone what it did
+// before the refusal existed (recorded as a count).
 func TestOrdinaryRoomLsAddsNoRequest(t *testing.T) {
 	work, _ := vaultWorld(t)
 	before := len(work.Requests())
@@ -419,7 +419,7 @@ func TestOrdinaryRoomLsAddsNoRequest(t *testing.T) {
 	}
 }
 
-// Criterion 23 (R9-E2E-6): the stone's flag makes a chamber, with or without
+// The stone's flag makes a chamber, with or without
 // a shared value; a room with a value and a false flag is refused too.
 func TestFlagIsAChamberWithOrWithoutValue(t *testing.T) {
 	cases := map[string]struct {
@@ -443,7 +443,7 @@ func TestFlagIsAChamberWithOrWithoutValue(t *testing.T) {
 	}
 }
 
-// Criterion 23: a plain room (flag false, no value) still gets its files.
+// A plain room (flag false, no value) still gets its files.
 func TestPlainFlagFalseRoomGoes(t *testing.T) {
 	work, _ := world(t)
 	work.SetChamber("Projects", false)

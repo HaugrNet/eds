@@ -288,7 +288,7 @@ final class SocketHubPeersTest extends DatabaseSetup {
         assertTrue(here.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
         assertEquals(SocketConnection.TRY_AGAIN_LATER, here.code.get());
         assertEquals(0, hubA.connections());
-        // R9-HTTP-4, criterion 3: and its transport is forced shut after the close timeout (200 ms here), as for any close.
+        // And its transport is forced shut after the close timeout (200 ms here), as for any close.
         assertTrue(here.aborted.await(5, TimeUnit.SECONDS), "abort() was not called, events: " + here.events);
         assertTrue(here.sendEnded.await(5, TimeUnit.SECONDS), "The blocked send is still alive.");
         Settle.settle(500);

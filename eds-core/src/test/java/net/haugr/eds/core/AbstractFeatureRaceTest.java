@@ -72,7 +72,7 @@ import org.junit.jupiter.api.Test;
  * answered together, a listing which has nothing to delete and so doesn't wait for the Circle, and a
  * removal of thousands of entries which waits for a content row a rotation of the Circle Secret holds,
  * takes the stored bytes of the Circle down by exactly the bytes it removed, and is far from the time
- * a transaction has (R5-FEAT-2, R5-FEAT-3). Only PostgreSQL shows the real cost of a statement and
+ * a transaction has. Only PostgreSQL shows the real cost of a statement and
  * the order in which it locks the rows, so that is the run which counts for the time.</p>
  *
  * @author Kim Jensen
@@ -89,7 +89,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
               "chat": {"add": "WRITE", "size": 100},
               "tick": {"add": "WRITE", "keep": "age:3600", "size": 50}
             }}""";
-    /** The kinds a Member who leaves takes with them: a pin of any number, and a note which ages out (R5-FEAT-4). */
+    /** The kinds a Member who leaves takes with them: a pin of any number, and a note which ages out. */
     private static final String LEAVERS = "leavers";
     private static final String LEAVERS_DECLARATION = """
             {"feature": "leavers", "version": 1, "kinds": {
@@ -296,7 +296,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // The entries of a Member who left (R5-FEAT-4): the step of the rotation
+    // The entries of a Member who left: the step of the rotation
     // which removes them, beside the requests, with every row locked in the order
     // of the locks: the Circle, the content rows, the stored bytes.
     // =========================================================================

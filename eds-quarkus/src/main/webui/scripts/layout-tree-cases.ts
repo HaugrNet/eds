@@ -1,4 +1,4 @@
-// The cases of the golden test of the pure tree functions (R-PANES-3, D3b): the same list runs against the functions
+// The cases of the golden test of the pure tree functions: the same list runs against the functions
 // of layout.ts before they moved (to record layout-tree-golden.json) and against src/layout-tree.ts (test-layout-tree.ts).
 // A result is the JSON text of the tree, or "null". The golden file keeps the whole text of the few cases of the
 // sequence and the untidy trees, and a SHA-256 over every result of a group (preset and operation) for the rest.

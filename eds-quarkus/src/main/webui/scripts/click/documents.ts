@@ -1,4 +1,4 @@
-// The click test of the Documents pane (ticket R-DOCS-1, Stage A): a Markdown file opened in the pane, in view and in
+// The click test of the Documents pane: a Markdown file opened in the pane, in view and in
 // edit, saved, made new, followed by its links, a hostile document shown as text, and the pane at narrow widths.
 // It runs alone, on a stone of its own which it claims (see README.md here):
 //

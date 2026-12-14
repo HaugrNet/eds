@@ -32,7 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>S1 criterion 5: what the stone does with a next key before the Stone Administrator is authenticated is counted in
+ * <p>What the stone does with a next key before the Stone Administrator is authenticated is counted in
  * stretches of a secret (the test hook {@link MasterKeyManager#derivations()}): none more for a secret which matches,
  * at most one more for a secret which does not.</p>
  *

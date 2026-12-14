@@ -69,7 +69,7 @@ final class Administrator implements Runnable {
         return http;
     }
 
-    /** The body of an act which needs the passphrase of the Stone Administrator, not its Session (AUTH-4). */
+    /** The body of an act which needs the passphrase of the Stone Administrator, not its Session. */
     private ObjectNode asAdmin() {
         return Http.passphraseBody(world.settings.admin(), world.settings.passphrase());
     }

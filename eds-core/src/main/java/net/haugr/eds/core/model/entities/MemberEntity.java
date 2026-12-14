@@ -171,7 +171,7 @@ public class MemberEntity extends Externable implements Sealed {
 
     // The Member at the root of the chain of invitations this account was made
     // by, null for an account which was not made by the invitation of a Member
-    // who is not an administrator (AUTH-7). Not sealed: it counts invitations,
+    // who is not an administrator. Not sealed: it counts invitations,
     // it grants nothing.
     @Column(name = "invited_by")
     private Long invitedBy = null;

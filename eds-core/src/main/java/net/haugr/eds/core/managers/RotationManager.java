@@ -64,7 +64,7 @@ import org.slf4j.LoggerFactory;
  *   rotation under way, the check that the offered secrets are still the
  *   Circle's.</li>
  *   <li>{@link #removeLeft}: the entries of kinds which declare {@code leave: remove}, whose author is no longer a
- *   Trustee, removed in batches, each under a short lock of the Circle (R5-FEAT-4). It is the first step after
+ *   Trustee, removed in batches, each under a short lock of the Circle. It is the first step after
  *   {@link #begin}, as the rotation is what every way of leaving a Circle ends in, and has the secrets; the
  *   {@link RotationBean} repeats it in the next round only while it has not gone through.</li>
  *   <li>{@link #reencrypt}: one Data Object re-encrypted from the retiring

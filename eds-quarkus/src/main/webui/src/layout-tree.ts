@@ -234,7 +234,7 @@ function parentOf<P extends string>(root: Tree<P>, node: Tree<P>): TreeSplit<P> 
 /**
  * Where a pane which was put away goes when the others were arranged anew since: beside its nearest neighbour of the
  * arrangement it was put away from (`kept`), with its share of it. null when no place can be told (the caller
- * then uses addPane). The rooms pane goes to the left edge, small, as it always did. The rules are in R-PANES-3 (D3c).
+ * then uses addPane). The rooms pane goes to the left edge, small, as it always did.
  */
 export function reinsertPane<P extends string>(node: Tree<P>, kept: Tree<P> | null, pane: P): Tree<P> | null {
   if (panesIn(node).includes(pane)) {

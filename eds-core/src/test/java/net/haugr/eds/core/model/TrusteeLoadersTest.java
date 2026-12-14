@@ -26,8 +26,7 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Every query of the stone which returns Trustees reads the keys they name in the same statement
- * (R10-DATA-2): a reader then sees the keys of the state it read, whole, and not the state after the end of a
+ * <p>Every query of the stone which returns Trustees reads the keys they name in the same statement, so a reader then sees the keys of the state it read, whole, and not the state after the end of a
  * rotation which deleted one. A new query without the join fails here.</p>
  *
  * @author Kim Jensen

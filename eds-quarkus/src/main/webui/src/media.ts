@@ -196,7 +196,7 @@ async function throughBrowser<T>(metadata: Metadata, fromCircleId: string, use: 
     () => new Error(t('This file is not protected: it was written by an app which does not know chambers. Download it, and upload it where it should go.')), use);
 }
 
-/** The ID of the Data Object which the stone listed; without one nothing is sealed or opened for it (R9-E2E-4 (d)). */
+/** The ID of the Data Object which the stone listed; without one nothing is sealed or opened for it. */
 export function knownId(metadata: Metadata): string {
   if (!metadata.dataId) {
     throw new Error(t('The stone gave no ID for this file, so it can\'t be opened.'));
@@ -503,7 +503,7 @@ function videoFrame(file: File): Promise<HTMLVideoElement> {
   });
 }
 
-// --- Documents (R-DOCS-1): the content of a file as text, with its ETag -----------------------------------------
+// --- Documents: the content of a file as text, with its ETag -----------------------------------------
 
 const documentPorts: DocumentPorts = {
   download: async (dataId) => {

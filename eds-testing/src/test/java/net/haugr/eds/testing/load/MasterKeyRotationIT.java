@@ -905,7 +905,7 @@ final class MasterKeyRotationIT {
                 .PUT(HttpRequest.BodyPublishers.ofByteArray(content)).build());
     }
 
-    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    /** The body of an act which needs the passphrase of the account in the request, not a Session. */
     private static ObjectNode withPassphrase(final String account) {
         return object().put(ACCOUNT_NAME, account).put(CREDENTIAL, b64(PASSPHRASE)).put(CREDENTIAL_TYPE, "PASSPHRASE");
     }

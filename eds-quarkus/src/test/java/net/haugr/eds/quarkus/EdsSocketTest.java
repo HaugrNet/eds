@@ -112,7 +112,7 @@ final class EdsSocketTest {
     }
 
     /**
-     * R9-E2E-7: a chamber takes only entries which begin with the header of the convention, on the socket as over REST: an entry without
+     * A chamber takes only entries which begin with the header of the convention, on the socket as over REST: an entry without
      * it is answered with the fixed text and nobody is told; one with it is added and heard by the other connection.
      */
     @Test

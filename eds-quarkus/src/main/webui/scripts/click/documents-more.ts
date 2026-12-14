@@ -1,4 +1,4 @@
-// The click test of the Documents pane, second part (ticket R-DOCS-1): a narrow pane on the DESKTOP layout, a member
+// The click test of the Documents pane, second part: a narrow pane on the DESKTOP layout, a member
 // who can only read in a read-only room, and a chamber (end-to-end encrypted room). Runs alone, on a stone it claims:
 //
 //   CLICK_SCRIPT=documents-more.ts scripts/click/run.sh

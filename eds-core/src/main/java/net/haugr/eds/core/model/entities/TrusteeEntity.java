@@ -163,7 +163,7 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
     private KeyEntity key = null;
 
     /**
-     * The ID of the key, as the row holds it, read with the row: what the seal covers (R10-DATA-2), so the seal is
+     * The ID of the key, as the row holds it, read with the row: what the seal covers, so the seal is
      * checked against the one statement which read the row, and not against a key which a second statement found or
      * did not find.
      */
@@ -202,7 +202,7 @@ public class TrusteeEntity extends EDSEntity implements Sealed {
 
     /**
      * The seal of the Member, the Circle, the key, the trust level, and the previous key with its wrapped secret:
-     * what grants access, and the state of a rotation under way, which a writer must not cut short (R9-CRYPTO-1).
+     * what grants access, and the state of a rotation under way, which a writer must not cut short.
      * The wrapped secret of the current key is not covered, as its AAD binds it to the key row.
      */
     @Column(name = "row_mac", nullable = false, length = SEAL_LENGTH)

@@ -11,8 +11,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// T2: Tolk has no chamber code. What is left of chambers is the refusal of
-// T1; these tests are the commands which T2 added it to, and what went.
+// Tolk has no chamber code. What is left of chambers is the refusal of
+// a chamber; these tests are the commands which refuse it, and what went.
 
 // object decodes the JSON object a command printed.
 func object(t *testing.T, out string) map[string]any {
@@ -24,7 +24,7 @@ func object(t *testing.T, out string) map[string]any {
 	return value
 }
 
-// P5 (criterion 4): there is no key verb (T4 took `room new --chamber` away with `room`).
+// There is no key verb (`room new --chamber` went away with `room`).
 func TestKeyVerbsAreUnknown(t *testing.T) {
 	work, _ := world(t)
 	before := len(work.Requests())
@@ -51,7 +51,7 @@ func TestKeyVerbsAreUnknown(t *testing.T) {
 	must(t, "", "stone", "keys")
 }
 
-// Criterion 11: the file of a plain room is as it was sent, byte for byte,
+// The file of a plain room is as it was sent, byte for byte,
 // in both directions, and nothing says it is not protected.
 func TestPlainRoomContentByteForByte(t *testing.T) {
 	world(t)
@@ -82,7 +82,7 @@ func TestPlainRoomContentByteForByte(t *testing.T) {
 	}
 }
 
-// Criterion 5 and 13: the help, the man page and the completion say nothing
+// The help, the man page and the completion say nothing
 // of keys of chambers or of making a chamber; the topic on chambers is one
 // paragraph which names exit code 7; every verb the help completes is a
 // command of run.go; and 'stone key' is still found by the word key.

@@ -1,4 +1,4 @@
-// Reading, replacing and creating the content of a document on the stone (ticket R-DOCS-1). The three functions work
+// Reading, replacing and creating the content of a document on the stone. The three functions work
 // through ports, so a script can give them a fake stone; media.ts gives them the real one (download token, session,
 // the chamber's sealing). Pure of the page, so scripts/test-documents.ts runs it in Node.
 import { decodeDocument, encodeDocument, MAX_DOCUMENT_BYTES, type DocumentProblem } from './documents.ts';

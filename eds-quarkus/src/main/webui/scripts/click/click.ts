@@ -53,15 +53,15 @@ async function part(name: string, run: () => Promise<void>): Promise<void> {
   if (only === 'tickets' && !name.startsWith('Tickets') && !SETUP.test(name)) {
     return;
   }
-  // CLICK_ONLY=rails: the setup, the people in their rooms, and the rails (R-PANES-3).
+  // CLICK_ONLY=rails: the setup, the people in their rooms, and the rails.
   if (only === 'rails' && !/^(The rails|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
     return;
   }
-  // CLICK_ONLY=devkey: the setup, anna's keys in the chamber, and the parts of a device which lost its storage (R-DEVKEY-1).
+  // CLICK_ONLY=devkey: the setup, anna's keys in the chamber, and the parts of a device which lost its storage.
   if (only === 'devkey' && !/^(Users|Rooms and a chamber|The first logins|People in rooms|A second person|A chamber|A device which lost)/.test(name) && !SETUP.test(name)) {
     return;
   }
-  // CLICK_ONLY=leave: the setup, the people in their rooms, and leaving a room (R10-RUNE-2).
+  // CLICK_ONLY=leave: the setup, the people in their rooms, and leaving a room.
   if (only === 'leave' && !/^(Leaving a room|People in rooms|The first logins|A second person|Rooms and a chamber|Users)/.test(name) && !SETUP.test(name)) {
     return;
   }
@@ -115,7 +115,7 @@ async function login(b: Browser, who: { name: string; passphrase: string }, clai
 }
 
 /**
- * Rune asks again for the passphrase before an act which lasts (AUTH-4: the
+ * Rune asks again for the passphrase before an act which lasts (the
  * session alone is not enough): answers its "Confirm with your passphrase"
  * dialog with the passphrase of the person, and presses its button.
  */
@@ -211,7 +211,7 @@ const PNG = (() => {
 })();
 
 
-// --- The rails of the panes (R-PANES-3) ---------------------------------------------------------------
+// --- The rails of the panes ---------------------------------------------------------------
 
 /** The rail button of a pane, as a selector. */
 const rail = (pane: string) => `.rail-button[data-pane="${pane}"]`;
@@ -378,7 +378,7 @@ async function main(): Promise<void> {
     await admin.fill('Name', 'Vault');
     await admin.tick('Chamber');
     await admin.see('The choice is final');
-    // The calendar of the chamber (R-CAL-3) needs the feature on.
+    // The calendar of the chamber needs the feature on.
     await admin.tick('Calendar');
     await admin.click('Create');
     await admin.see('Your recovery key');
@@ -495,7 +495,7 @@ async function entryOf(b: Browser, kind: 'room' | 'user', name: string): Promise
   return `eds-circles li[data-click="${mark}"]`;
 }
 
-// --- Tickets (R-TICKETS-1) ---------------------------------------------------------------------------
+// --- Tickets ---------------------------------------------------------------------------
 
 /** Takes the tabs of the panes: with only the tickets beside the rooms, the board has the width of the window. */
 async function ticketsAlone(b: Browser): Promise<void> {
@@ -980,7 +980,7 @@ async function together(admin: Browser): Promise<void> {
   });
 
   await part('Copy', async () => {
-    // R-COPY-1: Copy is in the sheet of a file for a writer, not for a folder or a reader; it lists the other rooms of the writer;
+    // Copy is in the sheet of a file for a writer, not for a folder or a reader; it lists the other rooms of the writer;
     // a name which is taken gets "(copy)", and a file out of a chamber into a room is asked about first.
     await admin.click('New room');
     await admin.fill('Name', 'Harbour');
@@ -1155,12 +1155,12 @@ async function together(admin: Browser): Promise<void> {
     await parent.see(ADMIN.name, 'eds-calendar .family-head');
     await parent.see('Other', 'eds-calendar .family-head');
     step('the days have a column for the person and one for Other');
-    // R-CAL-3: both names at the default window and preset, and at pinned widths of the family.
+    // Both names at the default window and preset, and at pinned widths of the family.
     const measured = await parent.run<string>(`() => { const f = document.querySelector('eds-calendar .family'); const rem = parseFloat(getComputedStyle(f).fontSize);
       const panes = [...document.querySelectorAll('.pane-bar')].map((p) => p.closest('[class*=pane]')?.getBoundingClientRect().width.toFixed(0)).join('/');
       return 'family ' + (f.clientWidth / rem).toFixed(1) + ' rem (' + f.clientWidth + ' px) in a window of ' + innerWidth + ' px, panes ' + panes + ', heads ' + [...f.querySelectorAll('.family-head .family-cell')].map((e) => e.textContent.trim()).join(', '); }`);
     console.log(`    ${measured}`);
-    // R-CAL-3 criterion: at 1400 px with the default preset both names show (the family is about 21 rem there).
+    // At 1400 px with the default preset both names show (the family is about 21 rem there).
     await parent.see(ANNA.name, 'eds-calendar .family-head');
     step('at the default window and preset the calendar of two members names both');
     const heads = `[...document.querySelectorAll('eds-calendar .family-head .family-cell')]`;
@@ -1275,7 +1275,7 @@ async function together(admin: Browser): Promise<void> {
     parent.answer(true);
     await parent.click('Remove', form);
     await parent.gone(/Camping trip/, 'eds-calendar');
-    // R-CAL-1: a bar over a 1st is named once for the reader: in its first row, or in the strip under the column names.
+    // A bar over a 1st is named once for the reader: in its first row, or in the strip under the column names.
     const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
     const ahead = ymd(Date.parse(`${today}T12:00:00Z`) + 10 * 86_400_000);
     const firstOfMonth = ahead.endsWith('-01') ? ahead : ymd(Date.UTC(Number(ahead.slice(0, 4)), Number(ahead.slice(5, 7)), 1));
@@ -1878,7 +1878,7 @@ async function together(admin: Browser): Promise<void> {
 
   await part('A chamber', async () => {
     await enter(admin, 'Vault');
-    // R-CAL-3: the calendar is open and wide while anna is added; her column must come without a reload.
+    // The calendar is open and wide while anna is added; her column must come without a reload.
     await admin.size(1920, 1000);
     await calendarShown(admin);
     const heads = () => admin.run<string[]>(`() => [...document.querySelectorAll('eds-calendar .family-head [role=columnheader]')].map((e) => e.textContent.trim())`);
@@ -1912,7 +1912,7 @@ async function together(admin: Browser): Promise<void> {
     await send(anna, 'Only we can read this');
     await admin.see('Only we can read this', 'eds-chat');
     step('the administrator\'s Rune gives her the key; she writes in the chamber, and the other reads it');
-    // R-CAL-3: the invited member's own calendar of the chamber names both.
+    // The invited member's own calendar of the chamber names both.
     await calendarShown(anna);
     await anna.see(ANNA.name, 'eds-calendar .family-head');
     await anna.see(ADMIN.name, 'eds-calendar .family-head');
@@ -1925,7 +1925,7 @@ async function together(admin: Browser): Promise<void> {
     await anna.see('quarterly-secret.txt', 'eds-files', 30_000);
     step('a file is uploaded to the chamber; both, with their own keys, see its real name');
     if (only === 'devkey') {
-      // The slice of R-DEVKEY-1 needs the keys and a message, not the thumbnails and previews below.
+      // The short run of the device keys needs the keys and a message, not the thumbnails and previews below.
       return;
     }
     // A raw read of the stone's own API, bypassing Rune, must show no
@@ -1946,7 +1946,7 @@ async function together(admin: Browser): Promise<void> {
     }
     step('the stone stored the name encrypted: its own API returns only ciphertext');
 
-    // R9-E2E-4 (d): what Rune seals for a Data Object of a chamber (the file with its id, the thumbnail with the id of its file) it opens
+    // What Rune seals for a Data Object of a chamber (the file with its id, the thumbnail with the id of its file) it opens
     // again, for both members, in the thumbnail, the preview and the download; and a move out of the chamber and back makes a new object.
     const vaultIds = () => admin.run<string[]>(`async () => {
       const headers = { Authorization: 'Bearer ' + JSON.parse(sessionStorage.getItem('eds.session')).token };
@@ -2132,7 +2132,7 @@ async function together(admin: Browser): Promise<void> {
     step('Rune in German, and back in English');
   });
 
-  // R-PANES-1 (criteria 11, 12, 12a). Not run when it was written: no browser at hand, the machine was busy.
+  // Not run when it was written: no browser at hand, the machine was busy.
   await part('On a desktop, resized', async () => {
     // Vault has every feature (its header is the widest); Fjord lacks the location.
     await enter(anna, 'Vault');
@@ -2171,7 +2171,7 @@ async function together(admin: Browser): Promise<void> {
         header: top ? top.scrollWidth - top.clientWidth : null,
         account: account ? Math.round(account.getBoundingClientRect().right) : null, inner: window.innerWidth };
     }`;
-    // Weaker than criterion 11 words it: it checks the properties of the rectangles read from the DOM (tiling,
+    // A weaker check than equality: it checks the properties of the rectangles read from the DOM (tiling,
     // minimums, the cap), not their equality with paneRects, which the page cannot import.
     for (const [width, height] of [[1000, 700], [800, 600], [1920, 1080], [1400, 900]]) {
       await anna.size(width, height);
@@ -2185,7 +2185,7 @@ async function together(admin: Browser): Promise<void> {
       if (m.page !== 0) {
         throw new Error(`the page scrolls sideways by ${m.page} px at ${where}`);
       }
-      // The minimums hold where the area can hold them (criterion 3); the rooms pane is at most 360 px (criterion 5).
+      // The minimums hold where the area can hold them; the rooms pane is at most 360 px.
       const needs = m.shown.length * 220 + (m.shown.length - 1);
       if (m.width >= needs && m.shown.some((p: any) => p.w < 220)) {
         throw new Error(`a pane is narrower than 220 px at ${where}`);
@@ -2230,7 +2230,7 @@ async function together(admin: Browser): Promise<void> {
     step('and the header and the panes at 761 to 1000 px are measured in a room with every feature (the header holds from 900 px)');
   });
 
-  // R-PANES-3, the rails (criteria 2, 6, 11, 12, 14, 17, 27, 29).
+  // The rails.
   await part('The rails of the panes', async () => {
     await enter(anna, 'Fjord');
     await anna.size(1400, 900);
@@ -2298,7 +2298,7 @@ async function together(admin: Browser): Promise<void> {
     same('the old strip is gone', await anna.run(`() => document.querySelector('.rooms-strip')`), null);
     step('the « on the rooms bar and the rooms button of the left rail do the same, and the focus goes to the rail');
 
-    // The tickets alone through the rails (N10), the same result as through the tabs.
+    // The tickets alone through the rails, the same result as through the tabs.
     for (const pane of ['tickets', 'chat', 'files']) {
       await anna.clickAt(rail(pane));
     }
@@ -2495,7 +2495,7 @@ async function together(admin: Browser): Promise<void> {
     await enter(admin, 'Fjord');
     step('a room without plans, tickets and location has their buttons disabled, and the panes are where they are in Fjord');
 
-    // The review round (R4): the order of the DOM, the tab which only ends a maximise, the double-click rules per bar and
+    // The order of the DOM, the tab which only ends a maximise, the double-click rules per bar and
     // by their thresholds, the ways which end a maximise, a dock with one pane, the focus ring and the contrast.
     same('the DOM order: the left rail before the panes, the right and the bottom rail after them',
       await anna.run(`() => [...document.querySelectorAll('.panes > .rail, .panes > .pane')].map((e) => e.classList.contains('rail') ? e.className.replace('rail rail-', 'rail:') : 'pane').join()`),
@@ -2503,7 +2503,7 @@ async function together(admin: Browser): Promise<void> {
     same('the left rail is the first child of the panes', await anna.run(`() => document.querySelector('.panes').firstElementChild.className`), 'rail rail-left');
     step('the left rail comes before the panes in the DOM (keyboard and screen reader order), the right and the bottom rail after them');
 
-    // A press on a tab while a pane is maximised only ends the maximise (criterion 28): the view of the app is the same.
+    // A press on a tab while a pane is maximised only ends the maximise: the view of the app is the same.
     const viewOf = () => anna.run<string>(`() => document.querySelector('eds-app').dataset.view`);
     // With the calendar in the arrangement, the press can only end the maximise (a pane away would be shown by it).
     await anna.clickAt(rail('calendar'));
@@ -2667,7 +2667,7 @@ async function together(admin: Browser): Promise<void> {
     step('on a phone, one pane at a time, switched by the tabs');
   });
 
-  // Not run when it was written (ACCESS-1b): there was no browser at hand. An administrator who is not the first reads the settings of the stone, and changes none.
+  // Not run when it was written: there was no browser at hand. An administrator who is not the first reads the settings of the stone, and changes none.
   const EDDA = { name: 'edda', passphrase: 'edda reads the settings but does not change them' };
   await part('A second administrator', async () => {
     await admin.click('New user');
@@ -2697,7 +2697,7 @@ async function together(admin: Browser): Promise<void> {
     step('her settings window reads the settings and the features, and offers no Save, Offer, Update or Withdraw');
   });
 
-  // R10-RUNE-2: a refresh of the rooms which STARTS after the user began to leave a room (the focus after the confirm closes
+  // A refresh of the rooms which STARTS after the user began to leave a room (the focus after the confirm closes
   // starts one) but reads before the stone has done the leave still has the room. If Rune draws it, the room is expanded again
   // and asks the stone for itself after the leave: the strict driver fails on the 404. Held here, so that the order is the bad
   // one every time: the leave request is held, then a user is made (so that bjorn's list differs and a refresh draws), then the
@@ -2800,7 +2800,7 @@ async function together(admin: Browser): Promise<void> {
     step('anna, on another device, opens the chamber with her recovery key');
   });
 
-  // R-DEVKEY-1: a device which lost its storage; an iPhone as Chromium can pose (the agent, the touch points, a faked
+  // A device which lost its storage; an iPhone as Chromium can pose (the agent, the touch points, a faked
   // navigator.standalone and display mode, and a count of the persist() calls, all kept in sessionStorage so a reload keeps them).
   await part('A device which lost its storage', async () => {
     const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';

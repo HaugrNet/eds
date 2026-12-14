@@ -166,7 +166,7 @@ async function add(b: Browser, room: string, user: string, access = /write/i): P
       await b.choose(`User to add to ${room}`, user, 'eds-circles');
       await b.choose(`Access in ${room}`, access, 'eds-circles');
       await b.click('Add', 'eds-circles');
-      // Adding lasts: the passphrase is asked again (AUTH-4).
+      // Adding lasts: the passphrase is asked again.
       await b.see('Confirm with your passphrase', 'dialog[open]');
       await b.fill('Your passphrase', ADMIN.passphrase, 'dialog[open]');
       await b.click('Add', 'dialog[open]');

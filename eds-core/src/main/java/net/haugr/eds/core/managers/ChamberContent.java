@@ -24,7 +24,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.CircleEntity;
 
 /**
- * <p>What the stone refuses of the content of a chamber (R9-E2E-7, E2E.md). A chamber promises that whoever runs the stone sees only
+ * <p>What the stone refuses of the content of a chamber. A chamber promises that whoever runs the stone sees only
  * ciphertext, and the promise holds only as long as every writer seals. The stone can not tell whether bytes are well sealed; it
  * knows the kind of each Circle, which never changes, the length of what it receives and its first bytes, and that is all this
  * class uses: content of a chamber is at least the shortest content of the convention and begins with its magic, it is never sent

@@ -50,7 +50,7 @@ import net.haugr.eds.core.enums.StandardSetting;
  */
 public final class Settings {
 
-    /** The most failed passphrase attempts which may be allowed before a lock (#68). */
+    /** The most failed passphrase attempts which may be allowed before a lock. */
     public static final int MAX_AUTH_FAILED_ATTEMPTS = 1000;
     /** The NIST minimum length of a passphrase, which the setting may only raise. */
     public static final int MIN_PASSPHRASE_LENGTH = 15;
@@ -61,7 +61,7 @@ public final class Settings {
     /** The highest estimated entropy, in bits, a stone may ask of a passphrase. */
     public static final int MAX_PASSPHRASE_ENTROPY_BITS = 128;
 
-    /** The longest window and lock of the authentication attempt limits (#68), a day. */
+    /** The longest window and lock of the authentication attempt limits, a day. */
     public static final int MAX_AUTH_MINUTES = 1440;
     /** The most passphrases checked at once which may be set. */
     public static final int MAX_CONCURRENT_PASSPHRASES = 1024;
@@ -362,7 +362,7 @@ public final class Settings {
 
     /**
      * The number of failed passphrase attempts allowed within the window
-     * before an account is locked (#68), 0 to {@link #MAX_AUTH_FAILED_ATTEMPTS};
+     * before an account is locked, 0 to {@link #MAX_AUTH_FAILED_ATTEMPTS};
      * 0 turns the lock off.
      *
      * @return Maximum failed attempts, or 0 when the lock is off
@@ -372,7 +372,7 @@ public final class Settings {
     }
 
     /**
-     * The window, in minutes, in which the failed attempts are counted (#68),
+     * The window, in minutes, in which the failed attempts are counted,
      * 1 to {@link #MAX_AUTH_MINUTES}.
      *
      * @return Failed-attempt window in minutes
@@ -383,7 +383,7 @@ public final class Settings {
 
     /**
      * How long, in minutes, an account stays locked after too many failed
-     * attempts (#68), 1 to {@link #MAX_AUTH_MINUTES}; the lock heals itself
+     * attempts, 1 to {@link #MAX_AUTH_MINUTES}; the lock heals itself
      * when the time passes.
      *
      * @return Lockout time in minutes

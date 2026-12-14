@@ -51,7 +51,7 @@ public class VersionService {
     /**
      * The REST Version Endpoint. Anybody gets the version and whether it is persistent; a valid Session in
      * the Authorization header gets the database and the storage
-     * ceiling as well (INPUT-10).
+     * ceiling as well.
      *
      * @param authorization Authorization header with a Session token, may be missing
      * @return Version Response

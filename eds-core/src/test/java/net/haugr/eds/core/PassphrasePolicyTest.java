@@ -167,7 +167,7 @@ final class PassphrasePolicyTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // A floor is only raised (R10-AUTH-1)
+    // A floor is only raised
     // =========================================================================
 
     @Test

@@ -56,7 +56,7 @@ import org.slf4j.LoggerFactory;
  * as the runner of {@link CircleRotations}).</p>
  *
  * <p>The first step of each job is the removal of the entries of Members who left, of the kinds which declare
- * {@code leave: remove} (R5-FEAT-4). The rotation doesn't end before it went through, and a sweep which failed
+ * {@code leave: remove}. The rotation doesn't end before it went through, and a sweep which failed
  * is tried again in the next round.</p>
  *
  * <p>An object which can't be re-encrypted, as its content failed its check,
@@ -278,7 +278,7 @@ public class RotationBean {
     }
 
     /**
-     * Removes the entries of Members who left, batch by batch (R5-FEAT-4).
+     * Removes the entries of Members who left, batch by batch.
      *
      * @param rotation The rotation
      * @param swept    The names of the features they were of, to which they are added

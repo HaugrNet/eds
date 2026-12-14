@@ -74,7 +74,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // INPUT-1: names
+    // Names
     // =========================================================================
 
     @Test
@@ -177,7 +177,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // INPUT-6: the public key
+    // The public key
     // =========================================================================
 
     @Test
@@ -196,7 +196,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // INPUT-7: the name admin
+    // The name admin
     // =========================================================================
 
     @Test
@@ -218,7 +218,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // INPUT-9: an invitation is no Trustee
+    // An invitation is no Trustee
     // =========================================================================
 
     private ProcessMemberResponse invite(final String name) {
@@ -261,7 +261,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // DATA-2: the last Administrator
+    // The last Administrator
     // =========================================================================
 
     private ProcessTrusteeResponse remove(final String by, final String memberId, final String circleId) {
@@ -333,7 +333,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // AUTH-8: the work of an unknown name
+    // The work of an unknown name
     // =========================================================================
 
     @Test
@@ -408,7 +408,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // ACCESS-5: what is told to a Circle
+    // What is told to a Circle
     // =========================================================================
 
     private ShareBean announcing(final List<DataChange> announced) {

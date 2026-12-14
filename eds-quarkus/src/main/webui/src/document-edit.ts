@@ -1,4 +1,4 @@
-// The state of a document being written (ticket R-DOCS-1): what was saved, what is typed, the ETag of the content the
+// The state of a document being written: what was saved, what is typed, the ETag of the content the
 // saved text came with, and whether a save is under way. Pure, so that scripts/test-documents.ts runs every step in
 // Node; the pane only calls it and shows the result. The rule of it: a failed save never loses the typed text.
 import { saveOutcome, type SaveOutcome } from './documents.ts';

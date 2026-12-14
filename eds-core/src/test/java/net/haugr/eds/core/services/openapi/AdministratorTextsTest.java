@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The texts of the contract say who may do what as the code has it since
- * ACCESS-1: most acts are for an administrator (the role ADMIN), and only the
+ * Most acts are for an administrator (the role ADMIN), and only the
  * settings, the features, the Data Types, the role of an account and the
  * deletion of another account are for the Stone Administrator.
  *

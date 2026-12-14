@@ -29,7 +29,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * The settings which limit the downloads (AVAIL-1): their defaults, what is
+ * The settings which limit the downloads: their defaults, what is
  * accepted when they are set, and what is done with a stored value which
  * isn't, as every download reads them.
  *

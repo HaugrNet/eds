@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
  * <p>The stone runs in UTC and stores UTC: the image starts the JVM with
  * {@code -Duser.timezone=UTC}, which beats a zone an operator passes with
  * {@code -e TZ=...}, and sets no zone of its own; the scripts which start a stone
- * pass none either (R9-DATA-1). The files are looked at as text, as in
+ * pass none either. The files are looked at as text, as in
  * {@link ScriptsProxyTest}.</p>
  *
  * @author Kim Jensen

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// A backslash which escapes nothing is an error (T6a a9): "work\dir" is not the room "workdir", and a
+// A backslash which escapes nothing is an error: "work\dir" is not the room "workdir", and a
 // Windows path given as an address is refused before any stone is asked.
 func TestParseRefusesABackslashWhichEscapesNothing(t *testing.T) {
 	for _, in := range []string{`work\dir`, `C:\dir`, `home:room\`, `room\`, `a/b\c`, `\*`, `a\ b`} {
@@ -18,7 +18,7 @@ func TestParseRefusesABackslashWhichEscapesNothing(t *testing.T) {
 	}
 }
 
-// R9-TOLK-8 j: "a\\/" is an escaped backslash and then a slash, so the folder "a\".
+// "a\\/" is an escaped backslash and then a slash, so the folder "a\".
 func TestParseAnEscapedBackslashBeforeTheLastSlash(t *testing.T) {
 	got, err := Parse(`a\\/`)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestParseAnEscapedBackslashBeforeTheLastSlash(t *testing.T) {
 	}
 }
 
-// T6a a5: names with special characters, written with the escapes, come back as they were.
+// Names with special characters, written with the escapes, come back as they were.
 func TestParseRoundTripsSpecialNames(t *testing.T) {
 	for _, name := range []string{"a:b", "x/y", `back\slash`, "Ärger Straße", "日本語", "with space", "100%", `a\\b`, "NFD-e\u0301"} {
 		in := Address{Stone: "work", Room: name, Path: []string{name}}

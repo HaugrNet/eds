@@ -643,8 +643,8 @@ func TestManyStones(t *testing.T) {
 	}
 }
 
-// 24 (T8): T7's criterion 20 said that the hook exists and is not called in T7; the hook is now the Configurer. With none, the view is
-// T7's as it was: no s, no f, no flags in the detail line. With one, a whole run of status asks, and every key which does not open the
+// The hook is the Configurer, and the view without one is the plain stones view as it was: no s, no f, no flags in the
+// detail line. With one, a whole run of status asks, and every key which does not open the
 // settings, makes no call of it.
 func TestNoConfigurerNoSettingsKey(t *testing.T) {
 	m := testModel(t, 100, 30, unicodePlain, fixture()...)

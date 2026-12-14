@@ -29,7 +29,7 @@ import net.haugr.eds.quarkus.PlainPath.Reason;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The plain form of a path under {@code /api/v1} (T5-1b): the table of what is refused, with the reason, and of
+ * <p>The plain form of a path under {@code /api/v1}: the table of what is refused, with the reason, and of
  * what is not, and the way Vert.x reads the paths the rule depends on, so a change of it fails here.</p>
  *
  * @author Kim Jensen

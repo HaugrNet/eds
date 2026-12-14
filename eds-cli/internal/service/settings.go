@@ -10,9 +10,9 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/stonesettings"
 )
 
-// Login is an account of a stone and its passphrase as a person typed them into the stones view (T8): the passphrase of the account on
+// Login is an account of a stone and its passphrase as a person typed them into the stones view: the passphrase of the account on
 // that stone, not the container's. It is a byte slice so that its owner can zero it; the requests and the encoder make strings of it,
-// which can not be wiped (TOLK.md, "Acts which last").
+// which can not be wiped (TOLK.md, "Behaviour").
 type Login struct {
 	Account    string
 	Passphrase []byte

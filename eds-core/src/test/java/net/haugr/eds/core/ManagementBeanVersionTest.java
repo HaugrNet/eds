@@ -63,7 +63,7 @@ final class ManagementBeanVersionTest extends DatabaseSetup {
             assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode());
             assertEquals("Ok", response.getReturnMessage());
             assertEquals(Constants.EDS_VERSION, response.getVersion());
-            // INPUT-10: not the database, nor the storage ceiling; whether it keeps the data is for anybody (B).
+            // Not the database, nor the storage ceiling; whether it keeps the data is for anybody (B).
             assertNull(response.getDatabase());
             assertSame(Boolean.FALSE, response.getPersistent());
             assertNull(response.getStorageCeiling());

@@ -208,7 +208,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         };
     }
 
-    /** Creates an account: an administrator, with its passphrase, not a Session (AUTH-4); the role ADMIN only the Stone Administrator. */
+    /** Creates an account: an administrator, with its passphrase, not a Session; the role ADMIN only the Stone Administrator. */
     private ProcessMemberResponse createMember(final ProcessMemberRequest request) {
         // Creating new Members can only be performed by a Member with the
         // role ADMIN, not by anyone else.
@@ -392,7 +392,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     /**
      * A Member who is not an administrator, with everybody invited by them and by those (the chain),
      * may have eds.invitation.max.pending invitations of new names pending, and make
-     * eds.invitation.max.per.hour in an hour (AUTH-7; 0 is no limit). Counted under the row of the root.
+     * eds.invitation.max.per.hour in an hour (0 is no limit). Counted under the row of the root.
      */
     private void refuseTooManyInvitations(final boolean administrator) {
         if (!limited(administrator)) {
@@ -435,7 +435,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         entity.setMemberRole(role);
         entity.setInvitationExpire(Utilities.newDate().plusHours(settings.getInvitationTimeout()));
         // The account stays in the chain of the Member who made it, also when it is accepted: whoever accepts
-        // their own invitations gets no new quota by it (AUTH-7).
+        // their own invitations gets no new quota by it.
         entity.setInvitedAt(Utilities.newDate());
         entity.setInvitedBy((member.getMemberRole() == MemberRole.ADMIN) ? null : chainRoot());
         // Written at once: a name which another request took at the same moment
@@ -568,14 +568,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * Account Name, invalidating or deleting the own account, and replacing
      * or removing the public key or the vault (E2E.md).</p>
      *
-     * <p>The first public key and vault may come with a Session: Rune and
-     * Tolk make them after a login, when the account has no vault, which is
-     * what they take for having no keys, and Rune no longer has the
-     * passphrase then. Once there is a vault, both need the passphrase. A new passphrase needs the old one, as
+     * <p>The first public key and vault may come with a Session: Rune
+     * makes them after a login, when the account has no vault, which is
+     * what it takes for having no keys, and Rune no longer has the
+     * passphrase then. Once there is a vault, the passphrase is needed. A new passphrase needs the old one, as
      * before ({@link #updateOwnCredential(ProcessMemberRequest)}).</p>
      *
      * <p>The acts which give somebody else lasting access, or take an account away,
-     * need it too (AUTH-4): creating an account, changing a role and deleting another
+     * need it too: creating an account, changing a role and deleting another
      * account ask for it where the act is authorized, in their methods, so an account
      * which may not do the act is told so first. An invitation asks first, here, as its
      * authorization needs the Trustee rows.</p>
@@ -672,7 +672,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return new ProcessMemberResponse();
     }
 
-    /** Changes the role of an account: the Stone Administrator only, and with its passphrase, not a Session (AUTH-4). */
+    /** Changes the role of an account: the Stone Administrator only, and with its passphrase, not a Session. */
     private ProcessMemberResponse alterMember(final ProcessMemberRequest request) {
         if (member.getMemberRole() != MemberRole.ADMIN) {
             throw new AuthorizationException("Only Administrators may update the Role of a member.");
@@ -1029,7 +1029,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
-    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too (AUTH-4). */
+    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too. */
     private ProcessMemberResponse deleteMember(final ProcessMemberRequest request) {
         final ProcessMemberResponse response;
 

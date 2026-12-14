@@ -85,7 +85,7 @@ final class PostgresSchemaTest {
         }
     }
 
-    /** The chamber flag is an INTEGER: 0 by default, 1 a chamber, and nothing else (R9-E2E-6). */
+    /** The chamber flag is an INTEGER: 0 by default, 1 a chamber, and nothing else. */
     @Test
     void testTheChamberFlagOfACircleIsZeroOrOne() throws SQLException {
         final DataSource database = fresh("eds_schema_chamber");

@@ -1,5 +1,5 @@
 // Documents of a hostile writer, for the script test (scripts/test-documents.ts) and for the click test, which
-// opens each in a browser and looks at what the page did (ticket R-DOCS-1, criteria 5 and 6). `marker` is the
+// opens each in a browser and looks at what the page did. `marker` is the
 // property each tries to set on `window` if it ever ran; `address` is a host which no request may ever go to.
 export const MARKER = '__pwned';
 export const ADDRESS = 'evil.invalid';
@@ -49,7 +49,7 @@ export const HOSTILE: Hostile[] = [
     shown: ['<img src=x onerror=alert(1)>', '<script>alert(1)</script>'] },
 ];
 
-/** Inputs which make a parser slow, each at the limit of 512 KiB (ticket R-DOCS-1, Q5a). */
+/** Inputs which make a parser slow, each at the limit of 512 KiB. */
 export function pathological(max: number): Record<string, string> {
   const cut = (text: string) => text.slice(0, max);
   const lines = (count: number, line: (i: number) => string) =>

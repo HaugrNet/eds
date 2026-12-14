@@ -264,7 +264,7 @@ final class TwoStonesIT {
 
     /**
      * A character the database can't store is refused as the request's fault, not answered as an error of the stone: 406 where the stone looks for it
-     * in the database, by REST and in a frame of the socket, and 400 where a path carries it (R5-HTTP-3). Only PostgreSQL refuses it; H2 stores it.
+     * in the database, by REST and in a frame of the socket, and 400 where a path carries it. Only PostgreSQL refuses it; H2 stores it.
      */
     private void nulCharacters(final String api, final String session, final String circleId, final Wire wire) throws InterruptedException {
         final String credential = Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8));
@@ -385,7 +385,7 @@ final class TwoStonesIT {
         return memberId;
     }
 
-    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    /** The body of an act which needs the passphrase of the account in the request, not a Session. */
     private static ObjectNode withPassphrase(final String account) {
         return object().put("accountName", account).put("credential", Base64.getEncoder().encodeToString(PASSPHRASE.getBytes(StandardCharsets.UTF_8)))
                 .put("credentialType", "PASSPHRASE");

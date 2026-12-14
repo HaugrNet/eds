@@ -1041,7 +1041,7 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     /**
-     * AVAIL-2: a wrong passphrase of the MasterKey request waits for its turn in the delay with no place to check passphrases
+     * A wrong passphrase of the MasterKey request waits for its turn in the delay with no place to check passphrases
      * held, also on a locked stone, whose request runs inside such a place until it is answered, and the same for the
      * Stone Administrator and for any other name (the answer and its time tell nothing of the names). Fails without the
      * change, as the wait of a locked stone's request was inside the place.

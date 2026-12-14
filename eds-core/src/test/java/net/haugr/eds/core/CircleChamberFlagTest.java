@@ -42,7 +42,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The kind of a Circle (R9-E2E-6): a room or a chamber from its creation,
+ * <p>The kind of a Circle: a room or a chamber from its creation,
  * kept by the stone for the life of the Circle, answered to everybody who
  * sees it, and the rules of the shared value which follow from it. In the
  * test data circle1 is a room, which member1 administers.</p>
@@ -60,7 +60,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
     private static final String SECRET_3 = "wrapped-for-member3:CCCC";
 
     // =========================================================================
-    // The creation (criteria 1 to 5, 16)
+    // The creation
     // =========================================================================
 
     @Test
@@ -207,7 +207,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // updateCircle (criteria 6, 7)
+    // updateCircle
     // =========================================================================
 
     @Test
@@ -246,7 +246,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // setSecrets (criteria 8 to 12, 16)
+    // setSecrets
     // =========================================================================
 
     @Test

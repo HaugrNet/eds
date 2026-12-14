@@ -43,7 +43,7 @@ import net.haugr.eds.core.services.BodyCounter;
  * to be above {@code eds.stream.max.object.size} (1100M). So every other
  * request, JSON which is parsed before anybody is authenticated, could carry
  * as much: four anonymous requests of 300 MB at once took a stone with a heap
- * of 512 MB down (2026-11-23).</p>
+ * of 512 MB down.</p>
  *
  * <p>The limit is that of the {@link BodyClass} of the request, which a table
  * by method and normalized path gives, never the length it announces:</p>

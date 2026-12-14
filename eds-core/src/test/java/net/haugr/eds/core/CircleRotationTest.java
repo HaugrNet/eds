@@ -816,7 +816,7 @@ final class CircleRotationTest extends DatabaseSetup {
 
     @Test
     void testAnAdministratorDoesNotRemoveTheMemoOfAPresentAuthorDuringTheRotation() {
-        // R5-FEAT-4: the entry is on the owner tag of the retiring secret until it is sealed anew; its author is no one who left.
+        // The entry is on the owner tag of the retiring secret until it is sealed anew; its author is no one who left.
         final String room = room("testAnAdministratorDoesNotRemoveTheMemoOfAPresentAuthorDuringTheRotation");
         final FeatureBean features = new FeatureBean(entityManager, mine);
         assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());

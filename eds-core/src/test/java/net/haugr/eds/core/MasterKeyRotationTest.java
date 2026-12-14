@@ -345,7 +345,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     /**
-     * R9-CRYPTO-1, criterion 11: the key rows are sealed anew with the rest: every one carries the new version and
+     * The key rows are sealed anew with the rest: every one carries the new version and
      * verifies.
      */
     @Test
@@ -368,7 +368,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     }
 
     /**
-     * R9-CRYPTO-1, criterion 20 (the extension): the replacement of the MasterKey during a rotation of a Circle
+     * The replacement of the MasterKey during a rotation of a Circle
      * Secret wraps the previous secret of the Trustees anew and seals the rows again, with the previous key and its
      * wrap in the seal; the rotation then ends.
      */

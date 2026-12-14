@@ -348,7 +348,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('and narrower columns there', familyLayout(20).columnMin < 9 && familyLayout(20).columnMin > 7, true);
   same('the people which fit, in steps of a column', [familyLayout(DAY + 2 * 9).people, familyLayout(DAY + 2 * 9 - 0.1).people, familyLayout(DAY + 4 * 9).people, familyLayout(DAY + 6 * 9).people, familyLayout(DAY + 7 * 9).people], [1, 1, 3, 5, 5]);
   same('a usual column is as wide as it is', familyLayout(DAY + 4 * 9).columnMin, 9);
-  // R-CAL-3: two people in the room get two columns down to a floor of the column width.
+  // Two people in the room get two columns down to a floor of the column width.
   same('the floor of a column is 5 rem', COLUMN_FLOOR_REM, 5);
   same('two people in the room: two columns where three floors fit', familyLayout(DAY + 3 * COLUMN_FLOOR_REM + 0.1, 2).people, 2);
   same('and their columns are no narrower than the floor', familyLayout(DAY + 3 * COLUMN_FLOOR_REM, 2).columnMin, COLUMN_FLOOR_REM);
@@ -594,7 +594,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('changing or removing what one may not', [friendly('The requesting Account may not change this entry.'), friendly('The requesting Account may not remove this entry.')],
     Array(2).fill('Only the author of an event and the administrators of this room can change or remove it.'));
   same('changing the role of an account which has not accepted its invitation', friendly("The Member has not accepted the invitation yet; the role can't be changed."), "This user hasn't accepted the invitation yet, so the role can't be changed.");
-  // AUTH-4: a request of a guarded act which went with the session says so; Rune always sends the passphrase, so this is a bug or an old Rune.
+  // A request of a guarded act which went with the session says so; Rune always sends the passphrase, so this is a bug or an old Rune.
   same('a guarded act refused for want of the passphrase', friendly('It is only permitted to add a Trustee when authenticating with Passphrase.'), 'This needs your passphrase.');
   same('the same, whatever the act', friendly('It is only permitted to change the access of a Trustee when authenticating with Passphrase.'), 'This needs your passphrase.');
   same('the add always comes before the remove', [savePlan({ kind: EVENT, author: me, who: [me] }, [], 'pia'), savePlan({ kind: ACTIVITY, author: 'pia', who: [] }, ['pia'], 'pia')].map((plan) => plan.steps), [['add', 'remove'], ['add', 'remove']]);
@@ -614,7 +614,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   const camping: DaySpan = { first: '2026-11-16', last: '2026-11-18' };
   same('the roles of a bar day by day', ['2026-11-16', '2026-11-17', '2026-11-18'].map((d) => segmentRole(camping, d, view)), ['start', 'middle', 'end']);
   same('a one-day event has the role single', segmentRole({ first: '2026-11-16', last: '2026-11-16' }, '2026-11-16', view), 'single');
-  // A bar through a month boundary: the middle days on both sides; it is named at its start only (R-CAL-1).
+  // A bar through a month boundary: the middle days on both sides; it is named at its start only.
   const across: DaySpan = { first: '2026-10-29', last: '2026-11-03' };
   same('through a month boundary: roles', ['2026-10-29', '2026-10-31', '2026-11-01', '2026-11-03'].map((d) => segmentRole(across, d, view)), ['start', 'middle', 'middle', 'end']);
   same('through a month boundary: named at its start only', ['2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03'].map((d) => showsTitle(across, d)), [true, false, false, false, false, false]);
@@ -630,7 +630,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('the day of an event of three days', [dayOfSpan(camping, '2026-11-16'), dayOfSpan(camping, '2026-11-18')], [{ n: 1, of: 3 }, { n: 3, of: 3 }]);
   same('the day counts over a month boundary', dayOfSpan(across, '2026-11-01'), { n: 4, of: 6 });
 
-  // R-CAL-1: the strip at the top lists the bars whose start is above the first day fully in view.
+  // The strip at the top lists the bars whose start is above the first day fully in view.
   const stripFirst = (first: string, last: string, top: string) => barsAtTop([{ span: { first, last } }], top).length;
   const stripRows: [string, string, string, number][] = [
     ['starts on topDay', '2026-11-10', '2026-11-14', 0], ['ends on topDay', '2026-11-05', '2026-11-10', 1], ['ended before', '2026-11-05', '2026-11-09', 0],
@@ -703,7 +703,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('a bar in lane 1 alone keeps lane 0 clear too', lanesInUse([{ span: b, lane: 1 }], '2026-11-12'), 2);
 }
 
-// --- Who removes a position, a track and a message (R5-FEAT-4) -----------------------------------------------
+// --- Who removes a position, a track and a message -----------------------------------------------
 {
   const read = (name: string) => JSON.parse(readFileSync(new URL(`../src/features/declarations/${name}.json`, import.meta.url), 'utf8'));
   const location = read('location');
@@ -721,7 +721,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('an administrator removes the points of a track along with a position only when they are few', [pointsToRemove(points.slice(0, FEW_POINTS), false), pointsToRemove(points, false), pointsToRemove([], false)], [points.slice(0, FEW_POINTS), [], []]);
 }
 
-// --- Tickets (R-TICKETS-1) ----------------------------------------------------------------------
+// --- Tickets ----------------------------------------------------------------------
 {
   const ticket = (position: number, body: Partial<TicketBody> | null, extra: Record<string, unknown> = {}) => ({
     entryId: `e${position}`, circleId: 'c', kind: 'ticket', position, closed: false, memberId: 'alice',
@@ -888,7 +888,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   console.log(`  (columns of 500 tickets: ${perColumns.toFixed(3)} ms each)`);
 }
 
-// --- R9-E2E-4 (d), criterion 23: the first word of a context says what the content is, so no feature is called file, thumbnail or name ---------
+// --- The first word of a context says what the content is, so no feature is called file, thumbnail or name ---------
 {
   const RESERVED = ['file', 'thumbnail', 'name'];
   const folder = new URL('../src/features/declarations/', import.meta.url);

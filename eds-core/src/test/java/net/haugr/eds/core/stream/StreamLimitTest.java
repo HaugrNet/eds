@@ -36,7 +36,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import org.junit.jupiter.api.Test;
 
 /**
- * The limits of the downloads at once (AVAIL-1), and the time a client has
+ * The limits of the downloads at once, and the time a client has
  * to take what is written to it.
  *
  * @author Kim Jensen
@@ -164,7 +164,7 @@ final class StreamLimitTest {
 
     @Test
     void testSpreadOverEveryAddressIsTheAcceptedLimit() {
-        // HTTP4-4, accepted for 2.0 (Q15; SECURITY.md "Places of the streams", RUNNING.md): three Members
+        // Accepted for 2.0 (SECURITY.md "Places of the streams", RUNNING.md): three Members
         // hold all 16 places over 16 addresses, one place for each address. No address holds two more than
         // another, so nobody takes from anybody. This test passes on the code as it is, by design: it pins
         // the limit so that the text can't drift from the code. It fails the day the shares change.

@@ -76,7 +76,7 @@ func TestLoadSave(t *testing.T) {
 	}
 }
 
-// P5: a config written by a Tolk with an interactive mode holds the settings
+// A config written by a Tolk with an interactive mode holds the settings
 // of its panes: it loads, and they are gone at the next save.
 func TestOldContainerWithPaneSettingsLoads(t *testing.T) {
 	t.Setenv(EnvDir, t.TempDir())
@@ -137,7 +137,7 @@ func TestIterationsFloor(t *testing.T) {
 	}
 }
 
-// R9-TOLK-5 c: the container file is writable by whoever writes the config
+// The container file is writable by whoever writes the config
 // directory. A nonce of another length than 12 made gcm.Open panic, and a huge
 // iteration count made every command spin on the key derivation.
 func TestOpenRefusesWhatTheFileCannotBeTrusted(t *testing.T) {
@@ -172,7 +172,7 @@ func TestOpenRefusesWhatTheFileCannotBeTrusted(t *testing.T) {
 	}
 }
 
-// R9-TOLK-5 c, T6h3: the container format is unchanged: what Seal writes has a
+// The container format is unchanged: what Seal writes has a
 // 12 byte nonce and the version 1 fields, goes through JSON and opens.
 func TestSealedFormatIsUnchanged(t *testing.T) {
 	defer UseIterationsForTests(1000)()
@@ -207,7 +207,7 @@ func containsAny(s string, subs ...string) bool {
 	return false
 }
 
-// Criterion 9 (T2): a container which an earlier Tolk wrote, with the account
+// A container which an earlier Tolk wrote, with the account
 // key for chambers in a stone's entry, still opens, and what is written of it
 // again has no account key.
 func TestOldAccountKeyIsDropped(t *testing.T) {

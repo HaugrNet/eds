@@ -508,7 +508,7 @@ final class CircleRotationIT {
         expect(request(null, "POST", "/trustees/addTrustee", withPassphrase(account, passphrase).put("circleId", circleId).put("memberId", memberId).put("trustLevel", level)), "addTrustee");
     }
 
-    /** The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4). */
+    /** The body of an act which needs the passphrase of the account in the request, not a Session. */
     private static ObjectNode withPassphrase(final String account, final String passphrase) {
         return object().put("accountName", account).put("credential", Base64.getEncoder().encodeToString(passphrase.getBytes(StandardCharsets.UTF_8)))
                 .put("credentialType", "PASSPHRASE");

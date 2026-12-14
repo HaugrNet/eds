@@ -1,4 +1,4 @@
-// Who is editing the open document (ticket R-DOCS-1, "PRESENCE"): a Member in the text who may write tells the others
+// Who is editing the open document: a Member in the text who may write tells the others
 // of the room, by a signal of the feature `documents`, every 15 seconds; whoever has not been heard from for 45
 // seconds is not shown. Pure: what is said, what is believed of what was heard, and when to show it. A signal is
 // advisory (Tolk or a script writes without one), and what comes in is data of another Member: it is validated before

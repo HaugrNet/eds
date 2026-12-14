@@ -80,7 +80,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
      * Only a stone without accounts takes a first one. With the Stone
      * Administrator gone but other accounts left, which the stone itself
      * never lets happen, nobody becomes it by using a name: the name
-     * "admin" was made anew by whoever used it first, before 2026-11-18.
+     * "admin" was made anew by whoever used it first, in an earlier version.
      */
     @Test
     void testNoAdminIsMadeWhileThereAreAccounts() {

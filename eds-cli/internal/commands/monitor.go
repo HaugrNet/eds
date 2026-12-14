@@ -15,9 +15,9 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/tui"
 )
 
-// monitorCommand is 'tolk monitor [stone …]': the stones on one screen (T7), and the settings of each (T8). Nothing is saved. The
+// monitorCommand is 'tolk monitor [stone …]': the stones on one screen, and the settings of each. Nothing is saved. The
 // container is opened before the view, as 'tolk status' does; no passphrase is asked for monitoring. The administrator's login of a
-// stone is typed in the view, at the first change of a setting, and forgotten again (TOLK.md, "Acts which last").
+// stone is typed in the view, at the first change of a setting, and forgotten again (TOLK.md, "Behaviour").
 func (c *command) monitorCommand(args []string) error {
 	fs := c.flags("monitor")
 	pos, err := parse(fs, args)

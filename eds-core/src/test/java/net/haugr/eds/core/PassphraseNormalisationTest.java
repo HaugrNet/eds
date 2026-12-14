@@ -31,8 +31,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * A passphrase is text in UTF-8, normalised to NFKC before it is stretched
- * (CRYPTO-7, R5-BBOX-3): the same passphrase typed on another system opens
+ * A passphrase is text in UTF-8, normalised to NFKC before it is stretched, so the same passphrase typed on another system opens
  * the same account.
  *
  * @author Kim Jensen

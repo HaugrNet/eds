@@ -88,7 +88,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * Validation logic has extracted the Circle Administrator as the only
      * Trustee record, so we can use this to create a new Trustee record from.
      * A new Trustee reads the Circle for good, so the Circle Administrator
-     * gives the passphrase in the request, not a Session (AUTH-4).
+     * gives the passphrase in the request, not a Session.
      *
      * @param request Request Object with new Trustee information
      * @return Response with error information.
@@ -97,7 +97,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (trustees.isEmpty()) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "It is not possible to add a member to a circle, without membership.");
         }
-        // A new Trustee reads the Circle for good: the passphrase, not a Session (AUTH-4), once authorized.
+        // A new Trustee reads the Circle for good: the passphrase, not a Session, once authorized.
         requirePassphrase(request, "add a Trustee");
 
         final String memberId = request.getMemberId();
@@ -144,7 +144,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
 
     /**
      * Changes the trust level of a Trustee, and with it also the secret. As for adding one, a Session
-     * is not enough: the passphrase is given in the request (AUTH-4). A secret alone is {@link #alterSecret}.
+     * is not enough: the passphrase is given in the request. A secret alone is {@link #alterSecret}.
      */
     private ProcessTrusteeResponse alterTrustee(final ProcessTrusteeRequest request) {
         // The trustees are the rows of this Circle with the trust level ADMIN: the
@@ -154,7 +154,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             throw notPermittedToProcessATrustee();
         }
         // Only a level reaches here (a secret alone is alterSecret): giving or taking an administrator's
-        // rights needs the passphrase, not a Session (AUTH-4).
+        // rights needs the passphrase, not a Session.
         requirePassphrase(request, "change the access of a Trustee");
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // The whole row is written, so it is read anew under the lock of its

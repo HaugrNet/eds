@@ -193,7 +193,7 @@ public class DataDao extends CommonDao {
         // The rows are found first, and then locked one by one in the order
         // of their IDs. In one statement, with "OR metadata_id IN (subquery)",
         // the index of metadata_id couldn't be used, and PostgreSQL read all
-        // content rows each time (the load run of 2026-11-23); and with
+        // content rows each time; and with
         // "metadata_id IN (...) ORDER BY id FOR UPDATE", H2 locks the rows in
         // the order of that index, not of their IDs. A row added between the
         // two steps is a new thumbnail, which no other request holds yet.

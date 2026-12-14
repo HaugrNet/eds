@@ -270,7 +270,7 @@ final class EntropyVerifierTest {
     @ParameterizedTest
     @ValueSource(strings = {"1q2w3e4r5t6y7u8i9o0p", "q1w2e3r4t5y6u7i8o9p0", "1qaz2wsx3edc4rfv5tgb", "zaq12wsxcde34rfvbgt5", "!QAZ2wsx#EDC4rfv%TGB",
             "1qazxsw23edcvfr45tgb", "qazwsxedcrfvtgbyhnujm", "poiuytrewqlkjhgfdsamnbvc",
-            // Zig-zags (BLACKBOX3-5) with a separator between the keys
+            // Zig-zags with a separator between the keys
             "1 q 2 w 3 e 4 r 5 t 6 y", "q-a-z-w-s-x-e-d-c-r-f-v", "zaq12wsx zaq12wsx"})
     void testKeyboardWalksAreDetected(final String secret) {
         final Result result = VERIFIER.verify(bytes(secret), 15, 64.0);
@@ -741,7 +741,7 @@ final class EntropyVerifierTest {
         assertTrue(result.estimatedBits() < 50, secret + ": " + result.estimatedBits());
     }
 
-    /** One separator between the symbols (the rows of AUTHZ4-5): refused at the bar of a passphrase and at that of the MasterKey source. */
+    /** One separator between the symbols: refused at the bar of a passphrase and at that of the MasterKey source. */
     @ParameterizedTest
     @ValueSource(strings = {"q w e r t y u i o p", "p a s s w o r d 1", "1 2 3 4 5 6 7 8 9", "q w e r t y u i o p a s d f g h"})
     void testOneSeparatorBetweenTheSymbolsIsRefused(final String secret) {
@@ -769,10 +769,10 @@ final class EntropyVerifierTest {
     }
 
     /**
-     * Random secrets are still accepted at the rates which the owner accepted (FINDINGS.md, the owner decision of
-     * CRYPTO-1: about 3 % of random 15 lower case letters at the passphrase bar and about 42 % of random 22
+     * Random secrets are still accepted at the rates which the owner accepted:
+     * about 3 % of random 15 lower case letters at the passphrase bar and about 42 % of random 22
      * letters and digits at the 128 bit bar are refused although they are random; 20000 samples measured 3.2 %
-     * and 43 %). The bounds lie a little above the numbers of these seeds, so that the estimate cannot get
+     * and 43 %. The bounds lie a little above the numbers of these seeds, so that the estimate cannot get
      * worse unseen.
      */
     @Test

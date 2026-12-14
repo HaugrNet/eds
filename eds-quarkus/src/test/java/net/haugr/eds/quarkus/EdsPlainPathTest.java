@@ -51,7 +51,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The stone refuses a request whose path under {@code /api/v1} is not written in its plain form (T5-1b), with
+ * <p>The stone refuses a request whose path under {@code /api/v1} is not written in its plain form, with
  * 400, before anything of the body is read: a proxy, a router and the stone's size classes then read the same
  * path. The requests are written as bytes, as no client library writes them.</p>
  *

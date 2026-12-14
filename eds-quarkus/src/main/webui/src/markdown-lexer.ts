@@ -1,4 +1,4 @@
-// The only importer of marked (ticket R-DOCS-1, Q5a): its LEXER gives tokens, and nothing else of marked is used.
+// The only importer of marked: its LEXER gives tokens, and nothing else of marked is used.
 // Its HTML renderer is never called and no token's string is ever parsed as HTML (document-view.ts builds nodes
 // with text only). It runs in the worker (markdown-worker.ts), which markdown.ts stops when a parse takes too long.
 import { Lexer } from 'marked';

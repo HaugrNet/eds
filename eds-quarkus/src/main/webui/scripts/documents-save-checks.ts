@@ -1,4 +1,4 @@
-// Checks of the save with the merge (ticket R-DOCS-1, V8, V10, V24 to V31, V25, V26, V28, V29 and the time rules of
+// Checks of the save with the merge (the numbered vectors and the time rules of
 // "THE SAVE"): src/document-save.ts against a fake stone on a virtual clock. Called by scripts/test-documents.ts;
 // runs alone too:  node scripts/documents-save-checks.ts
 import { ContentConflict, ContentStatus, type ReadContent } from '../src/document-io.ts';

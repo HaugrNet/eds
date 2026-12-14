@@ -99,7 +99,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
         assertTrue(plans.kind("confirmation").change().isEmpty());
     }
 
-    /** The Tickets feature (R-TICKETS-1) needs no change of the stone: its file is a declaration the stone parses as it is. */
+    /** The Tickets feature needs no change of the stone: its file is a declaration the stone parses as it is. */
     @Test
     void testTheStoneAcceptsTheTicketsDeclaration() throws IOException {
         final FeatureDeclaration tickets = FeatureDeclaration.parse(read("tickets"), (int) settings.getDataMaxInlineSize());
@@ -168,14 +168,14 @@ final class FeatureConventionsTest extends DatabaseSetup {
         final Entry edited = features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, TALK, second.getEntryId(), body(null, null, "{\"v\":1,\"text\":\"Fixed\"}")).getEntries().getFirst();
         assertNotNull(edited.getChanged());
         assertEquals(second.getPosition(), edited.getPosition());
-        // Deleting is for the author and the administrators (R5-FEAT-4), not for another Member who may write, nor for a reader.
+        // Deleting is for the author and the administrators, not for another Member who may write, nor for a reader.
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_3), CIRCLE_1_ID, TALK, second.getEntryId()).getReturnCode());
         final EntryResponse deleted = features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TALK, second.getEntryId());
         assertTrue(deleted.isOk(), deleted.getReturnMessage());
     }
 
     // =========================================================================
-    // Who removes what (R5-FEAT-4): the administrators of the room remove a
+    // Who removes what: the administrators of the room remove a
     // position, a track and a message of another Member; the author's rule
     // stays. What goes when the author leaves is LeaverEntriesTest.
     // =========================================================================
@@ -209,7 +209,7 @@ final class FeatureConventionsTest extends DatabaseSetup {
     }
 
     /**
-     * The presence line of the Documents pane (R-DOCS-1) needs the stone's signal relay and so a feature, but no stone code:
+     * The presence line of the Documents pane needs the stone's signal relay and so a feature, but no stone code:
      * its file is a declaration the stone parses as it is. A feature needs a kind, so it has one which is never written.
      */
     @Test

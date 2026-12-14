@@ -66,7 +66,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The limits of the socket after AUTH (R9-HTTP-5): the connections of one
+ * <p>The limits of the socket after AUTH: the connections of one
  * Member, and what all connections hold unsent. The connections are in
  * memory; the hub and the features are the real ones, on the test
  * database. A connection which does not read is one whose send blocks.</p>
@@ -128,12 +128,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // The connections of one Member (criteria 1 to 3)
+    // The connections of one Member
     // =========================================================================
 
     @Test
     void testTheSeventeenthConnectionOfAMemberIsRefused() throws InterruptedException {
-        // Criteria 1, 8 and 9.
         final List<Peer> open = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
         try (LogCapture log = LogCapture.ofDebug(SocketHub.class)) {
             final Peer over = new Peer();
@@ -148,7 +147,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             assertTrue(over.aborted.await(5, TimeUnit.SECONDS), "abort() was not called, events: " + over.events);
             assertEquals(SocketConnection.TRY_AGAIN_LATER, over.code.get());
             assertEquals("Too many connections", over.reason);
-            // R9-HTTP-4: forced shut as an anonymous connection, on a virtual thread, after the close.
+            // Forced shut as an anonymous connection, on a virtual thread, after the close.
             assertEquals(List.of("close", "abort"), over.events);
             assertTrue(over.abortOnVirtualThread.get());
             assertEquals(SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.connections());
@@ -169,7 +168,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testAPlaceIsGivenBackAtEveryClose() throws InterruptedException {
-        // Criterion 2: closed by the peer, refused (the limit of a message), dropped (expired), aborted.
+        // Closed by the peer, refused (the limit of a message), dropped (expired), aborted.
         final List<Peer> open = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
         hub.closed(open.get(0).id);
         assertTrue(accepted(MEMBER_2, open), "after a close by the peer");
@@ -234,7 +233,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testTheCapIsOfTheMemberNotOfTheStone() {
-        // Criterion 3: two Members with sixteen each, and a refused connection takes no place.
+        // Two Members with sixteen each, and a refused connection takes no place.
         final List<Peer> second = authenticatedTimes(MEMBER_2, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
         authenticatedTimes(MEMBER_3, SocketHub.MAX_CONNECTIONS_PER_MEMBER);
         assertEquals(2 * SocketHub.MAX_CONNECTIONS_PER_MEMBER, hub.connections());
@@ -255,7 +254,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testAConnectionWhichClosesWhileItAuthenticatesTakesNoPlace() {
-        // Criterion 11: the close on the event loop and the AUTH on the handler at the same moment, both interleavings.
+        // The close on the event loop and the AUTH on the handler at the same moment, both interleavings.
         final AtomicReference<Runnable> during = new AtomicReference<>();
         work = new ManualWork();
         use(new SocketHub(new FeatureBean(shared, settings) {
@@ -296,7 +295,6 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testAMemberWithoutAnIdIsRefusedAsAFailedAuth() throws InterruptedException {
-        // Criterion 15.
         use(new SocketHub(new FeatureBean(shared, settings) {
             @Override
             public FeatureManager.Identity identify(final byte[] token) {
@@ -317,12 +315,12 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // What all connections hold unsent (criteria 4, 13)
+    // What all connections hold unsent
     // =========================================================================
 
     @Test
     void testTheHogIsClosedAndTheBystanderIsNot() throws InterruptedException {
-        // Criteria 4, 8 and 9: the connection which holds most pays, the one which asked gets its frame.
+        // The connection which holds most pays, the one which asked gets its frame.
         manual(BUDGET, BUDGET, 200);
         final Peer sender = joined(MEMBER_1, true);
         final Peer bystander = joined(MEMBER_3, true);
@@ -366,7 +364,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testTheRequesterWhichHoldsMostIsClosedItself() {
-        // Criterion 4: when it is the largest holder (or no larger than the others), its own connection pays,
+        // When it is the largest holder (or no larger than the others), its own connection pays,
         // and nobody else: of four equal holders exactly one is closed, and the reader is not.
         manual(BUDGET, BUDGET, 200);
         final Peer sender = joined(MEMBER_1, true);
@@ -393,7 +391,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testTheShareOfAMemberRefusesItsFrameBeforeTheStoneIsFull() {
-        // Criterion 13: the share counts all connections of the Member.
+        // The share counts all connections of the Member.
         final long share = BUDGET / 4;
         manual(BUDGET, share, 200);
         final Peer sender = joined(MEMBER_1, true);
@@ -418,7 +416,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testTheFramesOfAClosedConnectionStillCountAgainstItsMemberUntilTheyAreReleased() {
-        // Criterion 13: a Member which reconnects at once can not pin more than its share through closed connections.
+        // A Member which reconnects at once can not pin more than its share through closed connections.
         final long share = BUDGET / 4;
         manual(BUDGET, share, 6000);
         final Peer sender = joined(MEMBER_1, true);
@@ -459,12 +457,12 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     // =========================================================================
-    // Exactly once (criteria 3, 5, 12, 14, 16)
+    // Exactly once
     // =========================================================================
 
     @Test
     void testEveryWayAConnectionEndsGivesTheCharactersBackOnce() {
-        // Criterion 5, one case for each way: the held total is 0 once the connection is gone, and was never negative.
+        // One case for each way: the held total is 0 once the connection is gone, and was never negative.
         for (final String way : List.of("peer", "refuse", "abort", "shutdown", "send-fails", "expire")) {
             manual(BUDGET, BUDGET, 200);
             final Peer sender = joined(MEMBER_1, true);
@@ -500,7 +498,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testManyConnectionsOnManyThreadsEndAtZeroAndStayWithinTheBudget() throws Exception {
-        // Criteria 5 and 16: at scale, four Members, sixteen hogs, sends and closes at random.
+        // At scale, four Members, sixteen hogs, sends and closes at random.
         final long budget = 20_000;
         final long share = budget / 2;
         work = null;
@@ -576,7 +574,6 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testLostContactAndTheStopOfTheStoneGiveThePlacesAndTheCharactersBack() throws InterruptedException {
-        // Criterion 12.
         final Peers peers = new Peers();
         peers.connect(texts -> { });
         peerLinks.add(peers);
@@ -605,7 +602,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testAFrameWhichTheStoppedSenderRejectsIsGivenBackAtOnce() {
-        // Criterion 5, the way "executor rejected": the connection closes while its COUNT is handled, so the answer
+        // The way "executor rejected": the connection closes while its COUNT is handled, so the answer
         // finds the sender stopped. The close is made by the read of the entries, which is what a peer's close on the
         // event loop could do at that moment.
         final AtomicReference<String> victim = new AtomicReference<>();
@@ -632,7 +629,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     @Test
     void testADropDiscardsWhatWasQueuedAndStillTellsWhy() throws InterruptedException {
-        // Criterion 14: the frames behind the blocked one are given back when the ERROR frame is queued.
+        // The frames behind the blocked one are given back when the ERROR frame is queued.
         manual(BUDGET, BUDGET, 5000);
         final Peer sender = joined(MEMBER_1, true);
         final Peer slow = new Peer();

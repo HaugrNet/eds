@@ -67,7 +67,7 @@ export async function inChamber(circleId: string): Promise<boolean> {
  * What goes to the stone for a file of a room: the file itself in a room,
  * encrypted in a chamber. The kind says which Data Object it is sealed for:
  * the context is "file|<id>" for a file and "thumbnail|<id of the file>" for
- * a thumbnail (R9-E2E-4 (d)); nothing of it is computed in a room.
+ * a thumbnail; nothing of it is computed in a room.
  */
 export async function protectBlob(circleId: string, kind: ObjectKind, plain: Blob, progress?: (done: number, total: number) => void): Promise<Passed> {
   const state = await roomState(circleId);

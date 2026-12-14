@@ -51,7 +51,7 @@
 -- one for a foreign key by itself, PostgreSQL doesn't. Without it, each row
 -- which a delete cascades to is looked for by reading the whole table: the
 -- deletion of a Circle with 19,441 Objects took 205 seconds instead of 2 in
--- the load test of 2026-11-20. SchemaIndexTest checks the rule.
+-- a load test. SchemaIndexTest checks the rule.
 --
 -- This file is the source of truth. The build copies it to
 -- accessories/release/postgresql/, so do not edit that copy.
@@ -585,7 +585,7 @@ CREATE TABLE eds_data (
 );
 -- With the ID, the rotation takes the next content of a key in the order of
 -- the IDs from the index alone; on the key only, PostgreSQL read the content
--- in ID order and left out the other keys (the load run of 2026-11-23).
+-- in ID order and left out the other keys.
 CREATE INDEX data_key_idx ON eds_data (key_id, id);
 -- =============================================================================
 -- The encrypted data of a Data Object, as a row for each part of it. A part is
@@ -706,7 +706,7 @@ CREATE TABLE eds_entries (
 );
 -- The entries about an entry (reactions, replies), and the entries of a kind
 -- in a feature: without them, PostgreSQL read the whole table, or every entry
--- of the feature (the load run of 2026-11-23).
+-- of the feature.
 CREATE INDEX entry_about_idx ON eds_entries (about_id);
 CREATE INDEX entry_kind_idx ON eds_entries (circle_feature_id, kind, position);
 

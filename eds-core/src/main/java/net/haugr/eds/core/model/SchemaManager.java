@@ -268,7 +268,7 @@ public class SchemaManager {
     }
 
     /**
-     * The start-up probe of the chamber flag of the Circle (R9-E2E-6): EDS 2.0 is not released, the schema version stays 4
+     * The start-up probe of the chamber flag of the Circle: EDS 2.0 is not released, the schema version stays 4
      * and a development database made before the flag is created anew, not repaired, so without a version to tell it
      * the missing column is what is looked for. It goes when 2.0 is out, as migrations do the work then.
      *
@@ -285,7 +285,7 @@ public class SchemaManager {
     }
 
     /**
-     * The start-up probe of the seal of the key rows (R9-CRYPTO-1), as {@link #chamberFlagExists}: a development
+     * The start-up probe of the seal of the key rows, as {@link #chamberFlagExists}: a development
      * database made before {@code eds_keys} had a seal is created anew, as the reseal mode needs the column to seal
      * the rows. It goes with the other probe when 2.0 is out.
      *

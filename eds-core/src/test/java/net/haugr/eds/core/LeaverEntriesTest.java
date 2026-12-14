@@ -67,7 +67,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * <p>What goes when a Member leaves a Circle (R5-FEAT-4): the entries of the kinds which declare
+ * <p>What goes when a Member leaves a Circle: the entries of the kinds which declare
  * {@code leave: remove} (a position, a track) are removed by the rotation of the Circle Secret which every
  * way of leaving sets due, whoever the leaver was and whoever made them leave; the other entries stay.
  * The rotation is run as the stone runs it (a Trustee's listing offers the secrets, the job runs), or the

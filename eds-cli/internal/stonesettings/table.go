@@ -1,4 +1,4 @@
-// Package stonesettings is what Tolk knows about the settings of a stone (T8): the table of the standard settings, the hints for
+// Package stonesettings is what Tolk knows about the settings of a stone: the table of the standard settings, the hints for
 // what only the container can change, and the rules which say where the settings of one stone do not fit together. Everything in it
 // is pure: it reads no stone and no file, and it compares nothing between stones.
 package stonesettings

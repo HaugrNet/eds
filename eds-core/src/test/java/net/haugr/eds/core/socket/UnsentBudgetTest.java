@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The budget of unsent characters which a heap gives (R9-HTTP-5): one formula, which never gives a bigger heap
+ * <p>The budget of unsent characters which a heap gives: one formula, which never gives a bigger heap
  * a smaller budget or a smaller share.</p>
  *
  * @author Kim Jensen

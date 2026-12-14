@@ -171,7 +171,7 @@ final class AuthenticationDelayTest extends DatabaseSetup {
     }
 
     /**
-     * AVAIL-2: the passphrase is checked first, and the delay is only for the wrong ones. Two guesses of one name from one
+     * The passphrase is checked first, and the delay is only for the wrong ones. Two guesses of one name from one
      * source are outstanding at the ceiling (one of them waiting), and the right passphrase from the same source, which
      * may be the owner behind the same proxy, is accepted: nothing before the check refuses it. Fails without the change,
      * as the right passphrase was refused as busy while the guessing went on.
@@ -360,7 +360,7 @@ final class AuthenticationDelayTest extends DatabaseSetup {
     }
 
     /**
-     * AUTH-8: whatever the reason the answer is a wrong passphrase, it is delayed on one schedule: a known name, an unknown
+     * Whatever the reason the answer is a wrong passphrase, it is delayed on one schedule: a known name, an unknown
      * one, a locked account (whose right passphrase is refused as a wrong one), an account which is no Trustee of the Circle
      * (with a wrong passphrase) and an account whose row fails its seal. The time tells nothing of which it is.
      */

@@ -154,7 +154,7 @@ func TestAnExposedPassphraseFileIsWarnedOf(t *testing.T) {
 	}
 }
 
-// An act which lasts (AUTH-4) carries the account and its passphrase, which the container keeps: with an agent running there is
+// An act which lasts carries the account and its passphrase, which the container keeps: with an agent running there is
 // no open container, so without a passphrase file and without anybody to ask Tolk fails with exit code 3 and says why.
 func TestAnActWhichLastsNeedsAWayToAskForThePassphrase(t *testing.T) {
 	t.Setenv(EnvPassphraseFile, "")

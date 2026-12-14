@@ -8,8 +8,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
-// T6a: a file is named by the room it lies in, as a read-only prefix. A name and an ID which name
-// two different objects are refused with exit 2 (R9-TOLK-1), and no verb makes a room.
+// A file is named by the room it lies in, as a read-only prefix. A name and an ID which name
+// two different objects are refused with exit 2, and no verb makes a room.
 
 // writesOf returns the requests which change something: on the data or the rooms of the stone.
 func writesOf(log []string) []string {

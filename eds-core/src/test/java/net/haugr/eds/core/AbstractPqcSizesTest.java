@@ -164,7 +164,7 @@ abstract class AbstractPqcSizesTest extends DatabaseSetup {
     /**
      * The shared value grows by an earlier key with every key change. Here a chamber goes through all the key
      * versions which fit, each change with its value, and the next one, which does not fit, is refused: the number
-     * which E2E.md may state is {@link #LARGEST_VERSION}.
+     * of the largest version which fits is {@link #LARGEST_VERSION}.
      */
     @Test
     void testAChamberHoldsAllTheKeyVersionsWhichFitAndRefusesTheNext() {

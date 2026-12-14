@@ -9,8 +9,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// T6a: a name and an ID are both tried; when they name two different objects the lookup is
-// refused (R9-TOLK-1), and when they name one object, or only one matches, nothing changes.
+// A name and an ID are both tried; when they name two different objects the lookup is
+// refused, and when they name one object, or only one matches, nothing changes.
 
 // usageError checks an error is exit 2 and its text holds all the parts.
 func usageError(t *testing.T, what string, err error, parts ...string) {

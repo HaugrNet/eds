@@ -1,4 +1,4 @@
-// R-COPY-1 (accessories/design/tickets/rune/R-COPY-1.md): the pure parts of the Copy action: the name of a copy
+// The pure parts of the Copy action: the name of a copy
 // (vectors V1 to V14), the rooms a file may be copied to, when the Member is asked first, and the refusal which
 // the loop of names goes on at. What needs a stone (copyToRoom) is in scripts/flow, the dialog in scripts/click.
 //   node scripts/test-copy.ts
@@ -20,7 +20,7 @@ function same(what: string, actual: unknown, expected: unknown): void {
 const none = () => false;
 const folded = (...names: string[]) => (candidate: string) => names.map(foldedName).includes(foldedName(candidate));
 
-// Criterion 6, vectors V1 to V14. The first try is the plain name; the loop starts on a refusal, so the vectors begin at the first candidate.
+// Vectors V1 to V14. The first try is the plain name; the loop starts on a refusal, so the vectors begin at the first candidate.
 same('V1: a name which is free is the first candidate', copyName('notes.txt', none), 'notes (copy).txt');
 same('V2: taken: the first copy', copyName('notes.txt', folded('notes (copy).txt')), 'notes (copy 2).txt');
 same('V2 and V3 as the note has them: the plain name is taken, and the first copy',
@@ -54,7 +54,7 @@ same('V14: and 250 of them leave room', fits(`${'\u{1F600}'.repeat(250)}.txt`)?.
 same('the length is asked of the name as the stone reads it: runs of spaces are one', roomNameFits(`${'x'.repeat(500)}${' '.repeat(40)}y`), true);
 same('an empty candidate does not fit', roomNameFits('   '), false);
 
-// Criterion 2: the rooms of the dialog.
+// The rooms of the dialog.
 const rooms = [
   { circleId: 'here', circleName: 'Here' }, { circleId: 'write', circleName: 'Write' }, { circleId: 'admin', circleName: 'Admin' },
   { circleId: 'read', circleName: 'Read' }, { circleId: 'sysop', circleName: 'Sysop' }, { circleId: 'gone', circleName: 'Gone' },
@@ -68,7 +68,7 @@ same('2: only other rooms, with WRITE or ADMIN, never this one, never one withou
 same('2: none left gives an empty list', copyTargets(rooms as never, [{ circleId: 'read', trustLevel: 'READ' }] as never, 'here'), []);
 same('2: no memberships give an empty list', copyTargets(rooms as never, [], 'here'), []);
 
-// Criterion 5 (R4 finding 1): asked for a chamber in any state into a plain room (nine pairs); a chamber whose own key is behind still decrypts old content.
+// Asked for a chamber in any state into a plain room (nine pairs); a chamber whose own key is behind still decrypts old content.
 const kinds: CopyKind[] = ['room', 'chamber', 'closed'];
 same('5: the nine pairs', kinds.flatMap((from) => kinds.map((to) => `${from}>${to}:${needsConfirm(from, to)}`)), [
   'room>room:false', 'room>chamber:false', 'room>closed:false',
@@ -76,7 +76,7 @@ same('5: the nine pairs', kinds.flatMap((from) => kinds.map((to) => `${from}>${t
   'closed>room:true', 'closed>chamber:false', 'closed>closed:false',
 ]);
 
-// Criterion 6a: the loop goes on at the stone's sentence for a taken name and at no other.
+// The loop goes on at the stone's sentence for a taken name and at no other.
 const stone = readFileSync(new URL('../../../../../eds-core/src/main/java/net/haugr/eds/core/managers/ProcessDataManager.java', import.meta.url), 'utf8');
 const taken = /"(Another record with the same name already exists\.)"/.exec(stone)?.[1] ?? '';
 same('6a: the sentence is in the stone, as the test reads it', taken, 'Another record with the same name already exists.');
@@ -94,7 +94,7 @@ same('6a: the predicate reads the same regular expression as the entry of the ta
   table.messages.filter((entry) => entry.text === 'A file or folder with this name already exists here.').map((entry) => entry.pattern),
   ['^Another record with the same name already exists\\.?$']);
 
-// Criteria 7, 11 and 15: the sentences which a copy can get from the stone have a text of Rune's, in German too.
+// The sentences which a copy can get from the stone have a text of Rune's, in German too.
 const german = JSON.parse(readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>;
 const textOf = (says: string) => table.messages.find((entry) => new RegExp(entry.pattern).test(says))?.text;
 const tooLong = 'The name is too long for a copy. Rename the file first.';
@@ -116,7 +116,7 @@ for (const [says, text] of [
 }
 same('the text for a name no longer says 75 for a file (the stone takes 512 for files)', table.messages.some((entry) => /75 characters/.test(entry.text)), false);
 
-// Criteria 4, 5, 13 (guards of the text, not of the behaviour; the behaviour is in scripts/flow and scripts/click).
+// Guards (of the text, not of the behaviour; the behaviour is in scripts/flow and scripts/click).
 const source = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
 const media = source('media.ts');
 const copying = media.slice(media.indexOf('export async function copyToRoom('), media.indexOf('async function tryingNames('));
@@ -137,7 +137,7 @@ same('6: the list is loaded again after the copy outside its try: a failing refr
   /\} catch \(e\) \{\s*running = false;/.test(dialog) && dialog.indexOf('await context.refresh()') > dialog.indexOf('} catch (e) {'), true);
 same('4/9: what was read is released through usingPassed, in every way out', source('media.ts').includes('return usingPassed('), true);
 {
-  // Criterion 9: the staged plain file is released after success, after an error of the use, after a refusal of an unprotected one; once each.
+  // The staged plain file is released after success, after an error of the use, after a refusal of an unprotected one; once each.
   const released: string[] = [];
   const passed = (unprotected: boolean) => ({ blob: new Blob(['x']), unprotected, release: async () => { released.push('released'); } });
   same('9: success', [await usingPassed(passed(false), () => new Error('no'), async (blob) => blob.size), released.length], [1, 1]);

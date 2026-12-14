@@ -116,7 +116,7 @@ final class Http implements AutoCloseable {
     }
 
     /**
-     * The body of an act which needs the passphrase of the account in the request, not a Session (AUTH-4): the JSON
+     * The body of an act which needs the passphrase of the account in the request, not a Session: the JSON
      * operation of the act, with the account's name and passphrase.
      *
      * @param name       The account's name

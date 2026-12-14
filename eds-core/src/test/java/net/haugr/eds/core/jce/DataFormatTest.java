@@ -260,6 +260,35 @@ final class DataFormatTest extends DatabaseSetup {
         return copy;
     }
 
+    @Test
+    void testChunkNonceOfHighIndices() {
+        final byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
+        final long[] indices = {0x7FFFFFFFL, 0x80000000L, 0xFFFFFFFEL};
+        final byte[][] fields = {{0x7F, -1, -1, -1}, {(byte) 0x80, 0, 0, 0}, {-1, -1, -1, (byte) 0xFE}};
+
+        for (int i = 0; i < indices.length; i++) {
+            for (final boolean last : new boolean[] {false, true}) {
+                final byte[] expected = new byte[12];
+                System.arraycopy(prefix, 0, expected, 0, 7);
+                System.arraycopy(fields[i], 0, expected, 7, 4);
+                expected[11] = (byte) (last ? 1 : 0);
+                assertArrayEquals(expected, DataFormat.chunkNonce(prefix, indices[i], last).getBytes());
+            }
+        }
+
+        assertNotEquals(HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[0], false).getBytes()),
+                HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], false).getBytes()));
+        assertNotEquals(HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], false).getBytes()),
+                HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[2], false).getBytes()));
+        assertNotEquals(HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[0], false).getBytes()),
+                HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[2], false).getBytes()));
+        assertNotEquals(HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], false).getBytes()),
+                HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], true).getBytes()));
+
+        // The counter wraps at 2^32; only the reader's refusal of more than 2^32 - 1 chunks keeps that from happening.
+        assertArrayEquals(DataFormat.chunkNonce(prefix, 0, false).getBytes(), DataFormat.chunkNonce(prefix, 0x100000000L, false).getBytes());
+    }
+
     private static SecretEDSKey secret(final byte[] bytes) {
         return new SecretEDSKey(KeyAlgorithm.AES_GCM_256, new SecretKeySpec(bytes, "AES"));
     }

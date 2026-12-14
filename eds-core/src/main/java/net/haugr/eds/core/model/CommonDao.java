@@ -762,7 +762,7 @@ public class CommonDao {
 
     // =========================================================================
     // The stored bytes of each Circle (PLAN.md, Streaming, "The storage
-    // ceiling: a total for each Circle")
+    // ceiling: a total for the stone")
     // -------------------------------------------------------------------------
     // eds_circle_storage.stored_bytes is the sum of part_length of the parts
     // of the Circle's objects. It changes in the same transaction as the

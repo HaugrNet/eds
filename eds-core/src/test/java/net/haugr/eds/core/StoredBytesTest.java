@@ -61,7 +61,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>The stored bytes of each Circle (PLAN.md, Streaming, "The storage
- * ceiling: a total for each Circle"): after every path which adds or removes
+ * ceiling: a total for the stone"): after every path which adds or removes
  * parts, the total of each Circle is the sum of the parts of its objects;
  * the ceiling is checked against the totals, not the parts of other objects;
  * writes at the same time lose no change; and the inventory warns of a total

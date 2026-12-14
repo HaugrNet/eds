@@ -96,9 +96,6 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             StandardSetting.PASSPHRASE_MIN_LENGTH, new Bounds(Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH),
             StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, new Bounds(Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS));
 
-    /** The memory of the stone is set by the threads of different requests, which share it, so one lock is shared by all managers. */
-    private static final Object MEMORY = new Object();
-
     /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
     private final Map<String, String> toSet = new HashMap<>();
     /** What the request deleted, to be removed from the memory of the stone when its transaction commits. */
@@ -185,11 +182,10 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      */
     private void setInMemory(final String key, final String value) {
         final StandardSetting floor = StandardSetting.find(key);
-        // Compared and set under one lock, as the two threads of two requests may come here together.
-        synchronized (MEMORY) {
-            if ((floor != null) && FLOORS.contains(floor) && (floorOf(floor, settings.get(key)) > floorOf(floor, value))) {
-                return;
-            }
+        if ((floor != null) && FLOORS.contains(floor)) {
+            final Bounds bounds = BOUNDS.get(floor);
+            settings.raise(floor, value, bounds.lowest(), bounds.highest());
+        } else {
             settings.set(key, value);
         }
     }

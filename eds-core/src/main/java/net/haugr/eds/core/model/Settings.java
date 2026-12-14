@@ -152,6 +152,22 @@ public final class Settings {
         properties.setProperty(key, value);
     }
 
+    /**
+     * Sets a value which is a floor: not when it applies as less than the one held. The comparison and the setting
+     * are one step, as the threads of two requests which committed one after the other may come here together.
+     *
+     * @param key   The floor
+     * @param value The new value
+     * @param min   The lowest value which the stone applies
+     * @param max   The highest value which the stone applies
+     */
+    public synchronized void raise(final StandardSetting key, final String value, final int min, final int max) {
+        if (bounded(key, get(key.getKey()), min, max) > bounded(key, value, min, max)) {
+            return;
+        }
+        set(key, value);
+    }
+
     public String get(final String key) {
         return properties.getProperty(key);
     }

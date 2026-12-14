@@ -566,13 +566,12 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")));
         peers.forEach(peer -> hub.closed(peer.id));
         hub.closed(sender.id);
-        awaitTrue(() -> hub.unsentHeld() == 0);
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
         over.set(true);
         watcher.join();
 
         assertFalse(negative.get(), "the held total was negative or above the budget");
         assertFalse(hub.unsentUnderflowed());
-        assertEquals(0, hub.membersKept());
     }
 
     @Test
@@ -593,8 +592,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
         assertTrue(victim.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
         assertEquals(0, hub.connections());
-        awaitTrue(() -> hub.unsentHeld() == 0);
-        assertEquals(0, hub.membersKept());
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
 
         manual(BUDGET, BUDGET, 200);
         final Peer first = joined(MEMBER_1, true);
@@ -602,8 +600,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         signalTo(first, MEMBER_2_ID);
         assertEquals(1, hub.placesTaken(MEMBER_2_ID));
         hub.shutdown();
-        awaitTrue(() -> hub.unsentHeld() == 0);
-        assertEquals(0, hub.membersKept());
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
     }
 
     @Test
@@ -629,9 +626,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
         assertEquals(0, hub.connections());
         assertEquals(0, hub.placesTaken(MEMBER_2_ID));
-        awaitTrue(() -> hub.unsentHeld() == 0);
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
         assertFalse(hub.unsentUnderflowed());
-        assertEquals(0, hub.membersKept());
     }
 
     @Test

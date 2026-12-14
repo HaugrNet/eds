@@ -32,6 +32,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.Settings;
@@ -332,6 +333,28 @@ final class PassphrasePolicyTest extends DatabaseSetup {
         assertTrue(change(prepareManagementBean(mine), LENGTH_KEY, "30").isOk());
 
         assertEquals("40", stored(LENGTH_KEY));
+    }
+
+    @Test
+    void testTheStoredFloorMayBeSetAgainWhenTheMemoryIsBehind() {
+        // Another stone raised the row to 40; the memory of this one says 30, so a request for 40 is a change: the equal value passes the guard.
+        final Settings mine = newSettings();
+        mine.set(LENGTH_KEY, "30");
+        storeFloor(LENGTH_KEY, "40");
+        final ManagementBean bean = prepareManagementBean(mine);
+
+        assertTrue(change(bean, LENGTH_KEY, "40").isOk());
+
+        assertEquals("40", stored(LENGTH_KEY));
+        assertEquals(40, mine.getPassphraseMinLength());
+    }
+
+    @Test
+    void testTheLockOfTheSettingsNeedsTheManifest() {
+        assertEquals(1, entityManager.createQuery("delete from SettingEntity s where s.name = :name").setParameter("name", SettingsSeal.MANIFEST).executeUpdate());
+        entityManager.clear();
+
+        assertThrows(RecordIntegrityException.class, dao::lockSettings);
     }
 
     private static String lowered(final String key, final int stored) {

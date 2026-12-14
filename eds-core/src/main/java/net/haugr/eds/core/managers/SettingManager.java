@@ -174,10 +174,13 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      */
     private void setInMemory(final String key, final String value) {
         final StandardSetting floor = StandardSetting.find(key);
-        if ((floor != null) && FLOORS.contains(floor) && (floorOf(floor, settings.get(key)) > floorOf(floor, value))) {
-            return;
+        // Compared and set under one lock, as the two threads of two requests may come here together.
+        synchronized (settings) {
+            if ((floor != null) && FLOORS.contains(floor) && (floorOf(floor, settings.get(key)) > floorOf(floor, value))) {
+                return;
+            }
+            settings.set(key, value);
         }
-        settings.set(key, value);
     }
 
     /** Refuses a floor below the one stored, which is read anew under the lock of the settings. */

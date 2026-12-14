@@ -486,6 +486,7 @@ public class CommonDao {
      * @throws RecordIntegrityException if the manifest is gone, which the seal check refuses before
      */
     public void lockSettings() {
+        guarded("lockSettings");
         entityManager.flush();
         final SettingEntity manifest = findSettingByName(SettingsSeal.MANIFEST);
         if (manifest == null) {

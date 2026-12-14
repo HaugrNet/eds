@@ -151,8 +151,8 @@ final class LockSiteGuardTest extends DatabaseSetup {
             "pessimistic_", "setlockmode", "lockmodetype", "lock_content_of_circle");
     /** What changes rows at once, and so waits for a row which another holds. */
     private static final List<String> WRITING = List.of("executeupdate", "update eds_", "delete from");
-    /** A method of a DAO of the model which locks, and takes no count on purpose: the lock of the first account, the refresh of a row held already, and the lock of the settings, which only the Stone Administrator takes (its work is left out of the count). */
-    private static final Set<String> NO_COUNT = Set.of("refresh", "lockForTheFirstAccount", "lockSetup", "lockSettings");
+    /** A method of a DAO of the model which locks, and takes no count on purpose: the lock of the first account, the refresh of a row held already. */
+    private static final Set<String> NO_COUNT = Set.of("refresh", "lockForTheFirstAccount", "lockSetup");
     /** Methods which change rows and do not ask: the caller of each is counted, timed or a background job (see the reason at each). */
     private static final Map<String, String> UNGUARDED_WRITES = Map.ofEntries(
             Map.entry("save", "a persist or update of one entity by the counted managers, and the session row of a login, which is timed"),

@@ -96,7 +96,9 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     /**
      * Request A raises 30 to 40 and holds its transaction; request B asks for 35 and has to wait. Once A has
      * committed, B is refused, as 35 is below what is stored now, and the row stays 40. Without the lock of the
-     * settings, or without reading the row anew, B would pass its guard and write 35 over the 40.
+     * settings, or without reading the row anew, B would pass its guard and write 35 over the 40. That B waits
+     * proves nothing here: on PostgreSQL it also waits for the UPDATE of the row which A wrote, with or without
+     * the lock; only the outcome (B refused, 40 stored) tells the two apart.
      */
     @Test
     void testBIsRefusedWhenAWasHeldAndCommittedFirst() throws Exception {
@@ -167,6 +169,52 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                 assertEquals("44", second.get(60, TimeUnit.SECONDS));
             } finally {
                 endIfOpen(first);
+            }
+        }
+    }
+
+    /**
+     * The settings are locked after the own Member row, never before (PLAN.md, the order of the locks): while another
+     * transaction holds the settings, a request which waits for them already holds the row of its Administrator. A
+     * request which locked the settings first would wait for them without the row, and take it after, in the order
+     * which the writers of the Member rows rule out.
+     */
+    @Test
+    void testTheSettingsLockIsTakenAfterTheRowOfTheAdministrator() throws Exception {
+        final long administrator = inTransaction(em -> new CommonDao(em).findMemberByName(Constants.ADMIN_ACCOUNT).getId());
+
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                new CommonDao(first).lockSettings();
+
+                final Future<SettingResponse> request = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "45"))));
+                awaitBlocked(request, GRACE_MILLIS);
+                assertFalse(request.isDone(), "The request should wait for the settings.");
+                assertTrue(isHeld(administrator), "The request should hold the row of its Administrator while it waits for the settings.");
+                endIfOpen(first);
+
+                final SettingResponse done = request.get(60, TimeUnit.SECONDS);
+                assertTrue(done.isOk(), done.getReturnMessage());
+            } finally {
+                endIfOpen(first);
+            }
+        }
+    }
+
+    /** Whether another transaction holds the row of the Member: a lock which is asked for is refused after a few seconds. */
+    private static boolean isHeld(final long memberId) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_3S);
+            try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_members WHERE id = ? FOR UPDATE")) {
+                statement.setLong(1, memberId);
+                statement.executeQuery().close();
+                return false;
+            } catch (SQLException _) {
+                return true;
+            } finally {
+                connection.rollback();
             }
         }
     }

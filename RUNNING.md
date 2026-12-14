@@ -2667,8 +2667,8 @@ bytes; a copy or a move by the stone with a chamber on either side is refused, a
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
 no integrity protection, for one, and it follows the content format of the convention in nothing but the outer form which the stone
-checks: it puts `EDSE` before the output of OpenSSL, and the output is long enough for the least length). The walk-through was run against
-a stone of the tree which has the check, after it was rewritten for it.
+checks: it puts `EDSE` before the output of OpenSSL, and the output is long enough for the least length). The stone's refusals of content without that form are tested in the code (ChamberContentH2Test, EdsStreamingTest);
+the commands below were rewritten for the check and not yet run end to end.
 
 ```sh
 EDS=${EDS:-http://localhost:8080/api/v1}

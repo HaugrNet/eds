@@ -99,30 +99,33 @@ settings and variables, the database setup and the operation of a stone are in `
 
 | Package | Responsibility |
 |---|---|
-| `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `Utilities` |
+| `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `NameForms` (the skeleton and the fold of names), `Utilities` |
 | `api.requests`, `api.responses`, `api.dtos` | The request and response objects (each request validates itself, `validate()`), the data objects, the socket frame |
-| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions` |
+| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions`, `StreamTransaction` (a transaction of a stream), `SanityReport`, `JsonFactories` |
 | `core.services` | The JAX-RS services: one per area, `EDSApplication` (`@ApplicationPath("/api/v1")`), `CommonService` (runs a request, builds the answer), `FailureMapper`, the filters `OriginFilter` (CORS), `IdCaseFilter` (the case of ids), `StatusFilter`, `BodyCounter`, and `SpecificationService` |
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
-| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `SettingsSeal`, `ContentSizes` |
+| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
-| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`; the schema `META-INF/eds-schema.sql` |
-| `core.stream` | Ranges, the prepared download, `StreamLimit`, `WriteLimit`, `PoolSize` and `LockTimeout`, `RateFloor`, `StreamTransaction`, `ContentStreamer`, `ContentCopier`, `ConnectionSource`, the policy for serving untrusted content (*Streaming*) |
+| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
+| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
-| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`SanityReport`) |
+| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
 | `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
-1. The HTTP layer (`eds-quarkus`) applies, as route filters in the order of their priorities,
-   `SourceFilter` (the client's source), `SecureTransport` (the transport policy), `PlainPath`, `ApiHeaders`
-   (the security headers) and `BodyLimit` (the class and limit of the body); then `BodyReceiver`
-   receives a body whole before it is read, and the filters of `eds-core` `IdCaseFilter` and
-   `OriginFilter` run before the path is matched; `BodyCounter` counts what the JSON reader takes.
+1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
+   `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
+   the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
+   `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
+   number runs first for JAX-RS filters), receives a body whole before it is read, and the filters of
+   `eds-core` `IdCaseFilter` and `OriginFilter` (both pre-matching, at the default priority)
+   run before the path is matched; `BodyCounter` counts what the JSON reader takes.
 2. A JAX-RS service of `eds-core` matches the path, and `CommonService` runs the call. The
    JSON API answers HTTP 200 with the outcome in the body; the resource API and the content
    endpoints answer with the HTTP status of the return code (*OpenAPI*).
@@ -341,8 +344,11 @@ than 200 means an EDS outcome.
   several (`eds.session.max.per.member`, default 10; *Several sessions*). Requests with a
   session don't run PBKDF2. The acts which give somebody else lasting access, or take an
   account or a Circle away (`createMember`, `inviteMember`, `alterMember`, `settings`
-  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`), and the
-  change of the own credentials (`updateMember`), need
+  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`), and
+  `login`, `invalidate`, issuing or removing the account recovery code, `rotateKeys`, the deletion of
+  the own account, and an `updateMember` which changes the account name or the credential, or replaces or
+  removes the public key or the vault once there is a vault (the first public key and vault may
+  come with a Session), need
   the passphrase of the requester in the same request (`credentialType` `PASSPHRASE`, in the
   body of the JSON operation); a session is refused with `VERIFICATION_WARNING` (406), after
   the refusal of an account which may not do the act (an invitation asks first).
@@ -384,7 +390,7 @@ caller can correct, 5xx an error of the stone):
 | 507 | `INSUFFICIENT_STORAGE` | 507 | the content would exceed `eds.data.max.total.size` |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
-| 593 | `SETTING_ERROR` | 500 | a stored setting could not be read |
+| 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
 | 594 | `DATABASE_ERROR` | 500 | the database is not ready or not valid, or a database operation failed |
 | 595 | `CONSTRAINT_ERROR` | 500 | a unique value exists: the account name of an invitation, or of a rename |
 | 596 | `ILLEGAL_SERVICE` | 500 | never raised, kept in the contract |
@@ -442,7 +448,7 @@ permission of each operation; the text of an operation may restrict it further.
 
 | Trust level | Who | Permissions |
 |---|---|---|
-| `NONE` | no authentication | `/version` (the version only; the database information needs a Session), `/openapi.json` |
+| `NONE` | no authentication | `/version` (the version and whether the data persists; `database` and `storageCeiling` need a Session), `/openapi.json` |
 | `ALL` | any authenticated Member | `FETCH_CIRCLE`, `FETCH_MEMBER`, `PROCESS_MEMBER`, `PROCESS_CIRCLE` |
 | `READ`, `WRITE`, `ADMIN` | a Trustee of the Circle of the request with at least this level (without a Circle, in at least one Circle; each level includes the ones before it) | `READ`: `FETCH_TRUSTEE`, `FETCH_DATA`, `FETCH_DATA_TYPE`; `WRITE`: `PROCESS_DATA`; `ADMIN`: `PROCESS_TRUSTEE`, `SANITY` |
 | `SYSOP` | a Member with the role `ADMIN`; `PROCESS_DATA_TYPE` and the change of `SETTING` then need the Stone Administrator's mark (`requireStoneAdministrator`) | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
@@ -469,7 +475,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /authenticated` | any Member | checks the credentials, returns the Member's ID (`AuthenticateResponse`) |
-| `POST /version` | none; a Session adds the database information | `VersionResponse`: `version`; with a valid Session in the `Authorization` header also `database`, `persistent`, `storageCeiling`; body may be omitted or `{}`; usable as a liveness check (a token which is no Session, or a database which fails, gives the answer for anybody) |
+| `POST /version` | none; a Session adds the database and the storage ceiling | `VersionResponse`: `version` and `persistent` for anybody; with a valid Session in the `Authorization` header also `database` and `storageCeiling`; body may be omitted or `{}`; usable as a liveness check (a token which is no Session, or a database which fails, gives the answer for anybody) |
 | `GET /openapi.json` | none | the contract, unchanged |
 
 **Members** (`/members/...`, all JSON API; `ProcessMemberRequest`, `FetchMemberRequest`)
@@ -494,7 +500,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
+| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by the Stone Administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
@@ -529,7 +535,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; an administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200), `bare` |
@@ -840,7 +846,7 @@ The IDs are the external IDs (UUIDs); `<keyId>` is the row id of the Circle Secr
 `<algorithm>` is the `KeyAlgorithm` name; `<expiry>` is the Session expiry in epoch seconds (UTC); the salt
 stamp is the Base64 of SHA-256 over the Base64 text of the Member's salt. HMAC labels: `eds/session/lookup`
 (Session checksum) and `eds/invitation` (invitation token); `HMAC-SHA512(hmac key, label | 0x00 | value)`,
-Base64. Three more labels are not in the table: `eds/entry/owner|<circleId>|<memberId>` is the label of
+Base64. Four more labels are not in the table: `eds/recovery/no-account` is the external ID of the dummy recovery wrapper, which an account without a code is checked against (`RecoveryKeys`); `eds/entry/owner|<circleId>|<memberId>` is the label of
 the Circle subkey whose output is the owner tag of an entry (by which a Member's own entries are found); the
 messages between stones use the AAD `eds/peers/v2/<sender stone id>` (and `eds/peers/v2/piece/...` for the pieces
 of a long message; *Several stones on one database*); and the status marks a database server by the first 8 bytes, as 16 hex characters,
@@ -3663,7 +3669,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`) |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |

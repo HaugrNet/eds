@@ -1,0 +1,352 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.SettingRequest;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.managers.SettingManager;
+import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.SettingEntity;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>What happens when two requests change the passphrase floors at the same
+ * moment (R10-AUTH-1): a floor may only be raised, so whichever order the two
+ * run in, the higher value is what is stored in the end. The settings request
+ * takes the manifest row of the settings (exclusive) and reads the floors
+ * anew under it, so the second request sees what the first committed.</p>
+ *
+ * <p>On H2 the hold of the Member row is exclusive, so two requests of the one
+ * Stone Administrator are serialised there already, and these tests are
+ * regression tests; on PostgreSQL that hold is shared and only the lock of the
+ * settings serialises them, so the second class, which needs the PostgreSQL test
+ * database, is the proof of the lock. The tests commit, so they run on a
+ * database of their own.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
+
+    private static final String LENGTH_KEY = "eds.passphrase.min.length";
+    private static final String BITS_KEY = "eds.passphrase.min.entropy.bits";
+    private static final long GRACE_MILLIS = 2_000;
+    private static final int ROUNDS = 50;
+
+    // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
+    private static LockDatabase database;
+    private static EntityManagerFactory own;
+
+    /**
+     * Opens the database the tests run on.
+     *
+     * @param lockDatabase The database
+     */
+    protected static void use(final LockDatabase lockDatabase) {
+        database = lockDatabase;
+        own = lockDatabase.factory();
+    }
+
+    @AfterEach
+    void restoreTheFloors() {
+        setFloors("15", "64");
+    }
+
+    /**
+     * Request A raises 30 to 40 and holds its transaction; request B asks for 35 and has to wait. Once A has
+     * committed, B is refused, as 35 is below what is stored now, and the row stays 40. Without the lock of the
+     * settings, or without reading the row anew, B would pass its guard and write 35 over the 40.
+     */
+    @Test
+    void testBIsRefusedWhenAWasHeldAndCommittedFirst() throws Exception {
+        setFloors("30", "64");
+
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                final SettingResponse raised = prepareManagementBean(first, newSettings()).settings(change(LENGTH_KEY, "40"));
+                assertTrue(raised.isOk(), raised.getReturnMessage());
+
+                final Future<SettingResponse> second = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "35"))));
+                awaitBlocked(second, GRACE_MILLIS);
+                assertFalse(second.isDone(), "The second request should wait for the first.");
+                first.getTransaction().commit();
+
+                final SettingResponse refused = second.get(60, TimeUnit.SECONDS);
+                assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+                assertEquals("The value for '" + LENGTH_KEY + "' must be at least 40: a floor of the stone is only raised, never lowered; use 40 to 128.", refused.getReturnMessage());
+            } finally {
+                endIfOpen(first);
+            }
+        }
+
+        assertEquals("40", stored(LENGTH_KEY));
+    }
+
+    @Test
+    void testNoRoundEndsBelowTheRaisedFloor() throws Exception {
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < ROUNDS; round++) {
+                setFloors("30", "64");
+                final CyclicBarrier together = new CyclicBarrier(2);
+                final Future<SettingResponse> high = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "40"))));
+                final Future<SettingResponse> low = executor.submit(() -> atTheSameTime(together, em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "35"))));
+
+                final SettingResponse raised = high.get(60, TimeUnit.SECONDS);
+                final SettingResponse other = low.get(60, TimeUnit.SECONDS);
+                assertTrue(raised.isOk(), "round " + round + ": " + raised.getReturnMessage());
+                assertTrue(other.isOk() || (other.getReturnCode() == ReturnCode.SETTING_WARNING.getCode()), "round " + round + ": " + other.getReturnMessage());
+                assertEquals("40", stored(LENGTH_KEY), "round " + round);
+            }
+        }
+    }
+
+    /** The lock itself: the second transaction waits for the first, and then reads what it committed. */
+    @Test
+    void testTheSettingsLockBlocksASecondTransaction() throws Exception {
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                final CommonDao holder = new CommonDao(first);
+                holder.lockSettings();
+                final SettingEntity row = holder.findSettingByName(LENGTH_KEY);
+                row.setSetting("44");
+                holder.save(row);
+                first.flush();
+
+                final Future<String> second = executor.submit(() -> inTransaction(em -> {
+                    final CommonDao waiting = new CommonDao(em);
+                    waiting.lockSettings();
+                    return waiting.findSettingByName(LENGTH_KEY).getSetting();
+                }));
+                awaitBlocked(second, GRACE_MILLIS);
+                assertFalse(second.isDone(), "The second transaction should wait for the lock of the settings.");
+                first.getTransaction().commit();
+
+                assertEquals("44", second.get(60, TimeUnit.SECONDS));
+            } finally {
+                endIfOpen(first);
+            }
+        }
+    }
+
+    /** A request which changes nothing takes no lock: it is answered while another transaction holds the settings. */
+    @Test
+    void testAReadOnlyRequestTakesNoSettingsLock() throws Exception {
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                new CommonDao(first).lockSettings();
+
+                final Future<SettingResponse> read = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(request(Map.of()))));
+                final SettingResponse shown = read.get(10, TimeUnit.SECONDS);
+                assertTrue(shown.isOk(), shown.getReturnMessage());
+
+                // The value the memory has already: nothing changes, nothing is locked.
+                final Future<SettingResponse> same = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "15"))));
+                final SettingResponse unchanged = same.get(10, TimeUnit.SECONDS);
+                assertTrue(unchanged.isOk(), unchanged.getReturnMessage());
+            } finally {
+                endIfOpen(first);
+            }
+        }
+    }
+
+    /**
+     * Two requests commit in the order 36, 40, and their memory is set in the other order, as the threads of the
+     * requests may run: the memory, which checks the passphrases, does not end below the stored floor.
+     */
+    @Test
+    void testTheMemoryKeepsTheHigherFloor() {
+        setFloors("30", "64");
+        final Settings memory = newSettings();
+
+        final SettingManager lower = changedAndCommitted(memory, "36");
+        final SettingManager higher = changedAndCommitted(memory, "40");
+        higher.applyChanges();
+        lower.applyChanges();
+
+        assertEquals(40, memory.getPassphraseMinLength());
+    }
+
+    // =========================================================================
+    // Requests and rows
+    // =========================================================================
+
+    /** A request of the manager itself, in a transaction of its own, which commits; its memory is not set yet. */
+    private static SettingManager changedAndCommitted(final Settings memory, final String value) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            final SettingManager manager = new SettingManager(memory, em);
+            manager.limitAttempts(new AuthLimitBean(em, memory));
+            assertTrue(manager.perform(change(LENGTH_KEY, value)).isOk());
+            em.getTransaction().commit();
+
+            return manager;
+        }
+    }
+
+    private static SettingRequest change(final String key, final String value) {
+        return request(Map.of(key, value));
+    }
+
+    private static SettingRequest request(final Map<String, String> values) {
+        final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSettings(new HashMap<>(values));
+
+        return request;
+    }
+
+    /** Sets the floors as the stone would have sealed them, in a transaction of their own: the request refuses a lowering. */
+    private static void setFloors(final String length, final String bits) {
+        inTransaction(em -> {
+            final CommonDao dao = new CommonDao(em);
+            for (final Map.Entry<String, String> floor : Map.of(LENGTH_KEY, length, BITS_KEY, bits).entrySet()) {
+                final SettingEntity row = dao.findSettingByName(floor.getKey());
+                row.setSetting(floor.getValue());
+                dao.save(row);
+            }
+            return length;
+        });
+    }
+
+    private static String stored(final String name) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT setting FROM eds_settings WHERE name = ?")) {
+            statement.setString(1, name);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    fail("No row for " + name);
+                }
+                return result.getString(1);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Transactions and waiting
+    // =========================================================================
+
+    private static <T extends EDSResponse> T atTheSameTime(final CyclicBarrier together, final Function<EntityManager, T> work) throws Exception {
+        together.await(30, TimeUnit.SECONDS);
+
+        return inOwnTransaction(work);
+    }
+
+    /** A request which fails has nothing to commit, as the stone's own transaction rolls it back. */
+    private static <T extends EDSResponse> T inOwnTransaction(final Function<EntityManager, T> work) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final T response = work.apply(em);
+                if (response.isOk() && !em.getTransaction().getRollbackOnly()) {
+                    em.getTransaction().commit();
+                }
+                return response;
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    private static void endIfOpen(final EntityManager em) {
+        if (em.getTransaction().isActive()) {
+            em.getTransaction().rollback();
+        }
+    }
+
+    private static <T> T inTransaction(final Function<EntityManager, T> work) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                final T result = work.apply(em);
+                em.getTransaction().commit();
+                return result;
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    /**
+     * Waits until a request waits for a lock, or has ended (e.g. failed before it came to wait).
+     */
+    private static void awaitBlocked(final Future<?> request, final long graceMillis) throws SQLException {
+        final long start = System.currentTimeMillis();
+        final long until = start + 20_000;
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
+            statement.setString(1, database.sessionName());
+            while (System.currentTimeMillis() < until) {
+                try (ResultSet result = statement.executeQuery()) {
+                    if (result.next() && (result.getLong(1) >= 1)) {
+                        return;
+                    }
+                }
+                if (ended(request) || ((graceMillis > 0) && (System.currentTimeMillis() - start >= graceMillis))) {
+                    return;
+                }
+            }
+        }
+        fail("The request didn't come to wait for the lock.");
+    }
+
+    private static boolean ended(final Future<?> request) {
+        try {
+            request.get(20, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException _) {
+            return request.isDone();
+        } catch (ExecutionException _) {
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+    }
+}

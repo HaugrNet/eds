@@ -190,7 +190,7 @@ or an account recovery code in web storage: they are shown once.
   by a warning block above the fields.
 - **The passphrase minimum**: every field where a person chooses a passphrase (the invitation page, "Choose
   your passphrase", the change of the passphrase, "New user", the new passphrase of "Forgot your passphrase?")
-  asks for at least 15 characters (`minlength` 15) and says so under the field; the stone may require more
+  asks for at least 15 characters (`minlength` 15); all but the new passphrase of "Forgot your passphrase?" say so under the field; the stone may require more
   (`SECURITY.md`), and its refusal is shown as a message.
 - **The login** sends the account name and the passphrase (Base64) to `members.login` and
   keeps the session token in `sessionStorage`. It sends no claim code and has no field for
@@ -208,7 +208,8 @@ or an account recovery code in web storage: they are shown once.
   of the WebSocket, `Auth` with the token (a browser cannot send a header on a WebSocket). Rune has no
   timer for the end of a session, no renewal and no call to keep it alive: how long it lasts is the
   stone's setting "Session length", and Rune learns that it has ended in two ways only: an HTTP 401
-  from a call which carries the session (`errorMessage` in `session.ts` then runs `sessionEnded`), or
+  on a call whose error `errorMessage` in `session.ts` handles (it then runs `sessionEnded`; the download of a
+  document and the JSON operations, which answer with a return code, do not end it this way), or
   the close of the WebSocket with code 1008 (`socket.ts`). Then Rune ends its transfers, forgets the
   rooms and the keys of chambers made in that session, sweeps the staged files (see "Files, downloads
   and copy") and shows the login. A logout sends `members.logout` with the credential type `SESSION`
@@ -244,7 +245,7 @@ or an account recovery code in web storage: they are shown once.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
   for them (`SECURITY.md`, "Acts which need the passphrase in the request"): inviting, creating a
   user, adding a member, changing access or role, deleting a user, deleting an unfinished chamber (Rune has
-  no act which deletes a room), saving the stone settings, and making or removing an account recovery code.
+  no act which deletes a room that holds anything), saving the stone settings, and making or removing an account recovery code.
   The invite, new-user and account-recovery-code dialogs have a passphrase field of their own; the others
   (change of access, adding a member, making a user an administrator or a user, deleting a user, deleting an
   unfinished chamber, saving the stone settings) open a small passphrase prompt
@@ -652,8 +653,8 @@ not valid UTF-8, is a download. A byte order mark is dropped when reading.
   people with write access can supply a hostile document). Conditions: its HTML renderer is never used and the DOM
   is built from tokens with text only; the 512 KiB limit is checked before the parse; the token cut (`markdown.ts`,
   `limitTokens`) shows nesting deeper than 32 levels and everything after 50,000 tokens as text; the exact version
-  is pinned in `dependencies` (so the SBOM has it), the lock file is reviewed on every update, `npm ci` is the
-  release build, and Grype scans the Rune SBOM. There is no licence check in the build (`sbom-record.sh`); marked is
+  is pinned in `dependencies` (so the SBOM has it), `npm ci` is the release build and the build has no
+  licence check (`sbom-record.sh`); marked is
   MIT and has no dependencies and no install scripts. One thin module (`markdown-lexer.ts`) is the only importer of
   marked, so an own parser can replace it.
 - **The lexer runs in a worker** (`markdown-worker.ts`, `worker-src 'self'`): marked's lexer takes long on deeply
@@ -1190,7 +1191,7 @@ maintenance pages, dragging panes, the chat, calendar, plans, tickets, location,
   (`SecretClipboard`) and the guard of the staging), `test-layout-tree.ts` (the tree of the panes against
   recorded results), `test-rails.ts` (the rails' state machine), `test-panes.ts` (sizes and the arithmetic of the dividers), `test-documents.ts` (the rules of
   documents, links, hostile documents, the merge, the save and the presence) and `test-copy.ts` (names and targets of Copy). `check-i18n.mjs` checks the catalogs.
-- **Flow test** (`scripts/flow/flow.ts`): Rune's own modules without a page, as five users (admin, alice, bob, carol and bob on a second device; worker threads)
+- **Flow test** (`scripts/flow/flow.ts`): Rune's own modules without a page, as several users (admin, alice, bob, carol and bob on a second device, and more made in later steps; worker threads)
   against a running stone (a test system with none of those accounts), whose address is the argument. It needs the build `node node_modules/vite/bin/vite.js build
   --config vite.flow.config.ts` first (output `scripts/flow/dist`). It covers rooms and chambers, what each user gets, and what the stone holds (only content starting
   with `EDSE` for chambers). `scripts/flow/together.ts` runs Rune's modules and the Tolk binary on one stone (address and the path of the built Tolk binary as arguments;
@@ -1198,7 +1199,7 @@ maintenance pages, dragging panes, the chat, calendar, plans, tickets, location,
 - **Server side**: `EdsPwaTest` (the app and its headers from Quinoa) and `AssetCacheTest` (only an answer with a file of `assets/` is kept for a year).
 - **The click test** (`scripts/click`, its README tells how to run it; `run.sh` needs the built `eds-quarkus/target/eds-rune.jar`, starts a stone of its own, in-memory,
   on `CLICK_STONE_PORT` (default 8091), and stops it afterwards; `CLICK_OUT` is the folder of the log and the screenshots of a failure, `CLICK_WAIT` the wait for a step in
-  milliseconds (default 15,000), `CHROMIUM` the browser's program, `CLICK_PORT` the DevTools port of the Documents scripts) drives headless
+  milliseconds (default 15,000), `CHROMIUM` the browser's program, `CLICK_PORT` the DevTools port of Chromium, each script has its own default) drives headless
   Chromium over the DevTools protocol, with nothing installed: a Stone Administrator claims an empty stone, sets it up (features, status keys, allowed origins,
   users, rooms and a chamber) and watches it under "Stones"; two users chat, share, preview and download files, keep a calendar and plans, tell where they are, call each
   other in the room and directly, work with tickets, copy files, and work in the chamber; a guest comes in by an invitation link; a member opens the chamber on a second
@@ -1227,4 +1228,4 @@ What the code of Rune lacks:
   sheet and a download of the code, and a check group in the code so a typo is caught before the request.
 - A field for the claim code on the login: a fresh stone is claimed with Tolk or the scripts, not in Rune.
 - Resumable uploads and files of gigabytes (Tolk covers them).
-- Web Push, audio in rooms and chambers, a map, a rich editor for documents, a copy of a folder, and a way to show a room one was added to before the next look at the stone (up to 20 seconds).
+- Web Push, playing audio files in rooms and chambers, a map, a rich editor for documents, a copy of a folder, and a way to show a room one was added to before the next look at the stone (up to 20 seconds).

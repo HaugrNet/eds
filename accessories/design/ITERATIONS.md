@@ -3,8 +3,8 @@
 This plan is the basis for every larger piece of work on EDS (a package of fixes,
 a feature, a review round), whoever does it and on whichever computer. It says how
 the work is organised, when it counts as finished and how it reaches
-`feature/refactor`. The rules of what "done" means are the Definition of done in
-`PLAN.md`, and since 2026-12-03 the levels of `DOD-LEVELS.md` say in which order a
+`feature/refactor`. The rules of what "done" means are the twelve rules of
+`DOD-LEVELS.md` ("The twelve rules"), and its levels say in which order a
 ticket is worked and reviewed (the requirement and the solution before any code);
 this plan adds the process around them and one rule on top:
 
@@ -148,7 +148,7 @@ are not defects).
 
 All of them, on the same tree:
 
-1. The Definition of done of `PLAN.md` (build, all tests, coverage, SonarQube, review,
+1. The twelve rules of `DOD-LEVELS.md` ("The twelve rules": build, all tests, coverage, SonarQube, review,
    tests for fixes and abuse, claims checked, decisions in the plans, branches,
    design documents, SBOM run).
 2. The last review round (section 6) found nothing which the iteration's changes

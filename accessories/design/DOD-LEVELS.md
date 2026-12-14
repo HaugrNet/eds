@@ -1,9 +1,8 @@
 # Definition of done by levels
 
-Status: **in force since 2026-12-03** (adopted by the owner; the acceptance criteria of
-L2, approved by both reviews, were added by the owner on 2026-12-10). This is the process
+Status: in force (adopted by the owner). This is the process
 for every ticket, of the backend, Rune or Tolk, whoever works on it. It sits on top
-of the Definition of done in `PLAN.md` (rules 1 to 12, which all stay) and of the
+of the twelve rules below (which all stay) and of the
 branch scheme and review rounds in `ITERATIONS.md`: it puts them into levels and
 adds what was missing, a review of the requirement and of the solution BEFORE
 anything is built. Where this file and an older text disagree, this file rules.
@@ -43,8 +42,7 @@ never the same agent.
 ### L0: the ticket (the why)
 
 Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
-can name. A ticket comes from a bug or from a feature request, and from nothing else
-(owner, 2026-12-12). A new build of a release because a dependency or a container has a
+can name. A ticket comes from a bug or from a feature request, and from nothing else. A new build of a release because a dependency or a container has a
 vulnerability is neither: it makes no new version and needs no ticket (the SBOM run, rule 11
 of `REQUIREMENTS.md`, reads it). It has:
 
@@ -162,7 +160,7 @@ Written by the implementer, in a branch of its own, from the accepted design.
 ### L4: verification and the review after
 
 1. **Verification of the tree**, as in `ITERATIONS.md` section 3 and rules 1 to 4
-   and 11 of the Definition of done: build, all tests (the unit tests, the FitNesse suites,
+   and 11 of the twelve rules: build, all tests (the unit tests, the FitNesse suites,
    and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
    `./eds.sh build --test` runs), coverage, Sonar gate, SBOM.
    A flaky test is a defect to be understood, not rerun.
@@ -221,14 +219,14 @@ worktree clean-up is the owner's.
   the whole code base; per iteration (a set of closed tickets which is merged) a
   **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
   (hours) and the full review. A 15 minute run is the owner's choice for the
-  development iterations (2026-12-04): short runs do not replace the long ones, they
+  development iterations: short runs do not replace the long ones, they
   catch what shows early (in the logs of the runs so far, the one stone-level
   failure of a short run appeared after 4.5 minutes). The load test is an acceptance check of a clean branch, not a debugging
   tool per ticket.
-- **Build and Sonar after the last edit** (2026-12-07, R5-FEAT-10): the full build with tests and the
+- **Build and Sonar after the last edit**: the full build with tests and the
   Sonar gate run on the tree as it will be committed, after the leftovers of the narrow review (R4)
-  are fixed, not before. Two violations of that ticket (a line over 200 characters, a dead store) were
-  seen only by the Sonar run after the implementer had reported a green build. A ticket is not closed
+  are fixed, not before. Violations such as a line over 200 characters or a dead store are
+  seen only by the Sonar run, not by the implementer's green build. A ticket is not closed
   by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
   missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
   written down as new rows.
@@ -262,9 +260,71 @@ after review. The first entries come from our own rounds, for example:
 Whether to set up a standing reviewer with a larger list is a decision of its own
 (see "Not decided yet").
 
+## The twelve rules
+
+The user's rules for every change, of the backend, Rune or Tolk, whoever makes
+it and on whichever computer. A change which doesn't meet all of them isn't done,
+isn't committed as done, and isn't described as done. The levels below say at which
+level each rule is checked (table "The existing rules by level").
+
+1. **The build is green.** `mvn clean install` of every module passes from a clean
+   tree (`./eds.sh build --test` for all three parts). Nothing is left for later
+   with a failing step. The unit tests, the FitNesse suites, Tolk's tests and the flow
+   tests of Rune and Tolk against a stone of their own (`accessories/test/flow-gate.sh`,
+   a step of `./eds.sh build --test`) are all part of it (`./eds.sh build tolk --test`
+   for Tolk alone, without the flow tests, which need all three parts).
+2. **All tests pass.** No failure and no error, the flow tests of Rune and Tolk
+   included. A skipped test is skipped for a stated reason only: the tests of
+   PostgreSQL without a PostgreSQL database, and those which read Rune's sources in
+   a tree without Rune.
+3. **Coverage is at least 95 %**, overall and of the new code, as JaCoCo measures
+   it for all modules together (`eds-quarkus/target/jacoco-aggregate`, which
+   SonarQube reads). Testing is where bugs are caught; a change brings its tests.
+   The rule is the backend's: Rune's and Tolk's coverage starts with their real work.
+4. **SonarQube finds nothing new.** Every build is analysed by the user's own
+   SonarQube (`https://dawn.dk/sonar`, which checks more than SonarQube Cloud), and
+   its quality gate passes. Known issues in code a change touches are fixed with
+   it. An issue which seems a false positive is put to the user, not marked so.
+5. **The review is thorough.** Before a commit, a review of the consequences, not
+   only of the diff: a change in one place can break another. It follows every
+   caller and every other way into the same logic (all endpoints which check a
+   passphrase, not only the one changed), the transactions and what runs at the
+   same moment, the data model, the contract, and what Rune and Tolk rely on. It
+   is made by a reviewer who did not write the change. Each finding is fixed, or
+   written down as open with the reason in `FINDINGS.md`, whatever its kind,
+   security included. `FINDINGS.md` is temporary: at the end it is empty, or holds
+   only actual issues which are considered non-blocking for the release. It is not
+   a record of what was fixed; a fixed finding leaves it.
+6. **A bug gets a test which fails without its fix**, and a security rule gets
+   tests of its abuse: another account, the same moment, values out of range.
+7. **What is claimed was checked.** A commit message or a plan says what was
+   verified, with the numbers (tests run, coverage, the quality gate); anything
+   assumed is called an assumption.
+8. **Decisions are written into the plans** in the same commit as the change, as
+   work goes on from more than one computer; a note kept elsewhere is lost there.
+9. **The branches are the user's.** History is rewritten or branches made, moved
+   or pushed only when the user asks, and only as asked. One exception: when an
+   iteration meets every other rule, its iteration branch is merged into
+   `feature/refactor` without asking (`ITERATIONS.md`); pushing, rewriting and
+   deleting stay with the user.
+10. **The design documents say how the system is built.** They don't describe
+    commits or refer to bug tickets; what was found and is still open lives in
+    `FINDINGS.md` (rule 5), and nowhere else.
+11. **The SBOM run is made, and read as a hint.** The SBOMs are generated and
+    scanned (`./eds.sh build --sbom`) with each change. A failed run doesn't block
+    the change; it says that a dependency, a base image or a package needs updating,
+    and that is looked into and either updated or written down in `FINDINGS.md`
+    (rule 5).
+12. **Improvements don't create findings.** A change is reviewed as a whole
+    against the whole code base, and a fresh review of the result finds nothing the
+    change caused; findings caused by a change are misses, and the review is
+    repeated until a round has none. Work is made on an iteration branch with a
+    sub-branch per agent, and reaches `feature/refactor` only when every criterion
+    is met. How this is done is in `ITERATIONS.md`.
+
 ## The existing rules by level
 
-| Rule of `PLAN.md` | Level where it is checked |
+| Rule ("The twelve rules") | Level where it is checked |
 |---|---|
 | 1 The build is green | L4 verification |
 | 2 All tests pass (with the flow tests of Rune and Tolk) | L4 verification |
@@ -318,7 +378,7 @@ others. Each ticket may carry its own budget; where it does not, these apply.
 3. **Whole-code review per set of closed tickets**: stays; one review of the whole
    code base per set of closed tickets, and a full one with the load test at a
    release candidate.
-4. **This file sits on top of `PLAN.md` and `ITERATIONS.md`**: all twelve rules stay,
+4. **This file sits on top of `ITERATIONS.md`**: all twelve rules stay,
    and the levels decide when each is checked (table above).
 
 ## Not decided yet

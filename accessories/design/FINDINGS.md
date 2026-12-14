@@ -72,7 +72,7 @@ Two reviews of `c6266d99` came in on 2026-12-13, the owner's inputs at the repos
 | CRYPTO1 | Low | R10-CRYPTO-1 (owner decision: the rule of corroboration) | reported, not verified |
 | CRYPTO2 | Info | R10-CRYPTO-2 | the cast confirmed in the code |
 | CRYPTO3 | Info | a design note on R-DEVKEY-2 (the vault key is a bearer secret on card-receiving devices; inside decisions D2, D8, D9); noted in R10-CRYPTO-3 | not a row |
-| HTTP1 | Medium | R10-HTTP-3 | report wrong for `/` and `%` (both withdrawn); a narrower defect is real: dot labels, the accepted limit T5-1b; owner question, see R10-HTTP-3 |
+| HTTP1 | Medium | R10-HTTP-3 | report wrong for `/` and `%` (both withdrawn); a narrower defect is real: dot labels, the accepted limit T5-1b; decided 2026-12-14: refused at creation, see R10-HTTP-3 |
 | HTTP2 | Low | R10-HTTP-4 | confirmed in the code |
 | HTTP3 | Info | R10-HTTP-5 | reported, not verified |
 | HTTP4 | Info | R10-HTTP-6 | reported, not verified |
@@ -178,7 +178,7 @@ Found on 2026-12-10 and 2026-12-13:
 
 | ID | Severity | Relevance | Checked | Title |
 |---|---|---|---|---|
-| R10-HTTP-3 | Medium | Owner question: reopen T5-1b for status keys (note ready, default B') | reviewer | A status key whose label is, or has a part, `.` or `..` can be made but never withdrawn (T5-1b, owner-accepted 2026-12-07; the report about `/` and `%` is wrong) |
+| R10-HTTP-3 | Medium | Decided (owner, 2026-12-14): option B', in implementation | reviewer | A status key whose label is, or has a part, `.` or `..` can be made but never withdrawn (T5-1b, owner-accepted 2026-12-07; the report about `/` and `%` is wrong) |
 | R9-AUTHZ-2 | Low | Owner decision | checked twice | Status keys are made and withdrawn by any account with the role ADMIN, with a Session; the documents say the Stone Administrator |
 | R9-AUTHZ-3 | Low | Fix if cheap | checked twice | The login delay overflows and switches itself off when `eds.auth.delay.base.millis` is 8590 or more |
 | R9-AUTHZ-4 | Low | Accept (proposal) | reviewer | An invalidated account can be made a Trustee again, which defeats the rule of the last Trustee |
@@ -621,12 +621,12 @@ The rows of 2026-12-10 and 2026-12-13 in full, then the rows carried over which 
 #### R10-HTTP-3: A status key whose label is, or has a part, `.` or `..` can be made but never withdrawn (T5-1b, owner-accepted 2026-12-07; the report about `/` and `%` is wrong)
 
 - Severity: Medium; traced by the reviewer
-- Scope: The stone; relevance: Owner question: reopen T5-1b for status keys (note ready, default B')
+- Scope: The stone; relevance: Decided (owner, 2026-12-14): option B', in implementation
 - Where: StatusManager.java :168-228 (createKey, deleteKey, labelOf), PlainPath.java :272-297 (hasDotComponent, isDots); SECURITY.md :323, RUNNING.md :2203-2208; EdsPlainPathTest :222-228
 - What: Reported by REVIEW_MISTRAL.md (2026-12-13, a fresh review of the whole code base at c6266d99, seven area reviewers, each with a fresh context) (HTTP1, narrowed): a credential which can neither expire nor be revoked by its holder or the administrator through the API; only a database writer removes it.
 - Reproduction: Run by the R2 reviewer on a fresh build of the tree: create with the labels `.`, `..`, `a/./b`, `x/..`, and a leading-space dot; the creation answers 200 and every DELETE spelling answers 400 (return code 406).
 - Status (2026-12-14): reported by the Mistral review (HTTP1, Medium: 404 on `probe%2Fslash`). Our design note `tickets/round10/R10-HTTP-3.md` (two R2 reviews, the second on a fresh build, 3,743 labels swept) finds the report WRONG for `/` and `%`: every such label is withdrawn with 200 when the path is escaped as Rune (`encodeURIComponent`) and Tolk (`url.PathEscape`) do; the reviewer's 404 most likely sent the label `probe%2Fslash` unescaped, which the stone correctly reads as `probe/slash`. A NARROWER defect is real and is the owner-accepted limit T5-1b (2026-12-07): a status key whose label, after the stone has trimmed and collapsed its spaces, has a part equal to `.` or `..` between `/` or a backslash is created with 200 and then refused on DELETE by `PlainPath`; no spelling of the path withdraws it (1,055 of 3,743 labels, and no other class). New since the acceptance: a status key is a credential and a stuck one can never be revoked. Data Types with such names are withdrawable through the body route (POST /dataTypes/deleteDataType), so they are not stuck.
-- To close it: OWNER QUESTION: reopen T5-1b for status keys only, so that the stone refuses such a label when the key is made (option B': about 12 lines in StatusManager, no NameRule or model change, 3.5 h, no load test; default), or let the acceptance stand and only document it (D). Withdrawing by id is a 2.1 candidate (10 to 14 h). Not started: it waits for the answer.
+- To close it: DECIDED (owner, 2026-12-14): T5-1b is reopened for status keys only: the stone refuses such a label when the key is made (option B': about 12 lines in StatusManager, no NameRule or model change, 3.5 h, no load test). Labels which only start with a dot (`.env`) stay allowed. Withdrawing by id is a 2.1 candidate (10 to 14 h). In implementation.
 
 #### R9-AUTHZ-2: Status keys are made and withdrawn by any account with the role ADMIN, with a Session; the documents say the Stone Administrator
 

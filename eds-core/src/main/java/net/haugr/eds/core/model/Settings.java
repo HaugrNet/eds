@@ -107,6 +107,9 @@ public final class Settings {
 
     private final Properties properties = new Properties();
 
+    /** Taken by {@link #raise}: private, as Settings is reached by everybody through {@link #getInstance()}. */
+    private final Object raising = new Object();
+
     /**
      * Private Constructor, EDS uses one shared instance ({@link #getInstance()});
      * {@link #independent()} makes another for the tests.
@@ -161,11 +164,13 @@ public final class Settings {
      * @param min   The lowest value which the stone applies
      * @param max   The highest value which the stone applies
      */
-    public synchronized void raise(final StandardSetting key, final String value, final int min, final int max) {
-        if (bounded(key, get(key.getKey()), min, max) > bounded(key, value, min, max)) {
-            return;
+    public void raise(final StandardSetting key, final String value, final int min, final int max) {
+        synchronized (raising) {
+            if (bounded(key, get(key.getKey()), min, max) > bounded(key, value, min, max)) {
+                return;
+            }
+            set(key, value);
         }
-        set(key, value);
     }
 
     public String get(final String key) {

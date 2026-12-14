@@ -4,7 +4,7 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 This document describes what a stone tells about itself to those who run stones: its **status**,
 the status keys that read it, how it is gathered, and the cross-origin rule that lets one Rune
-show several stones. The stone's part is complete here. Rune's and Tolk's views of several stones
+show several stones. Rune's and Tolk's views of several stones
 are in `RUNE.md` and `TOLK.md` ("The status of stones"). Code comments cite this file as
 `STATUS.md`.
 
@@ -14,15 +14,15 @@ Someone who looks after a number of stones wants to see them on one screen: how 
 busy, how many people use it right now, so a stone under load is caught early and can be moved to
 another server, or the stones of one database be spread out. A stone answers one request about
 itself, its status, and Rune and Tolk show the statuses of several stones together. It is not a
-feature (`FEATURES.md`): it belongs to a stone, not to a room, is for Stone Administrators only, and
-needs no declaration, folder or entries.
+feature (`FEATURES.md`): it belongs to a stone, not to a room, is read by accounts with the role ADMIN
+and by the holders of a status key, and needs no declaration, folder or entries.
 
 - **Status:** what a stone tells about itself, in two parts. **Load**: how busy the stone is; cheap
   to gather, so it can be asked for often, like `btop`. **Inventory**: what the stone holds; each
   number is a query in the database, so it is gathered seldom.
 - **Status key:** a key that reads the status of one stone and nothing else.
 
-Goals: one request gives the status of a stone to a Stone Administrator or to the holder of a status
+Goals: one request gives the status of a stone to an administrator or to the holder of a status
 key; asking is cheap however often it is done and however many ask; a live view at steps of seconds
 and a look back over a day, with nothing stored in the database; only general numbers leave the
 stone (no names of people, rooms or files, nothing about a single one of them); plain Java in the
@@ -31,8 +31,8 @@ stone, no library, nothing specific to a database.
 Non-goals: the load of the database itself (plain Jakarta EE cannot read it; the stone times its own
 work instead, which rises when the database is busy); telling someone when no client is open; an
 interface for other monitoring systems (a script can read the status with a status key); moving or
-balancing stones. The old `POST /inventory` listing of every stored object is not in 2.0: it says
-more about a stone's people than an administrator needs.
+balancing stones; a listing of every stored object, which says more about a stone's people than an
+administrator needs.
 
 ## The stone's name and its settings
 
@@ -49,12 +49,15 @@ as its samples were of another step.
 
 ## Who may ask
 
-- **A Stone Administrator** of the stone, with their Session, for their own stone. A Session cannot be
-  read while the stone is locked (it needs the MasterKey).
-- **The holder of a status key.** The Stone Administrator creates keys, each with a label, sees a key
+- **An administrator** of the stone: any account with the member role ADMIN (the Stone Administrator
+  too), with their Session, for their own stone. A Session cannot be read while the stone is locked (it
+  needs the MasterKey).
+- **The holder of a status key.** An administrator creates keys, each with a label, sees a key
   once, lists the labels and withdraws a key. A key is 256 random bits, returned once as Base64url
   without padding; the stone keeps only its SHA-512 hash (hex, `eds_status_keys.checksum`, unique), and
-  the label (1 to 75 characters, unique, the stone's name rule, and no part of it between `/` or `\` is `.` or `..`, which no path can carry). A key that leaks gives away numbers,
+  the label (1 to 75 characters, unique, under the stone's name rule). A label which is `.` or `..`, or
+  has such a part between `/` or `\`, is refused when the key is made (`VERIFICATION_WARNING`, 406): no
+  path can carry it, so such a key could not be withdrawn. A key that leaks gives away numbers,
   nothing else.
 
 Why a key and not a login: a login would take one of the account's sessions
@@ -76,14 +79,16 @@ URL-safe). The contract is the OpenAPI documentation (tag "Status").
 
 | Operation | Endpoint | Who |
 |---|---|---|
-| the status | `GET /status?since=<sequence>&history=<bool>` | status key or Stone Administrator |
-| list the labels of the keys | `GET /status/keys` | Stone Administrator |
-| create a key | `POST /status/keys`, body `{ "label": … }`; the answer holds `key` once and the labels | Stone Administrator |
-| withdraw a key | `DELETE /status/keys/{label}` | Stone Administrator |
+| the status | `GET /status?since=<sequence>&history=<bool>` | status key or administrator |
+| list the labels of the keys | `GET /status/keys` | administrator |
+| create a key | `POST /status/keys`, body `{ "label": … }`; the answer holds `key` once and the labels | administrator |
+| withdraw a key | `DELETE /status/keys/{label}` | administrator |
 
 A refusal is `AUTHENTICATION_WARNING` (401) without a token ("A status key or the Session of the Stone
-Administrator is needed."), `AUTHORIZATION_WARNING` (403) for a Session of another account, and
-`IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist, and `VERIFICATION_WARNING` (406) when a label is made which no path can carry (`.`, `..`, or a part of it between `/` or `\` is one of them): such a key could not be withdrawn.
+Administrator is needed."), `AUTHORIZATION_WARNING` (403) for a Session of an account without the role
+ADMIN, `IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist, and
+`VERIFICATION_WARNING` (406) for a label that is not 1 to 75 characters, breaks the name rule, or is or has
+a part `.` or `..` (see above).
 
 **The answer** (`StatusResponse`): `name`, `version`, `awake` (false while the MasterKey is not loaded),
 `time`, `started`, `database` (kind, e.g. PostgreSQL), `persistent` (false for in-memory H2),
@@ -166,9 +171,8 @@ The inventory's history is what lets a client estimate when a stone reaches its 
 ## How it is gathered
 
 - `StatusFilter` (a JAX-RS filter of the REST API) counts every request: count, failure, time, bytes.
-  Active accounts are noted where a request is authenticated. Measured: about 0.1 microseconds per counted
-  request and 75 microseconds per sample of the load, below a hundredth of a percent of one processor at a
-  step of one second.
+  Active accounts are noted where a request is authenticated. Counting a request and taking a sample of the
+  load are small enough to be negligible at a step of one second.
 - `StatusCollector` (a singleton in eds-core, `status`) keeps the counters and the three series;
   `StatusBean.tick()` decides what is due and is called once a second by `StatusSchedule` (eds-quarkus,
   `@Scheduled` every second, skipping a run while the previous one is still going). A load interval of 0
@@ -193,11 +197,11 @@ allowed.
 
 ## Tests
 
-`StatusCollectorTest` (counting, samples, the day, histories) and `StatusTest` (the keys, who reads, a
-withdrawn key, the sleeping stone, that a key reads nothing else, load and inventory, switched off, only
-numbers, the database mark) in eds-core; `OriginFilterTest` (eds-core, `services`); `EdsStatusTest` and
-`StatusScheduleTest` in eds-quarkus (the scheduler gathers, requests are counted, the key over HTTP, the
-headers for an allowed origin and a preflight); `StoredBytesTest` for the drift number.
+Unit tests of the counting, the samples, the day and the histories; of the keys (who reads, a withdrawn key,
+the sleeping stone, that a key reads nothing else, load and inventory, switched off, only numbers, the
+database mark) and of the cross-origin filter; tests of the stone over HTTP (the scheduler gathers,
+requests are counted, the key over HTTP, the headers for an allowed origin and a preflight); and a test of
+the drift number.
 
 ## Rune
 
@@ -207,11 +211,9 @@ In `RUNE.md`, "The status of stones".
 
 In `TOLK.md`, "The status of stones".
 
-## Open decisions
+## Limits
 
-- **Where Rune keeps status keys:** in the browser of the device, so a second device needs them again; with
-  chambers the Member's vault (`E2E.md`) could carry them (`FINDINGS.md`, WEB-3 for the storage in the
-  browser).
-- **Limits for the colours** are fixed in the clients.
-- **The lengths of the histories** (720, 288, 720 samples) and the ranges of the two intervals (0 to 3600
-  seconds and 1 to 10080 minutes) are built as decided and open for revision.
+- **Where Rune keeps status keys:** in the browser of the device (plain web storage), so a second device
+  needs them again; with chambers the Member's vault (`E2E.md`) could carry them.
+- **The lengths of the histories** are 720, 288 and 720 samples, and the intervals range from 0 to 3600
+  seconds and from 1 to 10080 minutes.

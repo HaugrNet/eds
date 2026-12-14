@@ -197,8 +197,7 @@ All of them, on the same tree:
   PostgreSQL on their own port) and say what was checked and found sound and what
   was not covered. They change no tracked file, start no process they do not stop,
   and read no secret.
-- Reports go to `.claude/scratch/review/<area>.md` in the form of
-  `.claude/scratch/review/BRIEF.md` and `BRIEF2.md`. They are consolidated into
+- Reports go to `.claude/scratch/review/<area>.md`. They are consolidated into
   `FINDINGS.md` with new ids per area, a status column and the commit that fixed
   them; duplicates between areas are merged into one row.
 - A reviewer is not the author of the change under review.

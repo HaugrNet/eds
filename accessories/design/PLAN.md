@@ -458,7 +458,7 @@ has a trust level in one Circle, `READ`, `WRITE` or `ADMIN`; `ALL` and `SYSOP` a
 checks and can't be granted. An account with the role `ADMIN` passes the trust checks without
 being a Trustee, but an operation which uses a Circle's key needs the Trustee, and the
 Stone Administrator can't read a Circle's data without being one. The texts of the contract say
-"Stone Administrator only" for the acts of the stone as a whole, which only the first Stone
+"Stone Administrator only" for the acts of the stone as a whole, which only the Stone
 Administrator, the mark, may do (the settings, the features, the Data Types, deleting accounts,
 the MasterKey operations, making and unmaking administrators); the `SYSOP` line of an operation
 says "an administrator" (the role `ADMIN`), which reads the settings and the Data Types and
@@ -487,7 +487,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | `createMember` | administrator, with the passphrase | `newAccountName`, `newCredential`, `memberRole` (`ADMIN` only by the Stone Administrator), `displayName`; the account has `mustChangePassphrase` until its Member chooses a passphrase, and can't be a Trustee or a Circle owner until then |
 | `inviteMember` | administrator; into a Circle: its administrator; with the passphrase | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
-| `alterMember` | first administrator, with the passphrase | changes a role; not the Stone Administrator, not oneself |
+| `alterMember` | the Stone Administrator, with the passphrase | changes a role; not the Stone Administrator, not oneself |
 | `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
 | `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret |
 | `recovery` | the passphrase | `ISSUE` (default) or `REMOVE` the account recovery code of the requester |
@@ -1999,7 +1999,7 @@ Connections are held for as short a time as the work allows:
 
 ### Limits
 
-- Objects above 1000 MiB are not planned; no field holds more than a part, so large
+- Objects above 1000 MiB are not supported; no field holds more than a part, so large
   objects aren't needed if a use case appears, but the limit is
   `eds.stream.max.object.size` (capped at 1000 MiB by the settings request) and
   `quarkus.http.limits.max-body-size` (1100M).
@@ -2729,8 +2729,8 @@ others' Session.
   stored sealed form, because the stored form changes when the MasterKey is replaced and Sessions go on until
   then. A request with a Session needs no PBKDF2: the token is high-entropy, so HKDF is enough.
 - **Sealed per MasterKey version.** The outer layer is a sealed value which names the
-  MasterKey version that made it (*Replacing the MasterKey*, "What a sealed value
-  looks like"); the lookup value is a keyed hash under the current version. So the
+  MasterKey version that made it (*Replacing the MasterKey*, "What is sealed under the
+  MasterKey, and how each is handled"); the lookup value is a keyed hash under the current version. So the
   Sessions are tied to one version: when a replacement takes over, all Sessions end, and
   when the old version is retired, any Session whose `crypto` is not of the current
   version is removed (below).
@@ -2801,7 +2801,7 @@ A MasterKey which a first setup installs is taken out again if its transaction d
 - **A message is sealed.** Whoever can connect to the database can listen and can notify.
   So the message (the JSON object `{"s": number, "t": time in ms, "y": type, "b": body}`)
   is sealed with a sealed value of the MasterKey (`MasterKey.sealForPeers`: the format
-  of *Replacing the MasterKey*, "What a sealed value looks like", with the peers key
+  of *Replacing the MasterKey*, "What is sealed under the MasterKey, and how each is handled", with the peers key
   `eds/mk/peers`, a subkey of its own for each message, and the associated data
   `eds/peers/v2/<sender stone id>`). What a signal or an entry says is not readable on the
   channel, and a message which is not from a stone with the MasterKey is not believed,
@@ -3399,7 +3399,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
 | `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
-| `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (no other Trustee row) | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read after the Circle lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
+| `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (shared); the named Trustee rows are not held first, their writes lock them after the Circle | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read after the Circle lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
 | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |

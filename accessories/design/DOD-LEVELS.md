@@ -220,8 +220,7 @@ worktree clean-up is the owner's.
   **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
   (hours) and the full review. A 15 minute run is the owner's choice for the
   development iterations: short runs do not replace the long ones, they
-  catch what shows early (in the logs of the runs so far, the one stone-level
-  failure of a short run appeared after 4.5 minutes). The load test is an acceptance check of a clean branch, not a debugging
+  catch what shows early. The load test is an acceptance check of a clean branch, not a debugging
   tool per ticket.
 - **Build and Sonar after the last edit**: the full build with tests and the
   Sonar gate run on the tree as it will be committed, after the leftovers of the narrow review (R4)

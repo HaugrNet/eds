@@ -157,8 +157,7 @@ settings and variables, the database setup and the operation of a stone are in `
 
 Points that more than one chapter or plan depends on. Each is described in the chapter named first.
 
-- **OpenAPI version**: 3.0.3, for the widest support of generators; a move to 3.1 is a
-  later, separate step (*OpenAPI*).
+- **OpenAPI version**: 3.0.3, for the widest support of generators; 3.1 is not used (*OpenAPI*).
 - **HTTP status and the HTTP 200 model**: the JSON API answers HTTP 200 and the outcome is in
   `returnCode`; the content endpoints and the ID-based resource API answer with the HTTP
   status of the return code (*OpenAPI*, *Clients API* L1).
@@ -283,7 +282,8 @@ fresh stone, choose its MasterKey source through `POST /masterKey`).
 
 ### Several administrators
 
-A stone may have more than one Stone Administrator; the first has a place no other has: besides the
+A stone has one Stone Administrator, the account which claimed it, and may have any number of
+administrators (the role `ADMIN`). The Stone Administrator has a place no other has: besides the
 MasterKey, it alone creates an administrator, changes a role and deletes an administrator
 (`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`). The mark, not the role, also decides the
 settings (reading: every administrator), the features of the stone, the Data Types, the deletion of
@@ -293,9 +293,9 @@ cannot delete the users they made: a mistyped invitation is removed by the Stone
 
 **An invitation always makes a user**: one which asks for `ADMIN` is refused, as a stolen link must
 not give more; an account with a passphrase goes through channels the administrator controls, so that
-may be an administrator. The member data has `firstAdministrator`, so the clients mark the first and
-offer the choice of role only to it. In the texts of the API, "Stone Administrator only" is the first
-administrator, the mark; where an operation allows every administrator, the text says "an
+may be an administrator. The member data has `firstAdministrator`, so the clients mark the Stone Administrator and
+offer the choice of role only to it. In the texts of the API, "Stone Administrator only" is the
+Stone Administrator, the mark; where an operation allows every administrator, the text says "an
 administrator" (status, status keys, create, invite; *OpenAPI*, "Roles").
 
 ## OpenAPI
@@ -393,7 +393,7 @@ caller can correct, 5xx an error of the stone):
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
 | 594 | `DATABASE_ERROR` | 500 | the database is not ready or not valid, or a database operation failed |
 | 595 | `CONSTRAINT_ERROR` | 500 | a unique value exists: the account name of an invitation, or of a rename |
-| 596 | `ILLEGAL_SERVICE` | 500 | never raised, kept in the contract |
+| 596 | `ILLEGAL_SERVICE` | 500 | never raised by a request, kept in the contract (only `perform()` methods which no request reaches throw it) |
 
 The HTTP status is `ReturnCode.getHttpCode()`: the number itself, but 400 or 500 for the
 class for the codes above 90. `SERVICE_BUSY` is never the caller's fault: every operation
@@ -730,7 +730,7 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
   every stored secret unreadable (kill-switch). It can be replaced while the stone runs (*Replacing the
   MasterKey*).
 - DB-only attacker: learns nothing usable and has nothing to run offline passphrase guessing against.
-- Attacker with the MasterKey but no user credentials: can't read Circle data either (double wrapping).
+- Attacker with the MasterKey but no user credentials: can't read Circle data either (double wrapping), except the one object of a leaked download token (`SECURITY.md`, "The claim").
 - What the database shows without the MasterKey (names, exact sizes, times) is in `SECURITY.md`.
 
 ### Algorithm baseline
@@ -850,7 +850,7 @@ Base64. Four more labels are not in the table: `eds/recovery/no-account` is the 
 the Circle subkey whose output is the owner tag of an entry (by which a Member's own entries are found); the
 messages between stones use the AAD `eds/peers/v2/<sender stone id>` (and `eds/peers/v2/piece/...` for the pieces
 of a long message; *Several stones on one database*); and the status marks a database server by the first 8 bytes, as 16 hex characters,
-of SHA-256 over `eds/status/database|<host and port of the JDBC URL>` (`StatusManager.mark`), so that stones on the
+of SHA-256 over `eds/status/database|<lower-cased host and port of the JDBC URL>` (`StatusManager.mark`), so that stones on the
 same server have the same mark without the address being told.
 
 ### Account keys and the account recovery code
@@ -1248,8 +1248,8 @@ them. A request sets the shared value and the secrets of several Trustees in one
 chamber is in `ChamberContent`: content, thumbnails and entries under 70 bytes or without `EDSE` (`VERIFICATION_WARNING`),
 inline `data` in `addData` and `updateData` (`ILLEGAL_ACTION`: the content is sealed for the id of its Data Object, which `addData`
 makes), and its own copy and move when the source or the target is a chamber, the same chamber included (`ILLEGAL_ACTION`: a copy
-and a move make a new Data Object with a new id). The magic and the length only are read, so a later suite with the same container
-needs no change; rooms and content already in a chamber are untouched.
+and a move make a new Data Object with a new id). The magic and the length only are read, so the container can change without a
+change here; rooms and content already in a chamber are untouched.
 
 ### Randomness, constant time and memory
 
@@ -1780,7 +1780,7 @@ stone would fail. The stone limits them instead of reading differently:
    places per source only (a family behind one router shares one source, and Rune's
    gallery reads six at once).
 5. **A pool with a reserve**: `EDS_DB_POOL_SIZE` (default 30) for both databases. A reserve of a
-   fifth of the pool, at least 4 (6 of 30), is kept for logins and reads (`PoolSize`); the writes and
+   fifth of the pool rounded up, at least 4 (6 of 30), is kept for logins and reads (`PoolSize`); the writes and
    the streams share the rest (24 of 30). `eds.stream.max.downloads` (16) is set below that rest;
    a limit above it is open to the same starvation again (`RUNNING.md`).
 6. **Places of the writes** (`WriteLimit`, `SECURITY.md`): a write which locks rows
@@ -2419,7 +2419,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
 - **Data Types**: the standard types `data`, `folder`, `thumbnail`, `entry` can be neither
   changed nor deleted, also not by an administrator; others are shared by all Circles and are
   changed or deleted (only when unused) by the Stone Administrator alone; the definition is at most 256
-  characters; `fetchDataTypes` needs `READ` in some Circle (`SECURITY.md`, "Data Types", for why only administrators change them).
+  characters; `fetchDataTypes` needs `READ` in some Circle (`SECURITY.md`, "Data Types", for why only the Stone Administrator changes them).
 - **Settings, status, MasterKey, sanity**: `settings` above; `status` and the status keys
   (`GET /status`, `/status/keys`) in `STATUS.md`; `masterKey` and `masterKey/rotation` in
   *Replacing the MasterKey* and *Crypto*; `sanitized` lists the objects marked failed (all for
@@ -2697,7 +2697,7 @@ a kind with `leave: remove`); `size` (required: the largest content in bytes, 0 
   `documents` (one placeholder kind of size 64, `count:1`; signals 2000). The calendar's rules:
   an `event` is about oneself, which anyone who may write adds and its author and the Administrators
   change and remove; an `activity` is for other people and the group, which only Administrators add,
-  change and remove. Replacing a declaration is an administrator's act, not a change of the model.
+  change and remove. Replacing a declaration is the Stone Administrator's act, not a change of the model.
   The behaviour of each feature is in `FEATURES.md`.
 
 ## Several sessions
@@ -3246,7 +3246,7 @@ The order decides what may wait for what, so no two requests wait for each other
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
-   authorize), then, for an invitation by a Member who is not the Stone Administrator while an invitation
+   authorize), then, for an invitation by a Member without the role `ADMIN` while an invitation
    limit is on, the row of the Member at the root of the chain of invitations (exclusive; taken after the
    hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
    row of another Member it changes or deletes, and the row of every Member to whose
@@ -3291,7 +3291,7 @@ waits for those bytes). The Trustee hold of a data writer begins after the strea
 so nothing is held on the stored bytes while a body streams.
 
 **The settings manifest.** A change of the settings takes the manifest row of the settings (exclusive,
-`CommonDao.lockSettings`) after the administrator's own Member row: it is a leaf, and that transaction takes no
+`CommonDao.lockSettings`) after the Stone Administrator's own Member row: it is a leaf, and that transaction takes no
 Circle, content, Data Object, Trustee or stored-bytes lock after it. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
@@ -3399,6 +3399,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
 | `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
+| `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (no other Trustee row) | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read after the Circle lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
 | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |

@@ -20,9 +20,7 @@ round comes back without misses.
 
 ## 0. One topic at a time
 
-An iteration closes ONE topic completely, then the next topic starts (2026-12-02,
-after three review rounds in a row found as many new findings as the fixes had
-closed). Mixed iterations with many streams open new topics faster than they close
+An iteration closes ONE topic completely, then the next topic starts. Mixed iterations with many streams open new topics faster than they close
 old ones.
 
 - A **topic** is one thing the owner can name ("the login delay", "request

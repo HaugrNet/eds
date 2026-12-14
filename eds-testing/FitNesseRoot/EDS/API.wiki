@@ -758,6 +758,20 @@ for that it needs the trust level ADMIN in the Circle. An administrator first ch
 |user1       |${PASSPHRASE_1}|null      |null     |data2    |null       |null     |1       |circle1_root_id|data2_id             |data2          |data        |First Data Object|${SUCCESS}  |Ok             |
 |user1       |${PASSPHRASE_1}|circle2_id|status_id|null     |null       |null     |1       |circle2_root_id|status_id            |status         |data        |updated content  |${SUCCESS}  |Ok             |
 
+A chamber (circle3) takes the content its clients seal, and the stone checks only its outer form: content is never sent inline in
+''addData'' or ''updateData'' (the Data Object is registered first, then its content is uploaded with ''PUT'', sealed for its ID), and the stone's own
+copy and move are refused when the source or the target is a chamber, the same chamber included. A registration without data, a folder and a
+rename are as in a room.
+
+|process data                                                                                                                                                                                                                                                                                                  |
+|account name|credential|action|circle id |data id      |data name |type name|target folder id|target circle id|data          |return code?             |return message?                                                                                                                                                                  |
+|user2       |${PASSPHRASE_2}|ADD   |circle3_id|null         |inline    |data     |null            |null            |Clear content |${ILLEGAL_ACTION}        |!-A chamber takes no content in addData or updateData: register the Data Object, then upload its content with PUT /data/{dataId}/content, sealed for its ID (E2E.md).-!|
+|user2       |${PASSPHRASE_2}|ADD   |circle3_id|null         |registered|data     |null            |null            |null          |${SUCCESS}               |The Data Object 'registered' was successfully added to the Circle 'circle3'.                                                                                     |
+|user2       |${PASSPHRASE_2}|UPDATE|circle3_id|registered_id|null      |null     |null            |null            |Clear content |${ILLEGAL_ACTION}        |!-A chamber takes no content in addData or updateData: register the Data Object, then upload its content with PUT /data/{dataId}/content, sealed for its ID (E2E.md).-!|
+|user2       |${PASSPHRASE_2}|UPDATE|circle3_id|registered_id|renamed   |null     |null            |null            |null          |${SUCCESS}               |The Data Object 'renamed' was successfully updated.                                                                                                              |
+|user2       |${PASSPHRASE_2}|COPY  |circle3_id|registered_id|copied    |null     |null            |circle3_id      |null          |${ILLEGAL_ACTION}        |A copy or move to or from a chamber is refused: its content is encrypted by its clients for one Circle and one Data Object. Read it, open it and store it anew with a client.|
+|user2       |${PASSPHRASE_2}|MOVE  |circle3_id|registered_id|moved     |null     |null            |circle3_id      |null          |${ILLEGAL_ACTION}        |A copy or move to or from a chamber is refused: its content is encrypted by its clients for one Circle and one Data Object. Read it, open it and store it anew with a client.|
+
 Another !-MasterKey-! is refused with Members, Circles and Data in place, and nothing is wrapped anew, so the data reads as before.
 
 |master key                                                                                                   |

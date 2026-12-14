@@ -399,6 +399,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         throwConditionalException(!has(trustee, kind.add()),
                 ReturnCode.AUTHORIZATION_WARNING, "Adding an entry of the kind '" + kind.name() + "' needs the trust level " + kind.add() + " in the Circle.");
         final byte[] content = content(body.getContent(), kind, true);
+        // The content of a chamber is sealed by its client: refused before the lock of the Circle.
+        ChamberContent.refuseUnsealed(trustee.getCircle(), content);
         final String name = name(body.getName());
 
         // The position, and the one entry a Member may have, need the
@@ -483,14 +485,16 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         allowed(kind.change(), kind, trustee, entry, circleSecret, circleId, "change");
         refuseClosed(entry);
 
+        // The content comes before the first write, so a refused one leaves the name as it was; the kind is known only here.
+        final byte[] content = (body.getContent() != null) ? content(body.getContent(), kind, true) : null;
+        ChamberContent.refuseUnsealed(trustee.getCircle(), content);
         final MetadataEntity metadata = entry.getMetadata();
         final String name = name(body.getName());
         if (name != null) {
             metadata.setName(freeName(circleFeature, name, metadata));
             dao.save(metadata);
         }
-        if (body.getContent() != null) {
-            final byte[] content = content(body.getContent(), kind, true);
+        if (content != null) {
             dao.deleteContent(metadata);
             encryptAndSave(dao, trustee, circleSecret, metadata, content);
         }

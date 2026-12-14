@@ -70,6 +70,9 @@ final class EdsSocketTest {
             "note":{"add":"WRITE","change":["author"],"remove":["author","administrators"],"close":["administrators"],"size":1000},\
             "seen":{"add":"READ","change":["author"],"keep":"member","size":32}}}""";
 
+    private static final String SEALED_DECLARATION = """
+            {"feature":"sealedtalk","version":1,"signals":0,"kinds":{"talk":{"add":"WRITE","size":1000}}}""";
+
     @TestHTTPResource("api/v1/socket")
     URI socketUri;
 
@@ -106,6 +109,54 @@ final class EdsSocketTest {
         }
 
         removeFeatureAndScene(scene, admin);
+    }
+
+    /**
+     * R9-E2E-7: a chamber takes only entries which begin with the header of the convention, on the socket as over REST: an entry without
+     * it is answered with the fixed text and nobody is told; one with it is added and heard by the other connection.
+     */
+    @Test
+    void testAChamberRefusesAnUnsealedEntryOnTheSocketAndTellsNobody() throws Exception {
+        final String text = "The content of a chamber must be encrypted by a client (E2E.md): it is shorter than the convention's shortest content, 70 bytes.";
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        final String aliceId = createMember("sealed-alice");
+        final String bobId = createMember("sealed-bob");
+        final String alice = login("sealed-alice", MEMBER_CREDENTIAL);
+        final String bob = login("sealed-bob", MEMBER_CREDENTIAL);
+        as(admin).body(declarationOf(SEALED_DECLARATION)).when().put("/features/{feature}", "sealedtalk").then().statusCode(200);
+        final String circleId = as(alice).body("""
+                        {"circleName": "Sealed Socket Chamber", "chamber": true, "circleKey": "{\\"e2e\\":1,\\"version\\":1}"}
+                        """).when().post("/circles").then().statusCode(200).extract().path("circleId");
+        PassphraseActs.addTrustee("sealed-alice", MEMBER_CREDENTIAL, circleId, bobId, "READ");
+        as(alice).body("""
+                        {"state": "ON"}
+                        """).when().put("/circles/{circleId}/features/{feature}", circleId, "sealedtalk").then().statusCode(200);
+
+        try (Client a = connect(); Client b = connect()) {
+            authenticateAndJoin(a, alice, circleId);
+            authenticateAndJoin(b, bob, circleId);
+            a.expect(a.next(), "PRESENT");
+            final JsonPath error = a.expect(a.send("""
+                    {"type": "ADD", "circleId": "%s", "feature": "sealedtalk", "kind": "talk", "content": "%s", "ref": "1"}
+                    """.formatted(circleId, encode("Bring wine"))), "ERROR");
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), error.getInt("returnCode"));
+            assertEquals(text, error.getString("returnMessage"));
+            assertNull(b.frames.poll(500, TimeUnit.MILLISECONDS), "nobody is told of a refused entry");
+
+            final byte[] sealed = new byte[100];
+            System.arraycopy("EDSE".getBytes(StandardCharsets.US_ASCII), 0, sealed, 0, 4);
+            a.expect(a.send("""
+                    {"type": "ADD", "circleId": "%s", "feature": "sealedtalk", "kind": "talk", "content": "%s", "ref": "2"}
+                    """.formatted(circleId, Base64.getEncoder().encodeToString(sealed))), "ADDED");
+            a.expect(a.next(), "DONE");
+            b.expect(b.next(), "ADDED");
+        }
+
+        as(alice).when().delete("/circles/{circleId}/features/{feature}", circleId, "sealedtalk").then().statusCode(200);
+        as(admin).when().delete("/features/{feature}", "sealedtalk").then().statusCode(200);
+        PassphraseActs.deleteCircle("sealed-alice", MEMBER_CREDENTIAL, circleId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, aliceId);
+        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, bobId);
     }
 
     /** Both authenticate; Alice's answer carries her ID and the reference of her request. */
@@ -457,7 +508,11 @@ final class EdsSocketTest {
     // =========================================================================
 
     private static String declaration() {
-        return "{\"declaration\": \"" + DECLARATION.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+        return declarationOf(DECLARATION);
+    }
+
+    private static String declarationOf(final String text) {
+        return "{\"declaration\": \"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
     }
 
     private static String join(final String circleId) {

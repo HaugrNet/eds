@@ -2,6 +2,7 @@
 permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The name is already used in the folder, ignoring case (also by a request which was just before this one), or `folderId` isn't a folder, or was deleted meanwhile.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
+- ILLEGAL_ACTION: The Circle is a chamber and `data` is sent, an empty one too (for a folder it is ignored, as before): content of a chamber is sealed by its client for the ID of its Data Object, which this request makes, so register the Data Object without `data`, then upload its content with `PUT /data/{dataId}/content`. This is answered after the answers for a taken name, a missing folder and a taken Name Key, which come first.
 - INTEGRITY_WARNING: The Data Type doesn't exist.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
 - INTEGRITY_ERROR: The Circle has no root folder (damaged data structure).
@@ -25,7 +26,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, or the new name is already used in the target folder, ignoring case, or `folderId` is not a folder (it is a Data Object, a thumbnail or an entry): nothing is changed.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The target folder doesn't exist (or is not in a Circle of the requester: both are answered alike).
-- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content).
+- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content). In a chamber, `data` is refused too (content of a chamber is uploaded with `PUT /data/{dataId}/content`, sealed for the ID of the Data Object); the answer for a folder wins. This is answered before the answers for the name, the folder and the Name Key, so a request which has both `data` and a taken name is told about `data`.
 - INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content doesn't count.
 
 **Fields:**
@@ -44,7 +45,7 @@ Requires the trust level `WRITE` in the Circle.
 permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
-- ILLEGAL_ACTION: The Data Object is a folder.
+- ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy would exceed `eds.data.max.total.size`.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.
 
@@ -65,7 +66,7 @@ content is never held in memory. Returns the copy's ID in `dataId`.
 permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
-- ILLEGAL_ACTION: The Data Object is a folder.
+- ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.
 
 **Fields:**
@@ -120,11 +121,12 @@ permission: PROCESS_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail.
-- PRECONDITION_FAILED: `If-Match` doesn't match the ETag of the stored content.
+- PRECONDITION_FAILED: `If-Match` doesn't match the ETag of the stored content; it is checked before the body is read, so for a chamber it comes before the answer for a body which does not begin with `EDSE`, and after the one for a known length under 70 bytes.
 - CONTENT_TOO_LARGE: The content is larger than `eds.stream.max.object.size`. With `Content-Length`, refused before the body is read; without, when the body passes the limit.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`; the content it replaces doesn't count. With `Content-Length`, checked before the body is read; without, while and after it is read.
 - SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the body is read, try again shortly. Also while the body arrives, if the place goes to another request: the upload is rolled back (the content it would have replaced stays), try again shortly. Also if another write of the same object or Circle held the upload up: it is rolled back as well, try again shortly.
 - VERIFICATION_WARNING: The upload failed and was rolled back: the body ended early, or it arrived slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start).
+- VERIFICATION_WARNING: In a chamber, the content is shorter than the shortest content of the convention (70 bytes; a known length is refused before the body is read, an unknown one when the body has ended), or does not begin with its header (the four bytes `EDSE`, refused when they are read); nothing is stored and the previous content stays. A room's content is not looked at.
 
 **Headers:**
 
@@ -238,7 +240,7 @@ permission: PROCESS_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - IDENTIFICATION_WARNING: The Data Object doesn't exist or isn't visible to the Member.
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail.
-- VERIFICATION_WARNING: The image is empty, or its type isn't JPEG, PNG or WebP.
+- VERIFICATION_WARNING: The image is empty, or its type isn't JPEG, PNG or WebP, or, in a chamber, it is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the image of a chamber is sealed by its client. The previous thumbnail stays.
 - CONTENT_TOO_LARGE: The image is larger than 262144 bytes.
 - INSUFFICIENT_STORAGE: The thumbnail would exceed `eds.data.max.total.size`.
 

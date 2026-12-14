@@ -74,9 +74,9 @@ T1 can go to the front of the run. T7 and T8's L1 can run beside T2 to T5 becaus
 - T9, what R9-E2E-4 (d) hands it (done in Rune, 2026-12-13; `E2E.md`, "Content"): (i) the content of a file is bound to its Data
   Object: Tolk registers the object first (`POST /data`), takes the id from the answer, seals with `file|<id in lower case>` and then
   PUTs, never with the content inline in `addData` or `updateData` (the stone makes the id in that request, so such content can not
-  carry it; the header check of R9-E2E-7 must not be read as permitting an inline sealed upload); the same for a thumbnail with the
+  carry it; the header check of R9-E2E-7 must not be read as permitting an inline sealed upload: decided and built, the stone refuses `data` inline in `addData` and `updateData` in a chamber with `ILLEGAL_ACTION`); the same for a thumbnail with the
   FILE's id, `thumbnail|<file id>` (Tolk writes none today); (ii) the stone's own copy and move are refused for a chamber
-  (R9-E2E-7, the same chamber included), so `tolk cp` and `tolk mv` between rooms of which one is a chamber must read, open and seal
+  (R9-E2E-7, decided and built: `ILLEGAL_ACTION`, the same chamber included; content, thumbnails and entries of a chamber without `EDSE` or under 70 bytes are refused with `VERIFICATION_WARNING`), so `tolk cp` and `tolk mv` between rooms of which one is a chamber must read, open and seal
   anew, as Rune does; (iii) the vector file changed: every content vector keeps its own full `context` (the loop reads it per
   vector), the cases `empty`, `partial`, `exact multiple`, `several chunks`, `an earlier key` and `large` have `file|<objectId>`,
   `a thumbnail` has `thumbnail|<objectId>`, `a file name` and `an entry of a feature` keep theirs, `objectId` is informational, and

@@ -103,10 +103,18 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   at all, for a room or for a chamber: the shared value of a chamber is changed with the secrets.
 - **A chamber never loses its shared value or goes down in version**: see the rules of `setSecrets` below. An
   empty `circleKey` is not of the convention, so nothing removes the value; `circleKey` left out keeps the stored one.
-- **What is not checked:** that the content of a chamber is encrypted at all or well. The stone cannot tell.
-  Until the outer form of content is checked (R9-E2E-7, not built), a client which writes clear content into a
-  chamber is not stopped, and the stone's own copy or move between Circles can put a chamber's content into a room
-  or the other way round; inside one chamber it gives a new Data Object whose content can not be opened (it is bound to the old id).
+- **What the stone checks of the content of a chamber (the outer form):** every content, thumbnail and entry written
+  into a chamber must be at least 70 bytes (the header, 54, and the tag of one empty chunk, 16) and begin with the magic
+  `EDSE`; else the request is refused with `VERIFICATION_WARNING` and nothing is stored. Content is written only with
+  `PUT /data/{dataId}/content`: `addData` and `updateData` with `data` in a chamber are refused with `ILLEGAL_ACTION`
+  (the id of the Data Object, which the content is sealed for, is made by `addData`, so inline content can not carry it).
+  The stone's own copy and move are refused with `ILLEGAL_ACTION` when the source or the target is a chamber, the same chamber
+  included (R9-E2E-7). Rooms are unchanged, and so is content which is in a chamber already: it is read as before.
+- **What is not checked:** that the content of a chamber is encrypted well, for the right context, under a key version
+  which exists. The stone cannot tell; it reads the magic and the length, not the format, the suite or the key version, so
+  a later suite with the same container needs no change of the stone. The check stops accidents and clients which do not know
+  chambers, not a writer which copies the magic: a Member with WRITE, with no key at all, can send `EDSE` and 66 more bytes, and
+  a Member with the key can seal garbage; a stone which lies is not stopped either (R9-E2E-3).
 - **A database made before the flag** (EDS 2.0 is not released, the schema version stays 4) has no `chamber`
   column, and the seal of every Circle row has one field more: the stone checks for the column at start-up and
   stops with "The database was made before the chamber flag of eds_circles: create it anew (RUNNING.md)". No
@@ -138,10 +146,10 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
 - Replacing or removing the public key or the vault of an account that has a vault needs the
   passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
   vault may come with a Session: Rune makes them after a login, when the account has no vault.
-- EDS does not check that a chamber is used sensibly: the secrets of a room are the clients' business, and the
-  stone's own copy of a file or entry between Circles, or inside one chamber, still copies content the target
-  cannot read (the content is bound to its Circle, and a file's to its Data Object, which a copy makes anew),
-  or puts a chamber's content into a room. The clients have to know.
+- EDS does not check that a chamber is used sensibly: the secrets of a room are the clients' business, and what
+  follows the header of the content is theirs. The stone's own copy and move are refused when either Circle is a chamber (the
+  content is bound to its Circle, and a file's to its Data Object, which a copy makes anew), so it can not copy content which
+  the target cannot read, nor put a chamber's content into a room. The clients have to know the rest.
 
 ### The API
 
@@ -170,6 +178,7 @@ The ID-based resource API has the same fields as its POST twins, except for the 
 | Signed lists of Members | nothing: they fit in the Circle's shared value |
 | Hidden file and folder names | in place: see "Names" |
 | Content bound to its Data Object | done in the format (R9-E2E-4 (d)): the id is in the context, and the stone never reads the context |
+| The outer form of content | done (R9-E2E-7): the stone reads the magic and the length only, so a new suite needs nothing |
 | Playing video while it is fetched | nothing: ranges of ciphertext are served |
 | Another form of the shared value (a post-quantum suite) | nothing while it keeps `e2e` 1 and an integer `version`: the stone reads exactly these two fields of a chamber's value. A different top-level tag needs a change of the stone's behaviour (not of its data) |
 
@@ -180,6 +189,11 @@ database, removal, with the Trustee, `setSecrets` all or nothing and by key vers
 a new passphrase, a new MasterKey, the vault, the limits) and `ShareBeanDataTest` (Name Keys) in
 eds-core; FitNesse `EDS.API` covers the secrets in its Trustees section; `RUNNING.md` ("Encrypting
 in the Client") walks through a chamber whose Members keep RSA keys from OpenSSL in the secrets, keys which EDS never saw.
+
+The outer form of content (R9-E2E-7) is tested by `ChamberContentH2Test` and `ChamberContentPostgresTest` in eds-core (the same
+`AbstractChamberContentTest`: copy and move with a chamber on either side, uploads of known and unknown length, thumbnails, inline content, entries, the
+fixed texts, content already in a chamber), by `EdsStreamingTest` and `EdsSocketTest` in eds-quarkus (the real HTTP layer and the socket), by the
+chamber rows of FitNesse `EDS.API` and by the flow of Rune.
 
 ## The convention of the clients
 
@@ -298,8 +312,9 @@ Who Gets the Key, and How", is the same from the side of the people.
   nothing here; it never reads the context), and a thumbnail is not taken for a file or for the
   thumbnail of another. A copy or move by the stone makes a new Data Object with a new id, so the bytes it
   copies can not be opened in the target (inside one chamber too); the clients copy and move through the
-  browser (read, open, seal anew for the new id), as Rune does, and R9-E2E-7 has the stone refuse its own
-  copy and move when the source or the target is a chamber. A rename, a move to another folder and a new
+  browser (read, open, seal anew for the new id), as Rune does, and the stone refuses its own copy and move when
+  the source or the target is a chamber (`ILLEGAL_ACTION`, R9-E2E-7). In a chamber content is written only with
+  `PUT .../content`, never inline in `addData` or `updateData`, and must carry the header (`EDSE`, at least 70 bytes). A rename, a move to another folder and a new
   content for the same object keep the id, so they need no new seal.
 - **Version 1, as released with 2.0.** A chamber of a development build, from before the id was in the
   context, is not read: its content is refused as damaged (a development database is made anew; there is no
@@ -315,11 +330,14 @@ Who Gets the Key, and How", is the same from the side of the people.
 
 ### Clients that do not know chambers
 
-The stone knows the kind, but it does not check the content: until the outer form of content is checked
-(R9-E2E-7, not built), it cannot keep such clients out of a chamber. They cannot make a chamber, and
+The stone knows the kind and checks the outer form of the content (R9-E2E-7): a client which does not know chambers and
+writes clear content into one is refused, as it is when it sends inline content or asks for a copy or a move. That keeps such
+clients from writing clear by accident; a writer which copies the magic is not stopped, and what it can still do is write
+something with the right first bytes, which a client that follows the convention refuses to open (it does not authenticate).
+They cannot make a chamber, and
 cannot write a shared value into a room (the flag is absent = room), but a client which does not know the flag
-and writes into a chamber shows it as a room with unreadable files and chat, and what it writes there is not
-protected. A client that follows the convention recognises content
+shows a chamber as a room with unreadable files and chat. Content which was written into a chamber before the check is read
+as before; a client that follows the convention recognises content
 without the convention's first bytes, shows it as not protected and does not pass it off as part of
 the chamber. Hence the warning when a chamber is created.
 
@@ -396,7 +414,8 @@ its file, nor an expense for a payment, nor a name for a file's content, nor the
 The first word tells the kinds apart, so `file`, `thumbnail` and `name` are not names of features (`FEATURES.md`). An entry of a feature in a
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
 
-**What a reader refuses**: content of a chamber without `EDSE` at its start is shown as not protected;
+**What a reader refuses**: a writer is refused first, by the stone, for content of a chamber without `EDSE` (R9-E2E-7); what is
+there already without it (an older stone did not check) is shown by a client as not protected;
 an unknown format or suite, a room key version it has no key for, and anything which does not
 authenticate, is refused with a message.
 
@@ -517,9 +536,9 @@ Tolk does not work with chambers (`TOLK.md`, "End-to-end"); a design for end-to-
 - **The author inside the encrypted body of an entry,** so a stone cannot show it as another's: not in 2.0.
 - **The stone's own copy and move between Circles:** with the flag the stone can refuse it when the source
   or the target is a chamber (the same chamber too, since a copy is a new Data Object and its content is
-  bound to the old id), by comparing flags and not by interpreting content. Decided yes, as the ticket
-  R9-E2E-7 (with the refusal of clear content in a chamber); not built.
-  Until it is built Rune never sends the stone's copy (or move) with a chamber on either side: the Copy action (R-COPY-1) and Move go through the browser in that case.
+  bound to the old id), by comparing flags and not by interpreting content. Built, as the ticket
+  R9-E2E-7 (with the refusal of clear content in a chamber): `ILLEGAL_ACTION`, for a copy and for a move.
+  Rune goes through the browser with a chamber on either side all the same (the Copy action (R-COPY-1) and Move), so it never meets the refusal.
 - **A list of the account's chambers in the vault,** so a device which has not seen a chamber learns it from the vault and not from the stone: considered, not done (owner, 2026-12-13). A replace of the vault needs the passphrase ("The rules"), so every chamber made or joined would ask for it, against the principle that Rune and Tolk handle chambers on their own and a prompt is an opt-in; the alternative, a value the Session may write, is a change of the stone. Tolk keeps its own list in its own container (T9).
 - **A signed statement of the Circle Administrator over (Circle, kind),** so a lying stone could be caught by a
   device which has not seen the chamber: considered, not done, rejected for 2.0 (it would make keys compulsory for every account); it

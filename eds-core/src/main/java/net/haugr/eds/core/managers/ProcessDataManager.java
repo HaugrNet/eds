@@ -149,10 +149,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         FeatureFolder.refuseIf(Objects.equals(Constants.ENTRY_TYPENAME, type.getName()));
         Thumbnails.refuseIf(Objects.equals(Constants.THUMBNAIL_TYPENAME, type.getName()));
         final byte[] bytes = request.getData();
+        final boolean folder = Objects.equals(Constants.FOLDER_TYPENAME, type.getName());
+        // A chamber takes no inline content; the data of a folder is ignored, as it always was.
+        ChamberContent.refuseInline(trustee.getCircle(), folder ? null : bytes);
         checkInlineSize(bytes);
         final ProcessDataResponse response;
 
-        if (Objects.equals(Constants.FOLDER_TYPENAME, type.getName())) {
+        if (folder) {
             response = createFolder(trustee, request, name);
         } else {
             final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), parent.getId(), type, request.getMediaType());
@@ -173,6 +176,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         throwConditionalException((request.getData() != null) && Objects.equals(Constants.FOLDER_TYPENAME, entity.getType().getName()),
                 ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
         if (request.getData() != null) {
+            // Before the first row is held: a chamber takes no inline content.
+            ChamberContent.refuseInline(entity.getCircle(), request.getData());
             // The content and thumbnails are replaced; their rows are held
             // before the Data Object's own row changes, as a move or delete
             // takes them.
@@ -219,6 +224,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final TrusteeEntity targetTrustee = findTargetTrustee(request.getTargetCircleId());
         final MetadataEntity metadataEntity = findSourceEntity(request.getDataId());
         Thumbnails.refuseIf(Thumbnails.isThumbnail(metadataEntity));
+        // By the kind of the Circles alone, also for an object without content, before the first lock.
+        ChamberContent.refuseCrossing(metadataEntity.getCircle(), targetTrustee.getCircle());
         final String externalDataId = copyDataToTargetCircle(targetTrustee, metadataEntity, request, true);
 
         return buildProcessDataResponse(externalDataId, theDataObject(metadataEntity) + " was successfully copied from '"
@@ -229,6 +236,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         final TrusteeEntity targetTrustee = findTargetTrustee(request.getTargetCircleId());
         final MetadataEntity metadataEntity = findSourceEntity(request.getDataId());
         Thumbnails.refuseIf(Thumbnails.isThumbnail(metadataEntity));
+        // A move is a copy and a delete, which makes a new Data Object: refused as a copy is, before the first lock.
+        ChamberContent.refuseCrossing(metadataEntity.getCircle(), targetTrustee.getCircle());
         // The move deletes the content and thumbnails at its end; their rows
         // are held from the start, in the order every such request takes them.
         dao.lockContentWithThumbnails(metadataEntity);

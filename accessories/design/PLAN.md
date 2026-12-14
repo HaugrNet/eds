@@ -623,7 +623,7 @@ secret alone and answers 406 for a trust level (`alterTrustee`).
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /data/addData`, `updateData`, `copyData`, `moveData`, `deleteData` | `WRITE` | `dataName` up to 512 characters, unique in its folder ignoring case; `data` up to `eds.data.max.inline.size` (default 10 MiB) as Base64; `typeName` (`data` default, `folder`); `mediaType`; a thumbnail, an entry or a folder can't be copied or moved |
+| `POST /data/addData`, `updateData`, `copyData`, `moveData`, `deleteData` | `WRITE` | `dataName` up to 512 characters, unique in its folder ignoring case; `data` up to `eds.data.max.inline.size` (default 10 MiB) as Base64; `typeName` (`data` default, `folder`); `mediaType`; a thumbnail, an entry or a folder can't be copied or moved; in a chamber content is sealed by its client and the stone refuses `data` inline, a copy or a move with a chamber on either side, and content, thumbnails and entries without the `EDSE` header or under 70 bytes (R9-E2E-7) |
 | `POST /data/fetchData` | `READ` | a folder (default: the root) or one object with metadata; `pageNumber`, `pageSize` (at most 100); names starting with a dot are hidden unless `includeHidden` |
 | `PUT /data/{dataId}/content` | `WRITE` | raw stream, `Content-Type: application/octet-stream`; `Content-Length` optional; `If-Match`; one transaction with its own timeout, rolled back on failure; answers the new `ETag` |
 | `GET`, `HEAD /data/{dataId}/content` | `READ` | `200` or `206`; one `Range`, `If-Range`; only the media types `image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `video/webm` are served inline, everything else as an attachment of `application/octet-stream`; the headers are in *Streaming* |
@@ -1348,8 +1348,8 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 
 A chamber is a Circle whose clients encrypt (`E2E.md`); the stone keeps which Circles are chambers (the flag
 `chamber`, chosen when the Circle is made and never changed, R9-E2E-6) and reads only the `e2e` and `version` of a
-chamber's shared value; for the rest it offers places for text it never interprets. The stone's own layers stay: the clients' ciphertext is encrypted again
-by the stone.
+chamber's shared value, the first four bytes (`EDSE`) and the length of what is written into a chamber (R9-E2E-7); for the rest it
+offers places for text it never interprets. The stone's own layers stay: the clients' ciphertext is encrypted again by the stone.
 
 | Value | API field | Stored in | How |
 |---|---|---|---|
@@ -1364,8 +1364,12 @@ The Circle subkey is `HKDF-SHA512(Circle Secret, salt "eds/circle", info = label
 for a secret; the label is also the AAD. A change of passphrase leaves them alone; a rotation of the Circle
 Secret seals them anew (C6) and the client reads the same text; a replacement of the MasterKey doesn't touch
 them. A request sets the shared value and the secrets of several Trustees in one transaction
-(`MAX_SECRETS_PER_REQUEST` 500). The stone doesn't check that a Circle with secrets is used sensibly; a copy
-between Circles made by the stone copies content the target can't read.
+(`MAX_SECRETS_PER_REQUEST` 500). The stone doesn't check that a Circle with secrets is used sensibly. What it refuses of a
+chamber is in `ChamberContent` (R9-E2E-7): content, thumbnails and entries under 70 bytes or without `EDSE` (`VERIFICATION_WARNING`),
+inline `data` in `addData` and `updateData` (`ILLEGAL_ACTION`: the content is sealed for the id of its Data Object, which `addData`
+makes), and its own copy and move when the source or the target is a chamber, the same chamber included (`ILLEGAL_ACTION`: a copy
+and a move make a new Data Object with a new id). The magic and the length only are read, so a later suite with the same container
+needs no change; rooms and content already in a chamber are untouched.
 
 ### Randomness, constant time and memory
 
@@ -1713,6 +1717,13 @@ entry row, or a Feature writer a Data Object, recreates a cycle on H2 (a data wr
 Trustee row which an entry write of the same Member holds while it waits for those bytes: R10-DATA-3). The Trustee hold of a data
 writer begins after the stream and before the stored bytes, so nothing is held on the stored bytes while a body streams.
 
+The refusals of R9-E2E-7 (`ChamberContent`) take no lock and read no row beyond those the writer already holds: they use the flag of the
+Circle entity which `findTrustee` (`findTargetTrustee`, `findSourceEntity`) has loaded, which never changes (`updatable = false`, in the
+row seal), and the length and the first bytes of what the request brings. They fire before the first row a data writer takes (the content
+rows, class 3), before the Circle lock of `addEntry`, and in `changeEntry` after the Circle lock, `allowed()` and `refuseClosed` and before
+the first write; the check of the first four bytes of a body passes inside `writeContent`, where the rows are held already, as for the
+unchanged stream. A refused request has held none of the stored bytes, and the rollback of the exception releases what it took.
+
 The delete and the move of a Data Object take its row (4) after its content rows (3), so what is stored for
 it is read after the first content of an object which has none yet (an upload holds the row of the object
 until it commits) is counted, and the bytes of that content are taken from the Circle with it. A narrow
@@ -1909,6 +1920,10 @@ Non-goals:
   folder ("Folders have no content."), an entry of a feature and a thumbnail; with
   `IDENTIFICATION_WARNING` "The Data Object could not be found." if it doesn't exist
   or isn't the Member's to see.
+- In a chamber the body must begin with `EDSE` and be at least 70 bytes (R9-E2E-7; `ChamberContent`): a known length under 70
+  is refused with `VERIFICATION_WARNING` at once, before any row is held; any other body is checked as it is read, so one with a
+  wrong start stops at its fourth byte, and one of unknown length which ends under 70 bytes is refused when it has ended; each is
+  rolled back and answered with the fixed text, not the "rolled back" prefix. A room's body is not looked at.
 - `Content-Length` is the normal case and is given whenever the client knows it.
   With it, content above `eds.stream.max.object.size` is refused with `413`
   (`CONTENT_TOO_LARGE`, "The content is larger than the allowed N bytes.") before

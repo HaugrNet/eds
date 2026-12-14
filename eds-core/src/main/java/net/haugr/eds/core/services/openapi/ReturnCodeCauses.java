@@ -47,10 +47,12 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.ILLEGAL_ACTION, "The operation is not allowed in this situation, e.g. copying or " +
                 "moving folders, changing the Stone Administrator account, changing or deleting a default Data Type, " +
                 "giving a room a shared value, or changing the kind of a Circle (room or chamber), " +
+                "copying or moving a Data Object to or from a chamber, or sending content inline in a chamber, " +
                 "making a Trustee of an account whose Member has not accepted the invitation or chosen their own " +
                 "passphrase yet, or giving an unlocked EDS a MasterKey other than its own.");
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
-                "are too long or IDs are invalid. returnMessage lists the fields.");
+                "are too long or IDs are invalid, or the content, thumbnail or entry written into a chamber does not begin " +
+                "with the convention's header or is shorter than 70 bytes. returnMessage lists the fields.");
         CAUSES.put(ReturnCode.INTEGRITY_WARNING, "The operation would break the data structure, e.g. deleting a folder " +
                 "that is not empty, or using an unknown Data Type or folder.");
         CAUSES.put(ReturnCode.SETTING_WARNING, "The setting can't be added, changed or deleted, or its value is invalid.");

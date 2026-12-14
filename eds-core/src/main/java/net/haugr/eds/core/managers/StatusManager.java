@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
@@ -81,6 +82,9 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
 
     /** The parameter of the queries of the rotations of Circle Secrets. */
     private static final String RETIRING = "retiring";
+
+    /** The separators of the parts of a label: a slash or a backslash. A character class, so it cannot backtrack. */
+    private static final Pattern LABEL_SEPARATORS = Pattern.compile("[/\\\\]");
 
     /** The length of a status key in bytes. */
     public static final int KEY_LENGTH = 32;
@@ -176,7 +180,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
      */
     public static String pathFlaw(final String label) {
         if (label != null) {
-            for (final String part : label.split("[/\\\\]", -1)) {
+            for (final String part : LABEL_SEPARATORS.split(label, -1)) {
                 if (".".equals(part) || "..".equals(part)) {
                     return "has a part, between '/' or '\\', which is '.' or '..', and no path can carry it";
                 }

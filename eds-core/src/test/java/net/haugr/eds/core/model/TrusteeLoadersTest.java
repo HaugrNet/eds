@@ -61,6 +61,6 @@ final class TrusteeLoadersTest {
     private static void assertJoined(final String name, final String query, final String alias) {
         assertTrue(query.contains("left join fetch " + alias + ".previousKey"), name + " doesn't join the previous key: " + query);
         assertTrue(query.contains("left join fetch " + alias + ".key"), name + " doesn't join the key: " + query);
-        assertFalse(query.contains(" inner join fetch ") || query.matches(".*[^t] join fetch.*"), name + " has an inner join: " + query);
+        assertFalse(query.contains(" inner join fetch ") || query.replace("left join fetch", "").contains("join fetch"), name + " has an inner join: " + query);
     }
 }

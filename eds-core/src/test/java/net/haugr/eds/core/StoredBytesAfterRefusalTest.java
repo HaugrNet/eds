@@ -24,6 +24,7 @@ import jakarta.transaction.Status;
 import jakarta.transaction.Synchronization;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,7 +74,7 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
             // Room for the content by the length it has before it is stored, not once it is, with the header and the tag.
             final ShareBean capped = new ShareBean(entityManager, capped(10_000), registry);
             final long before = stored();
-            final ProcessDataResponse refused = capped.uploadContent(token, objectId, new ByteArrayInputStream(generateData(9_990)), -1, null);
+            final ProcessDataResponse refused = capped.uploadContent(token, objectId, streamOf(generateData(9_990)), -1, null);
 
             assertRefusedAndRolledBack(registry, refused, before);
         } finally {
@@ -156,6 +157,11 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
         entityManager.clear();
         entityManager.getTransaction().begin();
         registry.rollbackOnly = false;
+    }
+
+    /** The content as a stream, made here so that no test body holds a resource it never has to close. */
+    private static InputStream streamOf(final byte[] data) {
+        return new ByteArrayInputStream(data);
     }
 
     /** What the test committed is deleted again, in a transaction of its own, so the other tests find the database as it was. */

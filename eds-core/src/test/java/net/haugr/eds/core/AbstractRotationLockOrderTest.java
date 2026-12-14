@@ -2005,7 +2005,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             holder.commit();
 
             final Raced raced = written.get(30, TimeUnit.SECONDS);
-            assertNotNull(raced.response(), String.valueOf(raced));
+            assertNotNull(raced.response(), () -> String.valueOf(raced));
             assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), raced.response().getReturnCode(), String.valueOf(raced));
         } finally {
             // Put back what the holder added without content, so the sums of the other tests stay true.

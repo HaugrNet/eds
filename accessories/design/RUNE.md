@@ -15,8 +15,7 @@ afterwards) is in `PLAN.md`, chapter "Clients API". Crypto, data transfer and th
 safe serving of content are decided there too (chapters "Crypto" and "Streaming");
 this file refers to them and doesn't redefine them.
 
-For the review Rune is two commits, after those of the backend (`PLAN.md`, "Handed
-over for review"): this file, and then what was built from it:
+For the review Rune is two commits, after those of the backend: this file, and then what was built from it:
 `eds-quarkus/src/main/webui`, its build with Quinoa and its headers in
 `eds-quarkus`, `EdsPwaTest` and the brand in `accessories/brand`.
 
@@ -29,7 +28,7 @@ What Rune does in each, and the phases in which it was built on 2026-11-15, are 
 this file since 2026-11-17: "Rooms and chambers", "Features", "Presence and calls"
 and "The status of stones". Each phase says what was built, what differs and what wasn't checked.
 
-The definition of done in `PLAN.md` ("Rules", "Definition of done") applies here
+The twelve rules of `DOD-LEVELS.md` ("The twelve rules") apply here
 as well. The tests of Rune: `npm test` of the web app, and the click test of its pages.
 
 ## Goals
@@ -891,7 +890,7 @@ Done 2026-11-08 (the server side, download token, thumbnails and content headers
   changes (upload without sharing, by another Member) showed on the next reload
   until `CHANGED` came later the same day (below).
 - Tests: `EdsPwaTest` (the app and its headers from Quinoa); the server's tests are
-  in `PLAN.md`. The PWA's API flow (login,
+  described in `eds-testing/README.txt`. The PWA's API flow (login,
   upload, thumbnail, share in the chat, receive, token, seeking ranges, history) was
   run with Node against the uber-jar. It wasn't clicked through in a browser here.
 - Name and brand (2026-11-08, the user): the app is called Rune. Its brand set is in
@@ -1537,8 +1536,8 @@ Design questions for the user.
   - whether the stone should refuse it;
   - whether removing the only administrator should be refused rather than asked
     about.
-- **The claim code of a new stone** (decided 2026-11-30, `PLAN.md`, "A one-time claim
-  code for a fresh stone"). Rune is not changed yet; its frontend round needs:
+- **The claim code of a new stone** (`PLAN.md`, "Claiming a fresh stone", "The claim
+  code"). Rune is not changed yet; its frontend round needs:
   - a first-run field for the code on the login page, for a stone which has no
     accounts: the page can't ask the stone whether it is unclaimed (the answer to a
     claim without the code is that of an unknown account, on purpose), so the field is

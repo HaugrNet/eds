@@ -99,30 +99,33 @@ settings and variables, the database setup and the operation of a stone are in `
 
 | Package | Responsibility |
 |---|---|
-| `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `Utilities` |
+| `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `NameForms` (the skeleton and the fold of names), `Utilities` |
 | `api.requests`, `api.responses`, `api.dtos` | The request and response objects (each request validates itself, `validate()`), the data objects, the socket frame |
-| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions` |
+| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions`, `StreamTransaction` (a transaction of a stream), `SanityReport`, `JsonFactories` |
 | `core.services` | The JAX-RS services: one per area, `EDSApplication` (`@ApplicationPath("/api/v1")`), `CommonService` (runs a request, builds the answer), `FailureMapper`, the filters `OriginFilter` (CORS), `IdCaseFilter` (the case of ids), `StatusFilter`, `BodyCounter`, and `SpecificationService` |
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
-| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `SettingsSeal`, `ContentSizes` |
+| `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
-| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`; the schema `META-INF/eds-schema.sql` |
-| `core.stream` | Ranges, the prepared download, `StreamLimit`, `WriteLimit`, `PoolSize` and `LockTimeout`, `RateFloor`, `StreamTransaction`, `ContentStreamer`, `ContentCopier`, `ConnectionSource`, the policy for serving untrusted content (*Streaming*) |
+| `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
+| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
-| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`SanityReport`) |
+| `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
 | `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
-1. The HTTP layer (`eds-quarkus`) applies, as route filters in the order of their priorities,
-   `SourceFilter` (the client's source), `SecureTransport` (the transport policy), `PlainPath`, `ApiHeaders`
-   (the security headers) and `BodyLimit` (the class and limit of the body); then `BodyReceiver`
-   receives a body whole before it is read, and the filters of `eds-core` `IdCaseFilter` and
-   `OriginFilter` run before the path is matched; `BodyCounter` counts what the JSON reader takes.
+1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
+   `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
+   the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
+   `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
+   number runs first for JAX-RS filters), receives a body whole before it is read, and the filters of
+   `eds-core` `IdCaseFilter` and `OriginFilter` (both pre-matching, at the default priority)
+   run before the path is matched; `BodyCounter` counts what the JSON reader takes.
 2. A JAX-RS service of `eds-core` matches the path, and `CommonService` runs the call. The
    JSON API answers HTTP 200 with the outcome in the body; the resource API and the content
    endpoints answer with the HTTP status of the return code (*OpenAPI*).
@@ -341,8 +344,11 @@ than 200 means an EDS outcome.
   several (`eds.session.max.per.member`, default 10; *Several sessions*). Requests with a
   session don't run PBKDF2. The acts which give somebody else lasting access, or take an
   account or a Circle away (`createMember`, `inviteMember`, `alterMember`, `settings`
-  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`), and the
-  change of the own credentials (`updateMember`), need
+  with entries, `deleteCircle`, `deleteMember` of another, `addTrustee`, `alterTrustee`), and
+  `login`, `invalidate`, issuing or removing the account recovery code, `rotateKeys`, the deletion of
+  the own account, and an `updateMember` which changes the account name or the credential, or replaces or
+  removes the public key or the vault once there is a vault (the first public key and vault may
+  come with a Session), need
   the passphrase of the requester in the same request (`credentialType` `PASSPHRASE`, in the
   body of the JSON operation); a session is refused with `VERIFICATION_WARNING` (406), after
   the refusal of an account which may not do the act (an invitation asks first).
@@ -384,7 +390,7 @@ caller can correct, 5xx an error of the stone):
 | 507 | `INSUFFICIENT_STORAGE` | 507 | the content would exceed `eds.data.max.total.size` |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
-| 593 | `SETTING_ERROR` | 500 | a stored setting could not be read |
+| 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
 | 594 | `DATABASE_ERROR` | 500 | the database is not ready or not valid, or a database operation failed |
 | 595 | `CONSTRAINT_ERROR` | 500 | a unique value exists: the account name of an invitation, or of a rename |
 | 596 | `ILLEGAL_SERVICE` | 500 | never raised, kept in the contract |
@@ -442,7 +448,7 @@ permission of each operation; the text of an operation may restrict it further.
 
 | Trust level | Who | Permissions |
 |---|---|---|
-| `NONE` | no authentication | `/version` (the version only; the database information needs a Session), `/openapi.json` |
+| `NONE` | no authentication | `/version` (the version and whether the data persists; `database` and `storageCeiling` need a Session), `/openapi.json` |
 | `ALL` | any authenticated Member | `FETCH_CIRCLE`, `FETCH_MEMBER`, `PROCESS_MEMBER`, `PROCESS_CIRCLE` |
 | `READ`, `WRITE`, `ADMIN` | a Trustee of the Circle of the request with at least this level (without a Circle, in at least one Circle; each level includes the ones before it) | `READ`: `FETCH_TRUSTEE`, `FETCH_DATA`, `FETCH_DATA_TYPE`; `WRITE`: `PROCESS_DATA`; `ADMIN`: `PROCESS_TRUSTEE`, `SANITY` |
 | `SYSOP` | a Member with the role `ADMIN`; `PROCESS_DATA_TYPE` and the change of `SETTING` then need the Stone Administrator's mark (`requireStoneAdministrator`) | `PROCESS_DATA_TYPE`, `SETTING`, `MASTER_KEY` |
@@ -469,7 +475,7 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /authenticated` | any Member | checks the credentials, returns the Member's ID (`AuthenticateResponse`) |
-| `POST /version` | none; a Session adds the database information | `VersionResponse`: `version`; with a valid Session in the `Authorization` header also `database`, `persistent`, `storageCeiling`; body may be omitted or `{}`; usable as a liveness check (a token which is no Session, or a database which fails, gives the answer for anybody) |
+| `POST /version` | none; a Session adds the database and the storage ceiling | `VersionResponse`: `version` and `persistent` for anybody; with a valid Session in the `Authorization` header also `database` and `storageCeiling`; body may be omitted or `{}`; usable as a liveness check (a token which is no Session, or a database which fails, gives the answer for anybody) |
 | `GET /openapi.json` | none | the contract, unchanged |
 
 **Members** (`/members/...`, all JSON API; `ProcessMemberRequest`, `FetchMemberRequest`)
@@ -494,7 +500,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by an administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
+| `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by the Stone Administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
@@ -529,7 +535,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; an administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200), `bare` |
@@ -840,7 +846,7 @@ The IDs are the external IDs (UUIDs); `<keyId>` is the row id of the Circle Secr
 `<algorithm>` is the `KeyAlgorithm` name; `<expiry>` is the Session expiry in epoch seconds (UTC); the salt
 stamp is the Base64 of SHA-256 over the Base64 text of the Member's salt. HMAC labels: `eds/session/lookup`
 (Session checksum) and `eds/invitation` (invitation token); `HMAC-SHA512(hmac key, label | 0x00 | value)`,
-Base64. Three more labels are not in the table: `eds/entry/owner|<circleId>|<memberId>` is the label of
+Base64. Four more labels are not in the table: `eds/recovery/no-account` is the external ID of the dummy recovery wrapper, which an account without a code is checked against (`RecoveryKeys`); `eds/entry/owner|<circleId>|<memberId>` is the label of
 the Circle subkey whose output is the owner tag of an entry (by which a Member's own entries are found); the
 messages between stones use the AAD `eds/peers/v2/<sender stone id>` (and `eds/peers/v2/piece/...` for the pieces
 of a long message; *Several stones on one database*); and the status marks a database server by the first 8 bytes, as 16 hex characters,
@@ -1642,7 +1648,7 @@ parts, in the order a request meets them:
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed (HTTP/2: the stream reset). So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). Large bodies for the authenticated only is a 2.1 candidate |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous
@@ -2646,8 +2652,11 @@ empty or absent: nobody); `keep` (`all`, the default; `member` one entry per Mem
 replaces the old and keeps its ID and gets a new position; `member-about` one per Member about each
 entry, which needs `about`; `age:<seconds>`; `count:<number>`, the newest); `about` (the kind an
 entry of this kind is about, which must be declared; such an entry names the other when it is added
-and goes when the other is removed); `size` (required: the largest content in bytes, 0 to
-`eds.data.max.inline.size`).
+and goes when the other is removed; a chain of `about` is at most 16 kinds deep and never comes
+back to a kind in it); `leave` (optional, only `remove` is known: the entries of a Member who is no
+longer a Trustee of the Circle go with the next rotation of its Circle Secret; no kind may be about
+a kind with `leave: remove`); `size` (required: the largest content in bytes, 0 to
+`eds.data.max.inline.size`). `age:<seconds>` is at most 315,360,000 (ten years).
 
 - The **author** may change, remove or close an entry only while it may still add entries of the kind
   (a Member lowered to READ writes nothing more, through their own entries either), checked under
@@ -2910,7 +2919,7 @@ zone (the stone writes UTC); flags as `INTEGER` 0 or 1 (the two flags of
 stored in parts. Every foreign key has an index which starts with its column (the primary
 key, a unique constraint, or a `CREATE INDEX`): H2 makes one by itself, PostgreSQL does not,
 and without it each row a cascade reaches is looked for by reading the whole table (the
-deletion of a Circle with 19,441 Objects took 205 s instead of 2 s); `SchemaIndexTest`
+deletion of a Circle with 19,441 Objects takes about a hundred times as long without the index); `SchemaIndexTest`
 checks the rule. The script is run only against an empty database.
 
 ### The data model
@@ -3237,7 +3246,10 @@ The order decides what may wait for what, so no two requests wait for each other
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
-   authorize), then the row of another Member it changes or deletes, and the row of every Member to whose
+   authorize), then, for an invitation by a Member who is not the Stone Administrator while an invitation
+   limit is on, the row of the Member at the root of the chain of invitations (exclusive; taken after the
+   hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
+   row of another Member it changes or deletes, and the row of every Member to whose
    public key it wraps a Circle Secret (shared, read anew). The rotation of a Member's keys locks the row
    before it reads the Member's Trustee rows, so it either came first and the new key is read, or it waits for
    the commit and then finds the new Trustee row with the others and wraps it anew. Two wraps take no Member
@@ -3386,10 +3398,10 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` set secrets, own secret | Circle, own Trustee row (shared) | Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
-| `ProcessMemberManager` invite into a Circle | an account of the name (shared), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+| `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
@@ -3398,7 +3410,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
-| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
+| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
@@ -3663,7 +3675,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`) |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |
@@ -3751,7 +3763,7 @@ replacement is made because a source leaked, so it must never go back to one, al
 after a restart or a swap of the two sources. One which fails is only logged; the stone
 starts as before without it. Not chosen: a request which carries the new secret (the secret
 would pass through a request and through every proxy and log in front of the stone; the
-source mechanism is the one the owner trusts), and a stored URL for the next source (it
+source mechanism has neither of those exposures), and a stored URL for the next source (it
 would sit in the database, which is what the MasterKey is meant to be kept away from).
 
 ### The request

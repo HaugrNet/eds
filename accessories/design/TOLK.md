@@ -18,7 +18,7 @@ One of the three plans of EDS 2.0: `PLAN.md` (the backend), `RUNE.md` (Rune, the
 order of the work on Tolk, and the tickets T0 to T9 named below, are in `TOLK-NEXT.md`. Where this part and
 `TOLK-NEXT.md` disagree, `TOLK-NEXT.md` rules. The backend's contract is in `PLAN.md` (chapter "Clients API"),
 the crypto and the data transfer in `PLAN.md` (chapters "Crypto" and "Streaming"), the status of a stone in
-`STATUS.md`. The definition of done in `PLAN.md` ("Rules", "Definition of done") applies to Tolk as well.
+`STATUS.md`. The twelve rules of `DOD-LEVELS.md` ("The twelve rules") apply to Tolk as well.
 
 ## Goals of the three tasks
 

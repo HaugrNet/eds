@@ -1662,7 +1662,7 @@ transaction takes:
    `CommonDao.lockSettings`), a leaf: that transaction takes no Circle, content, Data Object, Trustee or stored-bytes
    lock after it. The row is chosen because every stone which passes the seal check has it, no request may name it, and
    the seal of the names stands for the settings as a whole; it is locked explicitly, not by a write (a change of the
-   value of a setting leaves the names, and so the manifest, as it was). Under it the passphrase floors are read anew;
+   value of a setting leaves the names, and so the manifest, as it was). Under it the passphrase floors are read anew. The wait for it is not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers, with their Member hold) is left out of the count and waits as the database lets it, until the end of the transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper does, which is a no-op for a manager without the limit;
 2. the Circles, in the order of their IDs; then, for the end of a rotation only, the key row of the retiring
    secret, with `SKIP LOCKED` and never waited for (below);
 3. the content rows of a Data Object and its thumbnails, in the order of their IDs

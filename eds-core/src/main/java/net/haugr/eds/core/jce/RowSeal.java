@@ -55,7 +55,7 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * <p>A seal has no freshness: it cannot tell a row from an older version of
  * itself, so a database writer can put an older valid row back (a limit which
- * the owner accepted for 2.0; {@code SECURITY.md}, "What a database writer can
+ * accepted for 2.0; {@code SECURITY.md}, "What a database writer can
  * still do").</p>
  *
  * @author Kim Jensen

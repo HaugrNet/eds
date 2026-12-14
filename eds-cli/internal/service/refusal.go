@@ -54,7 +54,7 @@ func (r Room) Refusal() *exit.Error {
 // room's own row read once more, so that a room which became a chamber after
 // the list was read is refused too, before any name is sent. A failed read
 // fails closed. (A chamber which the stone presents with no mark is not
-// recognised: an accepted limit, TOLK.md.)
+// recognised: an accepted limit; TOLK.md, "End-to-end", item "Known limits".)
 func (st *Stone) CheckDestination(ctx context.Context, room *Room) error {
 	if refusal := room.Refusal(); refusal != nil {
 		return refusal

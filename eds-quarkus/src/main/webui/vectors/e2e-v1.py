@@ -108,7 +108,7 @@ def content(room_key, version, circle_id, context, chunk, salt, prefix, plain):
 
     header = "EDSE" | format 0x01 | suite 0x01 | room key version (4, BE)
              | 0x01 | chunk size (4, BE) | salt (32) | nonce prefix (7)
-    Then the chunks as in PLAN.md, Crypto section 4: AES-256-GCM, the nonce is
+    Then the chunks as in PLAN.md, Crypto §4: AES-256-GCM, the nonce is
     prefix | chunk index (4, BE) | 1 for the last chunk, else 0.
     """
     header = MAGIC + bytes([1, 1]) + struct.pack(">I", version) + bytes([1]) + struct.pack(">I", chunk) + salt + prefix

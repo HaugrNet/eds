@@ -41,7 +41,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * <p>Tests for the streaming crypto API (PLAN.md, Crypto 4): streamed round
+ * <p>Tests for the streaming crypto API (PLAN.md, Crypto §4): streamed round
  * trips with bounded memory, range decryption at and around chunk boundaries,
  * rejection of tampered chunk sequences, re-encryption, and the C4 test
  * vectors.</p>

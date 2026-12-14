@@ -26,8 +26,8 @@ feature; it belongs to a stone, not to a room (`STATUS.md`).
   it and when, enforces the declaration's rules and tells the others who joined the
   Circle. What an entry means is known to the clients only, in a room and in a chamber
   alike. In a chamber the clients encrypt the content (`E2E.md`).
-- **The set of rules has to be right**, as a change of the backend needs a migration; the clients change on
-  their own.
+- **The set of rules has to be right**, as a new rule needs every stone of a database to be upgraded before a
+  declaration uses it (see "What a later wish needs from the stone"); the clients change on their own.
 
 Words: a **feature** (German "Funktion"; "tool" and "plugin" are not used); an **entry** is
 one thing a feature stores; a **kind** is a sort of entry within a feature, with rules of
@@ -365,7 +365,7 @@ passes on what it is given, and knows nothing of a call. Nothing of it is stored
   comes sooner than the feature's interval after the connection's last for that feature and
   Circle, or over the budget, is dropped silently (the interval is not used up by a dropped one).
 
-### Why the backend needs no later change
+### What a later wish needs from the stone
 
 | Later wish | Needs from the stone |
 |---|---|

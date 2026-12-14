@@ -25,7 +25,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.exceptions.CryptoException;
 
 /**
- * <p>Streaming access to the Data Object format (PLAN.md, Crypto §4 and phase C5).
+ * <p>Streaming access to the Data Object format (PLAN.md, Crypto 4).
  * The format is the same as {@link DataFormat}; this class only processes it
  * chunk by chunk, so memory use is bounded by the chunk size, whatever the
  * size of the object.</p>

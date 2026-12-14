@@ -66,7 +66,7 @@ import org.junit.jupiter.api.TestReporter;
  */
 final class OpenApiCompletenessTest {
 
-    /** Gaps fail the build (switched on in PLAN.md, OpenAPI phase O5). */
+    /** Gaps fail the build (PLAN.md, OpenAPI, Completeness test). */
     private static final boolean ENFORCE_COMPLETENESS = true;
 
     private static final java.nio.file.Path SPEC = java.nio.file.Path.of("target", "generated", "openapi.json");

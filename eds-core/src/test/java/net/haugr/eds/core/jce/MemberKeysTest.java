@@ -111,7 +111,7 @@ final class MemberKeysTest extends DatabaseSetup {
 
     /**
      * A copy of the database without the MasterKey can't be used to test a
-     * password guess (PLAN.md, C3): even with the correct passphrase and
+     * password guess (PLAN.md, Crypto 2): even with the correct passphrase and
      * the salt, the stored private keys can't be opened, as the outer layer
      * is the MasterKey.
      */

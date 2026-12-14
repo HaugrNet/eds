@@ -27,7 +27,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  * @since EDS 1.1
  */
 @Schema(description = "A Member's role in EDS. Values: ADMIN (an administrator: creates and invites users, reads the Members and Circles of the stone; "
-        + "a stone may have several, of which the first, see firstAdministrator, alone changes the settings, the features "
+        + "a stone may have several administrators, but one of them, the Stone Administrator (the account which claimed the stone, "
+        + "marked by firstAdministrator), alone changes the settings, the features "
         + "and the Data Types, deletes accounts, gives the MasterKey, makes or unmakes administrators, and runs any Circle), STANDARD (regular Member). An invitation always makes a STANDARD Member.")
 public enum MemberRole {
 

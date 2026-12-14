@@ -137,12 +137,12 @@ public class DataService {
     @APIResponse(responseCode = "200", description = "The content was stored; the ETag header has its new ETag.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body. 412 (PRECONDITION_FAILED) if If-Match does not hold, "
+    @APIResponse(responseCode = "4XX", description = "A warning; the HTTP status is the returnCode of the JSON body. 412 (PRECONDITION_FAILED) if If-Match does not hold, "
             + "or if If-None-Match: * is sent and the Data Object has content already; 406 (VERIFICATION_WARNING) for an If-None-Match which is not '*'. "
             + "In a chamber, 406 with a fixed text for content which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "5xx", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
+    @APIResponse(responseCode = "5XX", description = "An error; the HTTP status is the returnCode of the JSON body: 503 (SERVICE_BUSY) for an upload "
             + "refused because the Member or the stone has as many downloads and uploads at once as it allows, for one which lost its place to another "
             + "request while the body arrived (it is rolled back), and for one which another write of the same object or Circle held up, to send again "
             + "shortly; 500 (ERROR) with a reference which the stone's log has.",
@@ -203,7 +203,7 @@ public class DataService {
     @APIResponse(responseCode = "206", description = "The requested range, see Content-Range.",
             content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM,
                     schema = @Schema(type = SchemaType.STRING, format = "binary")))
-    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode of the JSON body. 416 has Content-Range: bytes */size.",
+    @APIResponse(responseCode = "4XX", description = "A warning; the HTTP status is the returnCode of the JSON body. 416 has Content-Range: bytes */size.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = EDSResponse.class)))
     @GET
@@ -242,7 +242,7 @@ public class DataService {
     @APIResponse(responseCode = "206", description = "The headers of the requested range; no body.",
             content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM,
                     schema = @Schema(type = SchemaType.STRING, format = "binary")))
-    @APIResponse(responseCode = "4xx", description = "A warning; the HTTP status is the returnCode.",
+    @APIResponse(responseCode = "4XX", description = "A warning; the HTTP status is the returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = EDSResponse.class)))
     @HEAD
@@ -421,9 +421,9 @@ public class DataService {
                     + "and ends at its expiry (setting eds.download.token.lifetime.minutes, at most the end of the Session), at logout, or when the MasterKey changes.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = DownloadTokenResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Path(Constants.REST_DATA_TOKEN)
@@ -452,10 +452,10 @@ public class DataService {
                     + "The server never reads the image.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING + " In a chamber, 406 (VERIFICATION_WARNING) with a fixed text for an image "
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING + " In a chamber, 406 (VERIFICATION_WARNING) with a fixed text for an image "
             + "which is shorter than 70 bytes or does not begin with the convention's header, the four bytes EDSE.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path(Constants.REST_DATA_THUMBNAIL)
@@ -621,9 +621,9 @@ public class DataService {
     @Operation(operationId = "getData", summary = "List circle data", description = "Lists the root folder of a Circle; as fetchData with a circleId.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Produces(CommonService.PRODUCES)
@@ -659,9 +659,9 @@ public class DataService {
     @Operation(operationId = "getDataById", summary = "Get data object", description = "Returns the metadata of a Data Object without its content, or lists a folder.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{dataId}")
@@ -695,9 +695,9 @@ public class DataService {
     @Operation(operationId = "postData", summary = "Add data object", description = "Adds a Data Object or folder; as addData.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Consumes(CommonService.CONSUMES)
@@ -722,9 +722,9 @@ public class DataService {
     @Operation(operationId = "putDataById", summary = "Update data object", description = "Renames, moves within the Circle, or replaces the content of a Data Object; as updateData.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{dataId}")
@@ -751,9 +751,9 @@ public class DataService {
     @Operation(operationId = "deleteDataById", summary = "Delete data object", description = "Deletes a Data Object, or an empty folder; as deleteData.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @DELETE
     @Path("/{dataId}")
@@ -779,9 +779,9 @@ public class DataService {
     @Operation(operationId = "postDataCopy", summary = "Copy data object", description = "Copies a Data Object to another Circle; as copyData.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Path("/{dataId}/copy")
@@ -809,9 +809,9 @@ public class DataService {
     @Operation(operationId = "postDataMove", summary = "Move data object", description = "Moves a Data Object to another Circle; as moveData.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessDataResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Path("/{dataId}/move")

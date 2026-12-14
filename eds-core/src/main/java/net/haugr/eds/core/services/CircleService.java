@@ -185,9 +185,9 @@ public class CircleService {
     @Operation(operationId = "getCircles", summary = "List circles", description = "Returns the Circles the requesting Member may see; as fetchCircles.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Produces(CommonService.PRODUCES)
@@ -208,9 +208,9 @@ public class CircleService {
     @Operation(operationId = "getCircleById", summary = "Get circle", description = "Returns one Circle, if the requesting Member may see it.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{circleId}")
@@ -233,9 +233,9 @@ public class CircleService {
     @Operation(operationId = "postCircles", summary = "Create circle", description = "Creates a new Circle; as createCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Consumes(CommonService.CONSUMES)
@@ -260,9 +260,9 @@ public class CircleService {
     @Operation(operationId = "putCircleById", summary = "Update circle", description = "Renames a Circle and/or changes its avatar; as updateCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{circleId}")
@@ -289,9 +289,9 @@ public class CircleService {
     @Operation(operationId = "putCircleRotation", summary = "Rotate circle secret", description = "Has the Circle Secret of the Circle rotated now; as rotateCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{circleId}/rotation")
@@ -316,9 +316,9 @@ public class CircleService {
     @Operation(operationId = "getCircleTrustees", summary = "List trustees", description = "Returns the Trustees of a Circle; as fetchTrustees with a circleId.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchTrusteeResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{circleId}/trustees")
@@ -346,9 +346,9 @@ public class CircleService {
             + "a secret alone is not.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{circleId}/trustees/{memberId}")
@@ -378,9 +378,9 @@ public class CircleService {
     @Operation(operationId = "putCircleSecrets", summary = "Set secrets", description = "Sets the secrets of several Trustees of a Circle, all or none; as setSecrets.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{circleId}/secrets")
@@ -408,9 +408,9 @@ public class CircleService {
     @Operation(operationId = "deleteCircleTrusteeById", summary = "Remove trustee", description = "Removes a Trustee from a Circle; as removeTrustee.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessTrusteeResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @DELETE
     @Path("/{circleId}/trustees/{memberId}")

@@ -86,9 +86,9 @@ public class CircleFeatureService {
     @Operation(operationId = "getCircleFeatures", summary = "List the features of a circle", description = "Returns the features of a Circle with their state.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = CircleFeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Produces(CommonService.PRODUCES)
@@ -112,9 +112,9 @@ public class CircleFeatureService {
     @Operation(operationId = "putCircleFeature", summary = "Switch a feature", description = "Switches a feature on in a Circle, off, or to read-only.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = CircleFeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{feature}")
@@ -142,9 +142,9 @@ public class CircleFeatureService {
     @Operation(operationId = "deleteCircleFeature", summary = "Remove a feature from a circle", description = "Removes a feature from a Circle, with all its entries, in one request.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = CircleFeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @DELETE
     @Path("/{feature}")
@@ -177,9 +177,9 @@ public class CircleFeatureService {
     @Operation(operationId = "getEntries", summary = "List entries", description = "Returns a page of the entries of a feature in a Circle, without those past their age.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{feature}/entries")
@@ -215,9 +215,9 @@ public class CircleFeatureService {
     @Operation(operationId = "postEntry", summary = "Add an entry", description = "Adds an entry to a feature in a Circle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @POST
     @Path("/{feature}/entries")
@@ -246,9 +246,9 @@ public class CircleFeatureService {
     @Operation(operationId = "getEntryCount", summary = "Count entries", description = "Counts the entries of a feature in a Circle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{feature}/count")
@@ -276,9 +276,9 @@ public class CircleFeatureService {
     @Operation(operationId = "getEntry", summary = "Get an entry", description = "Returns one entry of a feature in a Circle, not found if it is past its age.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{feature}/entries/{entryId}")
@@ -306,9 +306,9 @@ public class CircleFeatureService {
     @Operation(operationId = "putEntry", summary = "Change an entry", description = "Changes the content of an entry, its name, or both.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{feature}/entries/{entryId}")
@@ -337,9 +337,9 @@ public class CircleFeatureService {
     @Operation(operationId = "deleteEntry", summary = "Remove an entry", description = "Removes an entry, and the entries which are about it.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @DELETE
     @Path("/{feature}/entries/{entryId}")
@@ -367,9 +367,9 @@ public class CircleFeatureService {
     @Operation(operationId = "putEntryClosed", summary = "Close an entry", description = "Closes an entry, or opens it again.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EntryResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{feature}/entries/{entryId}/closed")

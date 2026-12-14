@@ -76,7 +76,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Create member",
-            description = "Creates a Member account with a passphrase (administrators only; only the first Stone Administrator "
+            description = "Creates a Member account with a passphrase (administrators only; only the Stone Administrator "
                     + "may give it the role ADMIN). The Stone Administrator is not created by anyone: a stone has no account to begin "
                     + "with, and whoever first comes to it becomes its Stone Administrator, under the account name and with the "
                     + "passphrase given. No name is set for it.")
@@ -161,7 +161,7 @@ public class MemberService {
      */
     @Operation(
             summary = "Alter member",
-            description = "Changes another Member's role. Only the first Stone Administrator may, and its own role can't be changed.")
+            description = "Changes another Member's role. Only the Stone Administrator may change a role, and its own role can't be changed.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessMemberResponse.class)))
     @POST
@@ -296,9 +296,9 @@ public class MemberService {
     @Operation(operationId = "getMembers", summary = "List members", description = "Returns the Members the requesting Member may see; as fetchMembers.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Produces(CommonService.PRODUCES)
@@ -319,9 +319,9 @@ public class MemberService {
     @Operation(operationId = "getMemberById", summary = "Get member", description = "Returns one Member and the Circles it shares with the requesting Member; as fetchMembers with a memberId.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchMemberResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Path("/{memberId}")

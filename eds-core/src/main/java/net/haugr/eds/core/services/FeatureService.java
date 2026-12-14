@@ -79,9 +79,9 @@ public class FeatureService {
     @Operation(operationId = "getFeatures", summary = "List features", description = "Returns the features which the stone offers.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @GET
     @Produces(CommonService.PRODUCES)
@@ -103,9 +103,9 @@ public class FeatureService {
     @Operation(operationId = "putFeature", summary = "Declare a feature", description = "Adds a feature to those the stone offers, or replaces its declaration.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @PUT
     @Path("/{feature}")
@@ -131,9 +131,9 @@ public class FeatureService {
     @Operation(operationId = "deleteFeature", summary = "Remove a feature", description = "Removes a feature from those the stone offers.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FeatureResponse.class)))
-    @APIResponse(responseCode = "4xx", description = CommonService.RESOURCE_WARNING,
+    @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
-    @APIResponse(responseCode = "5xx", description = CommonService.RESOURCE_ERROR,
+    @APIResponse(responseCode = "5XX", description = CommonService.RESOURCE_ERROR,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = EDSResponse.class)))
     @DELETE
     @Path("/{feature}")

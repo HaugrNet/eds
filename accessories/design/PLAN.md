@@ -285,7 +285,7 @@ fresh stone, choose its MasterKey source through `POST /masterKey`).
 A stone has one Stone Administrator, the account which claimed it, and may have any number of
 administrators (the role `ADMIN`). The Stone Administrator has a place no other has: besides the
 MasterKey, it alone creates an administrator, changes a role and deletes an administrator
-(`ProcessMemberManager`, `ONLY_FIRST_ADMINISTRATOR`). The mark, not the role, also decides the
+(`ProcessMemberManager`, `ONLY_STONE_ADMINISTRATOR`). The mark, not the role, also decides the
 settings (reading: every administrator), the features of the stone, the Data Types, the deletion of
 any account and a Circle made for another Member; a Circle is run by the mark or the trust level
 `ADMIN` in it. Other administrators create and invite users and read the lists of the stone, but

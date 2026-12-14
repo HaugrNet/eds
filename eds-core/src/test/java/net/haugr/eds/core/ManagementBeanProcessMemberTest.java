@@ -190,7 +190,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         admin.setMemberRole(MemberRole.ADMIN);
         final ProcessMemberResponse refused = bean.processMember(admin);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
-        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", refused.getReturnMessage());
+        assertEquals("Only the Stone Administrator may make, unmake or delete administrators.", refused.getReturnMessage());
         assertNull(dao.findMemberByName("another admin"));
 
         // Nor a role.
@@ -1139,7 +1139,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         // administrator is refused before it comes to whose role it is.
         final ProcessMemberResponse response = bean.processMember(request);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", response.getReturnMessage());
+        assertEquals("Only the Stone Administrator may make, unmake or delete administrators.", response.getReturnMessage());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName(Constants.ADMIN_ACCOUNT).getMemberRole());
     }
 
@@ -1179,7 +1179,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         alter.setMemberRole(MemberRole.STANDARD);
         final ProcessMemberResponse altered = bean.processMember(alter);
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), altered.getReturnCode());
-        assertEquals("Only the first Stone Administrator may make, unmake or delete administrators.", altered.getReturnMessage());
+        assertEquals("Only the Stone Administrator may make, unmake or delete administrators.", altered.getReturnMessage());
 
         final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         delete.setAction(Action.DELETE);

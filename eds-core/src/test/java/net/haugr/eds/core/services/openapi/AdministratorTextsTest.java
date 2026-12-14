@@ -20,9 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.AnnotatedElement;
+import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.dtos.Member;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.core.services.MemberService;
+import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
 
@@ -95,5 +99,37 @@ final class AdministratorTextsTest {
         assertFalse(text.contains("deletion of another account"));
         assertTrue(text.contains("the Data Types and the role of an account)"));
         assertTrue(text.contains("lacks the required role (an administrator"));
+    }
+
+    @Test
+    void testTheRoleTextSeparatesSeveralAdministratorsFromTheStoneAdministrator() {
+        final String text = schemaOf(MemberRole.class);
+
+        assertFalse(text.contains("of which the first"));
+        assertTrue(text.contains("several administrators"));
+        assertTrue(text.contains("the Stone Administrator"));
+    }
+
+    @Test
+    void testTheMarkIsTheStoneAdministratorAndNotTheFirstStoneAdministrator() throws NoSuchFieldException {
+        final String text = schemaOf(Member.class.getDeclaredField("firstAdministrator"));
+
+        assertFalse(text.contains("the first Stone Administrator"));
+        assertTrue(text.contains("True for the Stone Administrator"));
+    }
+
+    @Test
+    void testTheOperationTextsNameTheStoneAdministrator() throws NoSuchMethodException {
+        final String create = descriptionOf("create");
+        final String alter = descriptionOf("alter");
+
+        assertFalse(create.contains("first Stone Administrator"));
+        assertTrue(create.contains("only the Stone Administrator may give it the role ADMIN"));
+        assertFalse(alter.contains("first Stone Administrator"));
+        assertTrue(alter.contains("Only the Stone Administrator may change a role"));
+    }
+
+    private static String descriptionOf(final String method) throws NoSuchMethodException {
+        return MemberService.class.getMethod(method, ProcessMemberRequest.class).getAnnotation(Operation.class).description();
     }
 }

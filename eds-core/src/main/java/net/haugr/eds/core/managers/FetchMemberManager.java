@@ -140,7 +140,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         response.setMembers(members);
     }
 
-    /** The internal Id of the first Stone Administrator, or null on a stone without accounts. */
+    /** The internal Id of the Stone Administrator, or null on a stone without accounts. */
     private Long firstAdministratorId() {
         final MemberEntity first = stoneAdministrator();
         return (first != null) ? first.getId() : null;

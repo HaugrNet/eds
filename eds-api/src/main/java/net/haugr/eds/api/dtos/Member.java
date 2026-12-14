@@ -84,8 +84,8 @@ public final class Member implements Serializable {
     @JsonbNillable
     private MemberRole memberRole = null;
 
-    /** Whether the Member is the first Stone Administrator. */
-    @Schema(description = "True for the first Stone Administrator: the account which claimed the stone. "
+    /** Whether the Member is the Stone Administrator. */
+    @Schema(description = "True for the Stone Administrator: the account which claimed the stone. "
             + "It can't lose its role or be deleted. Only it changes the settings, the features and the Data Types of the stone, "
             + "deletes accounts, gives the MasterKey, makes or unmakes administrators, and runs any Circle. False for every other Member.")
     @JsonbProperty(value = Constants.FIELD_FIRST_ADMINISTRATOR)
@@ -233,9 +233,9 @@ public final class Member implements Serializable {
     }
 
     /**
-     * Whether the Member is the first Stone Administrator.
+     * Whether the Member is the Stone Administrator.
      *
-     * @return True for the first Stone Administrator
+     * @return True for the Stone Administrator
      */
     public boolean isFirstAdministrator() {
         return firstAdministrator;

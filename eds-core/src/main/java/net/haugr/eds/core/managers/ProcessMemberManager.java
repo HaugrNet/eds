@@ -86,9 +86,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private static final String GRANT_SALT = "eds/invitation/grant";
     private static final String GRANT_AAD = "eds/invitation/grant|";
     static final String GRANT_OUTER_AAD = "eds/invitation/grant-outer|";
-    // A stone may have several administrators; only the first, which claimed
-    // it, makes, unmakes or deletes them, as it alone gives the MasterKey.
-    private static final String ONLY_FIRST_ADMINISTRATOR = "Only the first Stone Administrator may make, unmake or delete administrators.";
+    // A stone may have several administrators; only the Stone Administrator, which
+    // claimed it, makes, unmakes or deletes them, as it alone gives the MasterKey.
+    private static final String ONLY_STONE_ADMINISTRATOR = "Only the Stone Administrator may make, unmake or delete administrators.";
     private static final String STONE_ADMINISTRATOR_NOT_DELETABLE = "The Stone Administrator Account may not be deleted.";
 
     /** The Member whose Sessions or access the request may have ended, by ID. */
@@ -219,7 +219,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // nobody is asked for a passphrase for an act they may not do. It says nothing about any name.
         final MemberRole role = whichRole(request);
         if ((role == MemberRole.ADMIN) && !isStoneAdministrator(member)) {
-            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
+            throw new AuthorizationException(ONLY_STONE_ADMINISTRATOR);
         }
         requirePassphrase(request, "create an account");
 
@@ -678,7 +678,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new AuthorizationException("Only Administrators may update the Role of a member.");
         }
         if (!isStoneAdministrator(member)) {
-            throw new AuthorizationException(ONLY_FIRST_ADMINISTRATOR);
+            throw new AuthorizationException(ONLY_STONE_ADMINISTRATOR);
         }
         requirePassphrase(request, "change the role of an account");
 

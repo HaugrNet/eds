@@ -18,6 +18,7 @@ package net.haugr.eds.core.services.openapi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -49,5 +50,10 @@ final class ReturnCodeCausesTest {
             assertEquals(returnCode.name(), list.get(i).get("name"));
             assertEquals(returnCode.getCode(), list.get(i).get("returnCode"));
         }
+    }
+
+    @Test
+    void testSettingErrorIsNeverRaised() {
+        assertTrue(ReturnCodeCauses.of(ReturnCode.SETTING_ERROR).startsWith("Never raised"));
     }
 }

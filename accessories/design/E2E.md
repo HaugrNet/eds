@@ -3,9 +3,8 @@
 Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 
 This document describes what the stone offers for end-to-end encryption (E2E) and the
-convention Rune follows on top of it. The stone's part is complete here and needs
-no further change; the clients' part is written down so that other clients (OpenSSL
-scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`. Tolk does not work
+convention Rune follows on top of it. The clients' part is written down so that other
+clients (OpenSSL scripts, another PKI) can follow it. Rune's own part is in `RUNE.md`. Tolk does not work
 with chambers (`TOLK.md`, "End-to-end"); what it does there is to refuse. Code comments cite this file as `E2E.md`.
 `FEATURES.md` builds on it (entries of features in a chamber); `SECURITY.md` has the
 attackers and what a chamber protects against.
@@ -24,9 +23,8 @@ encrypts what it gets as it does for any content, and never sees the content. It
   keys are the clients' business.
 - **The login is not touched.** The passphrase over TLS authenticates the Member and opens the
   stone's layer. E2E has keys of its own.
-- **The backend's part is final.** A change of the backend needs a migration; the clients are
-  released on their own. So the aim is a backend that needs no further change for E2E, not
-  perfect clients from the start.
+- **The clients are released on their own.** The stone stores the values and applies the rules
+  above, and what a client does with them is its own; a change of the backend needs a migration.
 
 Words (in Rune; Tolk does not work with chambers): a **room** is a Circle without E2E, the stone is trusted (the default);
 a **chamber** (German "Kammer") is a Circle with E2E. The variant is chosen when the Circle is
@@ -167,7 +165,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
 | `fetchMembers` | returns `vault` with the requester's own account only |
 | set secrets | `POST /trustees/setSecrets` and `PUT /circles/{circleId}/secrets` (action `SECRETS`): an optional `circleKey`, optional `keyVersion` and a list of `memberId` and `secret`; Circle Administrator; one transaction |
 
-The ID-based resource API has the same fields as its POST twins, except for the acts which last: `addTrustee` and a trust level in `alterTrustee` is refused on the resource form (406) and needs the passphrase in the JSON operation. `PUT /circles/{circleId}` takes no `circleKey`, `PUT /circles/{circleId}/secrets` is the resource form of `setSecrets`, and `PUT /circles/{circleId}/trustees/{memberId}` takes the `secret` form of `alterTrustee`.
+The ID-based resource API has the same fields as its POST twins, except for the acts which last: `addTrustee` has no resource form, and a trust level in `alterTrustee` is refused on the resource form (406): both need the passphrase in the JSON operation. `PUT /circles/{circleId}` takes no `circleKey`, `PUT /circles/{circleId}/secrets` is the resource form of `setSecrets`, and `PUT /circles/{circleId}/trustees/{memberId}` takes the `secret` form of `alterTrustee`.
 
 ### Why the backend needs no later change
 
@@ -410,7 +408,7 @@ Rune's own test checks the declarations it ships (`FEATURES.md`). An entry of a 
 chamber is its form of `FEATURES.md`, encrypted this way; it grows by 70 bytes.
 
 A file is stored with `PUT /data/{dataId}/content`, a thumbnail with `PUT /data/{dataId}/thumbnail`: the body is the sealed bytes and the
-`Content-Type` header names the thumbnail's media type (`image/jpeg`, `image/png` or `image/webp`), which the stone checks and stores as given.
+`Content-Type` header names the thumbnail's media type (`image/jpeg`, `image/png` or `image/webp`), which the stone checks (the parameters after a semicolon are cut, blanks trimmed, lower-cased) and stores.
 
 **What a reader refuses**: a writer is refused first, by the stone, for content of a chamber without `EDSE`; content which is
 there without it is shown by a client as not protected;
@@ -446,7 +444,7 @@ constraint on `(parent_id, name_key)` behind the check. `ADD` stores the key giv
 `dataName` it replaces the old key with the one given or drops it; with neither the old key stays; `COPY` and `MOVE` store only the one the request gives. No
 client of this repository sends a Name Key.
 
-**Name Key (not built).** The convention does not define how a client derives a Name Key (the key, the input and the
+**Name Key.** The convention does not define how a client derives a Name Key (the key, the input and the
 normalisation), and `vectors.json` has no vector for it.
 
 ## What the stone still sees

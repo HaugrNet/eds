@@ -5,7 +5,7 @@ Project: EDS (Encrypted Data Share), https://github.com/HaugrNet/eds
 This document describes the features layer of the stone (what a room or chamber can
 hold besides files: chat, calendar, plans, tickets, location, calls, documents), the presence and signalling
 the stone offers for them, and the conventions the clients follow for the content. The
-stone's part is complete here: a team with this file, `E2E.md`, `PLAN.md` and
+stone's part is described here: a team with this file, `E2E.md`, `PLAN.md` and
 `SECURITY.md` can rebuild it. Rune's part is in `RUNE.md`, "Features" and "Presence and calls". Tolk
 offers five of the features to a stone and uses none (`TOLK.md`). Code comments cite this file as `FEATURES.md`. It
 builds on `E2E.md` (rooms and chambers) and, like it, crosses the stone and the clients.
@@ -473,7 +473,7 @@ them (chat, calendar, plans, location, calls).
     Y is Y minus the year.
   - `X-EDS-CALL:audio|video`: the event is a call set for a time.
 - The views (days, month, list), holidays and the week rule are the clients' (`RUNE.md`).
-- The calendar has no to-do kind: only `event` and `activity` are declared. A to-do list is not built.
+- The calendar has no to-do kind: only `event` and `activity` are declared. The stone has no to-do list.
 
 ### Location
 
@@ -595,7 +595,7 @@ Member" above; everything here is the clients' convention.
 
 - **EDS is no replacement for other systems.** A call has at most **four** people. The devices
   connect to each other, everyone to everyone, which carries about that many with video; more
-  would need a media server, which is not built.
+  would need a media server, which the stone does not have.
 - **The browser makes the call** (WebRTC, no library). Sound and picture go from device to device,
   encrypted between them (DTLS-SRTP), never through the stone. The stone passes on the setup, as
   signals of the feature `calls`.

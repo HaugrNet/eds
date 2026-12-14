@@ -190,6 +190,11 @@ a new passphrase, a new MasterKey, the vault, the limits) and `ShareBeanDataTest
 eds-core; FitNesse `EDS.API` covers the secrets in its Trustees section; `RUNNING.md` ("Encrypting
 in the Client") walks through a chamber whose Members keep RSA keys from OpenSSL in the secrets, keys which EDS never saw.
 
+The outer form of content (R9-E2E-7) is tested by `ChamberContentH2Test` and `ChamberContentPostgresTest` in eds-core (the same
+`AbstractChamberContentTest`: copy and move with a chamber on either side, uploads of known and unknown length, thumbnails, inline content, entries, the
+fixed texts, content already in a chamber), by `EdsStreamingTest` and `EdsSocketTest` in eds-quarkus (the real HTTP layer and the socket), by the
+chamber rows of FitNesse `EDS.API` and by the flow of Rune.
+
 ## The convention of the clients
 
 Version 1. Everything in this chapter is done by the clients; the stone stores text. A client of

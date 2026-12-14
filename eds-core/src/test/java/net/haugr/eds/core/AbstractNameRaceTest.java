@@ -341,6 +341,227 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // A patch of a Data Object which waited for its row: what was committed meanwhile is kept
+    // =========================================================================
+
+    private static final String RENAMED = "Renamed";
+    private static final String TEXT = "text/plain";
+    private static final String PNG = "image/png";
+
+    /** Primary proof: no preloaded copy, no data. The row is held, a rename is committed, and a media-type-only patch waits for the row. */
+    @Test
+    void testAMediaTypePatchWhichWaitedForTheRowKeepsTheRenameCommittedMeanwhile() throws Exception {
+        final String circle = createCircle("patch rename");
+        final String file = addCommitted(circle, "Original");
+
+        final ProcessDataResponse patched = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, file));
+                    renameRaw(holder, file, RENAMED, null);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(file, null, null, TEXT, null))));
+
+        assertTrue(patched.isOk(), patched.getReturnMessage());
+        assertEquals("The Data Object '" + RENAMED + "' was successfully updated.", patched.getReturnMessage());
+        assertEquals(new Stored(RENAMED, rootOf(circle), TEXT, null), stored(file));
+    }
+
+    @Test
+    void testAMediaTypePatchWhichWaitedForTheRowKeepsTheMoveCommittedMeanwhile() throws Exception {
+        final String circle = createCircle("patch move");
+        final String folder = addCommitted(circle, "Target", Constants.FOLDER_TYPENAME);
+        final String file = addCommitted(circle, "Original");
+        final long target = single(LockSql.METADATA_ID, folder);
+
+        final ProcessDataResponse patched = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, file));
+                    moveRaw(holder, file, target);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(file, null, null, TEXT, null))));
+
+        assertTrue(patched.isOk(), patched.getReturnMessage());
+        assertEquals(new Stored("Original", target, TEXT, null), stored(file));
+    }
+
+    @Test
+    void testARenameAndAMoveWhichWaitedForTheRowKeepTheMediaTypeCommittedMeanwhile() throws Exception {
+        final String circle = createCircle("patch media");
+        final String folder = addCommitted(circle, "Target", Constants.FOLDER_TYPENAME);
+        final long target = single(LockSql.METADATA_ID, folder);
+        final String renamed = addCommitted(circle, "ToRename");
+        final String moved = addCommitted(circle, "ToMove");
+
+        final ProcessDataResponse rename = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, renamed));
+                    mediaTypeRaw(holder, renamed, PNG);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(renamed, RENAMED, null, null, null))));
+        final ProcessDataResponse move = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, moved));
+                    mediaTypeRaw(holder, moved, PNG);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(moved, null, folder, null, null))));
+
+        assertTrue(rename.isOk(), rename.getReturnMessage());
+        assertTrue(move.isOk(), move.getReturnMessage());
+        assertEquals(new Stored(RENAMED, rootOf(circle), PNG, null), stored(renamed));
+        assertEquals(new Stored("ToMove", target, PNG, null), stored(moved));
+    }
+
+    @Test
+    void testTheNameKeyOfARenameCommittedMeanwhileIsKeptByAMediaTypePatch() throws Exception {
+        final String circle = createCircle("patch key");
+        final String file = addCommitted(circle, "Original");
+
+        final ProcessDataResponse patched = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, file));
+                    renameRaw(holder, file, RENAMED, "key-" + UUID.randomUUID());
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(file, null, null, TEXT, null))));
+
+        assertTrue(patched.isOk(), patched.getReturnMessage());
+        final Stored now = stored(file);
+        assertEquals(RENAMED, now.name());
+        assertTrue((now.nameKey() != null) && now.nameKey().startsWith("key-"), "The Name Key is as committed: " + now);
+        assertEquals(TEXT, now.mediaType());
+    }
+
+    /** The checks read the row as it is: a name which is taken in the folder the object was moved to meanwhile is refused by the check. */
+    @Test
+    void testARenameOntoANameWhichIsNowTakenInTheNewFolderIsAnsweredAsTheCheckAnswers() throws Exception {
+        final String circle = createCircle("patch taken");
+        final String folder = addCommitted(circle, "Target", Constants.FOLDER_TYPENAME);
+        final long target = single(LockSql.METADATA_ID, folder);
+        final String file = addCommitted(circle, "Original");
+        final ProcessDataResponse inFolder = inOwnTransaction(em -> prepareShareBean(em, settings).processData(add(circle, folder, "Busy")));
+        assertTrue(inFolder.isOk(), inFolder.getReturnMessage());
+
+        final ProcessDataResponse refused = againstALockHeld(
+                holder -> {
+                    lockRow(holder, single(LockSql.METADATA_ID, file));
+                    moveRaw(holder, file, target);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(file, "Busy", null, null, null))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The name 'Busy' provided is already being used in the given folder.", refused.getReturnMessage());
+        assertEquals(new Stored("Original", target, null, null), stored(file));
+    }
+
+    @Test
+    void testAPatchOfAnObjectDeletedWhileItWaitedIsAnsweredAsAnObjectWhichIsGone() throws Exception {
+        final String circle = createCircle("patch deleted");
+        final String file = addCommitted(circle, "Gone");
+        final long row = single(LockSql.METADATA_ID, file);
+
+        final ProcessDataResponse lost = againstALockHeld(
+                holder -> {
+                    lockRow(holder, row);
+                    update(holder, LockSql.DELETE_DATA_OF_METADATA, row);
+                    update(holder, LockSql.DELETE_METADATA, row);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(patch(file, null, null, TEXT, null))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals("The Data Object could not be found, it was deleted meanwhile.", lost.getReturnMessage());
+    }
+
+    /** The long wait of the production window: the patch with data waits for the content rows, and a rename is committed meanwhile. */
+    @Test
+    void testAPatchWithDataWhichWaitedForTheContentRowsKeepsTheRenameCommittedMeanwhile() throws Exception {
+        final String circle = createCircle("patch data");
+        final String file = addCommitted(circle, "Original");
+        final long metadata = single(LockSql.METADATA_ID, file);
+        final long content = count(LockSql.DATA_ID_OF_METADATA, metadata);
+
+        final ProcessDataResponse patched = againstALockHeld(
+                holder -> {
+                    try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_DATA.text(database.dialect()))) {
+                        lock.setLong(1, content);
+                        lock.executeQuery().close();
+                    }
+                    renameRaw(holder, file, RENAMED, null);
+                },
+                () -> inOwnTransaction(em -> {
+                    final ProcessDataRequest request = patch(file, null, null, TEXT, null);
+                    request.setData(generateData(20));
+                    return prepareShareBean(em, settings).processData(request);
+                }));
+
+        assertTrue(patched.isOk(), patched.getReturnMessage());
+        assertEquals(new Stored(RENAMED, rootOf(circle), TEXT, null), stored(file));
+        assertEquals(1, count(LockSql.COUNT_DATA_OF_METADATA, metadata));
+        assertTrue(count(LockSql.COUNT_PARTS_OF_METADATA, metadata) >= 1);
+    }
+
+    /**
+     * The matrix of the fields with a preloaded copy (it says what the stale copy does, not how often it occurs): the
+     * persistence context of the second request holds the row before the first commits; no pair reverses the other, in either order.
+     */
+    @Test
+    void testNoPairOfRenameMoveAndMediaTypeReversesTheOtherThroughAPreloadedCopy() throws Exception {
+        final String circle = createCircle("patch matrix");
+        final String folder = addCommitted(circle, "Target", Constants.FOLDER_TYPENAME);
+        final long target = single(LockSql.METADATA_ID, folder);
+        final String[] kinds = { "rename", "move", "type" };
+        final List<String> reversed = new ArrayList<>();
+        int tag = 0;
+
+        for (final String committed : kinds) {
+            for (final String stale : kinds) {
+                if (committed.equals(stale)) {
+                    continue;
+                }
+                final String name = "Case" + tag++;
+                // The first request commits while the second has the row in its persistence context.
+                final String second = addCommitted(circle, name);
+                final ProcessDataResponse done = stalePatch(second, of(committed, second, name, folder), of(stale, second, name, folder));
+                assertTrue(done.isOk(), committed + ", " + stale + ": " + done.getReturnMessage());
+                final boolean renamed = "rename".equals(committed) || "rename".equals(stale);
+                final boolean moved = "move".equals(committed) || "move".equals(stale);
+                final boolean typed = "type".equals(committed) || "type".equals(stale);
+                final Stored expected = new Stored(renamed ? RENAMED + name : name, moved ? target : rootOf(circle), typed ? TEXT : null, null);
+                if (!expected.equals(stored(second))) {
+                    reversed.add(committed + " committed, " + stale + " stale: expected " + expected + " but was " + stored(second));
+                }
+            }
+        }
+        assertTrue(reversed.isEmpty(), String.join("; ", reversed));
+    }
+
+    private ProcessDataResponse stalePatch(final String file, final ProcessDataRequest committed, final ProcessDataRequest stale) {
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                em.createQuery("select m from MetadataEntity m where m.externalId = :e").setParameter("e", file).getSingleResult();
+                final ProcessDataResponse first = inOwnTransaction(other -> prepareShareBean(other, settings).processData(committed));
+                assertTrue(first.isOk(), first.getReturnMessage());
+                final ProcessDataResponse response = prepareShareBean(em, settings).processData(stale);
+                if (response.isOk()) {
+                    em.getTransaction().commit();
+                }
+                return response;
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+    }
+
+    private static ProcessDataRequest of(final String kind, final String file, final String name, final String folder) {
+        return switch (kind) {
+            case "rename" -> patch(file, RENAMED + name, null, null, null);
+            case "move" -> patch(file, null, folder, null, null);
+            default -> patch(file, null, null, TEXT, null);
+        };
+    }
+
+    // =========================================================================
     // Accounts
     // =========================================================================
 
@@ -641,6 +862,59 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         request.setDataName(name);
 
         return request;
+    }
+
+    private static ProcessDataRequest patch(final String dataId, final String name, final String folderId, final String mediaType, final String nameKey) {
+        final ProcessDataRequest request = update(dataId, name);
+        request.setFolderId(folderId);
+        request.setMediaType(mediaType);
+        request.setNameKey(nameKey);
+
+        return request;
+    }
+
+    private record Stored(String name, long parent, String mediaType, String nameKey) { }
+
+    private static Stored stored(final String externalId) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT name, parent_id, media_type, name_key FROM eds_metadata WHERE external_id = ?")) {
+            statement.setString(1, externalId);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    fail("No Data Object " + externalId);
+                }
+                return new Stored(result.getString(1), result.getLong(2), result.getString(3), result.getString(4));
+            }
+        }
+    }
+
+    /** A rename by the holder: the name is not a sealed field. */
+    private static void renameRaw(final Connection connection, final String externalId, final String name, final String nameKey) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE eds_metadata SET name = ?, name_lower = ?, name_key = ? WHERE external_id = ?")) {
+            statement.setString(1, name);
+            statement.setString(2, name.toLowerCase(Locale.ROOT));
+            statement.setString(3, nameKey);
+            statement.setString(4, externalId);
+            statement.executeUpdate();
+        }
+    }
+
+    /** A move by the holder: the folder is sealed, so the row is sealed anew in the same transaction. */
+    private static void moveRaw(final Connection connection, final String externalId, final long parent) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE eds_metadata SET parent_id = ? WHERE external_id = ?")) {
+            statement.setLong(1, parent);
+            statement.setString(2, externalId);
+            statement.executeUpdate();
+        }
+        Seals.resealMetadata(connection, externalId);
+    }
+
+    private static void mediaTypeRaw(final Connection connection, final String externalId, final String mediaType) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("UPDATE eds_metadata SET media_type = ? WHERE external_id = ?")) {
+            statement.setString(1, mediaType);
+            statement.setString(2, externalId);
+            statement.executeUpdate();
+        }
     }
 
     private static ProcessDataRequest transfer(final Action action, final String dataId, final String circleId) {

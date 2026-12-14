@@ -187,6 +187,11 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             dao.findContentInfoForWrite(entity);
         }
 
+        // Lock, then read anew: the row is written whole, so what was committed to it while this request
+        // waited (a rename, a move, a media type) is read here, and the checks below see the row as it is.
+        dao.lockObject(entity);
+        dao.refresh(entity);
+
         // First, let's identify the folder if we're not updating it yet, only
         // after the name has also been checked.
         Long folderId = entity.getParentId();

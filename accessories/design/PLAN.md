@@ -3261,6 +3261,12 @@ lost). The rules:
 - **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
   which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
   only turns a missed refresh into an error, which the test of each writer catches in the build.
+- **The update of a Data Object or folder** (`ProcessDataManager`) locks the row (after the content rows, if it has data) and reads it
+  anew before it derives what it does not change, so a rename, move or media type committed while it waited is kept
+  and its name, Name Key and folder checks see the row as it is; an object deleted meanwhile is answered
+  IDENTIFICATION_WARNING. On PostgreSQL this lock waits for an open insert into the folder (the key share of the
+  child) also for an update of a folder which changes none of name, Name Key and parent, which took no such wait
+  before; past the lock timeout it is answered busy, and a retry succeeds.
 - The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none) and the
   rotation (`RotationManager.begin`), all under the Circle's lock; bulk statements don't touch the column.
 

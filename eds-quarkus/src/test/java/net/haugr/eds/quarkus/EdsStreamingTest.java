@@ -246,13 +246,15 @@ final class EdsStreamingTest {
     }
 
     private static HttpResponse<String> chunked(final String token, final String dataId, final byte[] body) throws IOException, InterruptedException {
-        return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + RestAssured.port + "/" + RestAssured.basePath.replaceAll("^/", "") + "/data/" + dataId + "/content"))
-                        .header("Authorization", "Bearer " + token)
-                        .header("Content-Type", "application/octet-stream")
-                        .PUT(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + RestAssured.port + "/" + RestAssured.basePath.replaceAll("^/", "") + "/data/" + dataId + "/content"))
+                            .header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/octet-stream")
+                            .PUT(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     /** Bytes which begin with the given four, as the header of the convention does, then go on at random. */

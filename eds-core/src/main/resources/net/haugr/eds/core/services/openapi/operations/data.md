@@ -2,7 +2,7 @@
 permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The name is already used in the folder, ignoring case (also by a request which was just before this one), or `folderId` isn't a folder, or was deleted meanwhile.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
-- ILLEGAL_ACTION: The Circle is a chamber and `data` is sent, an empty one too (for a folder it is ignored, as before): content of a chamber is sealed by its client for the ID of its Data Object, which this request makes, so register the Data Object without `data`, then upload its content with `PUT /data/{dataId}/content`.
+- ILLEGAL_ACTION: The Circle is a chamber and `data` is sent, an empty one too (for a folder it is ignored, as before): content of a chamber is sealed by its client for the ID of its Data Object, which this request makes, so register the Data Object without `data`, then upload its content with `PUT /data/{dataId}/content`. This is answered after the answers for a taken name, a missing folder and a taken Name Key, which come first.
 - INTEGRITY_WARNING: The Data Type doesn't exist.
 - INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
 - INTEGRITY_ERROR: The Circle has no root folder (damaged data structure).
@@ -26,7 +26,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, or the new name is already used in the target folder, ignoring case, or `folderId` is not a folder (it is a Data Object, a thumbnail or an entry): nothing is changed.
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The target folder doesn't exist (or is not in a Circle of the requester: both are answered alike).
-- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content). In a chamber, `data` is refused too (content of a chamber is uploaded with `PUT /data/{dataId}/content`, sealed for the ID of the Data Object); the answer for a folder wins.
+- ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content). In a chamber, `data` is refused too (content of a chamber is uploaded with `PUT /data/{dataId}/content`, sealed for the ID of the Data Object); the answer for a folder wins. This is answered before the answers for the name, the folder and the Name Key, so a request which has both `data` and a taken name is told about `data`.
 - INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content doesn't count.
 
 **Fields:**

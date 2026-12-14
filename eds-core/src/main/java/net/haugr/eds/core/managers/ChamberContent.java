@@ -36,17 +36,17 @@ import net.haugr.eds.core.model.entities.CircleEntity;
  * @author Kim Jensen
  * @since EDS 2.0
  */
-public final class ChamberContent {
+final class ChamberContent {
 
     /** The answer to a copy or a move with a chamber on either side. */
-    public static final String CROSSING = "A copy or move to or from a chamber is refused: its content is encrypted by its clients for one Circle and one Data Object. "
+    static final String CROSSING = "A copy or move to or from a chamber is refused: its content is encrypted by its clients for one Circle and one Data Object. "
             + "Read it, open it and store it anew with a client.";
     /** The answer to content of a chamber which is shorter than the shortest content of the convention. */
-    public static final String TOO_SHORT = "The content of a chamber must be encrypted by a client (E2E.md): it is shorter than the convention's shortest content, 70 bytes.";
+    static final String TOO_SHORT = "The content of a chamber must be encrypted by a client (E2E.md): it is shorter than the convention's shortest content, 70 bytes.";
     /** The answer to content of a chamber which does not begin with the header of the convention. */
-    public static final String NO_HEADER = "The content of a chamber must be encrypted by a client (E2E.md): it does not begin with the convention's header.";
+    static final String NO_HEADER = "The content of a chamber must be encrypted by a client (E2E.md): it does not begin with the convention's header.";
     /** The answer to content which is sent with the request which makes or changes a Data Object of a chamber. */
-    public static final String INLINE = "A chamber takes no content in addData or updateData: register the Data Object, then upload its content with "
+    static final String INLINE = "A chamber takes no content in addData or updateData: register the Data Object, then upload its content with "
             + "PUT /data/{dataId}/content, sealed for its ID (E2E.md).";
 
     /** The first four bytes of the content of the convention: EDSE. These are the client's header, not the layer of the stone (DataFormat). */

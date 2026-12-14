@@ -454,6 +454,27 @@ abstract class AbstractChamberContentTest extends DatabaseSetup {
         assertTrue(inOwn(em -> prepareShareBean(em, settings).processData(rename)).isOk());
     }
 
+    /** The order of the checks (operations/data.md): addData answers a taken name first, updateData the inline content first. */
+    @Test
+    void testTheOrderOfTheInlineRefusalAndTheNameChecks() {
+        final Circles circles = circles();
+        final byte[] token = session(MEMBER_1);
+        object(token, circles.chamber(), "taken", null);
+        final String other = object(token, circles.chamber(), "other", null);
+
+        final ProcessDataResponse added = inOwn(em -> prepareShareBean(em, settings).processData(addRequest(circles.chamber(), "taken", null, sealedLike(100, "EDSE"))));
+        assertFalse(added.isOk());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), added.getReturnCode(), "add: a taken name is answered before the inline content");
+        assertFalse(INLINE.equals(added.getReturnMessage()), added.getReturnMessage());
+
+        final ProcessDataRequest update = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        update.setAction(Action.UPDATE);
+        update.setDataId(other);
+        update.setDataName("taken");
+        update.setData(sealedLike(100, "EDSE"));
+        assertRefused(ReturnCode.ILLEGAL_ACTION, INLINE, inOwn(em -> prepareShareBean(em, settings).processData(update)), "update: the inline content is answered before the name");
+    }
+
     @Test
     void testInlineContentIntoARoomWorksAsToday() {
         final Circles circles = circles();

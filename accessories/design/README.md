@@ -43,10 +43,13 @@ What the stone must be, and when work on it is finished.
 - **`DOD-LEVELS.md`**: the order in which a ticket is worked (ticket, requirements,
   solution reviewed before any code, implementation, verification, close), with the
   gates, stop rules and budgets.
-- **`ITERATIONS.md`**: the process around that: one topic at a time, an iteration
-  branch with a sub-branch per agent, the loop of fix, verification and review
+
+## How work is done
+
+- **`ITERATIONS.md`**: the owner's working method around that: one topic at a time, an
+  iteration branch with a sub-branch per agent, the loop of fix, verification and review
   rounds, the criteria for merging into `feature/refactor`, the load test and the
-  report to the owner.
+  report to the owner. It is a process document, not a design of the stone.
 
 ## The design
 
@@ -80,6 +83,23 @@ for the decisions and the limits that are accepted.
 
 - **`RUNE.md`**: Rune, the web app, served by the stone.
 - **`TOLK.md`**: Tolk, the command line client for the terminal and for scripts.
+- **`TOLK-NEXT.md`**: the plan which narrows Tolk to its three tasks; where it and
+  `TOLK.md` disagree, it rules.
+
+## Working material
+
+- **`tickets/`**: the notes on which single changes were designed and reviewed. Working
+  material, not a source for the design: the design is in the documents above.
+
+## Reading order
+
+To understand the stone well enough to rebuild it: `REQUIREMENTS.md`, `PLAN.md`,
+`SECURITY.md`, `E2E.md`, `FEATURES.md`, `STATUS.md`, then `RUNNING.md` in the project root.
+
+## Rules for these documents
+
+They describe the system as it is. They name no finding, ticket, round or decision date:
+what is open is in `FINDINGS.md`, and a decision is written as the rule it made, with its reason.
 
 ## Where the rest lives
 

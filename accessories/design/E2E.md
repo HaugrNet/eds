@@ -435,8 +435,7 @@ the request which registers the object), so the id can not be in its context. A 
 sealed name with another file's id makes the person see the other content under that name; this stays a limit
 ("What the stone still sees").
 
-**Names in a chamber are not unique-checked.** In a room the stone keeps a name unique within its folder (ignoring case
-and what looks alike). In a chamber the stored names are ciphertexts which differ at every encryption, so the stone's
+**Names in a chamber are not unique-checked.** In a room the stone keeps a name unique within its folder (ignoring case). In a chamber the stored names are ciphertexts which differ at every encryption, so the stone's
 check never finds two alike and two files of one name can stand in one folder. The stone has a field for a Name Key
 (`nameKey` in the API, Base64url without padding, 1 to 128 characters, `MAX_NAME_KEY_LENGTH`, column
 `eds_metadata.name_key`, returned in `Metadata.nameKey`): a request which carries one is refused with

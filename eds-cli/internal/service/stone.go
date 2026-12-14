@@ -267,7 +267,7 @@ func (st *Stone) Rooms(ctx context.Context) ([]Room, error) {
 	return rooms, nil
 }
 
-// ForgetRooms makes the next Rooms ask the stone again. No command calls it since T4 took the commands which changed the rooms away
+// ForgetRooms makes the next Rooms ask the stone again. No command calls it since the commands which changed the rooms went away
 // (only rooms_test.go does); it stays, with the lock, for the goroutines of what comes next.
 func (st *Stone) ForgetRooms() {
 	st.roomsMu.Lock()
@@ -276,7 +276,7 @@ func (st *Stone) ForgetRooms() {
 }
 
 // Room finds a room by its name, or by its ID. Both are tried; when the name is that of one room
-// and the string is also the ID of another, the lookup is refused (R9-TOLK-1): a name is never
+// and the string is also the ID of another, the lookup is refused: a name is never
 // silently another object. The comparison is exact.
 func (st *Stone) Room(ctx context.Context, nameOrID string) (*Room, error) {
 	rooms, err := st.Rooms(ctx)

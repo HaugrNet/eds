@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// The knobs of the settings (T8): a setting which someone else changed, and a wait for a request, so that a test does not sleep.
+// The knobs of the settings: a setting which someone else changed, and a wait for a request, so that a test does not sleep.
 
 // Set stores a setting as the stone has it, as a change by another administrator would.
 func (s *Stone) Set(key, value string) {

@@ -357,7 +357,7 @@ func TestDownloadNeverWritesThroughALink(t *testing.T) {
 	}
 }
 
-// R9-TOLK-8 c: a negative lifetime is a usage error, found before the
+// A negative lifetime is a usage error, found before the
 // container is asked for; an explicit 0s is "until logout" and goes on (here
 // it stops at the missing container, which is not a usage error).
 func TestLoginLifetimeMustNotBeNegative(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// The knobs of the status (T7): a stone which answers late or never, which
+// The knobs of the status: a stone which answers late or never, which
 // leaves a measure out, and which tells more samples than its three, at fixed
 // times so that a test can compare what it draws.
 

@@ -8,7 +8,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/exit"
 )
 
-// Criterion 5 (T1): a Room built by hand, with no mark, fails closed: every
+// A Room built by hand, with no mark, fails closed: every
 // file method refuses it with exit code 7 and the reason "unknown", before
 // any request (the Stone here has no client at all).
 func TestRoomZeroValueRefuses(t *testing.T) {

@@ -76,7 +76,7 @@ func TestClientMatchesContract(t *testing.T) {
 		}
 	}
 	// The guard only keeps the scan from passing on a list emptied by mistake (a contract test which checks nothing passes). It says
-	// nothing about how many operations Tolk needs: T4 left 25, and a guard of 25 would fail the next honest deletion (T6 to T8)
+	// nothing about how many operations Tolk needs: the last count was 25, and a guard of 25 would fail the next honest deletion
 	// for no reason, so it stands at 20.
 	if len(Operations) < 20 {
 		t.Errorf("only %d operations are checked", len(Operations))

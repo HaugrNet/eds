@@ -219,7 +219,7 @@ func (s *Stone) File(roomName string, path ...string) ([]byte, bool) {
 
 type response map[string]any
 
-// lasting are the JSON operations whose acts last: the stone wants the passphrase of the account in them (AUTH-4).
+// lasting are the JSON operations whose acts last: the stone wants the passphrase of the account in them.
 var lasting = map[string]bool{"POST settings": true}
 
 func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
@@ -278,7 +278,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	route := r.Method + " " + strings.Join(mask(parts), "/")
-	// The acts which last (AUTH-4) are JSON operations which carry the account and its passphrase, not a session: a wrong
+	// The acts which last are JSON operations which carry the account and its passphrase, not a session: a wrong
 	// passphrase is answered as at a login, and a session is refused (needPassphrase), after the account was found allowed.
 	proved := false
 	if lasting[route] && str("credentialType") == "PASSPHRASE" {

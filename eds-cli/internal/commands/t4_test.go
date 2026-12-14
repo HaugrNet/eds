@@ -17,11 +17,11 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/service"
 )
 
-// T4: Tolk makes no room, changes no room, and has no members, invitations,
+// Tolk makes no room, changes no room, and has no members, invitations,
 // QR code, users, avatars, recovery or passphrase commands. It lists the
 // rooms the account is in, because a file is named by its room.
 
-// deletedVerbs are the commands T4 took away.
+// deletedVerbs are the commands which were taken away.
 var deletedVerbs = []string{"room", "leave", "members", "add", "access", "invite", "accept", "users", "user", "avatar",
 	"passphrase", "recovery", "about"}
 
@@ -50,7 +50,7 @@ func treeOf(t *testing.T, dir string) map[string]string {
 	return tree
 }
 
-// P1: a deleted verb is an unknown command: exit code 2, the usual text, no
+// A deleted verb is an unknown command: exit code 2, the usual text, no
 // request to the stone, nothing written. So are the forms of `list` and
 // `remove` which took the old nouns.
 func TestT4DeletedCommandsAreUnknown(t *testing.T) {
@@ -85,7 +85,7 @@ func TestT4DeletedCommandsAreUnknown(t *testing.T) {
 	}
 }
 
-// P2: the flags of the deleted commands are not defined on `rooms`.
+// The flags of the deleted commands are not defined on `rooms`.
 func TestT4RoomsTakesNoRoomOrQRFlag(t *testing.T) {
 	world(t)
 	for _, args := range [][]string{{"rooms", "--room", "Projects"}, {"rooms", "--circle", "Projects"}, {"rooms", "--qr"},
@@ -96,7 +96,7 @@ func TestT4RoomsTakesNoRoomOrQRFlag(t *testing.T) {
 	}
 }
 
-// P3: `rooms` lists the rooms, with the access and whether the account is in
+// `rooms` lists the rooms, with the access and whether the account is in
 // it, and asks for the two reads only; a stone with no room says rooms are
 // made in Rune.
 func TestT4RoomsListsOnly(t *testing.T) {
@@ -150,7 +150,7 @@ func TestT4RoomsListsOnly(t *testing.T) {
 	}
 }
 
-// P3: a chamber is in the list like any room, and its files are refused.
+// A chamber is in the list like any room, and its files are refused.
 func TestT4RoomsListsAChamberAndFilesRefuseIt(t *testing.T) {
 	vaultWorld(t)
 	if out := must(t, "", "rooms", "--stone", "work"); !strings.Contains(out, "Vault") {
@@ -161,7 +161,7 @@ func TestT4RoomsListsAChamberAndFilesRefuseIt(t *testing.T) {
 	}
 }
 
-// P4: an account an administrator made is told to choose its passphrase in
+// An account an administrator made is told to choose its passphrase in
 // Rune, and never to run 'tolk passphrase'. Registering it at a terminal
 // still chooses one (TestRegisteringAnAccountAnAdministratorMadeAsksForAPassphrase).
 func TestMadeAccountIsToldToUseRune(t *testing.T) {
@@ -183,7 +183,7 @@ func TestMadeAccountIsToldToUseRune(t *testing.T) {
 	}
 }
 
-// P5: the help, the man pages and the completion name none of the deleted
+// The help, the man pages and the completion name none of the deleted
 // verbs, flags or variables, in both languages.
 func TestHelpAndCompletionWithoutRoomAdministration(t *testing.T) {
 	setup(t)
@@ -258,8 +258,8 @@ func TestHelpAndCompletionWithoutRoomAdministration(t *testing.T) {
 	}
 }
 
-// P6: a change of a stone's setting lasts, so it carries the account's
-// passphrase, which the container keeps (AUTH-4): the one act which still
+// A change of a stone's setting lasts, so it carries the account's
+// passphrase, which the container keeps: the one act which still
 // lasts. 'settingsOf' makes one proof call, so these are claims about one
 // act. Each fails against a settingsOf which ignores the file, or asks the
 // container for its passphrase not exactly once.
@@ -316,7 +316,7 @@ func TestStoneSetUsesTheContainersPassphrase(t *testing.T) {
 	})
 }
 
-// P7: the code of an account is shown in groups of four.
+// The code of an account is shown in groups of four.
 func TestGroupCode(t *testing.T) {
 	account, err := base64.RawURLEncoding.DecodeString("ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8")
 	if err != nil {

@@ -13,8 +13,8 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/safefile"
 )
 
-// T6b: `--` ends the flags (R9-TOLK-6 b), the messages of the verbs print a name as it is
-// (R9-TOLK-8 d), and a size which is not a number is refused (R9-TOLK-8 a).
+// `--` ends the flags, the messages of the verbs print a name as it is
+// and a size which is not a number is refused.
 
 // flagSetOf makes the flag set of a verb with the flags the verb defines (the common ones too).
 func flagSetOf(verb string) *flag.FlagSet {

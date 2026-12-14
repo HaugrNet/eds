@@ -35,7 +35,7 @@ func call(t *testing.T, stone *Stone, token, method, path, body string) int {
 }
 
 // The fake stone, like the stone, lets every administrator read the settings, and only
-// the Stone Administrator change them and offer or withdraw a feature (ACCESS-1).
+// the Stone Administrator change them and offer or withdraw a feature.
 func TestOnlyTheStoneAdministratorChangesTheStone(t *testing.T) {
 	stone := New("admin secret")
 	defer stone.Close()
@@ -80,7 +80,7 @@ func TestOnlyTheStoneAdministratorChangesTheStone(t *testing.T) {
 	}
 }
 
-// The act which lasts (AUTH-4), the change of a setting, carries the account and its passphrase in a JSON operation: a session
+// The act which lasts, the change of a setting, carries the account and its passphrase in a JSON operation: a session
 // is refused with the stone's text, a wrong passphrase is answered as at a login, and reading the settings keeps its session.
 func TestLastingActsNeedThePassphrase(t *testing.T) {
 	stone := New("admin secret")

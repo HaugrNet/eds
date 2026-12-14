@@ -1,8 +1,8 @@
-// Package tui is the stones view of Tolk (T7): a full-screen dashboard in the
+// Package tui is the stones view of Tolk: a full-screen dashboard in the
 // look of btop++, started by `tolk monitor`. This file holds the drawing
 // helpers: styles, boxes, fitting and wrapping of text.
 //
-// It is built on Lip Gloss (decided 2026-11-11, for the eye; a later goal is
+// It is built on Lip Gloss (chosen for the eye; a later goal is
 // to replace it with code on the standard library). Only this package uses it.
 package tui
 

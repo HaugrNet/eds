@@ -13,7 +13,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/stonesettings"
 )
 
-// The keys of the screens of the settings (T8). While a prompt, an edit, a confirm or the pool is open the keys are for it alone: q, l, s,
+// The keys of the screens of the settings. While a prompt, an edit, a confirm or the pool is open the keys are for it alone: q, l, s,
 // p, f, r, d are letters of a passphrase or a value, never commands, and Esc ends what is open and nothing else; Ctrl-C ends the view.
 
 type screenKind int

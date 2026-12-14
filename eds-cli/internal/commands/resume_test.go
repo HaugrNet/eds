@@ -12,7 +12,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/fakestone"
 )
 
-// T6c: a download is continued only into its own part. What a part has to be
+// A download is continued only into its own part. What a part has to be
 // to be continued is in safefile; here is what a download does when it is not,
 // and when the stone does not answer a range as asked.
 

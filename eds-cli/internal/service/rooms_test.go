@@ -128,7 +128,7 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// Criterion 21 (service level): the list says the room is plain; the stone
+// The list says the room is plain; the stone
 // then makes it a chamber; the destination check reads the room's own row
 // once and refuses, before any request names a file.
 func TestCheckDestinationReadsTheFreshMark(t *testing.T) {
@@ -169,7 +169,7 @@ func TestCheckDestinationReadsTheFreshMark(t *testing.T) {
 	}
 }
 
-// Criterion 23: the check of the destination reads the flag too: a room
+// The check of the destination reads the flag too: a room
 // which became a chamber with no shared value is refused.
 func TestCheckDestinationFlagWithoutValue(t *testing.T) {
 	stone, st := roomsWorld(t)

@@ -27,7 +27,7 @@ type Options struct {
 	Stones []status.View
 	// Ask asks a stone for its status, by its name in the container.
 	Ask status.Asker
-	// Configure reads and changes the settings of a stone (T8). Nil: the view only looks, has no settings screen and no flags.
+	// Configure reads and changes the settings of a stone. Nil: the view only looks, has no settings screen and no flags.
 	Configure Configurer
 	Profile   Profile
 	Palette   string // a palette of internal/theme
@@ -101,7 +101,7 @@ type stonesModel struct {
 	timeout time.Duration
 	// after starts the wait for a message; time-based, and replaced by the tests.
 	after func(d time.Duration, msg tea.Msg) tea.Cmd
-	// The settings (T8): the screen, what is open over it, the stone it is of, and the keys typed into what is open.
+	// The settings: the screen, what is open over it, the stone it is of, and the keys typed into what is open.
 	screen   screenKind
 	sub      subKind
 	cur      string

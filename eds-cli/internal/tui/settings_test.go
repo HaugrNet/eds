@@ -610,7 +610,7 @@ func TestPoolStated(t *testing.T) {
 	}
 }
 
-// The flags of all stones and the detail line: the status-only flag is there before anything is read; the detail line is as T7's when there
+// The flags of all stones and the detail line: the status-only flag is there before anything is read; the detail line is as the plain stones view's when there
 // is none.
 func TestFlagsOfAllStones(t *testing.T) {
 	conf := newFakeConfig()

@@ -16,7 +16,7 @@ import (
 	"github.com/HaugrNet/eds/eds-cli/internal/status"
 )
 
-// The slot, the panics and the secrets of the settings (T8): one ask in flight per stone, the typed passphrase held in one slice which is
+// The slot, the panics and the secrets of the settings: one ask in flight per stone, the typed passphrase held in one slice which is
 // zeroed, and never drawn.
 
 // changeTo types the edit of the session timeout to a value and confirms it with y, with the login held: the command it gives is returned.

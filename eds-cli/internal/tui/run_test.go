@@ -188,7 +188,7 @@ func TestRunPanics(t *testing.T) {
 	}
 }
 
-// oldEnd is how the old interactive mode ended (tui.Run before T3): killed and cancelled were a quiet end. It is a copy
+// oldEnd is how the old interactive mode ended (tui.Run before the old mode went): killed and cancelled were a quiet end. It is a copy
 // kept for the comparison above, not code which runs.
 func oldEnd(err error) error {
 	if errors.Is(err, tea.ErrProgramKilled) || errors.Is(err, context.Canceled) {

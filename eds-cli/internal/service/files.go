@@ -200,7 +200,7 @@ func CheckWrite(room *Room) error {
 }
 
 // lookup finds the entry a name stands for: the entry of that name, or the entry of that ID. When the
-// name is that of one entry and the ID of another, it is refused with exit 2 (R9-TOLK-1), so a name is
+// name is that of one entry and the ID of another, it is refused with exit 2, so a name is
 // never silently another object; the one hidden by the name is reached by its ID and the other by its
 // name. One entry which matches both ways is that entry. None: nil. The comparison is exact.
 func lookup(entries []Entry, name string) (*Entry, error) {

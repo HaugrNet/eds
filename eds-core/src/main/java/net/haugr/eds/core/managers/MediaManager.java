@@ -220,6 +220,8 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
                 ReturnCode.VERIFICATION_WARNING, "The thumbnail is empty.");
         throwConditionalException(image.length > Constants.MAX_THUMBNAIL_SIZE,
                 ReturnCode.CONTENT_TOO_LARGE, "A thumbnail may have at most " + Constants.MAX_THUMBNAIL_SIZE + " bytes.");
+        // The image of a chamber is sealed by its client: refused before any row is held.
+        ChamberContent.refuseUnsealed(trustee.getCircle(), image);
 
         // The row of the Data Object is held, so two thumbnails of it at the
         // same moment come one after the other, the second replacing the

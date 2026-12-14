@@ -8,7 +8,7 @@ words move to the document that describes the stone (`SECURITY.md`, `RUNNING.md`
 its reproduction and the eight review rounds, is `git show 3ebe8e66:accessories/design/FINDINGS.md`.
 
 **How to read a row.** The ID is kept from the old file, so old references (in commits, tickets and code comments)
-still resolve there. Several IDs on one row are one flaw found more than once. "Note" is a design note under
+still resolve there. Several IDs on one row are one flaw found more than once. A row marked "reported; not yet checked in the code" came from a review and nobody has run it yet. "Note" is a design note under
 `accessories/design/tickets/`, where there is one.
 
 **Severity.**
@@ -20,61 +20,6 @@ still resolve there. Several IDs on one row are one flaw found more than once. "
 **What is not here.** Accepted limits (they are in `SECURITY.md`, "Accepted limits, gathered", and the chapters it
 points to), decided questions, and the work of the clients that is only planned (see "Parked").
 No row blocks 2.0 today.
-
-## The external reviews of 2026-12-13
-
-Two reviews of the code at that time came from outside, kept at the repository root and not committed:
-`REVIEW_MISTRAL.md` (the whole code base, seven area reviewers: 0 High, 4 Medium, 11 Low, 12 Info) and
-`REVIEW_CODEX.md` (a release and security review, without Rune and Tolk; it recommends holding the security
-sign-off until its High items are answered). Both are data: a reviewer can be wrong. The tables say where each item
-went and what happened to it. "Fixed" means merged and gone from this file; "open" means a row below; "parked" is in
-the list at the end. Items marked "not verified" were taken over as reported; no one has run them.
-
-**Mistral**
-
-| Item | Severity (reviewer) | Now |
-|---|---|---|
-| AUTH1: a request could lower a passphrase floor | Medium | Fixed (the floors can only be raised through the API) |
-| DATA1: a lock-order race of two writers | Medium | Fixed (Trustee row before stored bytes) |
-| DATA2: the seal of a Trustee when a rotation ends | Medium | Fixed |
-| HTTP1: status key labels not withdrawable | Medium | Partly right: `/` and `%` are withdrawn fine; labels with a part `.` or `..` were not. Fixed: such a label is refused when the key is made |
-| AUTH2 | Low | Open: R10-AUTH-2 (not verified) |
-| AUTH3 | Info | Open: R10-AUTH-3, on the row of R9-AUTHZ-2 |
-| AUTH4 | Info | Open: R10-AUTH-4 (not verified) |
-| CRYPTO1 | Low | Open, owner decides: R10-CRYPTO-1 (not verified) |
-| CRYPTO2 | Info | Open: R10-CRYPTO-2 (the cast confirmed in the code) |
-| CRYPTO3 | Info | Open: R10-CRYPTO-3; the vault-key remark is a design note of R-DEVKEY-2 |
-| HTTP2 | Low | Open: R10-HTTP-4 (confirmed in the code) |
-| HTTP3, HTTP4 | Info | Open: R10-HTTP-5, R10-HTTP-6 (not verified) |
-| DATA3 | Info | Owner to accept: R10-DATA-4 |
-| RUNE1 | Low | Open: R10-RUNE-7 (not verified) |
-| RUNE2 | Low | Open: R10-RUNE-8 (gate wiring confirmed) |
-| RUNE3 | Info | Open: R10-FEAT-1 (confirmed in the code) |
-| RUNE4 | Info | Open: WEB-3 (confirmed) |
-| RUNE5 | Low | Open: R10-RUNE-9 (confirmed; three more calls of `prompt()` found) |
-| TOLKOPS1 | Low | Open: R5-BBOX-13 (confirmed) |
-| TOLKOPS2, TOLKOPS3, TOLKOPS5, TOLKOPS6 | Low, Info | Parked until Tolk takes over the scripts: R10-OPS-1, R10-OPS-2, R9-OPS-1, R9-OPS-2 |
-| TOLKOPS4 | Low | Open: TOPIC6-3 (confirmed) |
-| BLACKBOX1 | Low | Open: R10-BBOX-1 (not verified) |
-| BLACKBOX2 | Low | Open: R10-BBOX-2 (cause confirmed) |
-
-**Codex.** Its priorities are its release judgment, so its High and Medium items are questions for the owner unless
-they were checked.
-
-| Item (its priority) | Now |
-|---|---|
-| 1. The README against SECURITY.md on confidentiality (High) | Open, owner decides the wording: R9-DOC-1 (the conflict inside SECURITY.md confirmed by reading) |
-| 2. Key retirement must wait for evidence (High) | Open: R9-CRYPTO-4; R9-CRYPTO-5 is among the rows to accept (not verified) |
-| 3. A restore needs an access review (High) | Open, owner decides: R10-OPS-3 (the runbook gap confirmed by reading) |
-| 4. One authorization matrix; the README on the Stone Administrator (Medium) | Open: R9-AUTHZ-2, R9-DOC-2 (confirmed) |
-| 5. "Any alteration is detected" (Medium) | Open: R9-DOC-1; the limit itself is written in `SECURITY.md` |
-| Size of `AbstractManager` and `SocketHub`; one place for the transaction outcome | Open, owner decides: R10-CODE-1 |
-| Revocation across several stones | Open: R9-HTTP-6 (not verified) |
-| Transport, proxy and capacity checklist | Open: R10-OPS-4, R9-HTTP-2 (not verified) |
-| PostgreSQL release job; scan exceptions; reproducibility | Parked or open: R9-OPS-2, R9-OPS-5 (workflow trigger confirmed) |
-| Cleanup of key arrays in `finally` | Open: R10-CRYPTO-3 (confirmed by reading) |
-| `AccountRecoveryTest` failure at line 829 | Open: R10-TEST-2 (not reproduced) |
-| Split-package warning of the Quarkus build | Open: R10-TEST-3 (confirmed) |
 
 ## Open rows
 
@@ -88,21 +33,21 @@ they were checked.
 | R9-AUTHZ-3 | Low | The login delay overflows and switches itself off when `eds.auth.delay.base.millis` is 8590 or more. | Clamp before the shift; test at the largest base. | |
 | R9-CRYPTO-2 | Low | A rotation of a Circle Secret that ends in an exception is offered again at every request of a Trustee, with no wait. | Wait before the retry; show the Circle in the status. | |
 | R9-CRYPTO-3 | Low | The start sets up a first MasterKey on a database that is not empty, and commits it. | Stay locked with an ERROR when members or Circles exist and no MasterKey row. | |
-| R9-CRYPTO-4 | Low | In a MasterKey replacement the first wait (30 s) is shorter than the other stones' watch (60 s): a stone that missed the message raises false integrity alarms. | First wait of 90 s. | |
+| R9-CRYPTO-4 | Low | In a MasterKey replacement the first wait (30 s) is shorter than the other stones' watch (60 s): a stone that missed the message raises false integrity alarms. (reported; not yet checked in the code) | First wait of 90 s. | |
 | R9-DATA-4 | Low | `eds_keys` has no unique key: a second ACTIVE key row for one Circle is accepted silently. | Unique index on the active key of a Circle; a schema change, so before go-live. | |
 | R9-FEAT-3 | Low | `keep: age` does not count on the Data API read paths: an expired entry stays readable there. | In `FeatureFolder`, an expired entry is "not found". | |
 | R9-FEAT-4 | Low | Two faults of the entry code: a replacement under `keep: member` keeps the old `about`; a feature switched off and on again while a write waits ends in an internal error. | Set `aboutId` in `replace`; compare the id of the row found. | |
 | R9-HTTP-2 | Low | `eds.stream.max.downloads` and `.uploads` are not held below the pool of connections, though `SECURITY.md` says so. | Refuse or clamp a value above the pool less a reserve. | |
-| R9-HTTP-6 | Low | An ACCESS message lost between two stones is never made up: the socket of a removed Trustee on the other stone keeps its access. | Raise the version and run `checkAll()` on a lost message. | |
+| R9-HTTP-6 | Low | An ACCESS message lost between two stones is never made up: the socket of a removed Trustee on the other stone keeps its access. (reported; not yet checked in the code) | Raise the version and run `checkAll()` on a lost message. | |
 | R9-HTTP-9 | Low | The forced close of an abusive socket reaches the transport by the name of a library class; a rename breaks it silently. | Keep `EdsSocketAbortTest` in the gate; re-read the class on library upgrades. | |
 | R9-HTTP-10 | Low | `SocketHub` timers can reject after the shutdown (`RejectedExecutionException`). | Catch it at the schedule and run the abort at once. | |
-| R10-AUTH-2 | Low | Re-issuing an expired invitation races its acceptance: the inviter's stale save can overwrite an account just accepted. | Lock the member row in the expired branch and read again (with R9-AUTHZ-5). | |
-| R10-CRYPTO-1 | Low | One corrupted value and one injected `eds_masterkey` row lock the whole stone; a restart does not unlock it. | Owner decides the rule (see below). | |
+| R10-AUTH-2 | Low | Re-issuing an expired invitation races its acceptance: the inviter's stale save can overwrite an account just accepted. (reported; not yet checked in the code) | Lock the member row in the expired branch and read again (with R9-AUTHZ-5). | |
+| R10-CRYPTO-1 | Low | One corrupted value and one injected `eds_masterkey` row lock the whole stone; a restart does not unlock it. (reported; not yet checked in the code) | Owner decides the rule (see below). | |
 | R10-DATA-1 | Low | A request that runs while its own member rotates keys fails with 500 "A cryptographic operation failed". | Reproduce first; answer 409 or retry. | |
 | R10-HTTP-1 | Low | Follow-ups of the socket cap: no heartbeat for half-open connections; pongs not counted; budget asked late. | Heartbeat, count pongs, ask the budget before building the frame. | `tickets/round9/R9-HTTP-5.md` |
 | R10-HTTP-2 | Low | The answer to an aborted HTTP/2 request without a length is logged as ERROR with a stack. | Treat it like `ClientAbortException`. | |
 | R10-HTTP-4 | Low | An upload rolled back in the middle answers 4xx with the message of the root cause. | Fixed text and a reference; cause only in the log. | |
-| R10-BBOX-1 | Low | `GET /status` key guessing has no bound per source; each miss costs a hash and a query. | A budget of misses per source, or write the limit into `SECURITY.md`. | |
+| R10-BBOX-1 | Low | `GET /status` key guessing has no bound per source; each miss costs a hash and a query. (reported; not yet checked in the code) | A budget of misses per source, or write the limit into `SECURITY.md`. | |
 | R10-BBOX-2 | Low | Malformed typed input (bad JSON, unknown enum, bad `since`) gets a bare 400 or 404 without the EDS body. | Wrap entity-less `WebApplicationException` in `FailureMapper`. | |
 | R10-TEST-1 | Low | `RotationLockOrderPostgresTest` failed once ("The rotation did not start"); not reproduced. | Run many times alone; add the two missing tests. | |
 | R10-TEST-2 | Low | `AccountRecoveryTest.testASessionMadeAgainstTheOldSalt...` failed once at line 829; not reproduced. | Select the test Session by checksum, not position; clear the persistence context. | |
@@ -125,11 +70,11 @@ they were checked.
 | AUTHZ4-10 | Low | Dense scripts (CJK) are refused below 15 code points regardless of entropy. | Owner decides: document, or weight length by script. | |
 | INPUT-12 / R5-FEAT-9 / R5-BBOX-9 / R8-BBOX-12 | Info | Assorted API behaviour differs from the OpenAPI text. | Align the texts; two owner questions (entry kind change; a "disabled account" state). | |
 | R9-AUTHZ-6, R9-CRYPTO-6, R9-FEAT-5, R9-HTTP-3, R9-HTTP-7 | Info | Small items of the account, key, Circle/feature, HTTP and socket code (each a line). | Lettered items are in the old file (see top). | |
-| R10-AUTH-4 | Info | The member list shows every member the names of pending invitations. | Owner decides (see below). | |
+| R10-AUTH-4 | Info | The member list shows every member the names of pending invitations. (reported; not yet checked in the code) | Owner decides (see below). | |
 | R10-CRYPTO-2 | Info | The chunk nonce casts the 64-bit chunk index to `int`; the reader accepts up to 2^32-1 chunks. | Refuse `chunks > 0x7FFFFFFF` in the reader. | |
 | R10-CRYPTO-3 | Info | Temporary key arrays in `HybridKem` and `DataFormat` are not cleared in a `finally`. | `finally` blocks and two tests. | |
-| R10-HTTP-5 | Info | The count of refused recoveries that `PLAN.md` promises "in the status" is never put into a sample. | Put it in the load sample and name it in `STATUS.md`. | |
-| R10-HTTP-6 | Info | Refusals of the first HTTP layer (413, 411, 400, 503) carry no CORS headers. | Add them when the Origin is allowed. | |
+| R10-HTTP-5 | Info | The count of refused recoveries that `PLAN.md` promises "in the status" is never put into a sample. (reported; not yet checked in the code) | Put it in the load sample and name it in `STATUS.md`. | |
+| R10-HTTP-6 | Info | Refusals of the first HTTP layer (413, 411, 400, 503) carry no CORS headers. (reported; not yet checked in the code) | Add them when the Origin is allowed. | |
 | R10-FEAT-1 | Info | The reserved feature names `file`, `thumbnail`, `name` are enforced only in Rune's test, not by the stone. | Refuse them in `putFeature` (one check). | |
 | R10-CODE-1 | Info | Every write path must keep two rules (rollback-only mark; callbacks by completion status); `AbstractManager` (2,139 lines) and `SocketHub` (2,001) are large. | Owner decides if and when (a refactoring, not a fix). | |
 | R10-TEST-3 | Info | Quarkus warns of a split package `net.haugr.eds.core.socket` (test helper `UnsentProbe`). | Move it to its own package. | |
@@ -153,7 +98,7 @@ they were checked.
 | R10-RUNE-1 | Low | `progress.recovered = true` is set before the new recovery code is kept; if showing it throws, the member never sees it. | Keep first, then mark done; test with a throwing `keep`. | |
 | R10-RUNE-4 | Low | On a phone (390 px) the Documents pane overflows sideways. | Trace (rails or pane); fit width; click step at 390 px. | `tickets/rune/R-DOCS-1.md` |
 | R10-RUNE-6 | Low | `messages.json` says file names are limited to 75 characters; the stone allows 512. | Fix the text, regenerate the Tolk copies. | |
-| R10-RUNE-7 | Low | Changing the ask pace while a status round is in flight starts a second polling chain that never stops. | One owner of the re-arm; a test. | |
+| R10-RUNE-7 | Low | Changing the ask pace while a status round is in flight starts a second polling chain that never stops. (reported; not yet checked in the code) | One owner of the re-arm; a test. | |
 | R10-RUNE-8 | Low | The cost gate of test vector V42 (500 ms, 100 MB) fails on ordinary hardware and breaks `npm run build`. | Report the cost, do not gate on it (or gate on a ratio). | `tickets/rune/R-DOCS-1.md` |
 | R10-RUNE-9 | Low | "New folder" and the renames use the blocking `prompt()`; where a browser suppresses it nothing happens. | Use `formDialog` with the name rules. | |
 | R9-RUNE-8 | Low | Rune cannot claim a new stone: no field for the claim code. | Owner decides (see below). | |
@@ -191,7 +136,7 @@ they were checked.
 | R9-OPS-3 | Low | `eds-core` is built against Hibernate 6.6.40 and shipped on 7.4.9. | One property for both. | |
 | R9-OPS-4 | Low | Test stones of a build with tests listen on every interface and need no claim code. | `-Dquarkus.http.host=127.0.0.1`; claim code by environment. | |
 | R9-OPS-5 | Low | No repeatable, checkable release; the one in the pom probably no longer works. | Owner decides what a release is (JAR, image, Tolk binaries; where; signed?). | |
-| R10-OPS-4 | Low | What the release records about the deployed traffic path (TLS endpoint, proxy boundary, grants out of proxy logs, capacity). | Owner decides which items are release evidence. | |
+| R10-OPS-4 | Low | What the release records about the deployed traffic path (TLS endpoint, proxy boundary, grants out of proxy logs, capacity). (reported; not yet checked in the code) | Owner decides which items are release evidence. | |
 | R6-BBOX-11 | Low | The storage ceiling does not know the disk (default 250 GiB above a small volume). | Ask at `stone init`, or say it in `help postgresql`. | |
 | GATE-1 | Low | Grype's database may be too old for the next gate runs. | `grype db update` before the DoD run. | |
 | TOPIC6-3 / NEW-10 | Low | `stone check` tests the mode but not the owner of the MasterKey files. | Check the owner; write owner and mode 600 in help and `RUNNING.md`. | |

@@ -6,10 +6,9 @@ Rune is the PWA of the stone: a web app served by EDS itself, in which people ke
 rooms, chat, share files, write documents and keep calendars. This file describes Rune as it is
 built, so that it can be rebuilt from it together with the sources in
 `eds-quarkus/src/main/webui` (paths below are relative to that folder unless they say
-otherwise). A change to Rune's pages counts as done only after the click test (see
-"Tests") has passed in a real browser.
+otherwise).
 
-One of the three plans of EDS 2.0: `PLAN.md` (the backend), `RUNE.md` (this file),
+The three plans are `PLAN.md` (the backend), `RUNE.md` (this file) and
 `TOLK.md` (Tolk, the command line client). What the stone offers to its clients
 (download tokens, thumbnails, the chat, the status) is in `PLAN.md`, chapter "Clients
 API"; crypto, data transfer and the safe serving of content are in its chapters
@@ -44,7 +43,7 @@ convention both clients follow; this file says what Rune does in each. The twelv
 19. Shared with Tolk
 20. Internationalisation and accessibility
 21. Tests
-22. Open
+22. Not built
 
 ## Goals
 
@@ -110,13 +109,13 @@ convention both clients follow; this file says what Rune does in each. The twelv
 - Rune works below a path prefix too: relative asset paths (Vite `base: './'`), the
   API root derived from its own address (`app-root.ts`), a relative manifest and service
   worker.
-- Versions and property names are verified against the documentation of Quarkus, Quinoa
-  and the generator; every version is pinned; releases at least two weeks old are preferred.
+- Every version is pinned.
 
 ## Architecture
 
-Rune is one page. `main.ts` starts it; `components/app.ts` is the root element, which shows
-the login page, the maintenance page, the page "Choose your passphrase", or the workspace.
+Rune is one page. `main.ts` defines the root element `eds-root` (`index.html` holds it), which shows the
+invitation page (`components/accept.ts`), the maintenance page, the login, the page "Choose your
+passphrase", or `eds-app` (`components/app.ts`, the workspace, shown only with a session).
 The parts, by kind:
 
 - **Pages and panes** (`components/`): custom elements built with the small helper `h()` of
@@ -155,18 +154,18 @@ What Rune keeps in the browser, and where (the stone never sees any of it):
 
 | Where | What |
 |---|---|
-| `sessionStorage` `eds.session` | the session token, the account name and member id; per tab, survives a reload |
-| `localStorage` `rune.language`, `rune.clock`, `rune.appearance`, `rune.palette`, `rune.layout`, `rune.present` | copies of the settings which follow the account (see "Settings and looks"); `rune.layout.<pane>` keeps where a put-away pane was |
+| `sessionStorage` `eds.session` | the JSON `{token, accountName, memberId}`: the session token, the account name and the member id; per tab, survives a reload |
+| `localStorage` `rune.language`, `rune.clock`, `rune.appearance`, `rune.palette`, `rune.layout`, `rune.present` | copies of the settings which follow the account (see "Settings and looks"); `rune.layout.<pane>` keeps where a put-away pane was; `rune.present` holds `off` when the person is not shown as online and is absent otherwise |
 | `localStorage` `rune.notifications` | the level of notifications, per device |
-| `localStorage` `rune.holidays`, `rune.show-times` | the calendar's holiday set and whether chips show times |
+| `localStorage` `rune.holidays`, `rune.show-times` | the calendar's holiday set (`none`, `DK` or `DE`) and whether chips show times (`off` when they do not; absent otherwise) |
 | `localStorage` `rune.tickets.column` | the column the board shows on a narrow pane |
 | `localStorage` `rune.location.<member>` | what this device reports to which room |
 | `localStorage` `rune.stones.<member>` | the other stones of the status screen, with their status keys |
-| `localStorage` `rune.chambers.<member>`, `rune.keys.seen.<member>` | which rooms this device knows as chambers; the public keys it has seen, for the warning of a changed key |
-| `localStorage` `rune.hint.home-screen`, `rune.calls.told`, `rune.server.persistent` | the closed home-screen hint; that the call notice was shown; what the stone last said of its database (for the maintenance page) |
-| IndexedDB `rune-keys` | the account key of each Member who used the device, as a key which can derive and cannot be read again |
-| IndexedDB `rune` | download records and other data which cannot go into `localStorage` (`storage.ts`) |
-| OPFS (the browser's private file system) | staged files: `protect.` (encrypted, in transit) and `reveal.` (decrypted) files of downloads, previews and uploads |
+| `localStorage` `rune.chambers.<member>`, `rune.keys.seen.<member>` | which rooms this device knows as chambers (a JSON array of room ids); the public keys it has seen, for the warning of a changed key (a JSON object, member id to public key) |
+| `localStorage` `rune.hint.home-screen`, `rune.calls.told`, `rune.server.persistent` | the closed home-screen hint (`1`); that the call notice was shown (`yes`); what the stone last said of its database (for the maintenance page) |
+| IndexedDB `rune-keys` (version 1, one store `accounts`, keyed by member id) | the account key of each Member who used the device, as a key which can derive and cannot be read again |
+| IndexedDB `rune` (version 1, one store `downloads`, keyed by `key`) | the records of downloads (`storage.ts`) |
+| OPFS (the browser's private file system), directory `rune-downloads` | staged files: `protect.` (encrypted, in transit) and `reveal.` (decrypted) files of downloads, previews and uploads |
 | Web Lock `rune-staging` | held by every page for its life; guards the sweep (see "Files, downloads and copy") |
 
 Without `localStorage` the copies last until the page reloads. Rune never keeps a recovery key
@@ -189,6 +188,10 @@ or an account recovery code in web storage: they are shown once.
   a test system a second line "Test system · The data will not survive a restart of the
   stone." Small and muted; "Test system" is emphasised by weight and the accent colour, not
   by a warning block above the fields.
+- **The passphrase minimum**: every field where a person chooses a passphrase (the invitation page, "Choose
+  your passphrase", the change of the passphrase, "New user", the new passphrase of "Forgot your passphrase?")
+  asks for at least 15 characters (`minlength` 15) and says so under the field; the stone may require more
+  (`SECURITY.md`), and its refusal is shown as a message.
 - **The login** sends the account name and the passphrase (Base64) to `members.login` and
   keeps the session token in `sessionStorage`. It sends no claim code and has no field for
   one. A stone without accounts is claimed by its first login only where the stone opens the
@@ -200,10 +203,26 @@ or an account recovery code in web storage: they are shown once.
   The login page also has "Forgot your passphrase?".
 - **Locked and not ready**: when EDS is locked (the MasterKey is not loaded) or not ready (its
   database is unavailable) the page says so, and for administrators points to `RUNNING.md`.
-- **Session**: one per tab. When it ends by itself (it expires, or the stone no longer knows
-  it) Rune ends its transfers, forgets the rooms and the keys of chambers made in that session,
-  sweeps the staged files (see "Files, downloads and copy") and shows the login. A logout also
-  removes the Member's paused downloads.
+- **Session**: one per tab, kept as `eds.session` (see "Storage on the device"). The token goes
+  with every request as a bearer token (the generated client's `accessToken`), and as the first frame
+  of the WebSocket, `Auth` with the token (a browser cannot send a header on a WebSocket). Rune has no
+  timer for the end of a session, no renewal and no call to keep it alive: how long it lasts is the
+  stone's setting "Session length", and Rune learns that it has ended in two ways only: an HTTP 401
+  from a call which carries the session (`errorMessage` in `session.ts` then runs `sessionEnded`), or
+  the close of the WebSocket with code 1008 (`socket.ts`). Then Rune ends its transfers, forgets the
+  rooms and the keys of chambers made in that session, sweeps the staged files (see "Files, downloads
+  and copy") and shows the login. A logout sends `members.logout` with the credential type `SESSION`
+  and the token, forgets the rooms, and removes the Member's paused downloads; whether the stone
+  answered the logout does not matter, the session is forgotten here at once.
+- **The WebSocket after a break**: when the connection closes for another reason than a close by Rune,
+  Rune asks whether the stone answers (see "The maintenance page") and, while there is a session,
+  connects again after 1 second, then 2, 4 and so on up to 30 seconds between tries; a successful `Auth`
+  sets the pause back to 1 second, and the rooms joined are joined again.
+- **The maintenance page** shows when the stone is taken as down (`backend.ts`). A request which fails
+  without an answer of the stone, or is answered 502, 503 or 504 (the answers of a gateway), or a WebSocket which closes by itself, only
+  raises a suspicion: the stone counts as down when two calls of its version operation fail in a row,
+  1.5 seconds apart. Any answer of the stone itself counts as up. While it is down the page retries
+  every 5 seconds (see "Login and maintenance page").
 - **Choose your passphrase**: whoever an administrator made with a passphrase chooses their
   own at the first login (the stone allows nothing else until then, `SECURITY.md`), on a page
   of its own shown after the login instead of the rooms.
@@ -215,15 +234,20 @@ or an account recovery code in web storage: they are shown once.
   name is added at once. Rune takes an opened invitation out of the address immediately
   (`history.replaceState`) and keeps it in the page's memory only (`invitation.ts`), so the browser's
   history does not keep a token which works until it is used; a reload forgets it, and the link is
-  opened again. The stone takes a token once, so a step which fails after it (the login, the keys)
+  opened again. The page says "Welcome to Rune" and "You were invited as <name>. Choose a passphrase to join.",
+  and warns that until the link is used it works for anyone who finds it, also in the browser's history ("Join
+  now if you can"); it has the passphrase twice (at least 15 characters) and the link "I already have an account",
+  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys)
   is tried again without the steps before it (`AcceptProgress`). A tab which has a session says
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
   for them (`SECURITY.md`, "Acts which need the passphrase in the request"): inviting, creating a
-  user, adding a member, changing access or role, deleting a user, deleting a room or an unfinished
-  chamber, saving the stone settings, and making or removing an account recovery code. The invite
-  and new-user dialogs have a passphrase field; the others open a small passphrase prompt
+  user, adding a member, changing access or role, deleting a user, deleting an unfinished chamber (Rune has
+  no act which deletes a room), saving the stone settings, and making or removing an account recovery code.
+  The invite, new-user and account-recovery-code dialogs have a passphrase field of their own; the others
+  (change of access, adding a member, making a user an administrator or a user, deleting a user, deleting an
+  unfinished chamber, saving the stone settings) open a small passphrase prompt
   (`components/passphrase-prompt.ts`, `askPassphrase`) which runs the act itself. Rune keeps no
   passphrase, so it asks each time. These acts are JSON operations: they answer HTTP 200 and tell the
   outcome in the return code (`guarded.ts`, `mustBeDone`), so a wrong passphrase is a message in the
@@ -259,15 +283,15 @@ and decide every text, time and date of Rune.
 - **Both follow the account**: they are in `Member.settings` (see "Settings and looks"), read at login
   and written when changed. Changing either saves the settings and reloads Rune, so every text and time
   follows; the dialog says so ("Rune reloads to use them").
-- **One place writes times and dates**: `formatClock`, `formatDate`, `formatDateTime` and `formatNumber`
-  of `i18n.ts`, built on `clock.ts`, which is pure (locale and clock are arguments, so it is tested).
+- **One place writes times and dates**: `formatClock`, `formatDate` and `formatDateTime` of `i18n.ts` are built on `clock.ts`, which is
+  pure (locale and clock are arguments, so it is tested); `formatNumber` of `i18n.ts` uses `Intl.NumberFormat` of the locale directly.
   `clock.ts` also reads and suggests times (`parseClock`, `suggestedClock`, `clockAfter`).
 - **Time fields**: Rune has no `<input type="time">`, which follows the browser, not Rune's choice.
   `components/time-field.ts` is a text field which shows "14:05" with 24 hours and "2:05 PM" with 12,
   reads "14", "1405", "14.05", "2pm", "2:05 pm" (in the 12-hour clock an hour without am or pm stays on the
   side of noon the field had), tells an invalid entry under the field (`aria-invalid`, `role=alert`) and
-  refuses to save; the value is always "HH:MM" of the 24-hour clock. The Location track, the Plans dates
-  and the stones window use the same helpers. Date fields are the browser's `<input type="date">`
+  refuses to save; the value is always "HH:MM" of the 24-hour clock. Only the calendar's event form has time fields. The Location track and the stones window write times with
+  `formatClock` and `formatDateTime`, and the Plans dates with `formatDate`, so they follow the choice too. Date fields are the browser's `<input type="date">`
   (a date is unambiguous in the field; its look is the browser's).
 - **The week starts on Monday** everywhere in the calendar (the small month's columns, the separator
   line and the week number on Mondays, ISO 8601 numbers: week 1 has the first Thursday of the year),
@@ -296,15 +320,19 @@ and decide every text, time and date of Rune.
   lines are as thick in pixels and the large picture is finer, not heavier. The initial has a size of
   its own for each. The rooms listed under a user show the room's avatar.
 - **Background pictures** behind the panes (web of wyrd, triquetra, Yggdrasil, an eight-lobed knot behind
-  the plans), as masks in the theme's colour. The calendar and the location have none.
+  the plans), as masks in the theme's colour: the web of wyrd behind the chat, Yggdrasil behind the files, one
+  triquetra behind the rooms and one behind the users, the eight-lobed knot (a rosette) behind the plans
+  (`styles.css`, `assets/scene-*.svg`). The calendar, the location, the documents and the tickets have none.
 - **Drop-down lists** take the theme's colours for their options, also where the field is transparent
   (the access in the rooms pane). **Tick boxes and choices** are as wide as themselves and stand at the
   first line of their words, in the accent when ticked.
 - **Stone settings** (administrators): a window over the panes, on phones too; the settings of EDS in
-  groups ("The stone" with its name, the sessions per account and the two intervals, the algorithms and the
-  rest), changed in place and saved together; algorithms chosen from `allowedValues`; the MasterKey source
-  only shown. A question comes before a "careful" setting (the algorithms) is changed and before the window
-  closes with unsaved changes; settings Rune does not know are shown at the end. The setting for allowed
+  groups ("Sessions and invitations", "The stone" with its name, the sessions per account and the two intervals,
+  "Visibility", "Storage and transfers", "Integrity checks", "System", "Cryptography" with the algorithms, and "Other
+  settings" for the settings Rune has no name for; `settingGroups` in `server.ts`), framed by the plaited knot
+  (`server-window.ts`), changed in place and saved together; algorithms chosen from `allowedValues`. A question comes
+  before a "careful" setting (the algorithms, and who sees the rooms of others) is changed and before the window
+  closes with unsaved changes; settings Rune does not know are shown at the end, in "Other settings". The setting for allowed
   origins says that several are separated by commas. Saving asks for the passphrase. The window also holds
   the features of the stone and the status keys (see "Features" and "The status of stones"). Every
   administrator opens it and reads; only the first Stone Administrator changes anything (see "Rooms and
@@ -322,12 +350,17 @@ and decide every text, time and date of Rune.
 
 - **Desktop**: up to eight panes (rooms and users, chat, files, documents, calendar, plans, tickets,
   location; `PANES` in `layout.ts`), arranged by each person (presets in the "Panes…" dialog, dragging,
-  docking at the window's edges, putting away, resizing). Shared files appear as events in the chat
+  docking within 28 px of the window's edges (`EDGE` in `pane-rails.ts`), putting away, resizing). The presets
+  (`presets` in `layout.ts`) are "Three columns" (rooms, chat, files at 0.22, 0.43 and 0.35 of the width; the
+  default), "Chat on top" (chat over a row of rooms and files, 0.6 and 0.4 of the height, the row 0.4 and 0.6),
+  "Rooms beside chat over files" (rooms 0.25, chat over files 0.6 and 0.4), "Chat and files" (0.55 and 0.45) and
+  "Chat only". Shared files appear as events in the chat
   timeline; the files pane shows a media thumbnail grid or a list, with transfer progress.
 - **The arrangement is a tree** (`layout-tree.ts`, pure): splits of rows and columns with the panes as
   leaves, each split with fractions. Panes not in the tree are away. It is saved in `Member.settings.layout`
   as JSON; `scripts/layout-tree-golden.json` records the results the tree functions give and is the contract
-  of its serialisation. A name a kept arrangement may still contain but Rune no longer has is dropped.
+  of its serialisation. An arrangement which names something that is not a pane is not used (the default is); the name `server` is
+  dropped from one (`loadLayout`).
 - **Sizes** (`pane-geometry.ts`): a resize or a zoom never changes or saves the fractions. Only a divider
   moved by drag, arrow keys or double-click saves, and then the fractions of the lengths shown at that window
   size; a move which changes nothing, as in a window too small for the minimums, saves nothing. A pane is
@@ -376,7 +409,8 @@ and decide every text, time and date of Rune.
   in a text field, not with a dialog or pop-up open), a second double-click, the bar button or a click on any rail
   button restore the arrangement exactly. The maximise is view state: not in the arrangement, not saved, not
   synced, ended by a reload, a change of the arrangement, a room which lacks the pane, or a phone.
-- **Mobile**: one pane at a time, chosen with tabs in the header. A phone has neither rails nor maximise. On a
+- **Mobile**: a window of at most 760 px width (the media query `(max-width: 760px)`, `PHONE` in
+  `components/app.ts`, and the rules of `styles.css`) is a phone: one pane at a time, chosen with tabs in the header. A phone has neither rails nor maximise. On a
   phone the bars of the panes are hidden, except those of panes with a pop-up, which keep a slim bar (grip and name).
 - **The pop-up of a pane's grip**: the six dots at the left of a pane's bar are a handle for moving the pane (a
   press with a drag of more than 6 px moves it) and, for a pane which has a pop-up, also a button: a press without
@@ -420,7 +454,7 @@ and decide every text, time and date of Rune.
   the access as text, with the reason as a hint. With two administrators each can change the other's. The
   question about the last administrator is asked when the Stone Administrator removes them. The rule is the
   clients' (Tolk has no command for it); the stone still accepts such a change, and the only administrator can
-  still leave, after the warning (see "Open").
+  still leave, after the warning.
 - **The lists follow the stone**: the stone does not tell a member that they were added to a room, or that a room
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is
@@ -438,9 +472,11 @@ and decide every text, time and date of Rune.
 Rune's part of end-to-end encryption (`E2E.md`): the design, the backend and the convention both clients follow
 are there.
 
-- **The convention** (`e2e/convention.ts`): keys, wrapping, vault, secrets, the content format and the entries of
-  features, on WebCrypto only, tested against the vectors (`src/e2e/vectors.json`, made by an independent
-  implementation) by `scripts/test-e2e.ts`.
+- **The convention** (`e2e/convention.ts`, with the byte helpers of `e2e/bytes.ts`): keys, wrapping, vault, secrets,
+  the content format and the entries of features, on WebCrypto only, tested against the vectors
+  (`src/e2e/vectors.json`, made by the independent implementation `vectors/e2e-v1.py`, run as `python3 -I
+  vectors/e2e-v1.py`, which needs the Python package `cryptography`) by `scripts/test-e2e.ts`. `vectors/plans-v1.py` makes
+  `features/plans-examples.json` the same way (Python alone).
 - **Creating** a chamber is done in two requests: the first creates it with `chamber` true and the shared value of
   version 1 (made before the Circle exists: its ID reaches only a part of the value which is not used for version
   1), the second sets the creator's own secret with `keyVersion` 1. If the second does not arrive, the chamber
@@ -452,7 +488,7 @@ are there.
   gets the value): reading, no writing. No flag and a shared value: `stripped`. Neither: a room, unless this device
   remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content.
 - **The keys of the Member**: `e2e/identity.ts` and `device.ts`. The account key is kept in the browser's key store
-  (IndexedDB `rune-keys`) as a key which can derive and cannot be read again; the key pair is in the vault on the
+  (IndexedDB `rune-keys`, store `accounts`, keyed by member id) as a key which can derive and cannot be read again; the key pair is in the vault on the
   stone. Keys are made when the Member creates a chamber or joins one by a link, or with "Make my keys" (in the
   chamber's chat pane and under "Keys for chambers" in the account menu). The recovery key is shown once, in a
   dialog which closes only when the Member says it is written down; its copy goes through `secret-clipboard.ts`
@@ -490,7 +526,9 @@ are there.
   where a listing is fetched (the files pane, the move dialog's folders, a file shared in the chat). The stone's
   `eds_metadata.name` holds `MAX_DATA_NAME_LENGTH` (512) characters for the ciphertext; a plain name may be about 314
   UTF-8 bytes, which seal to 512 characters, and Rune refuses a longer one or one the stone's name rule would refuse
-  (`e2e/name-rules.ts`). A test vector (`a file name`) keeps Rune and Tolk in step.
+  (`e2e/name-rules.ts`). A test vector (`a file name`) in `src/e2e/vectors.json` fixes the format; Tolk does not use it, as it
+  refuses chambers. The rules of the name are tested with `src/e2e/name-vectors.txt` (lines of four fields), which the
+  stone's own test reads too.
 - **The chat and the other features** work in chambers too (`FEATURES.md`); "About Rune" tells what end-to-end
   encryption does and does not.
 
@@ -499,6 +537,9 @@ are there.
 The account key lives in the browser's storage of the site, and a browser may remove that storage. Rune handles
 this in three ways:
 
+- **The state of the keys on a device** (`KeyState` in `e2e/identity.ts`, announced by the event `KEYS_CHANGED`; `device-storage.ts` names the same three
+  values `KeysKnown`): `none` (the Member has no keys yet), `locked` (the Member has keys, and this device does not hold
+  the account key) and `ready` (this device holds it, so the vault opens).
 - **Persistent storage**: once the device holds the account key (when the keys are made, opened with the recovery
   key, or found), Rune asks the browser to keep the storage (`navigator.storage.persist()`), once per page load.
   The request is soft: a refusal or a missing API changes nothing. The rules are pure (`device-storage.ts`,
@@ -514,13 +555,12 @@ this in three ways:
   account has keys, this device does not hold them, which happens on a new device and when the browser removed the
   stored data of the site; enter the recovery key or paste a device link.
 
-The behaviour on iOS is not verified on a real iPhone (the owner has none): it was only tried in Chromium emulating
-an iPhone (the agent string, touch points, a faked `navigator.standalone` and display mode). Not shown by that, and
-so not verified: that Safari removes the storage after a week, that `persist()` answers in iOS Safari, how the card
-looks in Safari (the home indicator), that `navigator.standalone` and the display mode agree, and that the
-home-screen app keeps its own storage. This is listed in the release notes.
+The behaviour on iOS is not verified on a real iPhone. It is only tested in Chromium emulating an iPhone (the agent
+string, touch points, a faked `navigator.standalone` and display mode). Not shown by that, and so not verified: that
+Safari removes the storage after a week, that `persist()` answers in iOS Safari, how the card looks in Safari (the home
+indicator), that `navigator.standalone` and the display mode agree, and that the home-screen app keeps its own storage.
 
-Not built: a device card, which would let a further device be added without typing the recovery key.
+Rune has no device card: a further device is not added without typing the recovery key.
 
 ## Chat
 
@@ -761,7 +801,7 @@ allows. What comes in is validated (at most 200 characters, exactly the two fiel
 Members tracked, 45 s expiry); the name is the stone's `accountName`, never from the payload (the frame has no display
 name); in a chamber what does not open is ignored. The line "<names> is editing." sits under the status line.
 
-Not built: co-editing of one text by several people at once (the merge on save is what exists).
+Rune has no co-editing of one text by several people at once; the merge on save is what exists.
 
 ## Features
 
@@ -923,7 +963,7 @@ kept and the event shown once.
   Editing a For which no longer fits the kind cannot change it in place: the new entry is made first (with a new identifier, as
   an entry's name is free once in the room), then the old one removed; if the removal fails the new one stays and the person is
   told. A For which is not changed keeps its entry and kind. An `.ics` import by a member puts the events on them. The stone's
-  refusals are in `messages.json`, among them "declares no kind `activity`" of a stone which has an older declaration.
+  refusals are in `messages.json`, among them "declares no kind `activity`", which a stone whose calendar declaration lacks that kind gives.
 
 ### Plans
 
@@ -1051,7 +1091,7 @@ named apart from the chamber's "recovery key" (`E2E.md`): English "account recov
 
 - **Where the stone makes it** (the first login of a claimed stone, an accepted invitation, the first passphrase a Member chooses for an
   account an administrator made, a change of the passphrase of an account which has a code) the `recoveryKey` of the answer is shown at once,
-  once: 13 groups of four of Base32, with copy and "I have written the account recovery code down" (`recovery-code-dialog.ts`,
+  once: 13 groups of four of Base32 joined by hyphens (52 characters), with copy and "I have written the account recovery code down" (`recovery-code-dialog.ts`,
   `recovery-code.ts`). The dialog is not closed by Escape and is shown right after the answer, before anything else of the flow can fail
   (`acceptInvitation` and `changePassphrase` take the function which shows it; `login` returns the code of a claim). The code itself is never
   stored by Rune, not in web storage or the key store. A change of the passphrase ends the old code and shows the new one ("the old one no
@@ -1078,11 +1118,15 @@ printed sheet and a download of the code; a check group in the code so a typo is
 
 Defined in `PLAN.md`, "Streaming" ("Serving user content safely"). Rune adds:
 
-- **Strict CSP** for the app: `'self'` only for scripts, styles, workers and the manifest, no inline code; `connect-src` also allows `https:`
-  and localhost, for the Stones screen (see "The status of stones"); `data:` for images, `blob:` for media (local video frames, and what Rune
-  decrypted of a chamber), workers from `'self'`. Also `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
-  no-referrer` and `Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)`. They apply to every path but the API and `/q`
-  (`quarkus.http.filter.pwa.*` in `application.properties`).
+- **Strict CSP** for the app, the header of `quarkus.http.filter.pwa.*` in `application.properties`, in full: `default-src 'self'; script-src
+  'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' https: http://localhost:*
+  http://127.0.0.1:*; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors
+  'none'`. So: `'self'` only for scripts, styles, workers and the manifest, no inline code; `connect-src` also allows `https:` and localhost,
+  for the Stones screen (see "The status of stones"); `data:` for images, `blob:` for images and media (local video frames, and what Rune
+  decrypted of a chamber). Also `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+  `Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)`. They apply to every path but the API and `/q`. The API
+  answers with its own headers (`ApiHeaders`): `Cache-Control: no-store`, `nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`
+  and the policy `default-src 'none'; frame-ancestors 'none'`. Answers over HTTPS carry `Strict-Transport-Security` (`SecureTransport`).
 - A **preview** size limit (100 MB, set at build time with `VITE_PREVIEW_MAX_MB`, `PREVIEW_MAX_BYTES` in `media.ts`): larger files are shown as
   download-only entries. Not to be confused with `eds.data.max-inline-size`, which limits data sent inside JSON requests.
 - **Caching**: the page, `sw.js`, the manifest and the icons are served with `Cache-Control: no-cache`, so a new build is seen at once; only the
@@ -1091,8 +1135,9 @@ Defined in `PLAN.md`, "Streaming" ("Serving user content safely"). Rune adds:
   a 404 of a name which this build does not have, is `no-store`, or a name asked for before its build was live, or of an older stone during an
   update, would stay missing for a year (`quarkus.http.filter.fresh.*`; `EdsPwaTest` and `AssetCacheTest` check it).
 - **The service worker** (`public/sw.js`) and **offline**: Rune is installable (`manifest.webmanifest`: name Rune, `display: standalone`, icons of 192
-  and 512 px, maskable and monochrome forms). The worker caches only the app shell (network first; cache `rune-shell-v2`, the shell being `./`, the
-  manifest, favicons and the two marks), never API calls or content: requests below `api/` and `q/` pass it untouched. It removes the hashed assets
+  and 512 px, maskable and monochrome forms). The worker is network first, with the cache `rune-shell-v2`: it fetches the shell at its installation (`./`, the
+  manifest, favicons and the two marks), and afterwards keeps every successful GET of the app itself below its scope (the hashed files of
+  `assets/` too), never API calls or content: requests below `api/` and `q/` pass it untouched. It removes the hashed assets
   (`assets/`) which the page no longer uses, directly or through a script or style in use, when a navigation brings a page which differs from the
   kept one, and when the worker itself is new; only a navigation falls back to the kept page when the network fails. So "offline" means that the
   shell starts; nothing of a room is available without the stone. The page and the service worker themselves are asked for again on every load.
@@ -1137,17 +1182,23 @@ maintenance pages, dragging panes, the chat, calendar, plans, tickets, location,
 
 ## Tests
 
-- **Unit checks** (plain Node scripts, run by `npm test` and by the build): `test-e2e.ts` (the convention against the vectors, signals, device storage rules,
+- **Unit checks** (plain Node scripts, run as `node scripts/x.ts` by Node's own stripping of types, by `npm test` and by the build): `test-e2e.ts` (the convention against the vectors, signals, device storage rules,
   name rules), `test-features.ts` (plans, iCalendar, repeating, the calendar's columns, bars and kinds, holidays, calls due, tickets, location, the status screen's
   addresses, merging of samples and levels), `test-safety.ts` (what Rune does with what the stone or another Member gives it: the account recovery code of an
-  answer, keys of tables, names of a chamber, the root of the app, an invitation in the address, access rules), `test-layout-tree.ts` (the tree of the panes against
+  answer, keys of tables, names of a chamber, the root of the app, an invitation in the address, access rules, the table of the
+  busy stone and what is repeated, the table `messages.json`, reactions, the shapes of entries, the clipboard of secrets
+  (`SecretClipboard`) and the guard of the staging), `test-layout-tree.ts` (the tree of the panes against
   recorded results), `test-rails.ts` (the rails' state machine), `test-panes.ts` (sizes and the arithmetic of the dividers), `test-documents.ts` (the rules of
   documents, links, hostile documents, the merge, the save and the presence) and `test-copy.ts` (names and targets of Copy). `check-i18n.mjs` checks the catalogs.
-- **Flow test** (`scripts/flow/flow.ts`): Rune's own modules without a page, as several users (worker threads) against a running stone (a test system): rooms and
-  chambers, what each user gets, and what the stone holds (only content starting with `EDSE` for chambers). `scripts/flow/together.ts` runs Rune's modules and the Tolk
-  binary on one stone (Tolk registers, lists rooms, lists, gets and sends files of a room, and refuses a chamber's files with exit code 7).
+- **Flow test** (`scripts/flow/flow.ts`): Rune's own modules without a page, as five users (admin, alice, bob, carol and bob on a second device; worker threads)
+  against a running stone (a test system with none of those accounts), whose address is the argument. It needs the build `node node_modules/vite/bin/vite.js build
+  --config vite.flow.config.ts` first (output `scripts/flow/dist`). It covers rooms and chambers, what each user gets, and what the stone holds (only content starting
+  with `EDSE` for chambers). `scripts/flow/together.ts` runs Rune's modules and the Tolk binary on one stone (address and the path of the built Tolk binary as arguments;
+  Tolk registers, lists rooms, lists, gets and sends files of a room, and refuses a chamber's files with exit code 7).
 - **Server side**: `EdsPwaTest` (the app and its headers from Quinoa) and `AssetCacheTest` (only an answer with a file of `assets/` is kept for a year).
-- **The click test** (`scripts/click`, its README tells how to run it; `run.sh` starts a stone of its own, in-memory, and stops it afterwards) drives headless
+- **The click test** (`scripts/click`, its README tells how to run it; `run.sh` needs the built `eds-quarkus/target/eds-rune.jar`, starts a stone of its own, in-memory,
+  on `CLICK_STONE_PORT` (default 8091), and stops it afterwards; `CLICK_OUT` is the folder of the log and the screenshots of a failure, `CLICK_WAIT` the wait for a step in
+  milliseconds (default 15,000), `CHROMIUM` the browser's program, `CLICK_PORT` the DevTools port of the Documents scripts) drives headless
   Chromium over the DevTools protocol, with nothing installed: a Stone Administrator claims an empty stone, sets it up (features, status keys, allowed origins,
   users, rooms and a chamber) and watches it under "Stones"; two users chat, share, preview and download files, keep a calendar and plans, tell where they are, call each
   other in the room and directly, work with tickets, copy files, and work in the chamber; a guest comes in by an invitation link; a member opens the chamber on a second
@@ -1163,12 +1214,17 @@ maintenance pages, dragging panes, the chat, calendar, plans, tickets, location,
 - **Not verified**: a real iPhone (see "Rooms and chambers"); other browsers than Chromium for the click test; a real microphone and camera; a real position; files of several
   GiB; a stone which is asleep; a second stone over TLS.
 
-## Open
+## Not built
 
-- **The access rule** (own access, the only administrator) is in the clients only. The stone accepts such a change, and the only administrator can leave
-  (`ProcessTrusteeManager`); the clients' rule is Rune's, Tolk has no command for it. Open for the owner: whether the stone should refuse it, and whether removing the only
-  administrator should be refused rather than asked about.
-- **A room one was added to** shows after up to 20 seconds. Showing it at once would need the stone to tell the member, which it does not.
-- **Not built**: a device card (adding a device without typing the recovery key); co-editing of documents by several people at once; tickets with a list view, links and a
-  hierarchy; moving a rail button, anchor slots and auto-hide for the panes; the parts of the account recovery code named under "The account recovery code"; the claim of a fresh stone in
-  Rune (done with Tolk and the scripts); very large files in Rune (Tolk covers them).
+What the code of Rune lacks:
+
+- A device card: a further device takes the recovery key as written down, typed.
+- Co-editing of one text by several people at once (the merge on save is what exists).
+- Tickets: a list view, a filter (`filterTickets` exists and nothing draws it), a comment count on the cards, a notice "given to you", a hierarchy (`parent`), links (the kind
+  `link` has its declaration and shape check, and nothing writes or shows it), and a link from the document path to the file's preview.
+- Panes: anchor slots, auto-hide, and moving a button to another rail.
+- The account recovery code: a dialog after a login without a code which asks to keep one, rotating the keys (`POST /members/rotateKeys`) from the account menu, a printed
+  sheet and a download of the code, and a check group in the code so a typo is caught before the request.
+- A field for the claim code on the login: a fresh stone is claimed with Tolk or the scripts, not in Rune.
+- Resumable uploads and files of gigabytes (Tolk covers them).
+- Web Push, audio in rooms and chambers, a map, a rich editor for documents, a copy of a folder, and a way to show a room one was added to before the next look at the stone (up to 20 seconds).

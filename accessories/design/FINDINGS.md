@@ -126,7 +126,29 @@ No row blocks 2.0 today.
 | R9-WEB-1 | Info | What must be true on launch day for the website to speak the truth (a 2.x release behind the button; first account possible from Rune or told). | At the launch. | |
 | R9-WEB-3 | Info | Small items of the website. | Each a file or a line. | |
 
-### Ops and build
+## Owner decisions waiting
+
+Until the owner answers, the stated default holds.
+
+1. **A stone that locks itself (R10-CRYPTO-1).** When does the stone believe its own MasterKey is damaged? Default: as now, one bad value locks it.
+2. **Status keys (R9-AUTHZ-2, R10-AUTH-3).** Only the Stone Administrator, as the documents say, or any ADMIN, as the code does? Default: any ADMIN; the texts follow.
+3. **What the storage ceiling counts (R9-FEAT-1).** Content only today; the Circles, empty objects and wrapped keys around it are not counted. Default: accepted for a group who know each other.
+4. **`rm` where nobody can be asked (R9-TOLK-4).** Need `--yes`? Default: unchanged.
+5. **First account from Rune (R9-RUNE-8).** A claim-code field in Rune, or the first step stays with Tolk and the scripts? Default: Tolk and the scripts.
+6. **The README promise (R9-DOC-1).** The sentence with its bounds, or as it stands with a pointer to `SECURITY.md`? Default: as it stands.
+7. **Name Key in chambers (R9-E2E-1).** Build it in Rune, or take it out of `E2E.md` and `SECURITY.md`. Default: neither; the stone does not check names in a chamber.
+8. **Key change at every removal (R9-E2E-2).** A promise (no front end may remove without it) or best effort? Default: best effort, said in `E2E.md`.
+9. **Move out of a chamber (R10-RUNE-5).** Same confirmation as Copy? Default: yes.
+10. **Who sees pending invitations (R10-AUTH-4).** Default: as now (every member).
+11. **Circle names across the stone (INPUT-4); readiness while locked (R2-HTTP-7); pending invitation on rotation (R5-AUTHZ-4); which rule wins for `keep: member` (R8-FEAT-5); CJK floor (AUTHZ4-10); INPUT-12's two questions.** Default: all as now.
+12. **Refactor of the write paths and the two big classes (R10-CODE-1).** Default: not now.
+13. **Accept as proposed** (rows round 9 proposed to accept; on confirmation each becomes a sentence in `SECURITY.md` and leaves this file; until then they stay as they are): R9-AUTHZ-4, R9-AUTHZ-5, R9-CRYPTO-5, R9-CRYPTO-7, R9-FEAT-2, R9-DATA-2, R9-DATA-3, R10-DATA-4, R9-RUNE-9, R9-TOLK-7, R4-3, R4-4, R5-CRYPTO-6.
+
+## Parked
+
+On hold; do not work on them now.
+
+**Ops and tooling, as a whole (owner, 2026-12-14).** The deployment, the scripts (`eds.sh`, `stone`), the container, CI, the release and the proxy templates wait until the Stone is closed up; the owner will then set the strategy for them anew, so nothing here is changed or decided before. The rows are kept as they are. Two owner questions wait with them: what a release is (R9-OPS-5, R10-OPS-4; default: no release made) and a restore of the database (R10-OPS-3; default: nothing added until deployment is discussed).
 
 | ID | Severity | What | Next step or who decides | Note |
 |---|---|---|---|---|
@@ -144,30 +166,6 @@ No row blocks 2.0 today.
 | R5-BBOX-13 / R8-BBOX-10 | Low | `eds.sh` and `stone` build JSON by string concatenation: a quote, backslash or control character in an account name breaks the request. | Check the name or build with `jq`/`python`. | |
 | R9-OPS-7 | Info | A claim sent while the stone is still starting is answered "Invalid credentials" with no hint to retry. | Scripts retry once, or readiness waits for the gate. | |
 | R9-OPS-6 | Info | Small items of the scripts, the build and `RUNNING.md`. | Items are in the old file (see top). | |
-
-## Owner decisions waiting
-
-Until the owner answers, the stated default holds.
-
-1. **A stone that locks itself (R10-CRYPTO-1).** When does the stone believe its own MasterKey is damaged? Default: as now, one bad value locks it.
-2. **Status keys (R9-AUTHZ-2, R10-AUTH-3).** Only the Stone Administrator, as the documents say, or any ADMIN, as the code does? Default: any ADMIN; the texts follow.
-3. **What the storage ceiling counts (R9-FEAT-1).** Content only today; the Circles, empty objects and wrapped keys around it are not counted. Default: accepted for a group who know each other.
-4. **`rm` where nobody can be asked (R9-TOLK-4).** Need `--yes`? Default: unchanged.
-5. **First account from Rune (R9-RUNE-8).** A claim-code field in Rune, or the first step stays with Tolk and the scripts? Default: Tolk and the scripts.
-6. **The README promise (R9-DOC-1).** The sentence with its bounds, or as it stands with a pointer to `SECURITY.md`? Default: as it stands.
-7. **What a release is (R9-OPS-5, R10-OPS-4).** JAR, image, Tolk binaries; where published; signed. Default: no release made.
-8. **A restore (R10-OPS-3).** An isolated restore phase and drill, or a written limit? Default: nothing added until deployment is discussed.
-9. **Name Key in chambers (R9-E2E-1).** Build it in Rune, or take it out of `E2E.md` and `SECURITY.md`. Default: neither; the stone does not check names in a chamber.
-10. **Key change at every removal (R9-E2E-2).** A promise (no front end may remove without it) or best effort? Default: best effort, said in `E2E.md`.
-11. **Move out of a chamber (R10-RUNE-5).** Same confirmation as Copy? Default: yes.
-12. **Who sees pending invitations (R10-AUTH-4).** Default: as now (every member).
-13. **Circle names across the stone (INPUT-4); readiness while locked (R2-HTTP-7); pending invitation on rotation (R5-AUTHZ-4); which rule wins for `keep: member` (R8-FEAT-5); CJK floor (AUTHZ4-10); INPUT-12's two questions.** Default: all as now.
-14. **Refactor of the write paths and the two big classes (R10-CODE-1).** Default: not now.
-15. **Accept as proposed** (rows round 9 proposed to accept; on confirmation each becomes a sentence in `SECURITY.md` and leaves this file; until then they stay as they are): R9-AUTHZ-4, R9-AUTHZ-5, R9-CRYPTO-5, R9-CRYPTO-7, R9-FEAT-2, R9-DATA-2, R9-DATA-3, R10-DATA-4, R9-RUNE-9, R9-TOLK-7, R4-3, R4-4, R5-CRYPTO-6.
-
-## Parked
-
-On hold; do not work on them now.
 
 - **R9-OPS-1, R9-OPS-2, R10-OPS-1, R10-OPS-2** (and anything touching `eds.sh`, CI or the scripts): wait until Tolk is finalised (owner, 2026-12-13), because Tolk will change the scripts. The Low/Info script and container hardening items (OPS-2 to OPS-5, OPS4-4/5/7/10/11, NEW-5, R6-BBOX-4/10/17, TOPIC6-6, GATE-2) are in the old file; they are to become one section in `RUNNING.md`.
 - **Tolk:** T6d (R9-TOLK-4), T6e (AUTHZ4-9), T9 (end-to-end design for files, with the chamber flag, a device list; the Tolk half of R9-E2E-1), T10 (Tolk starts stones; design only, `tickets/tolk/T10.md`).

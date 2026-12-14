@@ -65,7 +65,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the MasterKey lifecycle (PLAN.md, Crypto 1): loading
+ * <p>Tests for the MasterKey lifecycle (PLAN.md, Crypto §1): loading
  * at startup, unlocking and first setup; the MasterKey is never changed. The test MasterKey is
  * installed again before each test, and the database changes are rolled
  * back.</p>

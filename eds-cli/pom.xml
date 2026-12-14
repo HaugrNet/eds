@@ -14,7 +14,7 @@
     <name>EDS - Tolk</name>
     <description>Tolk, the command line of Rune and EDS: a Go module, built with the Maven profile "cli"</description>
 
-    <!-- Tolk is written in Go (TOLK.md, L6), so Maven only runs the Go
+    <!-- Tolk is written in Go (TOLK.md, "Module"), so Maven only runs the Go
          tool chain: `go vet` and `go test` check the module (`go test` fails when a
          file shared with Rune differs from Rune's: run `go generate ./...` by hand
          then, the build never changes tracked files), and build.sh cross-compiles the

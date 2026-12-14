@@ -84,7 +84,7 @@ public final class Crypto {
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";
     private static final int DERIVED_KEY_BYTES = 32;
     // Counts the PBKDF2 derivations, so tests can prove that requests with a
-    // Session don't run PBKDF2 (PLAN.md, Crypto 2).
+    // Session don't run PBKDF2 (PLAN.md, Crypto §2).
     private static final LongAdder PASSWORD_KEY_DERIVATIONS = new LongAdder();
     // The same, for the calling thread, as the tests of one JVM run beside
     // each other (an unknown name derives a key too).

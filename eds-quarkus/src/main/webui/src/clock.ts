@@ -1,5 +1,5 @@
 /**
- * Times and dates as the person wants to read them (RUNE.md, "Rune as it is"): the locale (with its region, such as en-GB or de-AT) tells the
+ * Times and dates as the person wants to read them (RUNE.md, "Language and clock"): the locale (with its region, such as en-GB or de-AT) tells the
  * order and the names, the clock choice tells 24 or 12 hours. Pure: the
  * locale and the clock are arguments, so it can be tested; i18n.ts binds
  * them to the person's settings (`formatClock`, `formatDate`).

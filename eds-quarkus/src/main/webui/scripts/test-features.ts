@@ -472,6 +472,7 @@ same('an entry of nobody is passed over', gave.size, 0);
   same('a day cut by the top is not the first in view', monthInView(rows, 101), '2026-11');
   same('with no day fully in view the last one counts; with no rows, none', [monthInView(rows, 1000), monthInView([], 0)], ['2026-12', undefined]);
   same('near the start, the end, or neither', [nearEdge(100, 600, 5000, 600), nearEdge(2000, 600, 5000, 600), nearEdge(4000, 600, 5000, 600)], [-1, 0, 1]);
+  same('a flow which cannot scroll is near no edge, however it was squeezed', [nearEdge(0, 3737, 3737, 689), nearEdge(0, 600, 600, 600), nearEdge(0, 600, 500, 600)], [0, 0, 0]);
 }
 // --- Types of events ------------------------------------------------------------------------------------
 {

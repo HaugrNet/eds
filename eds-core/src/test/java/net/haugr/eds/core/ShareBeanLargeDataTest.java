@@ -390,12 +390,12 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         entityManager.getTransaction().begin();
     }
 
-    /** What the container does with a request which is refused: its transaction is rolled back, and the next begins as committed. */
     /** The content as a stream, made here so that no test body holds a resource it never has to close. */
     private static InputStream streamOf(final byte[] data) {
         return new ByteArrayInputStream(data);
     }
 
+    /** What the container does with a request which is refused: its transaction is rolled back, and the next begins as committed. */
     private void rollBackTheRefused() {
         entityManager.getTransaction().rollback();
         entityManager.clear();

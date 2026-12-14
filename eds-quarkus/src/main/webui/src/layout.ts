@@ -31,7 +31,7 @@ const FORMER_PANES = ['server'];
 /** The names a kept arrangement may contain. */
 const KNOWN: string[] = (PANES as string[]).concat(FORMER_PANES);
 
-/** The rail of the window edge where a pane has its button, always: the arrangement does not change it (R-PANES-3, D1). */
+/** The rail of the window edge where a pane has its button, always: the arrangement does not change it. */
 export const RAIL: Record<PaneId, RailEdge> = {
   rooms: 'left', chat: 'left', files: 'left', documents: 'right', tickets: 'right', calendar: 'bottom', plans: 'bottom',
   location: 'bottom',

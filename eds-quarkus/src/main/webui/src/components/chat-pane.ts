@@ -827,7 +827,7 @@ export class EdsChat extends HTMLElement {
         .catch(() => null));
     }
     void this.files.get(dataId)?.then(async (metadata) => {
-      // The metadata must be of the file the message names: a stone which answers with another one gets no card (R9-E2E-4 (d)).
+      // The metadata must be of the file the message names: a stone which answers with another one gets no card.
       if (!metadata) {
         card.replaceChildren(h('span', { class: 'muted' }, t('The shared file is no longer available.')));
         return;

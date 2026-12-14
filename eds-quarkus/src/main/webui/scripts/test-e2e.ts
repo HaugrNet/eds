@@ -129,11 +129,11 @@ same('a Member whose secret is behind has only their key', [...behind.keys()].jo
 await refused('shared value with a wrong key', () => e2e.openSharedValue(shared.value, circleId, { key: new Uint8Array(32), version: 3 }));
 
 // --- Content
-// R9-E2E-4 (d): the content of a file is sealed for the Data Object (context "file|<id>"), a thumbnail for the file it belongs to ("thumbnail|<id>").
+// The content of a file is sealed for the Data Object (context "file|<id>"), a thumbnail for the file it belongs to ("thumbnail|<id>").
 const FILE_A: string = vectors.objects.fileA;
 const FILE_B: string = vectors.objects.fileB;
 const CIRCLE2: string = vectors.objects.circle2;
-// Criterion 1: the two forms, the id in lower case.
+// The two forms, the id in lower case.
 same('file context', e2e.fileContext(FILE_A), `file|${FILE_A}`);
 same('thumbnail context', e2e.thumbnailContext(FILE_A), `thumbnail|${FILE_A}`);
 same('file context, upper-case id', e2e.fileContext(FILE_A.toUpperCase()), `file|${FILE_A}`);
@@ -151,14 +151,14 @@ for (const empty of [{ file: '' }, { thumbnailOf: '' }, { file: undefined as unk
     }
   }
 }
-// Criterion 21: the id which a stone's answer names is the id which was asked for (lower case, never absent or empty).
+// The id which a stone's answer names is the id which was asked for (lower case, never absent or empty).
 same('same id', e2e.sameDataId(FILE_A, FILE_A), true);
 same('same id, upper case', e2e.sameDataId(FILE_A.toUpperCase(), FILE_A), true);
 same('same id, asked for in upper case', e2e.sameDataId(FILE_A, FILE_A.toUpperCase()), true);
 same('another id', e2e.sameDataId(FILE_B, FILE_A), false);
 same('absent id', e2e.sameDataId(undefined, FILE_A), false);
 same('empty id', e2e.sameDataId('', FILE_A), false);
-// Criterion 21, the decision of the chat card: the metadata of the file which the message names is used, any other is not (a card of the stone's own choice).
+// The decision of the chat card: the metadata of the file which the message names is used, any other is not (a card of the stone's own choice).
 const listedA = { dataId: FILE_A, dataName: 'a' };
 same('the card takes the metadata of the file asked for', e2e.sharedFileOf(listedA, FILE_A), listedA);
 same('also when the stone writes the id in upper case', e2e.sharedFileOf({ dataId: FILE_A.toUpperCase() }, FILE_A)?.dataId, FILE_A.toUpperCase());
@@ -193,15 +193,15 @@ const asB = e2e.fileContext(FILE_B);
 const thumbnailAsA = e2e.thumbnailContext(FILE_A);
 const thumbnailAsB = e2e.thumbnailContext(FILE_B);
 await refused('a file name presented as a file', () => e2e.decryptContent(keys, circleId, asA, fromB64u(fileName.encrypted)));
-// Criterion 3: the bytes of file A are not file B (rows 1 and 2 differ in the last tag only: the AAD is what refuses).
+// The bytes of file A are not file B (rows 1 and 2 differ in the last tag only: the AAD is what refuses).
 same('file A and file B differ only in the last tag', toB64u(fileOfA.subarray(0, fileOfA.length - 16)), toB64u(fileOfB.subarray(0, fileOfB.length - 16)));
 await refused('the bytes of file A as file B', () => e2e.decryptContent(keys, circleId, asB, fileOfA));
 await refused('the bytes of file B as file A', () => e2e.decryptContent(keys, circleId, asA, fileOfB));
-// Criterion 4: another Circle with the same key bytes.
+// Another Circle with the same key bytes.
 same('file A of another Circle opens there', text(await e2e.decryptContent(keys, CIRCLE2, asA, otherCircle)), 'hello chamber');
 await refused('file A of another Circle in this Circle', () => e2e.decryptContent(keys, circleId, asA, otherCircle));
 await refused('file A of this Circle in another Circle', () => e2e.decryptContent(keys, CIRCLE2, asA, fileOfA));
-// Criterion 5: the old form is refused, and a new file is refused under the empty context.
+// The old form is refused, and a new file is refused under the empty context.
 for (const old of vectors.refused) {
   await refused(`refused: ${old.name}`, () => e2e.decryptContent(keys, old.circleId, old.context, fromB64u(old.encrypted)));
   same(`refused, it was a real seal under its old context: ${old.name}`, (await e2e.decryptContent(keys, old.sealedInCircle, old.sealedWith, fromB64u(old.encrypted))).length > 0, true);
@@ -209,13 +209,13 @@ for (const old of vectors.refused) {
 await refused('a new file under the empty context', () => e2e.decryptContent(keys, circleId, '', fileOfA));
 await refused('a new file under the old thumbnail context', () => e2e.decryptContent(keys, circleId, 'thumbnail', fileOfA));
 await refused('a new thumbnail under the old thumbnail context', () => e2e.decryptContent(keys, circleId, 'thumbnail', thumbnailOfA));
-// Criterion 6: a thumbnail of A is not the thumbnail of B, not the file of A, not the file of B; a file of A is not a thumbnail of A.
+// A thumbnail of A is not the thumbnail of B, not the file of A, not the file of B; a file of A is not a thumbnail of A.
 same('a thumbnail of A opens as that', toB64u(await e2e.decryptContent(keys, circleId, thumbnailAsA, thumbnailOfA)), vectors.content.find((v: any) => v.name === 'a thumbnail').plain);
 await refused('a thumbnail of A as the thumbnail of B', () => e2e.decryptContent(keys, circleId, thumbnailAsB, thumbnailOfA));
 await refused('a thumbnail of A as the file A', () => e2e.decryptContent(keys, circleId, asA, thumbnailOfA));
 await refused('a thumbnail of A as the file B', () => e2e.decryptContent(keys, circleId, asB, thumbnailOfA));
 await refused('a file of A as the thumbnail of A', () => e2e.decryptContent(keys, circleId, thumbnailAsA, fileOfA));
-// Criterion 7: tampering, always with the right context (a wrong one would refuse for the wrong reason), with an untampered control.
+// Tampering, always with the right context (a wrong one would refuse for the wrong reason), with an untampered control.
 same('content, control', toB64u(await e2e.decryptContent(keys, circleId, asA, several)), vectors.content.find((v: any) => v.name === 'several chunks').plain);
 await refused('content of another Circle', () => e2e.decryptContent(keys, memberId, asA, several));
 await refused('content presented as something else', () => e2e.decryptContent(keys, circleId, 'thumbnail', several));
@@ -326,7 +326,7 @@ same('a room sends the JSON as it is', await sealSignal(plainRoom, circleId, con
 same('a room reads the JSON as it is', await openSignal(plainRoom, circleId, context, passing.plain), passing.plain);
 same('a room sends no Base64 of it', await sealSignal(plainRoom, circleId, context, passing.plain) === btoa(passing.plain), false);
 
-// A device which loses its browser storage (R-DEVKEY-1): the pure rules of src/device-storage.ts.
+// A device which loses its browser storage: the pure rules of src/device-storage.ts.
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15';
@@ -415,7 +415,7 @@ same('shouldHint: none', shouldHint({ env: { userAgent: IPHONE, platform: 'iPhon
   same('once without a manager does not throw', await noManager(), 'unavailable');
 }
 
-// The German texts of the hint and the locked state (R-DEVKEY-1): they name no cause as fact.
+// The German texts of the hint and the locked state: they name no cause as fact.
 {
   const german = JSON.parse(readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8')) as Record<string, string>;
   const find = (start: string) => Object.entries(german).find(([key]) => key.startsWith(start));

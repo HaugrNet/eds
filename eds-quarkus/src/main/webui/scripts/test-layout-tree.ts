@@ -1,6 +1,6 @@
 // Checks the pure tree of the pane arrangement (src/layout-tree.ts): that the functions which moved out of layout.ts
 // give the results they gave there (golden results, recorded from the unmoved code), and the restore of a pane.
-// Ticket R-PANES-3 (D3a, D3b, D3c); the vectors V1 to V12 of the note are named in the texts.
+// The vectors V1 to V12 are named in the texts.
 // Run by `npm run build` and `npm test`: node scripts/test-layout-tree.ts
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ function same(what: string, actual: unknown, expected: unknown): void {
   }
 }
 
-// --- D3b: the functions which moved give what they gave before --------------------------------------------
+// --- The functions which moved give what they gave before --------------------------------------------
 {
   const golden: { digests: Record<string, string>; full: Record<string, string> } = JSON.parse(
     readFileSync(new URL('./layout-tree-golden.json', import.meta.url), 'utf8'));
@@ -108,7 +108,7 @@ function randomTree(next: () => number): T {
   return node;
 }
 
-// --- D3a, V10: the exact restore is tolerant ---------------------------------------------------------------
+// --- V10: the exact restore is tolerant ---------------------------------------------------------------
 {
   const a = row([leaf('chat'), leaf('files')], [0.5249749216691918, 0.47502507833080815]);
   same('V10: sizes which differ in the last bit are the same tree',
@@ -154,7 +154,7 @@ function randomTree(next: () => number): T {
     tree.restoreExact(row([leaf('chat'), leaf('plans')], [0.5, 0.5]), plain, 'files'), null);
 }
 
-// --- D3c: the relative restore, vectors V1 to V9, V11, V12 -------------------------------------------------------
+// --- The relative restore, vectors V1 to V9, V11, V12 -------------------------------------------------------
 const THREE = row([leaf('rooms'), leaf('chat'), leaf('files')], [0.22, 0.43, 0.35]);
 const sameAs = (what: string, actual: T | null, expected: T | null) => {
   checks++;
@@ -304,7 +304,7 @@ const problems = (node: T, known = PANES): string[] => {
   same('V12: a pane it has comes back as before', problems(tree.reinsertPane(row([leaf('rooms'), leaf('chat')], [0.22, 0.78]), old, 'plans') ?? leaf('(nothing)')), []);
 }
 
-// --- D3c rule 3 and the climb: which sibling is the first, and what is done when the own split has none -----------------------
+// --- The third rule and the climb: which sibling is the first, and what is done when the own split has none -----------------------
 {
   const kept = row([leaf('files'), leaf('chat'), leaf('plans')], [0.3, 0.4, 0.3]);
   // Both neighbours of the chat are present, with another pane (location) between them in the current tree.

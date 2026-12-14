@@ -1,8 +1,7 @@
 import type { Column } from './family';
 
 /**
- * The two kinds of entries of the calendar (FEATURES.md, "Calendar", decided
- * 2026-11-30). An `event` is about oneself: anyone who may write adds it, and
+ * The two kinds of entries of the calendar (FEATURES.md, "Calendar"). An `event` is about oneself: anyone who may write adds it, and
  * its author and the administrators of the room change and remove it. An
  * `activity` is for other people and for the group (the column "Other"): only
  * administrators add, change and remove it. Whom an entry is for is inside its

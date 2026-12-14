@@ -249,7 +249,7 @@ button.grip:hover, button.grip[aria-expanded="true"], button.grip:focus-visible 
 .pane-maximize { font-size: .95rem; }
 .pane-maximize[aria-pressed="true"] { color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
 /*
- * The rails (R-PANES-3): a bar of 34 px at the left, the right and the bottom edge, with a button for each pane at its
+ * The rails: a bar of 34 px at the left, the right and the bottom edge, with a button for each pane at its
  * home edge. The Workspace sets the height of the side rails (the area is inset by the rails, RAIL_SIZE in pane-rails.ts).
  * On the side the name is upright, read from the bottom up, as on the spine of a book; a pane on the screen is bright,
  * one which is away is muted (the colour, not the opacity, so the text stays readable).
@@ -1032,7 +1032,7 @@ eds-call-panel { bottom: 44px; }
 }
 
 /*
- * Documents (R-DOCS-1): a header row which wraps, the surface, and a line of status. The read view is a centred
+ * Documents: a header row which wraps, the surface, and a line of status. The read view is a centred
  * column of at most 72 characters (the whole pane when it is narrower), with real heading sizes. In a narrow pane
  * (the least is 220 px) a table scrolls inside its own box, as does a code block; nothing pushes the pane wider.
  */

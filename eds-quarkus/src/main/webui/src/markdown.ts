@@ -1,4 +1,4 @@
-// The one door to the Markdown parser (ticket R-DOCS-1, Q5a). `marked` is used as a LEXER only and is imported by
+// The one door to the Markdown parser. `marked` is used as a LEXER only and is imported by
 // markdown-lexer.ts alone; this module is what the rest of Rune sees: tokens in the shape below, the limits of the
 // condition of the approval, and the parse in a worker which is stopped when it takes too long (marked's lexer is
 // synchronous and can't be interrupted, and a hostile document can make it slow: 3 seconds at most, then the worker

@@ -1,4 +1,4 @@
-// Checks of the presence line (ticket R-DOCS-1, criterion 10b, the validator and the table): src/document-presence.ts.
+// Checks of the presence line: src/document-presence.ts.
 // Called by scripts/test-documents.ts; runs alone too:  node scripts/documents-presence-checks.ts
 import {
   BEAT_MS, beatText, EXPIRY_MS, Editors, leavingDue, MAX_PAYLOAD, MAX_TRACKED, mayBeat, parseBeat, SIGNAL_INTERVAL_MS,

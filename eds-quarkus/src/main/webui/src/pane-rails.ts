@@ -1,5 +1,5 @@
 /**
- * The rails of Rune's panes (R-PANES-3): which button each pane has, what a press does, when a pane can be
+ * The rails of Rune's panes: which button each pane has, what a press does, when a pane can be
  * maximised, the area inside the rails and the zones for docking at an edge. Pure and without an import, so that
  * Node can run it in a test; Workspace writes the result into the page.
  *

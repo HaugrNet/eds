@@ -35,7 +35,7 @@ import net.haugr.eds.quarkus.PlainPath.Reason;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The names in a path, as the clients write them (T5-1b): the name of a Data Type and the label of a status key
+ * <p>The names in a path, as the clients write them: the name of a Data Type and the label of a status key
  * are the only segments which hold what a person typed. The filter must let through everything Rune
  * ({@code encodeURIComponent}) and Tolk ({@code url.PathEscape}) make of a name, which the vectors in
  * {@code plain-path-names.json} hold (made by {@code accessories/test/plain-path-names.py} with the real encoders:

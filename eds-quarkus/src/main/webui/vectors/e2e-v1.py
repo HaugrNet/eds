@@ -1,5 +1,5 @@
 # Independent implementation of the convention of Rune and Tolk for end-to-end
-# encryption, version 1 (E2E.md, "The convention of Rune and Tolk"), written from
+# encryption, version 1 (E2E.md, "The convention of the clients"), written from
 # the specification only. It makes the test vectors which both clients must
 # reproduce: python3 -I vectors/e2e-v1.py   (in eds-quarkus/src/main/webui)
 #
@@ -186,7 +186,7 @@ vectors = {
     "content": [],
 }
 
-# R9-E2E-4 (d): the content of a file in a chamber is sealed for its Data Object, the context is "file|<id>", and the
+# The content of a file in a chamber is sealed for its Data Object, the context is "file|<id>", and the
 # thumbnail of a file "thumbnail|<id of the FILE>" (E2E.md, "Content"); the id in lower case. The ids are chosen, nothing is derived.
 FILE_A = "5a1f3c7e-2b4d-4e6a-9c8b-0d1e2f3a4b5c"
 FILE_B = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4"
@@ -255,7 +255,7 @@ for name, sealed_with, context, plain, sealed_in in [
 
 # A position which is passed on and not kept, as a signal of a chamber: the
 # content with the context "location|passing|<sender's member id>", as standard
-# Base64 text (E2E.md, "Signals of a chamber").
+# Base64 text (FEATURES.md, "The passing position, version 1").
 passing_plain = json.dumps({"v": 1, "lat": 52.520008, "lon": 13.404954, "acc": 12, "at": "2026-12-07T10:15:30.000Z"}, separators=(",", ":")).encode()
 passing_context = "location|passing|" + MEMBER
 vectors["passing"] = {

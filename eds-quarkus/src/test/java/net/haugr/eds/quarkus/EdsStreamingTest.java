@@ -194,7 +194,7 @@ final class EdsStreamingTest {
     }
 
     /**
-     * R9-E2E-7 through the real HTTP layer: the content of a chamber must begin with the header of the convention and have its
+     * Through the real HTTP layer: the content of a chamber must begin with the header of the convention and have its
      * least length, with a Content-Length and without one (chunked); a refused upload answers 406 with the fixed text, leaves the
      * content it replaced, and a later upload of the same Member goes through.
      */

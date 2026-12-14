@@ -77,7 +77,7 @@ function savedColumn(): Status {
 
 /**
  * The description of a ticket as it is shown when it can't be edited. The text is put into the page as characters,
- * never as markup, with its line breaks. When the renderer for Markdown of the documentation (R-DOCS-1) is in Rune,
+ * never as markup, with its line breaks. When the renderer for Markdown of the documentation is in Rune,
  * this is the one place which calls it.
  */
 export function renderText(text: string): HTMLElement {

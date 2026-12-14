@@ -1,6 +1,6 @@
 // Checks the rails of Rune's panes (src/pane-rails.ts): which buttons the rails have and in which state, what a
 // press does, when a pane can be maximised, the area inside the rails and the zones for docking at an edge.
-// Ticket R-PANES-3, the state machine and its vectors 1 to 11; the numbers of the acceptance criteria are named in the texts.
+// The state machine and its vectors 1 to 11 are named in the texts.
 // Run by `npm run build` and `npm test`: node scripts/test-rails.ts
 import {
   afterMissing, afterPhone, areaInside, canMaximise, edgeZone, maximise, press, railButtons, railsDrawn, restore,
@@ -18,7 +18,7 @@ function same(what: string, actual: unknown, expected: unknown): void {
   }
 }
 
-// R rooms, C chat, F files, D documents, K calendar, P plans, T tickets, L location. The table of home edges of D1,
+// R rooms, C chat, F files, D documents, K calendar, P plans, T tickets, L location. The table of home edges,
 // written here on purpose and not imported: a change of it in layout.ts is seen by a guard of test-safety.ts.
 const ALL = ['rooms', 'chat', 'files', 'documents', 'calendar', 'plans', 'tickets', 'location'];
 const HOME: Record<string, RailEdge> = {

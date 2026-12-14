@@ -67,7 +67,7 @@ function unmergeableText(why: Unmergeable): string {
 }
 
 /**
- * The Documents pane (ticket R-DOCS-1): one document of the room at a time, in view (formatted, built from the
+ * The Documents pane: one document of the room at a time, in view (formatted, built from the
  * tokens of the parser, never as HTML: document-view.ts) or in edit (the text, as it is). It follows the room
  * shown, and is asked to open a file by the app (open-document.ts). The header has the name, the switch between
  * view and edit (not for who can only read), Download and Close document; a line under the surface, which is a

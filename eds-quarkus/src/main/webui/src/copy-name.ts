@@ -2,7 +2,7 @@ import type { Circle, Trustee } from './api';
 import { MAX_NAME_LENGTH, plainName } from './e2e/name-rules.ts';
 
 /**
- * The pure parts of Copy (R-COPY-1): the name of a copy, the rooms a file may be copied to, when the Member is asked
+ * The pure parts of Copy: the name of a copy, the rooms a file may be copied to, when the Member is asked
  * first, and the one refusal of the stone at which the search for a free name goes on. Nothing here asks the stone.
  */
 

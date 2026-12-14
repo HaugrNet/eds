@@ -55,7 +55,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The limits of the socket after AUTH in the running stone (R9-HTTP-5), with real WebSockets: the 17th
+ * <p>The limits of the socket after AUTH in the running stone, with real WebSockets: the 17th
  * connection of a Member is refused, and a Member whose connections do not read can not make the stone hold more
  * than its share of the budget of unsent frames, which the stone answers throughout. The numbers which the design
  * asks for are measured here and printed: the largest honest page, and how long a frame in a blocked send
@@ -96,7 +96,7 @@ final class EdsSocketLimitTest {
 
     @Test
     void testTheSeventeenthConnectionOfAMemberIsRefused() throws Exception {
-        // Criterion 1 of R9-HTTP-5, on the real endpoint.
+        // On the real endpoint.
         final String admin = login("admin");
         final String memberId = createMember("limit-alice");
         final String session = login("limit-alice");
@@ -131,7 +131,7 @@ final class EdsSocketLimitTest {
 
     @Test
     void testTheLargestHonestPageIsMeasuredAndAFrameInABlockedSendIsMeasured() throws Exception {
-        // Criteria 4a and 13a: numbers, printed for the note; the page arrives whole, and the pinned frame ends.
+        // Numbers, printed for the note; the page arrives whole, and the pinned frame ends.
         final String admin = login("admin");
         final String memberId = createMember("limit-pages");
         final String session = login("limit-pages");
@@ -180,7 +180,7 @@ final class EdsSocketLimitTest {
 
     @Test
     void testAFloodOfUnsentPagesIsBoundedByTheShareAndTheStoneAnswers() throws Exception {
-        // Criteria 6 and 16: one Member, sixteen connections which join, ask for pages and never read, then
+        // One Member, sixteen connections which join, ask for pages and never read, then
         // reconnects; what the Member holds never passes its share, the stone answers throughout, and all is given
         // back at the end.
         final String admin = login("admin");

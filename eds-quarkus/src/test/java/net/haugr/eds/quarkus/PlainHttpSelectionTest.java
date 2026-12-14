@@ -108,19 +108,19 @@ final class PlainHttpSelectionTest {
         }
     }
 
-    // Criterion 1 (i): config/application.properties, the name eds.insecure.requests.
+    // config/application.properties, the name eds.insecure.requests.
     @Test
     void testAPlainSourceOfTheExternalFileClosesThePlainPort() {
         assertEquals(DISABLED, httpLayer(config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE))));
     }
 
-    // Criterion 1 (ii): a .env file, an env-style name at 295.
+    // A .env file, an env-style name at 295.
     @Test
     void testADotEnvSourceClosesThePlainPort() {
         assertEquals(DISABLED, httpLayer(config(env(Map.of(VARIABLE, DISABLED), DOT_ENV))));
     }
 
-    // Criterion 1 (iii): a profile value.
+    // A profile value.
     @Test
     void testAProfileValueClosesThePlainPort() {
         final SmallRyeConfig config = StoneConfigAssembly.builder().withProfile("prod")
@@ -129,7 +129,6 @@ final class PlainHttpSelectionTest {
         assertEquals(DISABLED, httpLayer(config));
     }
 
-    // Criterion 2.
     @Test
     void testAnyOtherValueLeavesThePlainPortOpenAndTheCaseAndSpacesDoNotMatter() {
         for (final String value : new String[] { ENABLED, "redirect", "", " ", "sometimes" }) {
@@ -141,7 +140,7 @@ final class PlainHttpSelectionTest {
         assertEquals(DISABLED, httpLayer(config(source(Map.of(SELECTION, " Disabled "), EXTERNAL_FILE))));
     }
 
-    // Criterion 3: the system property still works (a plain builder has no default sources: they are added).
+    // The system property still works (a plain builder has no default sources: they are added).
     @Test
     void testASystemPropertyStillClosesThePlainPort() {
         assertNull(System.getenv(VARIABLE), NOT_IN_THE_ENVIRONMENT);
@@ -153,7 +152,7 @@ final class PlainHttpSelectionTest {
         }
     }
 
-    // Criterion 4 (a): an explicit value above 275 wins, the selection being a system property (the old way, a guard).
+    // An explicit value above 275 wins, the selection being a system property (the old way, a guard).
     @Test
     void testAnExplicitValueAboveTheSelectionWins() {
         assertNull(System.getenv(VARIABLE), NOT_IN_THE_ENVIRONMENT);
@@ -168,7 +167,7 @@ final class PlainHttpSelectionTest {
         }
     }
 
-    // Criterion 4 (a), the selection from a plain source of 260.
+    // The selection from a plain source of 260.
     @Test
     void testAnExplicitValueAboveTheSelectionWinsOverAPlainSource() {
         final SmallRyeConfig config = config(source(Map.of(SELECTION, DISABLED), EXTERNAL_FILE),
@@ -177,7 +176,7 @@ final class PlainHttpSelectionTest {
         assertEquals(ENABLED, httpLayer(config));
     }
 
-    // Criterion 4 (b): an explicit value below 275 is overridden by the selection.
+    // An explicit value below 275 is overridden by the selection.
     @Test
     void testAnExplicitValueBelowTheSelectionIsOverridden() {
         final SmallRyeConfig same = config(source(Map.of(SELECTION, DISABLED, HTTP_LAYER, ENABLED), EXTERNAL_FILE));
@@ -188,7 +187,7 @@ final class PlainHttpSelectionTest {
         assertEquals(DISABLED, httpLayer(lower));
     }
 
-    // Criterion 10: registered as a factory, no longer as a source.
+    // Registered as a factory, no longer as a source.
     @Test
     void testTheSelectionIsRegisteredAsAFactoryAndNotAsASource() throws IOException {
         final String name = PlainHttpSelection.class.getName();

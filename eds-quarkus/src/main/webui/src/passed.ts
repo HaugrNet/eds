@@ -1,5 +1,5 @@
 /**
- * What a file read into the browser is used for, and then let go of (R-COPY-1, criterion 9): the staged plain
+ * What a file read into the browser is used for, and then let go of: the staged plain
  * file of a chamber is released after the use, whether it worked, failed or was refused. Pure, so Node tests it.
  */
 export interface Releasable {

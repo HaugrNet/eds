@@ -1,4 +1,4 @@
-// What an account may do in the stone, as the stone decides it (ACCESS-1), so
+// What an account may do in the stone, as the stone decides it, so
 // Rune offers only what the stone allows. The role ADMIN is held by every
 // administrator: they create and invite users and read the settings, the
 // rooms and the users. The first Stone Administrator, the account which

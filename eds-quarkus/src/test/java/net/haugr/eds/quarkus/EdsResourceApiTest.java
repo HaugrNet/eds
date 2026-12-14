@@ -109,7 +109,7 @@ final class EdsResourceApiTest {
         PassphraseActs.alterMember("admin", ADMIN_CREDENTIAL, otherId, "ADMIN");
     }
 
-    /** INPUT-10: anybody gets the version and whether it is persistent; the database and the ceiling are for a Session. */
+    /** Anybody gets the version and whether it is persistent; the database and the ceiling are for a Session. */
     private static void version(final String session) {
         given().contentType(ContentType.JSON).body("{}").when().post("/version")
                 .then().statusCode(200).body("version", notNullValue()).body("database", nullValue())
@@ -133,14 +133,14 @@ final class EdsResourceApiTest {
                 .then().statusCode(200).body("circles[0].circleName", equalTo("Renamed Circle"));
         as(owner).when().get("/circles/{circleId}", UNKNOWN_ID)
                 .then().statusCode(404).body("returnCode", equalTo(404));
-        // NEW-2: an id in upper case is the id, in the path, and is not 'not found'.
+        // An id in upper case is the id, in the path, and is not 'not found'.
         as(owner).when().get("/circles/{circleId}", circleId.toUpperCase())
                 .then().statusCode(200).body("circles[0].circleName", equalTo("Renamed Circle"))
                 .body("circles[0].circleId", equalTo(circleId));
     }
 
     /**
-     * R9-E2E-6: the kind of a Circle is chosen at its creation and kept; every answer tells it; the refusals have their
+     * The kind of a Circle is chosen at its creation and kept; every answer tells it; the refusals have their
      * HTTP codes (405 for the act which is not allowed, 406 for an invalid request, 412 for a wrong version).
      */
     private static void chambers(final String owner, final String ownerId, final String roomId) {
@@ -198,7 +198,7 @@ final class EdsResourceApiTest {
         PassphraseActs.addTrustee("resource-owner", MEMBER_CREDENTIAL, circleId, otherId, "READ");
         as(owner).when().get("/circles/{circleId}/trustees", circleId)
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
-        // NEW-2: upper case in the path (here and in the next request), and the stone answers with the lower case id.
+        // Upper case in the path (here and in the next request), and the stone answers with the lower case id.
         as(owner).when().get("/circles/{circleId}/trustees", circleId.toUpperCase())
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId));
         as(owner).body("""
@@ -216,7 +216,7 @@ final class EdsResourceApiTest {
     }
 
     /**
-     * ACCESS-1: an administrator who is not the Stone Administrator (resource-other, made one above) reads the settings, but
+     * An administrator who is not the Stone Administrator (resource-other, made one above) reads the settings, but
      * changes none, deletes no account, runs no Circle it is not an administrator of, offers no feature and changes no Data
      * Type; a Circle it made itself, it runs: it is its administrator.
      */
@@ -263,7 +263,7 @@ final class EdsResourceApiTest {
     }
 
     /**
-     * AUTH-4: the acts which need the passphrase are refused for a Session in the JSON form (HTTP 200 and the return code 406),
+     * The acts which need the passphrase are refused for a Session in the JSON form (HTTP 200 and the return code 406),
      * and nothing is done; a wrong passphrase is HTTP 200 and the return code 401, so a client which holds a Session is not
      * logged out by it. The resource forms of five of them are not in the contract any more (405: the path exists for the
      * reads); the one resource form which is left, the Trustee's secret, refuses a trust level with HTTP 406.

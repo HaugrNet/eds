@@ -371,7 +371,7 @@ same('marks after a letter, a space or a joiner, and after a flag, show as the r
 same('a stored name of 512 characters fits and one of 513 is too long', [refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH))), refusal(() => checkStoredName('x'.repeat(MAX_STORED_NAME_LENGTH + 1)))],
   [null, 'TOO_LONG']);
 
-// --- Who may do what in the stone (ACCESS-1b) ---------------------------------------------
+// --- Who may do what in the stone ---------------------------------------------
 // The stone's rule: the settings, the features and deleting users are for the first Stone Administrator (the mark); a room is managed
 // by the administrators of the room, and by that same account. Every administrator reads.
 same('a room is managed by its administrators and by the first Stone Administrator', [managesRoom('ADMIN', false), managesRoom('SYSOP', false), managesRoom('READ', true), managesRoom(undefined, true)],
@@ -416,7 +416,7 @@ same('once accepted or put aside it is gone', [takeInvitationFromLocation(), acc
 fakeLocation.hash = '#device=abc';
 same('another fragment is left as it is', [takeInvitationFromLocation(), fakeLocation.hash, replaced.length], [null, '#device=abc', 3]);
 
-// --- The sweep of staged files, guarded by a Web Lock (WEB-1) ------------------------------
+// --- The sweep of staged files, guarded by a Web Lock ------------------------------
 // FakeLocks follows the rules of the Web Locks API: one queue per name, shared locks together,
 // an exclusive one alone, ifAvailable answers null instead of queueing, a lock ends when the
 // callback's promise settles, and the lock is released ASYNCHRONOUSLY (the request settles later).
@@ -766,7 +766,7 @@ const refusedByWrite = (): Response => busyBody(503);
   same('a row of the table, and the general number, repeat at least once, as Tolk reads them too', [busy.repeats, ...busy.rows.map((row) => (row as { repeats?: number }).repeats ?? busy.repeats)].every((n) => n >= 1), true);
 }
 {
-  // R-PANES-1, criterion 8: a resize only places the panes; it does not save the arrangement or send `layout`
+  // A resize only places the panes; it does not save the arrangement or send `layout`
   // (a guard of the text, not of the behaviour).
   const workspace = readFileSync(new URL('../src/components/workspace.ts', import.meta.url), 'utf8');
   const place = /\n  place\(rebuild = true\): void \{[\s\S]*?\n  \}\n/.exec(workspace)?.[0] ?? '';
@@ -776,7 +776,7 @@ const refusedByWrite = (): Response => busyBody(503);
       /\bset\(|saveLayout\(|dispatchEvent\(|\bwrite\(/.test(place + geometry)], [true, false]);
 }
 {
-  // R-PANES-3, criterion 3: every pane has a home edge for its rail, and the table is the one of the note (D1). Node
+  // Every pane has a home edge for its rail, and the table is the one of the rails. Node
   // cannot load layout.ts, so the text is read.
   const layout = readFileSync(new URL('../src/layout.ts', import.meta.url), 'utf8');
   const panes = /export const PANES: PaneId\[\] = \[([^\]]*)\]/.exec(layout)?.[1].match(/'(\w+)'/g)?.map((name) => name.slice(1, -1)) ?? [];
@@ -787,7 +787,7 @@ const refusedByWrite = (): Response => busyBody(503);
     panes.map((pane) => edges[pane]), ['left', 'left', 'left', 'right', 'bottom', 'bottom', 'right', 'bottom']);
 }
 {
-  // R-PANES-3: the rails are as wide in the style sheet as the area is inset in the code, and a maximise, a restore and
+  // The rails are as wide in the style sheet as the area is inset in the code, and a maximise, a restore and
   // the double-click and Escape handlers which belong to them save nothing (a guard of the text, not of the behaviour;
   // the click test reads every key).
   const rails = readFileSync(new URL('../src/pane-rails.ts', import.meta.url), 'utf8');
@@ -804,7 +804,7 @@ const refusedByWrite = (): Response => busyBody(503);
     [dblclick.length > 0, /\bset\(|saveLayout\(|\bwrite\(|localStorage|writeLocal/.test(names.map(body).join('') + dblclick)], [true, false]);
 }
 {
-  // R-PANES-3, criterion 11: the text of a rail button (muted, away or missing; the text on the pressed tint) has 4.5:1
+  // The text of a rail button (muted, away or missing; the text on the pressed tint) has 4.5:1
   // to the rail in every palette of themes.css and in the default of rune-theme.css, and a missing button is struck
   // through with no opacity (opacity lowered the muted text below 4.5:1). The rail is a few % text over the background (read from the style sheet), the
   // pressed tint 22% accent over the rail (styles.css). Read from the style sheets, as the colours are not in the code.
@@ -847,7 +847,7 @@ const refusedByWrite = (): Response => busyBody(503);
   same('the padding of the rails holds the focus ring', pads.map((m) => m === null ? 0 : Math.min(Number(m[1]), Number(m[2])) >= 4), [true, true]);
 }
 
-// --- R9-E2E-4 (d), criterion 15: the content of a file is sealed and opened for a Data Object, never for a context string -------
+// --- The content of a file is sealed and opened for a Data Object, never for a context string -------
 {
   // `protectBlob` and `revealBlob` take the kind of object as their second argument, `viewOf` as its fourth. A string there (the old `''` or
   // `'thumbnail'`) would seal for nothing in particular again; the type check refuses it too, and this guards the scripts which tsc does not read.

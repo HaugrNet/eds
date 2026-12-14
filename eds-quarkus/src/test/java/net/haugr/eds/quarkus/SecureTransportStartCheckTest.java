@@ -99,7 +99,6 @@ final class SecureTransportStartCheckTest {
         return config;
     }
 
-    // Criterion 8.
     @Test
     void testADisabledChoiceOnlyInAFileOfTheLocationsIsRefused() throws IOException {
         final SmallRyeConfig config = configWithFile("eds.insecure.requests=disabled\n"
@@ -111,7 +110,6 @@ final class SecureTransportStartCheckTest {
         assertEquals(PLAIN_PORT_OPEN_1 + "enabled" + PLAIN_PORT_OPEN_2, refusal(config));
     }
 
-    // Criterion 8, the contradiction.
     @Test
     void testADisabledChoiceAgainstAnExplicitEnabledIsRefusedNamingTheValue() {
         final SmallRyeConfig config = config(env(DISABLED_WITH_CERTIFICATE, DOT_ENV),
@@ -131,7 +129,6 @@ final class SecureTransportStartCheckTest {
         assertEquals(PLAIN_PORT_OPEN_1 + "(not set)" + PLAIN_PORT_OPEN_2, refusal(config));
     }
 
-    // Criterion 9.
     @Test
     void testADisabledChoiceWithoutACertificateIsRefused() {
         assertEquals(NO_CERTIFICATE, refusal(config(env(Map.of(CHOICE, DISABLED), DOT_ENV))));
@@ -139,7 +136,7 @@ final class SecureTransportStartCheckTest {
                 refusal(config(source(Map.of("eds.insecure.requests", " Disabled "), EXTERNAL_FILE))));
     }
 
-    // Criterion 9: with a certificate nothing is refused and the policy lets a plain request pass, as before.
+    // With a certificate nothing is refused and the policy lets a plain request pass, as before.
     @Test
     void testADisabledChoiceWithACertificateStartsAndThePolicyPassesPlainRequests() {
         final SmallRyeConfig config = config(env(DISABLED_WITH_CERTIFICATE, DOT_ENV));
@@ -147,7 +144,7 @@ final class SecureTransportStartCheckTest {
         assertEquals(TransportPolicy.Plain.PASS, new SecureTransport(config).policy().plain("/", null).plain());
     }
 
-    // Criterion 9b: the files of the certificate only in a file of the locations.
+    // The files of the certificate only in a file of the locations.
     @Test
     void testTheCertificateFilesOnlyInAFileOfTheLocationsAreRefused() throws IOException {
         final SmallRyeConfig config = configWithFile("EDS_TLS_CERT=" + CERT_FILE + "\nEDS_TLS_KEY=" + KEY_FILE + "\n");
@@ -158,7 +155,7 @@ final class SecureTransportStartCheckTest {
         assertEquals(NO_KEY_STORE, refusal(config));
     }
 
-    // Criterion 9b: the other places give the files to the bucket.
+    // The other places give the files to the bucket.
     @Test
     void testTheCertificateFilesFromTheOtherPlacesStart() {
         final List<ConfigSource> places = List.of(env(CERTIFICATE, DOT_ENV), source(CERTIFICATE, EXTERNAL_FILE),
@@ -170,7 +167,7 @@ final class SecureTransportStartCheckTest {
         }
     }
 
-    // Criterion 9b: nothing set, nothing said.
+    // Nothing set, nothing said.
     @Test
     void testWithNeitherVariableNothingIsRefused() {
         final SmallRyeConfig none = config();
@@ -180,7 +177,7 @@ final class SecureTransportStartCheckTest {
         assertStarts(enabled, "enabled");
     }
 
-    // Criterion 11: the HTTP layer reads the explicit value trimmed and in any case.
+    // The HTTP layer reads the explicit value trimmed and in any case.
     @Test
     void testTheExplicitValueIsComparedAsTheHttpLayerReadsIt() {
         for (final String value : new String[] { "DISABLED", " Disabled ", DISABLED }) {

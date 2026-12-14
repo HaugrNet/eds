@@ -1,5 +1,5 @@
 // Which room the Documents pane shows, whether its Member may write there, and the room and write access of the
-// document it holds (ticket R-DOCS-1). Pure, so scripts/test-documents.ts runs the scenarios in Node. The rule: a
+// document it holds. Pure, so scripts/test-documents.ts runs the scenarios in Node. The rule: a
 // document keeps the room and the write access it was opened with, until the shown room is its own again; what the
 // pane shows for another room never reaches it, and a document opened later gets the access of ITS room.
 

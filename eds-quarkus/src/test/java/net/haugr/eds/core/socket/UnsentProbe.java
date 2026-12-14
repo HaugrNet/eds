@@ -17,7 +17,7 @@
 package net.haugr.eds.core.socket;
 
 /**
- * <p>What a stone holds unsent (R9-HTTP-5), for the tests of the stone in the
+ * <p>What a stone holds unsent, for the tests of the stone in the
  * module of the runtime: the counts of the hub are package private, and this
  * class, in the package of the hub, is the one place which reads them.</p>
  *

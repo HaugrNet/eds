@@ -1,4 +1,4 @@
-// Checks the pure parts of Rune's documents (ticket R-DOCS-1, Stage A): the rules of src/documents.ts. The numbers of
+// Checks the pure parts of Rune's documents: the rules of src/documents.ts. The numbers of
 // the acceptance criteria are named in the texts. Further parts are added with the modules they test.
 // Run by `npm run build` and `npm test`: node scripts/test-documents.ts
 import {
@@ -182,8 +182,8 @@ same('10: 500 and 400 are a failure', [saveOutcome(500), saveOutcome(400)], ['fa
 
 // --- 4: reading, replacing and creating the content, against a fake stone --------------------------------------
 /**
- * What the fake's chamber does to content: the REAL convention (src/e2e/convention.ts), for the Data Object it is given
- * (criterion 10 of R9-E2E-4 (d)): the context is `file|<id>`, the Circle is the room it is given. The salt and the nonce prefix
+ * What the fake's chamber does to content: the REAL convention (src/e2e/convention.ts), for the Data Object it is given:
+ * the context is `file|<id>`, the Circle is the room it is given. The salt and the nonce prefix
  * are fixed, so the same text for the same file in the same room seals to the same bytes and the stored bytes can be compared.
  */
 const ROOM_KEY: e2e.RoomKey = { key: new Uint8Array(32).fill(1), version: 1 };
@@ -383,7 +383,7 @@ for (const chamber of [false, true]) {
     [{ problem: 'too-large' }, false]);
 }
 {
-  // R9-E2E-4 (d), criterion 10: in a chamber the content of a document is sealed for its Data Object, with the real convention.
+  // In a chamber the content of a document is sealed for its Data Object, with the real convention.
   const stone = fakeStone(true, {});
   const made = await createDocument(stone.ports, 'room-1', null, 'Bound.md', '# Bound\n');
   same('10: a new document is sealed with the id which the registration returned', [made, stone.sealedIds], [{ dataId: 'new-1', etag: '"e1"' }, ['new-1']]);
@@ -487,7 +487,7 @@ same('5: decodeEntities leaves a surrogate and a number past Unicode as a replac
 same('5: a document with nothing in it', html(''), page(''));
 same('5: only blank lines', html('\n\n\n'), page(''));
 
-// Links (criterion 3 in the view) and pictures.
+// Links and pictures.
 same('3: an external link opens in a new tab, noopener, by the click',
   html('[ext](https://example.org)'),
   page(`<p>${anchor('https://example.org/', 'ext')}</p>`));

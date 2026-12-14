@@ -1,4 +1,4 @@
-// The three-way merge of two versions of a document (ticket R-DOCS-1, "Concurrent edit"): what someone else saved
+// The three-way merge of two versions of a document: what someone else saved
 // (THEIRS) and what this Member wrote (MINE), both made from the text which was last opened or saved (BASE).
 // Pure: no DOM, no network, no dependency. Works on the raw text, not on Markdown, so it also works on text which is
 // not valid Markdown, and it never throws on what a document holds.

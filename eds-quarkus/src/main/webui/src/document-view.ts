@@ -1,4 +1,4 @@
-// The read view of a document (ticket R-DOCS-1): nodes built from the tokens of the Markdown parser, from a fixed set
+// The read view of a document: nodes built from the tokens of the Markdown parser, from a fixed set
 // of elements, with text only. This is the one place where the text of another Member meets the page, so:
 //  - no string of a document is ever parsed as HTML (no innerHTML, outerHTML, insertAdjacentHTML, document.write);
 //  - raw HTML in a document is shown as the text it is;

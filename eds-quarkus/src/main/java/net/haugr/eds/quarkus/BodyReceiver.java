@@ -51,7 +51,7 @@ import org.slf4j.LoggerFactory;
  * read a body on the worker thread of its endpoint, which waited for every
  * byte as long as the read timeout (60 s): 200 anonymous connections, each
  * sending a byte a minute of a login, held every thread of the pool, and the
- * whole API stopped answering, for everybody (2026-12-02). The event loop
+ * whole API stopped answering, for everybody. The event loop
  * holds no thread while it waits, so no thread of the worker pool ever waits
  * for the body of a client.</p>
  *
@@ -85,7 +85,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  *
  * <p>The bytes stay held until the response ends, not only until the body has arrived: a request which then
- * waits (for a lock, the database) keeps them (the rest of R2-HTTP-1).</p>
+ * waits (for a lock, the database) keeps them.</p>
  *
  * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer, as RESTEasy pauses
  * the request when it takes it on, which an HTTP/2 request whose body has

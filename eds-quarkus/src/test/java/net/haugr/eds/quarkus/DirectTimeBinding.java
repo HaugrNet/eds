@@ -24,7 +24,7 @@ import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.metamodel.spi.MappingMetamodelImplementor;
 
 /**
- * What the tests of a persistence unit check (R9-DATA-1): the two sealed times
+ * What the tests of a persistence unit check: the two sealed times
  * of the stone, the due date of a rotation and the expiry of an invitation, are
  * mapped to a direct java.time binding, so the driver gets the time as it is and
  * no zone of the JVM is in between (a mapping to the zone of the JVM is a

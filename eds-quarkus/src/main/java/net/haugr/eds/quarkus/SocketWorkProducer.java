@@ -29,8 +29,7 @@ import net.haugr.eds.core.socket.SocketHub;
  * the REST requests, to handle the frames of the socket on. Requests and
  * frames then share the CPU alike: on virtual threads of their own, the
  * frames got only as many carrier threads as there are CPUs, against the
- * many threads of the pool, and so far less of a busy CPU (the load test,
- * 2026-11-19).</p>
+ * many threads of the pool, and so far less of a busy CPU (seen in a load test).</p>
  *
  * <p>Quarkus makes its worker pool the default worker pool of Mutiny.</p>
  *

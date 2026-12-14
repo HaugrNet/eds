@@ -1,4 +1,4 @@
-// Checks of the merge of documents (ticket R-DOCS-1, the vectors V1 to V23, V32 to V42 and the invariants of
+// Checks of the merge of documents (the numbered vectors and the invariants of
 // "The merge"): the module src/merge.ts. Called by scripts/test-documents.ts, which counts the checks; runs alone too:
 //   node scripts/documents-merge-checks.ts
 import { applyEdits, shiftOffset, MARKER_1, MARKER_2, MARKER_3, merge, textEdits } from '../src/merge.ts';

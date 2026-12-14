@@ -1,4 +1,4 @@
-// The rules of documents (ticket R-DOCS-1): which file is one, how its bytes are read and written, which link in it
+// The rules of documents: which file is one, how its bytes are read and written, which link in it
 // may be followed and to where, what a new name looks like, and what the answer of a save means. Pure: no DOM, no
 // network, nothing of Rune's session, so scripts/test-documents.ts runs it in Node.
 //
@@ -238,7 +238,7 @@ export async function allPages<T>(
   return all;
 }
 
-// The name of a copy is shared with Copy of any file (R-COPY-1): copy-name.ts.
+// The name of a copy is shared with Copy of any file: copy-name.ts.
 export { copyName } from './copy-name.ts';
 
 /** What the stone's answer to a save means; the Member sees a text of Rune's chosen by it, not the stone's sentence. */

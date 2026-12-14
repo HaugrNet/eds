@@ -30,7 +30,7 @@ import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>What the plain form of a path guarantees (T5-1b), proven over generated paths and with the functions of the
+ * <p>What the plain form of a path guarantees, proven over generated paths and with the functions of the
  * stone as the oracles: for every path which passes, what Vert.x makes of it is the path itself, so the size class
  * and the upload test of the stone read what the proxy read; and a proxy which decodes everything before it
  * decides sees an upload exactly where the stone does.</p>

@@ -1,4 +1,4 @@
-// The click test of the Documents pane, third part (ticket R-DOCS-1, "merge on save"): two members of a room edit one
+// The click test of the Documents pane, third part: two members of a room edit one
 // document at the same time and both press Save. Neither sees an error or a dialog (a dialog or a console error fails
 // the run), the stored file has both edits, or both versions between the marker blocks, and each editor shows what is
 // stored. Also: typing while a save is under way, and a file deleted while it is open. Runs alone, on a stone it claims:

@@ -42,7 +42,7 @@ import org.jboss.logging.Logger;
  * <p>Quarkus has its own start-up failure: with
  * {@code pqc-enforcement-policy=client-negotiated} or {@code strict} the
  * stone does not start at all on a JDK which has no post-quantum group in its
- * default list (RUNNING.md, "TLS of the stone's own listener"). This check
+ * default list (RUNNING.md, "TLS settings of the stone"). This check
  * does not replace it and is not reached then; it is the line for the stones
  * which do start, and the one which says what an unknown group name did.</p>
  *

@@ -57,7 +57,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Clients which don't read their downloads (AVAIL-1): a Member opens many
+ * <p>Clients which don't read their downloads: a Member opens many
  * downloads and reads nothing, so each holds its response, a worker thread
  * and, in the stream's transaction, a connection of the database. The rest of
  * the stone, which needs a connection for a login or any other request, must

@@ -52,7 +52,7 @@ export class Workspace {
   /** The area inside the rails and the sizes of the rails, as placed last: where a dragged bar docks. */
   private area: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private rail = { left: 0, right: 0, bottom: 0 };
-  /** The pane which has the whole area, or null: view state, never saved, never in the arrangement (R-PANES-3, D4). */
+  /** The pane which has the whole area, or null: view state, never saved, never in the arrangement. */
   private maximised: PaneId | null = null;
   /** The button on the bar of every pane which maximises it, or restores the arrangement when it is. */
   private maximizers = new Map<PaneId, HTMLButtonElement>();

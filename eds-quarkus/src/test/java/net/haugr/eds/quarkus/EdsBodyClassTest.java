@@ -45,7 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The size class of a request body (HTTP4-1): the login and the other
+ * <p>The size class of a request body: the login and the other
  * operations which are answered before anybody is authenticated may carry
  * 64 KiB, which is what the stone holds for them, whatever the length they
  * announce; every other JSON request 1 MiB; only the operations which can
@@ -89,7 +89,7 @@ final class EdsBodyClassTest {
 
     @Test
     void testALoginOfTheLargeLimitIsRefusedFromItsHeader() throws IOException {
-        // The PoC of round 8: eight such bodies, each sent all but one byte at once, filled the budget of
+        // The proof of concept: eight such bodies, each sent all but one byte at once, filled the budget of
         // 128 MiB and every other request was answered as busy for minutes. Now no body of a login takes more than 64 KiB.
         for (int i = 0; i < 8; i++) {
             final String answer = headers(LOGIN, "POST", SIXTEEN_MIB);

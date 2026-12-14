@@ -39,7 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The seal of a key row (R9-CRYPTO-1, criteria 4 and 16) in the stone as it runs, with the enhanced entities of
+ * <p>The seal of a key row in the stone as it runs, with the enhanced entities of
  * Quarkus: the check of the seal reads the ID of the Circle from the lazy association and does not load the row of
  * the Circle. Every
  * request which loads a Trustee or a content row loads its key row, so this is on the path of every request.</p>

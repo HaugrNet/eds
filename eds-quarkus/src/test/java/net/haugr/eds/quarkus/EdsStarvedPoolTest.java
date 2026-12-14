@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>A stone whose pool of the database has no free connection answers a
- * request as busy (R6-HTTP-4), through the real chain of the pool, Hibernate
+ * request as busy, through the real chain of the pool, Hibernate
  * and the transaction manager, not as an error of the database (594) or of
  * the stone (500). The test holds every connection of the pool itself.</p>
  *

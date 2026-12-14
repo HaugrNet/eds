@@ -1,5 +1,5 @@
 /**
- * What Rune knows about the storage of this device (R-DEVKEY-1). Safari on
+ * What Rune knows about the storage of this device. Safari on
  * iPhone and iPad may remove the script-writable storage of a site that was
  * not opened for a week, and with it the account key of the Member
  * (e2e/device.ts). The rules here are pure: what they read is handed in.

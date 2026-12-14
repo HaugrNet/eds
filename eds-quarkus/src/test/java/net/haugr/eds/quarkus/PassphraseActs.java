@@ -24,7 +24,7 @@ import io.restassured.response.ValidatableResponse;
 
 /**
  * <p>The acts which need the passphrase of the account in the request, not
- * a Session (AUTH-4): creating an account, changing a role, deleting an
+ * a Session: creating an account, changing a role, deleting an
  * account or a Circle, adding a Trustee and changing the access of a Trustee.
  * The tests which only need the act done do it here, with the JSON
  * operation which carries the account name and the passphrase, both

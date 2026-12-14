@@ -36,7 +36,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>A client which doesn't read can't make the stone keep its connection after the stone has decided to close
- * it (R9-HTTP-4): a raw TCP client upgrades to the socket, sends no AUTH, never reads, and, in the second test,
+ * it: a raw TCP client upgrades to the socket, sends no AUTH, never reads, and, in the second test,
  * floods pings, each of which the library answers with a pong which the client doesn't take. The hub closes the
  * connection when the AUTH is late (5 s); the graceful close waits behind the pongs, so the transport is forced
  * shut after the close timeout before AUTH (2 s).</p>
@@ -62,13 +62,13 @@ final class EdsSocketAbortTest {
 
     @Test
     void testAnUnauthenticatedConnectionWhichNeverReadsIsEndedWithinTheBound() {
-        // Criterion 1 of R9-HTTP-4: the ERROR frame is small and fits, so the base closes too; this guards.
+        // The ERROR frame is small and fits, so the base closes too; this guards.
         assertTimeoutPreemptively(Duration.ofSeconds(30), this::neverReads);
     }
 
     @Test
     void testAnUnauthenticatedConnectionWhichFloodsPingsAndNeverReadsIsEndedWithinTheBound() {
-        // Criterion 2 of R9-HTTP-4: the pongs fill the buffers and the graceful close waits behind them, so
+        // The pongs fill the buffers and the graceful close waits behind them, so
         // without the forced close the connection stays; this fails on the base.
         assertTimeoutPreemptively(Duration.ofSeconds(60), this::floodsPings);
     }

@@ -30,18 +30,32 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
+import io.vertx.core.Vertx;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpClientOptions;
+import io.vertx.core.http.HttpMethod;
+import io.vertx.core.http.HttpVersion;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.ByteBuffer;
-import java.util.concurrent.SubmissionPublisher;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.SplittableRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.SubmissionPublisher;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import net.haugr.eds.api.common.Constants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -284,6 +298,82 @@ final class EdsStreamingTest {
         }
         assertArrayEquals(second, fetch("chunk-member", dataId));
         assertArrayEquals(second, fetch("chunk-member", dataId));
+    }
+
+    /**
+     * Pins that an upload of HTTP/2 without a length which the client resets mid-body ends with no ERROR logged by the stone.
+     * A review reported such an ERROR with a stack; it was not reproduced, neither in this scenario nor in the others tried
+     * (an HTTP/2 body over the limit of its class, a stream reset while the stone receives a body). A control
+     * upload of the same kind, which the client ends, is accepted and stores its content, so the request does reach the endpoint;
+     * the upload which is reset afterwards leaves that content as it was (it is rolled back).
+     */
+    @Test
+    void testAnUploadOfHttp2WithoutALengthWhichTheClientResetsIsNoError() throws Exception {
+        final Target target = newTarget("abort-member");
+        final List<LogRecord> errors = new CopyOnWriteArrayList<>();
+        final Handler handler = new Handler() {
+            @Override
+            public void publish(final LogRecord entry) {
+                if ((entry.getLevel().intValue() >= Level.SEVERE.intValue()) && (entry.getLoggerName() != null)
+                        && !entry.getLoggerName().startsWith("io.vertx.core.http.impl.HttpClient")) {
+                    errors.add(entry);
+                }
+            }
+
+            @Override
+            public void flush() {
+                // Nothing is held.
+            }
+
+            @Override
+            public void close() {
+                // Nothing is held.
+            }
+        };
+        final Logger root = Logger.getLogger("");
+        final Vertx vertx = Vertx.vertx();
+        root.addHandler(handler);
+        try {
+            final io.vertx.core.http.HttpClient client = vertx.createHttpClient(new HttpClientOptions()
+                    .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
+            // The control: the same request, ended by the client, is accepted and its body stored.
+            final byte[] stored = bytes(20_000);
+            final CompletableFuture<Integer> accepted = new CompletableFuture<>();
+            client.request(HttpMethod.PUT, RestAssured.port, "localhost", Constants.REST_API + "/data/" + target.dataId() + "/content")
+                    .onSuccess(request -> {
+                        request.setChunked(true).putHeader("Authorization", "Bearer " + target.token())
+                                .putHeader("Content-Type", "application/octet-stream");
+                        request.response().onSuccess(response -> accepted.complete(response.statusCode()));
+                        request.end(Buffer.buffer(stored));
+                    })
+                    .onFailure(accepted::completeExceptionally);
+            assertEquals(200, accepted.get(30, TimeUnit.SECONDS));
+            assertArrayEquals(stored, fetch("abort-member", target.dataId()));
+
+            final CompletableFuture<Void> sent = new CompletableFuture<>();
+            client.request(HttpMethod.PUT, RestAssured.port, "localhost", Constants.REST_API + "/data/" + target.dataId() + "/content")
+                    .onSuccess(request -> {
+                        request.setChunked(true).putHeader("Authorization", "Bearer " + target.token())
+                                .putHeader("Content-Type", "application/octet-stream");
+                        request.write(Buffer.buffer(new byte[100_000])).onComplete(_ -> {
+                            request.reset(8);
+                            sent.complete(null);
+                        });
+                    })
+                    .onFailure(sent::completeExceptionally);
+            sent.get(30, TimeUnit.SECONDS);
+            // The stone takes its time to notice; nothing it logs at ERROR is waited for beyond a few seconds.
+            final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while ((System.nanoTime() < end) && errors.isEmpty()) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100));
+            }
+            assertTrue(errors.isEmpty(), () -> errors.stream().map(e -> e.getLoggerName() + ": " + e.getMessage()).toList().toString());
+            // Rolled back: the content of the control upload is still there.
+            assertArrayEquals(stored, fetch("abort-member", target.dataId()));
+        } finally {
+            root.removeHandler(handler);
+            vertx.close();
+        }
     }
 
     /**

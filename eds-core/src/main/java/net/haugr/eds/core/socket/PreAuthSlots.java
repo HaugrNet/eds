@@ -171,6 +171,21 @@ final class PreAuthSlots {
     }
 
     /**
+     * Whether a connection holds a place: not if it was never given one, gave it back, or lost it to another.
+     *
+     * @param source The source of the connection, or null
+     * @param id     The ID of the connection
+     * @return Whether the place is still held
+     */
+    boolean holds(final String source, final String id) {
+        final String key = (source != null) ? source : NO_SOURCE;
+        synchronized (lock) {
+            final Set<String> ids = bySource.get(key);
+            return (ids != null) && ids.contains(id);
+        }
+    }
+
+    /**
      * How many places are taken.
      *
      * @return Connections which wait for their AUTH

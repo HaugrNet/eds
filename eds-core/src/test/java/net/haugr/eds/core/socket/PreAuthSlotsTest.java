@@ -115,4 +115,22 @@ final class PreAuthSlotsTest {
         slots.release(null, "n1");
         assertTrue(slots.admit("real", "r1").admitted());
     }
+
+    @Test
+    void testHoldsIsTrueOnlyWhileTheConnectionHasItsPlace() {
+        final PreAuthSlots slots = new PreAuthSlots(2, 2);
+        assertFalse(slots.holds("a", "1"));
+        slots.admit("a", "1");
+        slots.admit(null, "2");
+        assertTrue(slots.holds("a", "1"));
+        assertTrue(slots.holds(null, "2"));
+        assertFalse(slots.holds("b", "1"));
+
+        // Taken by a newcomer: the evicted connection no longer holds one, and the newcomer does.
+        assertEquals("1", slots.admit("b", "3").evicted());
+        assertFalse(slots.holds("a", "1"));
+        assertTrue(slots.holds("b", "3"));
+        slots.release(null, "2");
+        assertFalse(slots.holds(null, "2"));
+    }
 }

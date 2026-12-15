@@ -1604,7 +1604,7 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testOnlySoManyConnectionsWaitForTheirAuth() throws InterruptedException {
         assertEquals(5, SocketHub.AUTH_TIMEOUT_SECONDS);
-        final List<Peer> waiting = new java.util.ArrayList<>();
+        final List<Peer> waiting = new ArrayList<>();
         for (int i = 0; i < SocketHub.MAX_WAITING_FOR_AUTH; i++) {
             waiting.add(open());
         }
@@ -1674,6 +1674,32 @@ final class SocketHubTest extends DatabaseSetup {
         real.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
         real.expect("READY");
         // None is left to the timers of the AUTH, which would run in the tests which follow.
+        held.forEach(peer -> hub.closed(peer.id()));
+    }
+
+    @Test
+    void testAConnectionWhichLostItsPlaceBeforeItWasRegisteredIsClosedAtOnce() throws InterruptedException {
+        // The timer of the AUTH is far off: only the check after the registration can close it in time.
+        replace(new SocketHub(features, 200, clock, 60_000));
+        final List<Peer> held = new ArrayList<>();
+        for (int i = 0; i < SocketHub.MAX_WAITING_FOR_AUTH - 1; i++) {
+            held.add(open());
+        }
+        // The only connection with a source: the one which another connection takes the place of.
+        final Peer victim = new Peer(true);
+        victim.source = "198.51.100.1";
+        final Peer racer = new Peer(true);
+        racer.source = "198.51.100.2";
+        // The ID is asked three times by open: for the place, by the new Client, and for the registration; the racer opens at the second.
+        victim.onId = () -> victim.onId = () -> hub.open(racer);
+        hub.open(victim);
+
+        assertTrue(victim.closed.await(5, TimeUnit.SECONDS), "The connection was not closed at once");
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, victim.code.get());
+        assertEquals(1L, racer.closed.getCount());
+        assertEquals(SocketHub.MAX_WAITING_FOR_AUTH, hub.connections());
+        racer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(session(MEMBER_3)) + "\"}");
+        racer.expect("READY");
         held.forEach(peer -> hub.closed(peer.id()));
     }
 
@@ -2216,6 +2242,8 @@ final class SocketHubTest extends DatabaseSetup {
         private volatile boolean abortFails = false;
         /** close() throws, as a library may. */
         private volatile boolean closeFails = false;
+        /** Runs once, at the next ask of the ID, as another connection may open between two steps of an open. */
+        private volatile Runnable onId = null;
         private byte[] token = null;
         private String source = null;
 
@@ -2281,6 +2309,11 @@ final class SocketHubTest extends DatabaseSetup {
 
         @Override
         public String id() {
+            final Runnable action = onId;
+            if (action != null) {
+                onId = null;
+                action.run();
+            }
             return id;
         }
 

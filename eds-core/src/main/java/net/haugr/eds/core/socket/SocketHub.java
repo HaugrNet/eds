@@ -392,6 +392,10 @@ public class SocketHub {
                 overloaded(evicted);
             }
         }
+        // Another connection may have taken this one's place between the admission and the registration above, and found nobody to close.
+        if (!waiting.holds(source, connection.id()) && client.waiting.get()) {
+            overloaded(client);
+        }
         later(() -> {
             if ((client.identity() == null) && clients.containsKey(connection.id())) {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, "No AUTH frame within " + (authTimeoutMillis / 1000) + " seconds.");

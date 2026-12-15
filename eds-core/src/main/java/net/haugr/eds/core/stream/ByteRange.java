@@ -79,11 +79,19 @@ public final class ByteRange {
         try {
             final String start = spec.substring(0, dash).trim();
             final String end = spec.substring(dash + 1).trim();
+            // Digits only: a sign is invalid syntax, which Long.parseLong would take.
+            if (!(start.isEmpty() || isDigits(start)) || !(end.isEmpty() || isDigits(end))) {
+                return full(size);
+            }
 
             return start.isEmpty() ? suffix(Long.parseLong(end), size) : fromTo(start, end, size);
         } catch (NumberFormatException _) {
             return full(size);
         }
+    }
+
+    private static boolean isDigits(final String text) {
+        return text.chars().allMatch(c -> (c >= '0') && (c <= '9'));
     }
 
     /** A suffix range: the last n bytes. */

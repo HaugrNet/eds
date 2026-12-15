@@ -61,6 +61,15 @@ final class ByteRangeAndPolicyTest {
     }
 
     @Test
+    void testASignIsInvalidSyntaxNotANumber() {
+        assertRange("bytes=+5-+9", 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=--5", 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=-+5", 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=5--9", 100, ByteRange.Kind.FULL, 0, 0);
+        assertRange("bytes=-", 100, ByteRange.Kind.FULL, 0, 0);
+    }
+
+    @Test
     void testContentPolicy() {
         assertTrue(ContentPolicy.isInline("video/mp4"));
         assertTrue(ContentPolicy.isInline("IMAGE/PNG"));

@@ -263,9 +263,9 @@ public class BodyReceiver {
         // Let go of once the body is handed on as bytes, so it is held once.
         private Buffer body = Buffer.buffer();
         private long received = 0;
-        private long taken = 0;
-        private boolean over = false;
-        private long timer = -1;
+        private final AtomicLong taken = new AtomicLong(0);
+        private volatile boolean over = false;
+        private volatile long timer = -1;
 
         private Pending(final ContainerRequestContext requestContext, final RoutingContext context, final BodyClass bodyClass,
                         final UniEmitter<? super Response> outcome) {
@@ -311,7 +311,7 @@ public class BodyReceiver {
             } else {
                 final BodyGate.Fit fit = taking.take(source, pool, part.length());
                 if (fit == BodyGate.Fit.TAKEN) {
-                    taken += part.length();
+                    taken.addAndGet(part.length());
                     body.appendBuffer(part);
                 } else {
                     busy(fit);
@@ -415,9 +415,8 @@ public class BodyReceiver {
         private void release() {
             stop();
             body = null;
-            final long give = taken;
-            taken = 0;
-            taking.give(source, pool, give);
+            // The end handler and the exception handler may both run: the bytes go back once.
+            taking.give(source, pool, taken.getAndSet(0));
         }
     }
 }

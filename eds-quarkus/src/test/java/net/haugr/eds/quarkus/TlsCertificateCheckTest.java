@@ -24,6 +24,8 @@ import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +68,25 @@ final class TlsCertificateCheckTest {
         final String warning = TlsCertificateCheck.warningFor(TestCertificates.rsa(3072).certFile());
 
         assertTrue(warning.contains("RSA key of 3072 bits"), warning);
+    }
+
+    @Test
+    void testACertificateWhichHasExpiredIsWarnedAboutAndSoIsOneNotValidYet() throws Exception {
+        final String expired = TlsCertificateCheck.warningFor(TestCertificates.ec384("-10d", 5).certFile());
+        assertTrue(expired.contains("expired on") && expired.contains("HSTS"), expired);
+
+        final String early = TlsCertificateCheck.warningFor(TestCertificates.ec384("+10d", 400).certFile());
+        assertTrue(early.contains("not valid before"), early);
+    }
+
+    @Test
+    void testACertificateWhichEndsWithinThirtyDaysIsWarnedAboutAndOneWhichEndsLaterIsNot() throws Exception {
+        final String soon = TlsCertificateCheck.warningFor(TestCertificates.ec384("-380d", 400).certFile());
+        assertTrue(soon.contains("expires on") && soon.contains("within 30 days"), soon);
+
+        assertNull(TlsCertificateCheck.warningFor(TestCertificates.ec384("-340d", 400).certFile()));
+        // At a time long after, the same certificate has ended.
+        assertTrue(TlsCertificateCheck.warningFor(TestCertificates.ec384("-340d", 400).certFile(), Instant.now().plus(Duration.ofDays(100))).contains("expired on"));
     }
 
     @Test

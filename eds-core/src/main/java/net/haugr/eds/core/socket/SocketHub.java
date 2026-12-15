@@ -274,7 +274,7 @@ public class SocketHub {
         this.frameWork = (work == null) ? ownWork : work;
         this.timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-socket-timer").daemon().factory());
         this.checker = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("eds-socket-check").factory());
-        timer.scheduleAtFixedRate(this::closeExpired, 1, 1, TimeUnit.MINUTES);
+        timer.scheduleAtFixedRate(this::closeExpiredOnTime, 1, 1, TimeUnit.MINUTES);
         listen();
     }
 
@@ -1373,6 +1373,15 @@ public class SocketHub {
             }
         } catch (RuntimeException e) {
             LOGGER.warn("The socket connection {} could not be checked: {}", client.connection.id(), e.getMessage(), e);
+        }
+    }
+
+    /** A run of the timer: a failure is logged, as a task of a scheduled executor which throws is never run again. */
+    private void closeExpiredOnTime() {
+        try {
+            closeExpired();
+        } catch (RuntimeException e) {
+            LOGGER.warn("The connections whose Session has expired could not be closed: {}", e.getMessage(), e);
         }
     }
 

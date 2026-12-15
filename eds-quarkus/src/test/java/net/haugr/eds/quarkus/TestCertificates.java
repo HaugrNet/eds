@@ -54,12 +54,21 @@ final class TestCertificates {
         return make("-keyalg", "EC", "-groupname", curve, "-sigalg", signature);
     }
 
+    /** A certificate of an EC key on secp384r1 which is valid from the given start (keytool's -startdate) for the given days. */
+    static Made ec384(final String startDate, final int days) throws IOException, GeneralSecurityException, InterruptedException {
+        return make(days, "-keyalg", "EC", "-groupname", "secp384r1", "-sigalg", "SHA384withECDSA", "-startdate", startDate);
+    }
+
     /** A certificate of an RSA key of the size given. */
     static Made rsa(final int bits) throws IOException, GeneralSecurityException, InterruptedException {
         return make("-keyalg", "RSA", "-keysize", Integer.toString(bits), "-sigalg", "SHA384withRSA");
     }
 
     private static Made make(final String... keyArguments) throws IOException, GeneralSecurityException, InterruptedException {
+        return make(400, keyArguments);
+    }
+
+    private static Made make(final int days, final String... keyArguments) throws IOException, GeneralSecurityException, InterruptedException {
         final Path directory = Files.createTempDirectory("eds-tls-");
         final Path store = directory.resolve("store.p12");
         final Path cert = directory.resolve("tls.crt");
@@ -73,9 +82,10 @@ final class TestCertificates {
 
         // The command is constant; the tool, the files and the key arguments come in the environment, as in StoneScriptTlsTest.
         final ProcessBuilder builder = new ProcessBuilder("bash", "-c",
-                "exec \"$KEYTOOL\" -genkeypair -alias test -dname CN=localhost -ext san=dns:localhost,ip:127.0.0.1 -validity 2 -storetype PKCS12"
+                "exec \"$KEYTOOL\" -genkeypair -alias test -dname CN=localhost -ext san=dns:localhost,ip:127.0.0.1 -validity \"$VALIDITY\" -storetype PKCS12"
                         + " -keystore \"$STORE\" -storepass \"$STORE_PASSWORD\" $KEY_ARGUMENTS").redirectErrorStream(true);
         builder.environment().put("KEYTOOL", Path.of(System.getProperty("java.home"), "bin", "keytool").toString());
+        builder.environment().put("VALIDITY", String.valueOf(days));
         builder.environment().put("STORE", store.toString());
         builder.environment().put("STORE_PASSWORD", storePassword);
         builder.environment().put("KEY_ARGUMENTS", String.join(" ", keyArguments));

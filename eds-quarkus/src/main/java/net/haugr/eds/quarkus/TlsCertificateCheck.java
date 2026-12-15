@@ -29,16 +29,23 @@ import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
 import java.security.PublicKey;
 import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.ECGenParameterSpec;
 import java.security.spec.ECParameterSpec;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.eclipse.microprofile.config.Config;
 import org.jboss.logging.Logger;
 
 /**
- * <p>Warns once at the start if the certificate the stone serves has no
- * P-384 key. The baseline of EDS is 384 bits (P-384, SHA-384, AES-256), but a
+ * <p>Warns once at the start if the certificate the stone serves is expired, is
+ * not valid yet or expires within 30 days (browsers refuse it, and HSTS, which
+ * lasts a year, keeps them out), or has no P-384 key. The baseline of EDS is 384 bits (P-384, SHA-384, AES-256), but a
  * certificate of an RSA or P-256 key works with the TLS 1.3 settings of the
  * stone, and the certificate is often what a certificate authority gives:
  * the stone does not refuse it. Only the public key of the certificate which
@@ -56,6 +63,8 @@ import org.jboss.logging.Logger;
 public class TlsCertificateCheck {
 
     private static final Logger LOGGER = Logger.getLogger(TlsCertificateCheck.class);
+    /** The warning of a certificate which ends within this time. */
+    private static final Duration SOON = Duration.ofDays(30);
 
     private final Config config;
 
@@ -91,21 +100,55 @@ public class TlsCertificateCheck {
      * The warning for the certificate of a file.
      *
      * @param file The certificate file, the certificate which is served first
-     * @return The warning, null if the public key is an EC key on secp384r1
+     * @return The warning, null if the certificate is valid for more than 30 days and its public key is an EC key on secp384r1
      */
     static String warningFor(final Path file) {
+        return warningFor(file, Instant.now());
+    }
+
+    /**
+     * The warning for the certificate of a file, at a given time.
+     *
+     * @param file The certificate file, the certificate which is served first
+     * @param now  The time to check the dates against
+     * @return The warning, null if there is none
+     */
+    static String warningFor(final Path file, final Instant now) {
         try (InputStream in = Files.newInputStream(file)) {
-            final PublicKey key = CertificateFactory.getInstance("X.509").generateCertificate(in).getPublicKey();
+            final X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
+            final String warning = Stream.of(datesWarning(certificate, now), keyWarning(certificate.getPublicKey()))
+                    .filter(Objects::nonNull).collect(Collectors.joining("; "));
 
-            if (isP384(key)) {
-                return null;
-            }
-
-            return TlsKeySelection.CERT_VARIABLE + " holds " + describe(key) + ", the baseline is an EC key on P-384 (secp384r1): the stone serves it all the"
-                    + " same (TLS 1.3, AES-256-GCM, P-384 key exchange), but the certificate is not of the baseline; a proxy which terminates TLS may serve another one";
+            return warning.isEmpty() ? null : warning;
         } catch (IOException | GeneralSecurityException e) {
             return TlsKeySelection.CERT_VARIABLE + " (" + file + ") can not be read as an X.509 certificate: " + e;
         }
+    }
+
+    private static String keyWarning(final PublicKey key) throws GeneralSecurityException {
+        if (isP384(key)) {
+            return null;
+        }
+
+        return TlsKeySelection.CERT_VARIABLE + " holds " + describe(key) + ", the baseline is an EC key on P-384 (secp384r1): the stone serves it all the"
+                + " same (TLS 1.3, AES-256-GCM, P-384 key exchange), but the certificate is not of the baseline; a proxy which terminates TLS may serve another one";
+    }
+
+    private static String datesWarning(final X509Certificate certificate, final Instant now) {
+        final Instant notAfter = certificate.getNotAfter().toInstant();
+        if (now.isAfter(notAfter)) {
+            return TlsKeySelection.CERT_VARIABLE + " holds a certificate which expired on " + notAfter
+                    + ": browsers refuse it, and the HSTS header keeps them out for a year";
+        }
+        final Instant notBefore = certificate.getNotBefore().toInstant();
+        if (now.isBefore(notBefore)) {
+            return TlsKeySelection.CERT_VARIABLE + " holds a certificate which is not valid before " + notBefore;
+        }
+        if (now.plus(SOON).isAfter(notAfter)) {
+            return TlsKeySelection.CERT_VARIABLE + " holds a certificate which expires on " + notAfter + ", within 30 days";
+        }
+
+        return null;
     }
 
     private static boolean isP384(final PublicKey key) throws GeneralSecurityException {

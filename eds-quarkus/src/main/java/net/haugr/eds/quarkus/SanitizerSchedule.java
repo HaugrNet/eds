@@ -63,7 +63,7 @@ public class SanitizerSchedule {
      * hour. The initial Sanity check at startup is run separately, by
      * {@code StartupBean}, after the schema and the MasterKey are ready.</p>
      */
-    @Scheduled(identity = "eds-sanitizer", every = "1h")
+    @Scheduled(identity = "eds-sanitizer", every = "1h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void runSanitizing() {
         if (MasterKey.getInstance().isUnlocked()) {
             // One stone of the database does it at a time; the others leave it to that one.

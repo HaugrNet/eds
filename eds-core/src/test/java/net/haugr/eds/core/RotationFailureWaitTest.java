@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.StatusManager;
 import net.haugr.eds.core.rotation.CircleRotations;
@@ -91,7 +92,7 @@ final class RotationFailureWaitTest extends RotationFixture {
         assertFalse(CircleRotations.isRunning(circle));
         assertFalse(CircleRotations.isWaiting(circle));
         entityManager.clear();
-        assertEquals(1, keys(room).stream().filter(k -> k.getStatus() == net.haugr.eds.core.enums.Status.ACTIVE).count());
+        assertEquals(1, keys(room).stream().filter(k -> k.getStatus() == Status.ACTIVE).count());
         assertTrue(read(MEMBER_2, dataId).isOk());
     }
 

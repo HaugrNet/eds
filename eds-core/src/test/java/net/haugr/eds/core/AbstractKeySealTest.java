@@ -71,7 +71,7 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
         own = lockDatabase.factory();
         try (Connection connection = lockDatabase.dataSource().getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     LockSql.RESTART_CIRCLE_IDS_ROTATION.text(lockDatabase.dialect()))) {
+                     LockSql.RESTART_CIRCLE_IDS_KEY_SEAL.text(lockDatabase.dialect()))) {
             statement.execute();
         } catch (SQLException e) {
             throw new IllegalStateException(e);

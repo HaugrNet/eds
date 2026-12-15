@@ -40,6 +40,8 @@ final class RecoveryAttemptsTest {
     @Test
     void testManyRefusalsAreCountedAndToldOnceWithTheirNumber() {
         final long before = StatusCollector.getInstance().recoveryRefusedTotal();
+        // What went before is told by this sample, so the next holds only the refusals below.
+        StatusCollector.getInstance().sampleLoad(System.nanoTime());
 
         try (LogCapture log = LogCapture.of(RecoveryAttempts.class)) {
             for (int i = 0; i < 1000; i++) {
@@ -51,5 +53,7 @@ final class RecoveryAttemptsTest {
             assertEquals("1 account recovery code(s) were refused since the last such message.", log.warnings().getFirst());
         }
         assertEquals(before + 1000, StatusCollector.getInstance().recoveryRefusedTotal());
+        // The status tells them too: the first sample after them holds all.
+        assertEquals(1000.0, StatusCollector.getInstance().sampleLoad(System.nanoTime()).getValues().get("recoveryRefused"));
     }
 }

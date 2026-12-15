@@ -74,6 +74,7 @@ public final class StatusCollector {
     private static final String KEY_FAILED = "failed";
     private static final String KEY_BYTES_IN = "bytesIn";
     private static final String KEY_BYTES_OUT = "bytesOut";
+    private static final String KEY_RECOVERY_REFUSED = "recoveryRefused";
     private static final String KEY_REQUEST_MILLIS = "requestMillis";
     private static final String KEY_REQUEST_MILLIS_MAX = "requestMillisMax";
     private static final String KEY_DATABASE_MILLIS = "databaseMillis";
@@ -91,6 +92,8 @@ public final class StatusCollector {
     private final LongAdder bytesIn = new LongAdder();
     // The account recovery codes which were refused since the start, a number as the rest of the status.
     private final LongAdder recoveryRefused = new LongAdder();
+    // How many of the refused recovery codes the samples have told already; the total is kept for what asks for it.
+    private long recoveryReported = 0;
     private final LongAdder bytesOut = new LongAdder();
     private final LongAdder requestNanos = new LongAdder();
     private final AtomicLong longestNanos = new AtomicLong();
@@ -271,6 +274,9 @@ public final class StatusCollector {
             values.put(KEY_FAILED, (double) failed.sumThenReset());
             values.put(KEY_BYTES_IN, (double) bytesIn.sumThenReset());
             values.put(KEY_BYTES_OUT, (double) bytesOut.sumThenReset());
+            final long refused = recoveryRefused.sum();
+            values.put(KEY_RECOVERY_REFUSED, (double) (refused - recoveryReported));
+            recoveryReported = refused;
             values.put(KEY_REQUEST_MILLIS, (count > 0) ? (nanosSum / NANOS_PER_MILLI / count) : 0.0);
             values.put(KEY_REQUEST_MILLIS_MAX, longestNanos.getAndSet(0) / NANOS_PER_MILLI);
             final double database = databaseMillis;
@@ -437,6 +443,7 @@ public final class StatusCollector {
             bytesIn.reset();
             bytesOut.reset();
             recoveryRefused.reset();
+            recoveryReported = 0;
             requestNanos.reset();
             longestNanos.set(0);
             accounts.clear();
@@ -483,7 +490,7 @@ public final class StatusCollector {
      */
     private static final class Step {
 
-        private static final Set<String> SUMMED = Set.of(KEY_REQUESTS, KEY_FAILED, KEY_BYTES_IN, KEY_BYTES_OUT);
+        private static final Set<String> SUMMED = Set.of(KEY_REQUESTS, KEY_FAILED, KEY_BYTES_IN, KEY_BYTES_OUT, KEY_RECOVERY_REFUSED);
         private static final Set<String> AVERAGED = Set.of(KEY_DATABASE_MILLIS, KEY_PROCESS_SHARE, KEY_SYSTEM_LOAD);
         private static final Set<String> HIGHEST = Set.of(KEY_ACCOUNTS, KEY_CONNECTIONS, KEY_CLAIMS_OVERDUE, KEY_MEMORY_USED, KEY_THREADS, KEY_REQUEST_MILLIS_MAX);
 
@@ -515,7 +522,7 @@ public final class StatusCollector {
 
         private StatusSample sample() {
             final Map<String, Double> values = new LinkedHashMap<>();
-            for (final String name : List.of(KEY_REQUESTS, KEY_FAILED, KEY_BYTES_IN, KEY_BYTES_OUT)) {
+            for (final String name : List.of(KEY_REQUESTS, KEY_FAILED, KEY_BYTES_IN, KEY_BYTES_OUT, KEY_RECOVERY_REFUSED)) {
                 values.put(name, sums.getOrDefault(name, 0.0));
             }
             final double count = sums.getOrDefault(KEY_REQUESTS, 0.0);

@@ -95,6 +95,17 @@ final class StatusCollectorTest {
     }
 
     @Test
+    void testRefusedRecoveryCodesAreToldOncePerSampleAndKeptInTheTotal() {
+        collector.recoveryRefused();
+        collector.recoveryRefused();
+        assertEquals(2.0, collector.sampleLoad(SECOND).getValues().get("recoveryRefused"));
+        collector.recoveryRefused();
+        assertEquals(1.0, collector.sampleLoad(2 * SECOND).getValues().get("recoveryRefused"));
+        assertEquals(0.0, collector.sampleLoad(3 * SECOND).getValues().get("recoveryRefused"));
+        assertEquals(3, collector.recoveryRefusedTotal());
+    }
+
+    @Test
     void testWhenASampleIsDue() {
         // Switched off.
         assertFalse(collector.loadDue(SECOND, 0));

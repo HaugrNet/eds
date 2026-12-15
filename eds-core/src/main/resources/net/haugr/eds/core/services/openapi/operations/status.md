@@ -33,6 +33,7 @@ cheap also every second; a request for the status gathers nothing.
 |---|---|
 | `requests`, `failed` | Requests handled since the last sample, and those of them which were refused or failed. |
 | `bytesIn`, `bytesOut` | Bytes received and sent with them, as far as the headers tell. |
+| `recoveryRefused` | Account recovery codes refused since the last sample, for whatever reason. |
 | `requestMillis`, `requestMillisMax` | How long a request took: the average, and the longest. |
 | `databaseMillis` | How long a trivial query to the database took, measured at most every 10 seconds. EDS can't read the load of the database; this rises with it. |
 | `accounts` | Accounts with an authenticated request since the last sample. |

@@ -111,6 +111,7 @@ Sampled at the load interval, from memory and the JDK only; the numbers (`values
 |---|---|
 | `requests`, `failed` | requests of the REST API in the step, and those that failed (HTTP status from 400, or a return code which is not a success, as the JSON API answers 200) |
 | `bytesIn`, `bytesOut` | what they carried, as far as the headers tell (a body without a length is not counted) |
+| `recoveryRefused` | account recovery codes refused in the step, for whatever reason |
 | `requestMillis`, `requestMillisMax` | average and longest time a request took in the step |
 | `databaseMillis` | time of a trivial query (`SELECT 1`), measured at most every 10 seconds; absent if the database was not reached |
 | `accounts` | accounts with an authenticated request in the step, counted and forgotten with the step, never who |
@@ -128,7 +129,7 @@ same host load.
 
 `history` adds the load of the last 24 hours in 288 steps of 300 seconds, the newest step (still being
 filled) last, with the step's start as its time and its number as its sequence. Counts are summed
-(`requests`, `failed`, `bytesIn`, `bytesOut`); `requestMillis` is the request-weighted average and
+(`requests`, `failed`, `bytesIn`, `bytesOut`, `recoveryRefused`); `requestMillis` is the request-weighted average and
 `requestMillisMax` the peak; `databaseMillis`, `processShare` and `systemLoad` are averaged and their peak
 is `<name>Max`; `accounts`, `connections`, `claimsOverdue`, `memoryUsed` and `threads` are the highest in
 the step; `samples` counts the samples folded into the step.

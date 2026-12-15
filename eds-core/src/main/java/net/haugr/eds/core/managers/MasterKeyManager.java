@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.managers;
 
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.Base64;
@@ -1096,7 +1097,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         // Compared as a login finds the account: in the folded form of the column name_lower.
         final String adminName = dao.findStoneAdministratorFoldedName();
         final String name = nameOf(authentication.getAccountName());
-        if ((adminName == null) || !adminName.equals(CaseFolding.of(name))) {
+        if ((adminName == null) || !MessageDigest.isEqual(adminName.getBytes(StandardCharsets.UTF_8), CaseFolding.of(name).getBytes(StandardCharsets.UTF_8))) {
             final AuthenticationException refusal = refused(authentication);
             failedAttempt(name);
             throw refusal;

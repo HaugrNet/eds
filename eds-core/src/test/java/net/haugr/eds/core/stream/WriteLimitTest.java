@@ -341,6 +341,22 @@ final class WriteLimitTest extends DatabaseSetup {
     }
 
     @Test
+    void testASlotCannotBeExtendedBeyondTheCeiling() {
+        final WriteLimit limit = limit(1, 8);
+        registry.begin();
+        limit.enter(MEMBER, dao).extend(Long.MAX_VALUE);
+        registry.detach();
+
+        clock.addAndGet(WriteLimit.MAX_EXTENDED_MILLIS - 1);
+        registry.begin();
+        assertBusy(WriteLimit.MEMBER_BUSY, () -> limit.enter(MEMBER, dao));
+        registry.detach();
+        clock.addAndGet(2);
+        registry.begin();
+        assertNotNull(limit.enter(MEMBER, dao));
+    }
+
+    @Test
     void testASecondSlotWhichDoesNotFitIsRefusedAndTheFirstIsKept() {
         final WriteLimit limit = limit(1, 8);
         registry.begin();

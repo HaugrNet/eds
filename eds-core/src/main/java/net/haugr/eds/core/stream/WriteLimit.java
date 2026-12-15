@@ -108,6 +108,9 @@ public class WriteLimit {
     public static final int PER_MEMBER = 4;
     /** How long a slot is kept at most, in milliseconds, unless it asks for longer: the default time of a request's transaction. */
     public static final long BACKSTOP_MILLIS = 60_000L;
+    /** The longest a slot can be extended to: a day, the most a stream transaction timeout can be. */
+    public static final long MAX_EXTENDED_MILLIS = 86_400_000L;
+
     /** The answer to a Member who has as many writes in as are allowed. */
     public static final String MEMBER_BUSY = "You have as many changes under way as are allowed at once; nothing was done, repeat the request after a second.";
     /** The answer when the stone has as many writes in as it allows. */
@@ -239,7 +242,10 @@ public class WriteLimit {
         }
 
         private void atLeast(final long millis) {
-            limit = Math.max(limit, millis);
+            final long capped = Math.min(millis, MAX_EXTENDED_MILLIS);
+            if (capped > limit) {
+                limit = capped;
+            }
         }
 
         private void markReleased() {
@@ -260,7 +266,7 @@ public class WriteLimit {
          * which is long by design (a large copy or move, which has the time of
          * the streams), so the backstop doesn't drop it.
          *
-         * @param millis How long the slot may be kept, in milliseconds
+         * @param millis How long the slot may be kept, in milliseconds; more than {@link #MAX_EXTENDED_MILLIS} counts as that
          */
         public void extend(final long millis) {
             owner.extend(this, millis);

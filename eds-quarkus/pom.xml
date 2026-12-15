@@ -130,6 +130,16 @@
         </dependency>
         
         <!-- Test -->
+        <!-- The JSON-B annotations of eds-api, read by ApiModelJsonTest to hold the object mapper of the
+             stone (Jackson) to them; the stone itself has no JSON-B. -->
+        <!-- 3.0.1 on purpose: the version the Quarkus BOM manages (3.0.2) is not in the offline repository,
+             and 3.0.1 is what eds-core resolves; the test only reads the annotations. -->
+        <dependency>
+            <groupId>jakarta.json.bind</groupId>
+            <artifactId>jakarta.json.bind-api</artifactId>
+            <version>3.0.1</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-junit5</artifactId>

@@ -40,6 +40,11 @@ import org.eclipse.microprofile.config.spi.ConfigSource;
  *       real stone into a test stone.</li>
  * </ul>
  *
+ * <p>Both are read from the system property and the environment only, not
+ * from a {@code .env} file or application.properties (unlike the TLS key
+ * material, {@link TlsKeySelection}): a bare jar needs them in the environment,
+ * the scripts pass {@code .env} as environment variables.</p>
+ *
  * <p>The selection is applied by providing the "active" flags for the
  * datasources and persistence units, together with the PostgreSQL URL. The
  * ordinal is above application.properties, but below environment variables,

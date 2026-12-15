@@ -330,8 +330,8 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 
 | Property | Default | Description |
 |----------|---------|-------------|
-| `EDS_DB_URL` / `eds.db.url` | (none) | PostgreSQL JDBC URL, selects the database. Without it, EDS only starts as a test stone |
-| `EDS_TEST_STONE` / `eds.test.stone` | (none) | `true` says that this is a test stone: without `EDS_DB_URL` it runs on the in-memory H2 database, which loses everything when it stops. Ignored if `EDS_DB_URL` is set. The readiness check (`/q/health/ready`, check "EDS database") reports `testStone` |
+| `EDS_DB_URL` / `eds.db.url` | (none) | PostgreSQL JDBC URL, selects the database. Without it, EDS only starts as a test stone. Read from the system property and the environment only, not from a `.env` file or `application.properties`: a bare jar needs it in the environment (the scripts pass `.env` as environment variables) |
+| `EDS_TEST_STONE` / `eds.test.stone` | (none) | `true` says that this is a test stone: without `EDS_DB_URL` it runs on the in-memory H2 database, which loses everything when it stops. Ignored if `EDS_DB_URL` is set. Read from the system property and the environment only, as `EDS_DB_URL` is. The readiness check (`/q/health/ready`, check "EDS database") reports `testStone` |
 | `EDS_DB_USERNAME` | eds_user | PostgreSQL user |
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |

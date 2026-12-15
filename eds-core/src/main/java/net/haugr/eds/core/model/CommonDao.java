@@ -1306,7 +1306,7 @@ public class CommonDao {
      * @return The Members
      */
     public List<MemberEntity> findPendingInvitations() {
-        return entityManager.createQuery("select m from MemberEntity m where m.privateKey = :marker and m.invitationExpire > :now", MemberEntity.class)
+        return entityManager.createQuery("select m from MemberEntity m where m.privateKey = :marker and m.invitationExpire > :now order by m.id", MemberEntity.class)
                 .setParameter("marker", CredentialType.INVITATION.name())
                 .setParameter("now", Utilities.newDate())
                 .getResultList();

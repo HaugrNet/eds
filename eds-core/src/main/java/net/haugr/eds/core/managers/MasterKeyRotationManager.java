@@ -407,9 +407,16 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         masterKey.sealingWith(target, () -> {
             final LocalDateTime now = Utilities.newDate();
             for (final MemberEntity pending : dao.findPendingInvitations()) {
-                pending.setInvitationExpire(now);
-                pending.reseal();
-                ended[0]++;
+                // The list was read without a lock: an acceptance which holds the row (after the setup lock, as Member rows come second) is waited for,
+                // and a row which it made an account of is left as it is.
+                if (dao.lockMemberIfThere(pending.getId())) {
+                    dao.refresh(pending);
+                    if (stillPending(pending, now)) {
+                        pending.setInvitationExpire(now);
+                        pending.reseal();
+                        ended[0]++;
+                    }
+                }
             }
             entityManager.flush();
         });
@@ -419,6 +426,11 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         LOGGER.info("The MasterKey version {} is the current one: all Sessions ended, {} invitations which were not accepted ended.", target, ended[0]);
 
         return Outcome.FLIPPED;
+    }
+
+    private static boolean stillPending(final MemberEntity member, final LocalDateTime now) {
+        return Objects.equals(member.getPrivateKey(), CredentialType.INVITATION.name()) && (member.getInvitationExpire() != null)
+                && member.getInvitationExpire().isAfter(now);
     }
 
     /**

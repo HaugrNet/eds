@@ -3445,7 +3445,7 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | `MasterKeyManager.forgetStoredSource` | S delete, then UPDATE of M; the Member writes of the unlock come before |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
-| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations), MasterKey rows, Sessions; no M |
+| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
 | `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
 

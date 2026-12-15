@@ -22,6 +22,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -138,6 +139,7 @@ public class RotationBean {
             while (next != null) {
                 next = rotateOnce(next);
             }
+            CircleRotations.succeeded(handoff.circleId());
         } catch (Interrupted _) {
             // The stone stops: nothing is wrong. What was done is stored, and the
             // next job continues from it (CircleRotations).
@@ -150,7 +152,11 @@ public class RotationBean {
                     + "or eds_trustees failed its seal. It is tried again in an hour.", handoff.externalId());
             CircleRotations.retryLater(handoff.circleId());
         } catch (RuntimeException e) {
-            LOGGER.error("The rotation of the Circle Secret of the Circle {} stopped: {}", handoff.externalId(), e.getMessage(), e);
+            // Held back as well, for a short while which doubles for each failure in a row: the next request of a
+            // Trustee would offer the secrets again, and start a job which fails again.
+            final Duration wait = CircleRotations.failed(handoff.circleId());
+            LOGGER.error("The rotation of the Circle Secret of the Circle {} stopped: {}. It is tried again in {} seconds, at the earliest.",
+                    handoff.externalId(), e.getMessage(), wait.toSeconds(), e);
         } finally {
             CircleRotations.finished(handoff);
         }

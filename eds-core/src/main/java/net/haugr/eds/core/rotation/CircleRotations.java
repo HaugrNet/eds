@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.rotation;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -59,6 +60,12 @@ public final class CircleRotations {
     private static final Map<Long, Claims.Claim> CLAIMS = new ConcurrentHashMap<>();
     /** How long a Circle whose rotation couldn't end waits for the next try. */
     private static final long WAIT_HOURS = 1;
+    /** Failures in a row of the rotation of a Circle which ended in an exception, in this stone's process. */
+    private static final Map<Long, Integer> FAILURES = new ConcurrentHashMap<>();
+    /** The wait after the first such failure; it doubles for each failure after it. */
+    private static final long FAILURE_WAIT_SECONDS = 30;
+    /** The longest wait after a failure which ended in an exception. */
+    private static final long FAILURE_WAIT_MAX_SECONDS = 300;
     /** How long this stone leaves a Circle's rotation to the stone which has it before it asks again. */
     private static final long ELSEWHERE_SECONDS = 30;
     private static final AtomicReference<Consumer<Handoff>> RUNNER = new AtomicReference<>();
@@ -237,6 +244,32 @@ public final class CircleRotations {
     }
 
     /**
+     * The rotation of a Circle ended in an exception which isn't one of those with a wait of their own: the next
+     * try waits 30 seconds, and each failure in a row doubles the wait, up to 5 minutes, so the requests of the
+     * Trustees don't start a job which fails again at once. The count is held by this stone's process, and
+     * {@link #succeeded} starts it over.
+     *
+     * @param circleId Internal ID of the Circle
+     * @return How long the Circle waits
+     */
+    public static Duration failed(final long circleId) {
+        final int failures = FAILURES.merge(circleId, 1, (known, one) -> Math.min(known + one, Byte.SIZE));
+        final long seconds = Math.min(FAILURE_WAIT_SECONDS << (failures - 1), FAILURE_WAIT_MAX_SECONDS);
+        WAITING.put(circleId, Utilities.newDate().plusSeconds(seconds));
+
+        return Duration.ofSeconds(seconds);
+    }
+
+    /**
+     * A job of the Circle ended without an exception: the next failure waits the shortest time again.
+     *
+     * @param circleId Internal ID of the Circle
+     */
+    public static void succeeded(final long circleId) {
+        FAILURES.remove(circleId);
+    }
+
+    /**
      * The Circle waits for its next try, as another stone told that its
      * rotation couldn't end.
      *
@@ -277,6 +310,7 @@ public final class CircleRotations {
      */
     public static void stopWaitingHere(final long circleId) {
         WAITING.remove(circleId);
+        FAILURES.remove(circleId);
         ELSEWHERE.remove(circleId);
     }
 
@@ -291,6 +325,18 @@ public final class CircleRotations {
     }
 
     /**
+     * How many Circles wait for a next try of their rotation now, in this stone: those whose rotation couldn't
+     * end, or ended in an exception. A wait which is over isn't counted.
+     *
+     * @return The number of Circles
+     */
+    public static long waiting() {
+        final LocalDateTime now = Utilities.newDate();
+
+        return WAITING.values().stream().filter(until -> until.isAfter(now)).count();
+    }
+
+    /**
      * Forgets the offer of a Circle, and that it waits: as a stone which
      * stops forgets them.
      *
@@ -300,6 +346,7 @@ public final class CircleRotations {
         RUNNING.remove(circleId);
         release(circleId);
         WAITING.remove(circleId);
+        FAILURES.remove(circleId);
         ELSEWHERE.remove(circleId);
     }
 }

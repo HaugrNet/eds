@@ -1456,7 +1456,10 @@ Member's row goes with both.
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
 skipped; the rotation then can't end and keeps the retiring secret until the object is deleted or replaced;
 the Circle's next try waits an hour, instead of every request starting a job which fails again. A failure of
-the database (a deadlock, say) only makes the object wait for the next round.
+the database (a deadlock, say) only makes the object wait for the next round. A job which ends in any other
+exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
+5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
+over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1472,7 +1475,7 @@ can't be swapped between rows.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
 unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
-`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning` and `rotationObjects`
+`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting` and `rotationObjects`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
 

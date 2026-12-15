@@ -853,7 +853,7 @@ are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
 starts at the next request of a Trustee which reads the Circle's secret; a Circle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
-its inventory (`rotationsDue`, `rotationsRunning`, `rotationObjects`). Pending
+its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`). Pending
 invitations into a Circle are deleted when its secret is rotated.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with

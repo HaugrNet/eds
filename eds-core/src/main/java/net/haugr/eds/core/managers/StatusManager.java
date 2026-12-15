@@ -49,6 +49,7 @@ import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.StatusKeyEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -309,6 +310,8 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 .createQuery("select count(k.id) from KeyEntity k where k.status = :retiring", Long.class)
                 .setParameter(RETIRING, Status.RETIRING)
                 .getSingleResult());
+        // The Circles of this stone whose rotation waits for its next try, as it couldn't end or ended in an exception.
+        values.put("rotationsWaiting", (double) CircleRotations.waiting());
         // The rows which failed their seal since the start (SECURITY.md): it should always be 0.
         values.put("integrityFailures", (double) RowSealAlarm.failures());
         // The MasterKey this stone seals with (0 while it is locked), and how many rows the job which replaces it still has to seal

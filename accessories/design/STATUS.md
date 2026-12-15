@@ -149,6 +149,7 @@ sample's time.
 | `entries` | entries of features |
 | `sessions` | Sessions that have not ended |
 | `rotationsDue`, `rotationsRunning`, `rotationObjects` | Circles whose Circle Secret is due to be rotated and not started, those being rotated, and the objects they still have to re-encrypt (`PLAN.md`, Crypto C6) |
+| `rotationsWaiting` | Circles whose next rotation try this stone holds back, as the last one could not end (an hour) or ended in an exception (30 s, doubling to 5 minutes); this stone only, and 0 after a restart |
 | `integrityFailures` | rows that failed their seal since the start; it should always be 0 (`SECURITY.md`) |
 | `masterKeyVersion`, `masterKeyRotationRemaining` | the MasterKey version this stone seals with (0 while locked), and how many rows the replacing job still has to seal anew as of its last pass (-1: none under way, or this stone does not run the job) |
 

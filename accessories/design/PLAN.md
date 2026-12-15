@@ -3284,6 +3284,15 @@ lost). The rules:
   demotion committed before is seen, one which comes after waits for the commit. The row of the target
   Circle of a copy or move is one of them. The same check refuses a write whose Circle Secret was rotated,
   from start to end, meanwhile (C6, "A write which took the secret before the rotation started").
+- **The renewal of an expired invitation locks its row.** An invitation which has expired holds its name no
+  longer: a new one is made over the same row, which is written whole. A request which finds the invitation of
+  the name expired (by the name, else by its skeleton) locks the row, exclusive, and reads it anew, before the
+  chain and the Circle (`ProcessMemberManager.holdAccountNamed`), so an acceptance which is committing, a
+  renewal by another inviter or a delete of the row meanwhile is seen as committed: the account is refused or
+  the name is asked again, and is never turned back into an invitation. An invitation which expires only while
+  the request waits for the chain or the Circle was not locked and is answered SERVICE_BUSY ("The invitation
+  expired while the request waited; try again."); the retry finds it expired and locks it. A pending
+  invitation is not locked, so it does not block its own acceptance.
 - **A second line: `@DynamicUpdate` on the Circle**, so a save of one column writes that column only, and
   never the external key which a rotation stored. It doesn't replace the lock.
 - **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
@@ -3304,7 +3313,8 @@ The order decides what may wait for what, so no two requests wait for each other
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
-   authorize), then, for an invitation by a Member without the role `ADMIN` while an invitation
+   authorize; an invitation without a Circle takes it first, the Circle path takes no hold on it), then the
+   expired invitation of the name (exclusive, the renewal only, found by the name or its skeleton), then, for an invitation by a Member without the role `ADMIN` while an invitation
    limit is on, the row of the Member at the root of the chain of invitations (exclusive; taken after the
    hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
    row of another Member it changes or deletes, and the row of every Member to whose

@@ -93,6 +93,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     /** The Member whose Sessions or access the request may have ended, by ID. */
     private String touchedMemberId = null;
+    /** The id of the invitation row of the name which holdAccountNamed locked, or null. */
+    private Long lockedInvitation;
 
     /** An update brings the very passphrase which the request is made with, for an account which must change it. */
     private boolean sameAsTheOneToReplace = false;
@@ -276,7 +278,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final TrusteeEntity inviter = findInvitingTrustee(request.getCircleId(), administrator);
         final String memberName = identityNameOf(request.getNewAccountName());
         // Members come before the Circle in the order of the locks.
-        final MemberEntity held = (inviter != null) ? holdAccountNamed(memberName) : null;
+        if (inviter == null) {
+            // Without a Circle, the role ADMIN allowed it: held, and read anew, before the row of the name.
+            confirmAdministratorRole();
+        }
+        final MemberEntity held = holdAccountNamed(memberName, inviter != null);
         lockTheChain(administrator);
         if (inviter != null) {
             // The current Circle Secret is given, also if a rotation started
@@ -285,9 +291,6 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Read anew, and checked again: an Administrator of the Circle
             // who was demoted or removed while this waited may not invite.
             confirmTrustee(inviter, TrustLevel.ADMIN);
-        } else {
-            // Without a Circle, the role ADMIN allowed it: held, and read anew.
-            confirmAdministratorRole();
         }
         return inviteLocked(request, inviter, memberName, held);
     }
@@ -300,6 +303,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final MemberEntity lookAlike = (found == null) ? refuseLookAlike(memberName) : null;
         final MemberEntity replaced = (found != null) ? found : lookAlike;
         final boolean expired = (replaced != null) && hasExpiredInvitation(replaced);
+        // Expired while this waited for the chain or the Circle: its row was not locked, so it is asked again.
+        throwConditionalException(expired && !Objects.equals(replaced.getId(), lockedInvitation),
+                ReturnCode.SERVICE_BUSY, "The invitation expired while the request waited; try again.");
         if ((found != null) && !expired) {
             if (Objects.equals(found.getPrivateKey(), INVITATION_MARKER)) {
                 throw new EDSException(ReturnCode.CONSTRAINT_ERROR, "Cannot create an invitation, as one is pending for the name until " + found.getInvitationExpire() + " (UTC).");
@@ -452,23 +458,40 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * anew, before the Circle is locked, so a rotation of its keys came
      * first, or waits for this commit and then finds the new Trustee row
      * with the others of the Member. A pending invitation of the name isn't
-     * held, as it is refused or replaced; it is let go of again, so the name
-     * is read as committed once the Circle is locked (an invitation accepted
-     * meanwhile is then an account which isn't held).
+     * held, as it is refused; it is let go of again, so the name is read as
+     * committed once the Circle is locked (an invitation accepted meanwhile
+     * is then an account which isn't held). An invitation which has expired
+     * is replaced, so its row (found by the name, else by its skeleton) is
+     * locked, exclusive, and read anew, for both paths and before the chain
+     * and the Circle; one which expires later is not locked, and is asked
+     * again in {@link #inviteLocked}.
      *
      * @param memberName The name invited
+     * @param intoCircle Whether the invitation is into a Circle
      * @return The account of the name, held, or null if the name had none
      */
-    private MemberEntity holdAccountNamed(final String memberName) {
-        final MemberEntity named = dao.findMemberByName(memberName);
-        MemberEntity held = null;
-        if ((named != null) && !Objects.equals(named.getPrivateKey(), INVITATION_MARKER) && dao.holdMemberIfThere(named)) {
-            held = named;
-        } else if (named != null) {
-            dao.detach(named);
+    private MemberEntity holdAccountNamed(final String memberName, final boolean intoCircle) {
+        final MemberEntity exact = dao.findMemberByName(memberName);
+        final MemberEntity named = (exact != null) ? exact : dao.findMemberBySkeleton(memberName);
+        if (named == null) {
+            return null;
         }
+        if (Objects.equals(named.getPrivateKey(), INVITATION_MARKER)) {
+            // An invitation row which has expired is locked, and read anew, before the chain and the Circle.
+            if (hasExpiredInvitation(named) && dao.lockMemberIfThere(named.getId())) {
+                lockedInvitation = named.getId();
+                dao.refresh(named);
+            } else {
+                dao.detach(named);
+            }
+            return null;
+        }
+        if (intoCircle && (exact != null) && dao.holdMemberIfThere(named)) {
+            return named;
+        }
+        dao.detach(named);
 
-        return held;
+        return null;
     }
 
     private static boolean hasExpiredInvitation(final MemberEntity account) {

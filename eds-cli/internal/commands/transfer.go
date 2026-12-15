@@ -578,7 +578,7 @@ func continuable(part, tag string) (file *os.File, size int64, etag string) {
 func downloadLimit(flag string) (int64, error) {
 	limit, from, err := safefile.MaxDownload(flag)
 	if err != nil {
-		return 0, usage("%s: %q is not a size. Use bytes, or a number with KB, MB, GB, KiB, MiB or GiB; 0 is no limit.", from, err.Error())
+		return 0, usage("%s: %q is not a size. Use bytes, or a number with B, KB, MB, GB, TB, KiB, MiB, GiB or TiB; 0, none or unlimited is no limit.", from, err.Error())
 	}
 	return limit, nil
 }

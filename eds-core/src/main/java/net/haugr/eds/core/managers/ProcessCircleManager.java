@@ -216,6 +216,9 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // The first administrator's secret in the Circle (E2E.md).
         trustee.setExternalKey(sealTrusteeSecret(key, circle, circleAdmin, secret));
         dao.save(trustee);
+        // The Circle counts its weight in objects, which no content makes visible: the last check of the ceiling is here, as
+        // the last thing the request writes.
+        StorageCeiling.confirm(settings, dao);
 
         final ProcessCircleResponse response = new ProcessCircleResponse(theCircle(circle) + " was successfully created.");
         response.setCircleId(circle.getExternalId());

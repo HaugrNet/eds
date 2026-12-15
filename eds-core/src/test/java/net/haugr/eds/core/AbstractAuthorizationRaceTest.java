@@ -34,8 +34,10 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -74,6 +76,7 @@ import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.model.RotationDao;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -545,9 +548,9 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     @Test
     void testParallelWritesWhichEachFitButNotTogetherLeaveTheCeilingKept() throws Exception {
         final String circleId = circleWithAdministrators("parallel writes");
-        final long before = count(LockSql.SUM_OF_STORED_BYTES, 0L);
+        final long before = countedFromColumns();
         assertTrue(inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "measured", 1000))).isOk());
-        final long one = count(LockSql.SUM_OF_STORED_BYTES, 0L) - before;
+        final long one = countedFromColumns() - before;
         // Room for one more write, not for two.
         final long ceiling = before + one + one + (one / 2);
         settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
@@ -568,7 +571,67 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertNotEquals(answers[0].isOk(), answers[1].isOk(), answers[0].getReturnMessage() + " | " + answers[1].getReturnMessage());
         final ProcessDataResponse refused = refusedOf(answers[0], answers[1]);
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-        assertTrue(count(LockSql.SUM_OF_STORED_BYTES, 0L) <= ceiling);
+        assertTrue(countedFromColumns() <= ceiling);
+    }
+
+    /**
+     * Parallel creates of empty objects at a ceiling with room for seven of them end with exactly seven made, the counted
+     * total never above the ceiling: the check at the end of each request reads what the requests before it committed.
+     */
+    @Test
+    void testParallelFolderCreatesAtRoomForSevenObjectsMakeExactlySeven() throws Exception {
+        final String circleId = circleWithAdministrators("parallel folders");
+        final long ceiling = countedTotal() + (7 * SchemaManager.OBJECT_BYTES);
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
+
+        final int created = parallel(8, 6, (thread, attempt) -> inOwnTransaction(em -> {
+            final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, circleId, "folder " + thread + '/' + attempt, 0);
+            request.setTypeName(Constants.FOLDER_TYPENAME);
+            return prepareShareBean(em, settings).processData(request);
+        }));
+
+        assertEquals(7, created);
+        assertTrue(countedTotal() <= ceiling);
+        assertEquals(countedTotal(), countedFromColumns());
+    }
+
+    /** The same for Circles, which count more than one object each: room for three of them, and parts of a fourth. */
+    @Test
+    void testParallelCircleCreatesAtRoomForThreeCirclesMakeExactlyThree() throws Exception {
+        final long ceiling = countedTotal() + (((3 * SchemaManager.CIRCLE_OBJECTS) + 2) * SchemaManager.OBJECT_BYTES);
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
+
+        final int created = parallel(4, 3, (thread, attempt) -> inOwnTransaction(em -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.CREATE);
+            request.setCircleName("parallel circle " + UUID.randomUUID());
+            return prepareManagementBean(em, settings).processCircle(request);
+        }));
+
+        assertEquals(3, created);
+        assertTrue(countedTotal() <= ceiling);
+        assertEquals(countedTotal(), countedFromColumns());
+    }
+
+    /** The same for the enable of a feature, which makes one hidden folder in its Circle: room for four of six Circles. */
+    @Test
+    void testParallelFeatureEnablesAtRoomForFourFoldersMakeExactlyFour() throws Exception {
+        final String feature = "ceiling" + Math.abs(UUID.randomUUID().getLeastSignificantBits() % 100_000);
+        final String declaration = String.format(FEATURE_DECLARATION, feature);
+        assertTrue(inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(sessionIn(em, Constants.ADMIN_ACCOUNT), feature, declaration)).isOk());
+        final String[] circles = new String[6];
+        for (int i = 0; i < circles.length; i++) {
+            circles[i] = circleWithAdministrators("parallel enable " + i);
+        }
+        final long ceiling = countedTotal() + (4 * SchemaManager.OBJECT_BYTES);
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
+
+        final int enabled = parallel(circles.length, 1, (thread, attempt) -> inOwnTransaction(em -> new FeatureBean(em, settings)
+                .setCircleFeature(sessionIn(em, MEMBER_1), circles[thread], feature, FeatureState.ON)));
+
+        assertEquals(4, enabled);
+        assertTrue(countedTotal() <= ceiling);
+        assertEquals(countedTotal(), countedFromColumns());
     }
 
     @Test
@@ -577,7 +640,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "large", 1000)));
         assertTrue(object.isOk(), object.getReturnMessage());
         // A ceiling below what is stored, as after the setting was lowered.
-        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(count(LockSql.SUM_OF_STORED_BYTES, 0L) - 1));
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(countedFromColumns() - 1));
 
         final ProcessDataResponse smaller = inOwnTransaction(em -> {
             final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
@@ -1154,6 +1217,54 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 }
             }
         }
+    }
+
+    /** One attempt of a thread: its number and the number of the attempt. */
+    private interface Attempt<R extends EDSResponse> {
+        R run(int thread, int attempt);
+    }
+
+    /**
+     * Runs the attempts of all threads at once and returns how many were done; every other one must be refused for the
+     * storage and nothing else.
+     */
+    private static <R extends EDSResponse> int parallel(final int threads, final int attempts, final Attempt<R> attempt) throws Exception {
+        final CountDownLatch start = new CountDownLatch(1);
+        final List<Future<Integer>> results = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+            for (int thread = 0; thread < threads; thread++) {
+                final int number = thread;
+                results.add(executor.submit(() -> {
+                    start.await();
+                    int done = 0;
+                    for (int i = 0; i < attempts; i++) {
+                        final R response = attempt.run(number, i);
+                        if (response.isOk()) {
+                            done++;
+                        } else {
+                            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), response.getReturnCode(), response.getReturnMessage());
+                        }
+                    }
+                    return done;
+                }));
+            }
+            start.countDown();
+            int total = 0;
+            for (final Future<Integer> result : results) {
+                total += result.get(WAIT_SECONDS * 4L, TimeUnit.SECONDS);
+            }
+            return total;
+        }
+    }
+
+    /** The total the ceiling reads, through the DAO as the stone does. */
+    private static long countedTotal() {
+        return inOwnTransaction(em -> new CommonDao(em).storedBytes());
+    }
+
+    /** The same total from the two columns. */
+    private static long countedFromColumns() {
+        return count(LockSql.SUM_OF_STORED_BYTES, 0L) + (SchemaManager.OBJECT_BYTES * count(LockSql.SUM_OF_OBJECT_COUNT, 0L));
     }
 
     /** A connection of its own, which gives up on a lock soon. */

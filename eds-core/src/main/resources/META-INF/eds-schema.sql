@@ -321,10 +321,16 @@ CREATE INDEX circle_rotate_due_idx ON eds_circles (rotate_circle_key_due);
 -- holds this row until it commits, while the delete of a Circle locks the
 -- Circle's row before the rows of its content, so the two never wait for each
 -- other in a circle. The row is made with the Circle, and goes with it.
+--   The row also counts the objects of the Circle (a row of eds_metadata each:
+-- file, folder, thumbnail, entry; a new Circle counts as several, its root
+-- folder included), which the ceiling counts for an amount each on top of the
+-- stored bytes, so folders and files with no content are counted too. The
+-- amount is not stored here, only the number: it is defined in the code.
 -- =============================================================================
 CREATE TABLE eds_circle_storage (
   circle_id        BIGINT  NOT NULL,
   stored_bytes     BIGINT DEFAULT 0 NOT NULL,
+  object_count     BIGINT DEFAULT 0 NOT NULL,
 
   /* Primary & Foreign Keys */
   CONSTRAINT circle_storage_pk              PRIMARY KEY (circle_id),

@@ -132,7 +132,7 @@ mistyped rule is never silently no rule.
   **A replaced declaration which drops a kind** strands the entries of that kind, in every
   Circle which has the feature, as the declaration is the stone's and not the Circle's: they
   can be read, listed and counted, but neither changed, removed nor pruned (the stone answers
-  "declares no kind"), and they count against the storage ceiling (`eds.data.max.total.size`).
+  "declares no kind"), and they count against the storage ceiling (`eds.data.max.total.size`), each entry as an object with its content, and the hidden folder of the feature as one object.
   Nobody can remove only them by their own kind, but they go with a parent which is still declared: removing
   an entry removes the entries about it, whatever their kind (no kind is looked up), so the author or a Member who
   may remove the parent takes the stranded children with it. Putting the kind back in the declaration revives them, as the

@@ -30,10 +30,17 @@ import java.util.List;
 import java.util.Map;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.CircleFeatureResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
@@ -61,7 +68,11 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
     private static final String STORED_BYTES = "SELECT s.stored_bytes FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?";
     private static final String SUM_OF_PARTS = "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id "
             + "JOIN eds_metadata m ON m.id = d.metadata_id JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
-    private static final String TOTAL = "SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage";
+    private static final String OBJECTS = "SELECT s.object_count FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?";
+    private static final String ALL_COLUMNS = "SELECT COALESCE(SUM(stored_bytes), 0), COALESCE(SUM(object_count), 0) FROM eds_circle_storage";
+    private static final String ALL_ROWS = "SELECT (SELECT COUNT(*) FROM eds_metadata), (SELECT COUNT(*) FROM eds_circles), (SELECT COUNT(*) FROM eds_circle_features)";
+    private static final String BOARD = "ceilingboard";
+    private static final String DECLARATION = "{\"feature\": \"" + BOARD + "\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"size\": 100}}}";
 
     @Test
     void testAnUploadRefusedAfterItWroteLeavesTheStoredBytesAsTheParts() {
@@ -74,9 +85,10 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
             // Room for the content by the length it has before it is stored, not once it is, with the header and the tag.
             final ShareBean capped = new ShareBean(entityManager, capped(10_000), registry);
             final long before = stored();
+            final long objectsBefore = objects();
             final ProcessDataResponse refused = capped.uploadContent(token, objectId, streamOf(generateData(9_990)), -1, null);
 
-            assertRefusedAndRolledBack(registry, refused, before);
+            assertRefusedAndRolledBack(registry, refused, before, objectsBefore);
         } finally {
             removeCommitted(plain, List.of(objectId));
         }
@@ -91,9 +103,10 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
         try {
             final ShareBean capped = new ShareBean(entityManager, capped(100), registry);
             final long before = stored();
+            final long objectsBefore = objects();
             final ProcessDataResponse refused = capped.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "refused add", 15_000));
 
-            assertRefusedAndRolledBack(registry, refused, before);
+            assertRefusedAndRolledBack(registry, refused, before, objectsBefore);
         } finally {
             removeCommitted(plain, List.of(objectId));
         }
@@ -111,27 +124,110 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
             // The old thumbnail is deleted before the new one is checked: that change of the stored bytes is the one at risk.
             final ShareBean capped = new ShareBean(entityManager, capped(1_000), registry);
             final long before = stored();
+            final long objectsBefore = objects();
             final ProcessDataResponse refused = capped.storeThumbnail(token, objectId, "image/png", generateData(4_000));
 
-            assertRefusedAndRolledBack(registry, refused, before);
+            assertRefusedAndRolledBack(registry, refused, before, objectsBefore);
         } finally {
             removeCommitted(plain, List.of(objectId));
         }
     }
 
+    /** Criteria 7 and 9: an empty folder refused by the ceiling leaves both columns and the rows as they were. */
+    @Test
+    void testAFolderRefusedByTheCeilingLeavesBothColumnsAsTheyWere() {
+        final Marks registry = new Marks();
+        commit();
+        final List<Long> before = everything();
+        final ShareBean capped = new ShareBean(entityManager, capped(SchemaManager.OBJECT_BYTES - 1), registry);
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "refused folder", 0);
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+
+        final ProcessDataResponse refused = capped.processData(request);
+
+        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertTrue(registry.rollbackOnly, "The refused request didn't mark its transaction for rollback only");
+        rollBackAsTheContainerDoes(registry);
+        assertEquals(before, everything());
+    }
+
+    /** Criteria 7 and 9: a Circle refused by the ceiling, which counts more than one object, leaves nothing of itself. */
+    @Test
+    void testACircleRefusedByTheCeilingLeavesBothColumnsAsTheyWere() {
+        final Marks registry = new Marks();
+        commit();
+        final List<Long> before = everything();
+        final ManagementBean capped = new ManagementBean(entityManager, capped((SchemaManager.CIRCLE_OBJECTS - 1) * SchemaManager.OBJECT_BYTES), registry);
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.CREATE);
+        request.setCircleName("refused circle");
+
+        final ProcessCircleResponse refused = capped.processCircle(request);
+
+        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertTrue(registry.rollbackOnly, "The refused request didn't mark its transaction for rollback only");
+        rollBackAsTheContainerDoes(registry);
+        assertEquals(before, everything());
+    }
+
+    /**
+     * Criteria 7 and 9: an enable of a feature whose hidden folder does not fit leaves nothing; an enable which creates
+     * nothing, as the feature is in the Circle, changes no count and is not refused, also above the ceiling.
+     */
+    @Test
+    void testAnEnableRefusedByTheCeilingLeavesBothColumnsAsTheyWere() {
+        final Marks registry = new Marks();
+        final byte[] admin = login(Constants.ADMIN_ACCOUNT);
+        final byte[] member = login();
+        final FeatureBean plain = new FeatureBean(entityManager, settings, registry);
+        assertTrue(plain.putFeature(admin, BOARD, DECLARATION).isOk());
+        commit();
+        try {
+            final List<Long> before = everything();
+            final FeatureBean capped = new FeatureBean(entityManager, capped(SchemaManager.OBJECT_BYTES - 1), registry);
+
+            final CircleFeatureResponse refused = capped.setCircleFeature(member, CIRCLE_1_ID, BOARD, FeatureState.ON);
+
+            assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertTrue(registry.rollbackOnly, "The refused request didn't mark its transaction for rollback only");
+            rollBackAsTheContainerDoes(registry);
+            assertEquals(before, everything());
+
+            // Enabled, and then enabled again above the ceiling: nothing is created, so nothing is refused or changed.
+            assertTrue(plain.setCircleFeature(member, CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
+            commit();
+            final List<Long> enabled = everything();
+            final FeatureBean over = new FeatureBean(entityManager, capped(-1), registry);
+            final CircleFeatureResponse again = over.setCircleFeature(member, CIRCLE_1_ID, BOARD, FeatureState.ON);
+            assertTrue(again.isOk(), again.getReturnMessage());
+            assertEquals(enabled, everything());
+        } finally {
+            if (entityManager.getTransaction().isActive()) {
+                entityManager.getTransaction().rollback();
+            }
+            entityManager.clear();
+            entityManager.getTransaction().begin();
+            plain.removeCircleFeature(member, CIRCLE_1_ID, BOARD);
+            plain.deleteFeature(admin, BOARD);
+            commit();
+        }
+    }
+
     /** A refusal for the ceiling, the transaction marked, and, once it is rolled back as the container does, the stored bytes as they were and as the parts. */
-    private void assertRefusedAndRolledBack(final Marks registry, final ProcessDataResponse refused, final long before) {
+    private void assertRefusedAndRolledBack(final Marks registry, final ProcessDataResponse refused, final long before,
+                                             final long objectsBefore) {
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertTrue(registry.rollbackOnly, "The refused request didn't mark its transaction for rollback only");
         rollBackAsTheContainerDoes(registry);
         assertEquals(before, stored());
         assertEquals(parts(), stored(), "The stored bytes are not the sum of the parts after the refusal");
+        assertEquals(objectsBefore, objects(), "The object count is not as it was after the refusal");
     }
 
     /** The ceiling, above what is stored now by the room. */
     private Settings capped(final long room) {
         final Settings capped = newSettings();
-        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(total() + room));
+        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(new CommonDao(entityManager).storedBytes() + room));
         return capped;
     }
 
@@ -142,7 +238,11 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
     }
 
     private byte[] login() {
-        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        return login(MEMBER_1);
+    }
+
+    private byte[] login(final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
         request.setAction(Action.LOGIN);
         return prepareManagementBean().processMember(request).getSession();
     }
@@ -188,8 +288,16 @@ final class StoredBytesAfterRefusalTest extends DatabaseSetup {
         return number(SUM_OF_PARTS, CIRCLE_1_ID);
     }
 
-    private long total() {
-        return number(TOTAL, null);
+    private long objects() {
+        return number(OBJECTS, CIRCLE_1_ID);
+    }
+
+    /** Both columns of all Circles and the rows of the objects, Circles and enabled features, as they are now. */
+    private List<Long> everything() {
+        final Object[] columns = (Object[]) entityManager.createNativeQuery(ALL_COLUMNS).getSingleResult();
+        final Object[] rows = (Object[]) entityManager.createNativeQuery(ALL_ROWS).getSingleResult();
+        return List.of(((Number) columns[0]).longValue(), ((Number) columns[1]).longValue(), ((Number) rows[0]).longValue(),
+                ((Number) rows[1]).longValue(), ((Number) rows[2]).longValue());
     }
 
     private long number(final String sql, final String circleId) {

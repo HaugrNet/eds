@@ -4,7 +4,7 @@ permission: PROCESS_DATA
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - ILLEGAL_ACTION: The Circle is a chamber and `data` is sent, an empty one too (for a folder it is ignored, as before): content of a chamber is sealed by its client for the ID of its Data Object, which this request makes, so register the Data Object without `data`, then upload its content with `PUT /data/{dataId}/content`. This is answered after the answers for a taken name, a missing folder and a taken Name Key, which come first.
 - INTEGRITY_WARNING: The Data Type doesn't exist.
-- INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
+- INSUFFICIENT_STORAGE: The content and the amount counted for the new object would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects; an empty file or a folder counts that amount too.
 - INTEGRITY_ERROR: The Circle has no root folder (damaged data structure).
 
 **Fields:**
@@ -46,7 +46,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
-- INSUFFICIENT_STORAGE: The copy would exceed `eds.data.max.total.size`.
+- INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.
 
 **Fields:**
@@ -245,7 +245,7 @@ permission: PROCESS_DATA
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail.
 - VERIFICATION_WARNING: The image is empty, or its type isn't JPEG, PNG or WebP, or, in a chamber, it is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the image of a chamber is sealed by its client. The previous thumbnail stays.
 - CONTENT_TOO_LARGE: The image is larger than 262144 bytes.
-- INSUFFICIENT_STORAGE: The thumbnail would exceed `eds.data.max.total.size`.
+- INSUFFICIENT_STORAGE: The thumbnail (its content and the amount counted for the object) would exceed `eds.data.max.total.size`.
 
 **Headers:**
 

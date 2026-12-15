@@ -327,7 +327,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         dao.lockCircle(circle);
         confirmTrustee(trustee, TrustLevel.ADMIN);
         CircleFeatureEntity entity = dao.findCircleFeature(circle, name);
-        if (entity == null) {
+        final boolean made = entity == null;
+        if (made) {
             entity = new CircleFeatureEntity();
             entity.setCircle(circle);
             entity.setFeature(feature);
@@ -336,6 +337,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         entity.setState(state);
         dao.save(entity);
+        if (made) {
+            // The hidden folder is an object which counts: the last check of the ceiling, as the last thing written.
+            StorageCeiling.confirm(settings, dao);
+        }
         events.add(new FeatureEvent(FeatureEvent.Change.FEATURE, circleId, name, null));
 
         final CircleFeatureResponse response = new CircleFeatureResponse(featureNamed(name) + " is " + describe(state) + " in the Circle '" + circle.getName() + "'.");

@@ -75,7 +75,8 @@ final class ReturnCodeCauses {
                 + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way; "
                 + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size). "
                 + "The request may be sent again shortly.");
-        CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content would exceed eds.data.max.total.size, the ceiling for all stored content.");
+        CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content, or the objects (the amount the stone counts for each), would exceed "
+                + "eds.data.max.total.size, the ceiling for all stored content.");
         CAUSES.put(ReturnCode.CRYPTO_ERROR, "A cryptographic operation failed, e.g. a key could not be unlocked, or EDS is locked because the MasterKey is not loaded.");
         CAUSES.put(ReturnCode.INTEGRITY_ERROR, "Stored data failed its integrity check (corrupted), or the Circle's " +
                 "folder structure is broken. Needs an administrator.");

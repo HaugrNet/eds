@@ -82,6 +82,7 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -1992,10 +1993,12 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final long circle = circleIdOf(circleId);
         final long other = circleIdOf(otherId);
         final long before = storedBytesOf(circle);
-        final long total = single(LockSql.SUM_OF_STORED_BYTES, 0L);
+        // The counted total: the stored bytes and the amount for each object.
+        final long total = single(LockSql.SUM_OF_STORED_BYTES, 0L) + (SchemaManager.OBJECT_BYTES * single(LockSql.SUM_OF_OBJECT_COUNT, 0L));
         final Settings capped = newSettings();
-        // Room for the add by the check before the write, not for the add after what the holder adds in the other Circle.
-        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(total + 300));
+        // Room for the add (its object and its content) when nothing else is added, not for the add after what the holder adds
+        // in the other Circle: the room is more than one object, and less than the object, the content and what the holder adds.
+        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(total + 1300));
 
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);

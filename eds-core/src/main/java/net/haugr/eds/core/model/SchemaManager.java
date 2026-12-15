@@ -146,7 +146,7 @@ public class SchemaManager {
             if (!upgrade(connection)) {
                 return Outcome.FAILED;
             }
-            return (chamberFlagExists(connection) && keySealExists(connection)) ? Outcome.READY : Outcome.FAILED;
+            return (chamberFlagExists(connection) && keySealExists(connection) && objectCountExists(connection)) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
@@ -158,6 +158,16 @@ public class SchemaManager {
 
     /** The ceiling of a production system, unless eds.data.max.total.size sets one. */
     public static final long PRODUCTION_SYSTEM_BYTES = 250L << 30;
+
+    /**
+     * What the ceiling counts for each object (a file, folder, thumbnail or entry, whatever the data it holds), on top of
+     * its stored bytes: an amount which is meant to be near what the stone stores around an object, rounded. The
+     * Circles keep the number of their objects, not this amount, so it can change without a recount.
+     */
+    public static final long OBJECT_BYTES = 1024;
+
+    /** How many objects a new Circle counts, its root folder included: it has rows of its own which an object has not. */
+    public static final long CIRCLE_OBJECTS = 5;
 
     /**
      * The ceiling that applies for all stored content together: the setting
@@ -297,6 +307,24 @@ public class SchemaManager {
             return true;
         } catch (SQLException e) {
             LOGGER.error("The database was made before the seal of eds_keys: create it anew (RUNNING.md). {}",
+                    e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * The start-up probe of the object count of the storage rows, as {@link #chamberFlagExists}: a development
+     * database made before {@code eds_circle_storage} counted objects is created anew, as nothing recounts them. It goes
+     * with the other probes when 2.0 is out.
+     *
+     * @return False if the database was made before the object count, which the log tells
+     */
+    private static boolean objectCountExists(final Connection connection) {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT object_count FROM eds_circle_storage WHERE 1 = 0");
+            return true;
+        } catch (SQLException e) {
+            LOGGER.error("The database was made before the object count of eds_circle_storage: create it anew (RUNNING.md). {}",
                     e.getMessage());
             return false;
         }

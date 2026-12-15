@@ -463,9 +463,10 @@ final class ShareBeanUploadTest extends DatabaseSetup {
         final byte[] token = login(MEMBER_1);
         final String stored = register(bean, "below the ceiling");
         assertTrue(bean.uploadContent(token, stored, new ByteArrayInputStream(generateData(100)), 100, null).isOk());
+        // Made before the ceiling is set: an empty object counts too, and would be refused at it.
+        final String dataId = register(bean, "no room");
 
         mySettings.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), "1");
-        final String dataId = register(bean, "no room");
         final ByteArrayInputStream content = new ByteArrayInputStream(generateData(10));
         final ProcessDataResponse response = bean.uploadContent(token, dataId, content, -1, null);
         assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), response.getReturnCode(), response.getReturnMessage());

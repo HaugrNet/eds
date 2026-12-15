@@ -92,12 +92,19 @@ public class CommonDao {
     protected final EntityManager entityManager;
     /** The check of a lock, given by the manager which counts its requests, or null. */
     private Consumer<String> lockGuard = null;
-    // Changes of the stored bytes of Circles, not yet written; by the
+    // Changes of the stored bytes and of the number of objects of Circles, not yet written; by the
     // internal ID of the Circle, in order, see changeStoredBytes.
-    private final Map<Long, Long> storedBytesChanges = new TreeMap<>();
+    private final Map<Long, StorageChange> storedBytesChanges = new TreeMap<>();
     private boolean storedBytesHeld = false;
-    // The changes of the stored bytes written by this DAO, together.
+    // The changes written by this DAO, together: of the stored bytes and of the objects.
     private long storedBytesWritten = 0;
+    private long objectsWritten = 0;
+
+    /** What a request changes in the row of storage of a Circle: stored bytes, and objects. */
+    private static final class StorageChange {
+        private long bytes = 0;
+        private long objects = 0;
+    }
 
     /**
      * Gives the DAO the check which a lock of a row asks first: that the
@@ -205,9 +212,15 @@ public class CommonDao {
                 // Every Circle has its row of stored bytes from the start;
                 // without it, a change of them would be lost without notice.
                 // The Circle's ID is set by the insert of persist (IDENTITY).
-                entityManager.createNativeQuery("INSERT INTO eds_circle_storage (circle_id) VALUES (?)")
+                // The Circle counts its weight, of which the root folder, which
+                // is saved next, counts one object.
+                entityManager.createNativeQuery("INSERT INTO eds_circle_storage (circle_id, object_count) VALUES (?, ?)")
                         .setParameter(1, circle.getId())
+                        .setParameter(2, SchemaManager.CIRCLE_OBJECTS - 1)
                         .executeUpdate();
+            } else if (entity instanceof MetadataEntity metadata) {
+                // Every object is one counted unit: file, folder, thumbnail, entry, root and the folder of a feature.
+                changeObjects(metadata.getCircle().getId(), 1);
             } else if (entity instanceof DataEntity data) {
                 // New content saved as a whole adds its parts to its Circle;
                 // content is only ever given to a new entity (see setData).
@@ -753,6 +766,7 @@ public class CommonDao {
             // A row which is gone isn't counted: the remove below is then answered as a conflict.
             if (lockMetadata(metadata)) {
                 changeStoredBytes(metadata.getCircle().getId(), -storedLengthOfObject(metadata.getId()));
+                changeObjects(metadata.getCircle().getId(), -1);
             }
         } else if ((entity instanceof DataEntity data) && (data.getId() != null)) {
             changeStoredBytes(data.getMetadata().getCircle().getId(), -storedLengthOfData(data.getId()));
@@ -765,8 +779,11 @@ public class CommonDao {
     // ceiling: a total for the stone")
     // -------------------------------------------------------------------------
     // eds_circle_storage.stored_bytes is the sum of part_length of the parts
-    // of the Circle's objects. It changes in the same transaction as the
-    // parts, and only by a statement which adds to it: the entities have no
+    // of the Circle's objects, and object_count the number of its objects (the
+    // rows of eds_metadata, and the weight of the Circle itself); the ceiling
+    // counts SchemaManager.OBJECT_BYTES for each of them on top of the bytes.
+    // Both change in the same transaction as the rows they count, and only by
+    // a statement which adds to them: the entities have no
     // version, so reading, adding and saving it would lose a change made
     // meanwhile. It isn't part of CircleEntity, so a save of the Circle can't
     // write an old value back.
@@ -789,8 +806,25 @@ public class CommonDao {
      * @param bytes    Bytes added, negative for bytes removed
      */
     public void changeStoredBytes(final long circleId, final long bytes) {
-        if (bytes != 0) {
-            storedBytesChanges.merge(circleId, bytes, Long::sum);
+        change(circleId, bytes, 0);
+    }
+
+    /**
+     * Changes the number of objects of a Circle, in the same statement and the same order as its stored bytes, and
+     * held as they are.
+     *
+     * @param circleId Internal ID of the Circle
+     * @param objects  Objects added, negative for objects removed
+     */
+    public void changeObjects(final long circleId, final long objects) {
+        change(circleId, 0, objects);
+    }
+
+    private void change(final long circleId, final long bytes, final long objects) {
+        if ((bytes != 0) || (objects != 0)) {
+            final StorageChange change = storedBytesChanges.computeIfAbsent(circleId, _ -> new StorageChange());
+            change.bytes += bytes;
+            change.objects += objects;
             if (!storedBytesHeld) {
                 writeStoredBytes();
             }
@@ -798,7 +832,7 @@ public class CommonDao {
     }
 
     /**
-     * Holds the changes of the stored bytes until {@link #writeStoredBytes()},
+     * Holds the changes of the stored bytes and objects until {@link #writeStoredBytes()},
      * e.g. while content is streamed after its thumbnails were deleted, or
      * for the two Circles of a move.
      */
@@ -807,37 +841,41 @@ public class CommonDao {
     }
 
     /**
-     * Writes the changes of the stored bytes, in the order of the Circles'
+     * Writes the changes of the stored bytes and objects, in the order of the Circles'
      * IDs, and ends a hold. A Circle which is gone meanwhile has no row to
      * change, and nothing to keep.
      */
     public void writeStoredBytes() {
         storedBytesHeld = false;
-        for (final Map.Entry<Long, Long> change : storedBytesChanges.entrySet()) {
-            entityManager.createNativeQuery("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ? WHERE circle_id = ?")
-                    .setParameter(1, change.getValue())
-                    .setParameter(2, change.getKey())
+        for (final Map.Entry<Long, StorageChange> entry : storedBytesChanges.entrySet()) {
+            final StorageChange change = entry.getValue();
+            entityManager.createNativeQuery("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ?, object_count = object_count + ? WHERE circle_id = ?")
+                    .setParameter(1, change.bytes)
+                    .setParameter(2, change.objects)
+                    .setParameter(3, entry.getKey())
                     .executeUpdate();
-            storedBytesWritten += change.getValue();
+            storedBytesWritten += change.bytes;
+            objectsWritten += change.objects;
         }
         storedBytesChanges.clear();
     }
 
     /**
-     * What this DAO has changed the stored bytes by, written and held, all
-     * Circles together: positive if its transaction adds content.
+     * What this DAO has changed the counted total by (the stored bytes and
+     * the amount for each object), written and held, all Circles together:
+     * positive if its transaction adds more than it removes.
      *
-     * @return Bytes added, negative for bytes removed
+     * @return Counted bytes added, negative for bytes removed
      */
     public long storedBytesAdded() {
-        return storedBytesWritten + heldStoredBytes();
+        return storedBytesWritten + (SchemaManager.OBJECT_BYTES * objectsWritten) + heldStoredBytes();
     }
 
-    /** The changes of the stored bytes which are held, all Circles together. */
+    /** The changes of the stored bytes and objects which are held, all Circles together, counted. */
     private long heldStoredBytes() {
         long held = 0;
-        for (final long change : storedBytesChanges.values()) {
-            held += change;
+        for (final StorageChange change : storedBytesChanges.values()) {
+            held += change.bytes + (SchemaManager.OBJECT_BYTES * change.objects);
         }
 
         return held;
@@ -861,16 +899,17 @@ public class CommonDao {
     }
 
     /**
-     * The stored bytes of all Circles together, with the changes of this DAO
-     * which are held: a row for each Circle is read, not the parts.
+     * The counted total of all Circles together, with the changes of this DAO
+     * which are held: their stored bytes plus {@link SchemaManager#OBJECT_BYTES}
+     * for each object. A row for each Circle is read, not the parts.
      *
-     * @return Stored bytes
+     * @return Counted total
      */
     public long storedBytes() {
-        final long written = ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage")
-                .getSingleResult()).longValue();
+        final Object[] written = (Object[]) entityManager.createNativeQuery("SELECT COALESCE(SUM(stored_bytes), 0), COALESCE(SUM(object_count), 0) FROM eds_circle_storage")
+                .getSingleResult();
 
-        return written + heldStoredBytes();
+        return ((Number) written[0]).longValue() + (SchemaManager.OBJECT_BYTES * ((Number) written[1]).longValue()) + heldStoredBytes();
     }
 
     /**

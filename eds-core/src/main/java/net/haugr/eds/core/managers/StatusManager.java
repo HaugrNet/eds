@@ -68,16 +68,18 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StatusManager.class);
 
-    // The Circles whose stored bytes differ from the sum of their parts, or
-    // which have no row of them (-1); in one statement, so both are read from
-    // the same state of the database.
-    private static final String DIFFERING_TOTALS = "SELECT c.id, COALESCE(s.stored_bytes, -1), COALESCE(SUM(p.part_length), 0) FROM eds_circles c "
-            + "LEFT JOIN eds_circle_storage s ON s.circle_id = c.id "
-            + "LEFT JOIN eds_metadata m ON m.circle_id = c.id "
-            + "LEFT JOIN eds_data d ON d.metadata_id = m.id "
-            + "LEFT JOIN eds_data_parts p ON p.data_id = d.id "
-            + "GROUP BY c.id, s.stored_bytes "
-            + "HAVING COALESCE(s.stored_bytes, -1) <> COALESCE(SUM(p.part_length), 0) "
+    // For each Circle: its stored bytes and the sum of the parts of its objects, its object count and the rows of its
+    // objects (and the weight of a Circle, which its root folder is one of); -1 for a Circle which has no row of them. All
+    // from one statement, so both are read from the same state of the database. Each sum is a subselect of its own for
+    // the Circle: a join of the parts and the rows would count a row once for each part. The Circles which differ are
+    // told apart here, not by a condition in the statement: H2 returned no row for such a condition on the columns of
+    // subselects.
+    private static final String TOTALS_OF_CIRCLES = "SELECT c.id, COALESCE(s.stored_bytes, -1), "
+            + "(SELECT COALESCE(SUM(p.part_length), 0) FROM eds_metadata m JOIN eds_data d ON d.metadata_id = m.id "
+            + "JOIN eds_data_parts p ON p.data_id = d.id WHERE m.circle_id = c.id), "
+            + "COALESCE(s.object_count, -1), "
+            + "((SELECT COUNT(*) FROM eds_metadata o WHERE o.circle_id = c.id) + " + (SchemaManager.CIRCLE_OBJECTS - 1) + ") "
+            + "FROM eds_circles c LEFT JOIN eds_circle_storage s ON s.circle_id = c.id "
             + "ORDER BY c.id";
 
     /** The parameter of the queries of the rotations of Circle Secrets. */
@@ -281,7 +283,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
      */
     public Map<String, Double> inventory() {
         final Map<String, Double> values = new LinkedHashMap<>();
-        // The storage in use is the sum of the Circles' totals, as the
+        // The storage in use is the sum of the Circles' totals, with the amount for each object, as the
         // ceiling has it (PLAN.md, Streaming, "The storage ceiling").
         values.put("storageUsed", (double) dao.storedBytes());
         values.put("storageCeiling", (double) dao.withConnection(connection -> SchemaManager.ceiling(settings, connection)));
@@ -323,8 +325,9 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
 
     /**
      * Compares the stored bytes of each Circle with the sum of the parts of
-     * its objects, and warns of each which differs. A difference is a path
-     * which adds or removes parts without changing the total. Nothing is
+     * its objects, and the object count with the rows of its objects, and
+     * warns of each which differs. A difference is a path
+     * which adds or removes parts or objects without changing the total. Nothing is
      * corrected: a correction here would race the writers.
      *
      * @return Number of Circles whose total differs
@@ -332,11 +335,21 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     public int checkStoredBytes() {
         return dao.withConnection(connection -> {
             int differing = 0;
-            try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(DIFFERING_TOTALS)) {
+            try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery(TOTALS_OF_CIRCLES)) {
                 while (result.next()) {
-                    differing++;
-                    LOGGER.warn("The stored bytes of the Circle with the internal id {} are {}, but the parts of its objects have {} bytes.",
-                            result.getLong(1), result.getLong(2), result.getLong(3));
+                    final boolean bytes = result.getLong(2) != result.getLong(3);
+                    final boolean objects = result.getLong(4) != result.getLong(5);
+                    if (bytes) {
+                        LOGGER.warn("The stored bytes of the Circle with the internal id {} are {}, but the parts of its objects have {} bytes.",
+                                result.getLong(1), result.getLong(2), result.getLong(3));
+                    }
+                    if (objects) {
+                        LOGGER.warn("The object count of the Circle with the internal id {} is {}, but it has {} objects.",
+                                result.getLong(1), result.getLong(4), result.getLong(5));
+                    }
+                    if (bytes || objects) {
+                        differing++;
+                    }
                 }
             }
             return differing;

@@ -38,6 +38,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -303,7 +304,8 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         final List<String> created = new ArrayList<>();
         created.add(dataId);
         try {
-            final long used = storedBytes();
+            // The counted total, as the ceiling reads it: the stored bytes and the amount for each object.
+            final long used = countedTotal();
 
             // Room for about 10.000 more bytes.
             settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(used + 10_000));
@@ -418,8 +420,8 @@ final class ShareBeanLargeDataTest extends DatabaseSetup {
         commit();
     }
 
-    private long storedBytes() {
-        return ((Number) entityManager.createNativeQuery("SELECT COALESCE(SUM(part_length), 0) FROM eds_data_parts").getSingleResult()).longValue();
+    private long countedTotal() {
+        return new CommonDao(entityManager).storedBytes();
     }
 
     private Settings limited() {

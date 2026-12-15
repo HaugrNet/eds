@@ -50,7 +50,9 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.StatusManager;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -399,10 +401,261 @@ final class StoredBytesTest extends DatabaseSetup {
             assertTrue(log.warnings().contains("The stored bytes of the Circle with the internal id " + circle + " are " + stored
                     + ", but the parts of its objects have " + (stored + Integer.MAX_VALUE) + " bytes."), String.join("; ", log.warnings()));
             // The storage in use is the sum of the totals; nothing is corrected.
-            assertEquals((double) storedBytesOfAll(), inventory.get("storageUsed"));
+            assertEquals((double) countedOfAll(), inventory.get("storageUsed"));
             assertEquals(1.0, inventory.get("storedBytesDrift"));
         }
         assertEquals(stored, storedBytesOf(CIRCLE_2_ID));
+    }
+
+    // =========================================================================
+    // The ceiling counts every object (criteria 1 to 8, 10, 11 and 17)
+    // =========================================================================
+
+    private static final long OBJECT_BYTES = SchemaManager.OBJECT_BYTES;
+    private static final long CIRCLE_OBJECTS = SchemaManager.CIRCLE_OBJECTS;
+
+    /** Criterion 1: empty folders are refused once the objects alone reach the ceiling; on the unchanged code none was. */
+    @Test
+    void testManyEmptyFoldersAreRefusedAtTheCeiling() {
+        final long room = 100 * 1024;
+        final ShareBean bean = prepareShareBean(cappedAt(counted() + room));
+
+        int created = 0;
+        ProcessDataResponse refused = null;
+        for (int i = 0; (i < 200) && (refused == null); i++) {
+            final ProcessDataResponse response = bean.processData(folderRequest("folder " + i));
+            if (response.isOk()) {
+                created++;
+            } else {
+                refused = response;
+            }
+        }
+
+        assertNotNull(refused, "All 200 empty folders were created, none was refused");
+        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(room / OBJECT_BYTES, created);
+    }
+
+    /** Criterion 4: a delete lowers the counted total by the amount and the stored bytes, and the room it frees is usable. */
+    @Test
+    void testDeletingObjectsFreesTheRoom() {
+        final ShareBean bean = prepareShareBean(cappedAt(counted() + (3 * OBJECT_BYTES)));
+        final List<String> folders = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            final ProcessDataResponse response = bean.processData(folderRequest("room " + i));
+            assertTrue(response.isOk(), response.getReturnMessage());
+            folders.add(response.getDataId());
+        }
+
+        final Mark before = mark();
+        assertTrue(bean.processData(deleteRequest(folders.getFirst())).isOk());
+        assertEquals(-OBJECT_BYTES, counted() - before.counted());
+        final ProcessDataResponse again = bean.processData(folderRequest("room again"));
+        assertTrue(again.isOk(), again.getReturnMessage());
+
+        // A file with content and a thumbnail: its stored bytes, and each of its two objects.
+        final ShareBean open = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final Mark none = mark();
+        final String file = register(open, CIRCLE_2_ID, "deleted with content");
+        assertTrue(open.uploadContent(token, file, new ByteArrayInputStream(generateData(500)), 500, null).isOk());
+        assertTrue(open.storeThumbnail(token, file, "image/jpeg", IMAGE.clone()).isOk());
+        assertEquals(2, objectsSince(none));
+        assertTrue(open.processData(deleteRequest(file)).isOk());
+        assertEquals(0, counted() - none.counted());
+        assertEquals(0, objectsSince(none));
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 2: an empty file and a thumbnail each count the amount; the thumbnail also its stored bytes. */
+    @Test
+    void testAnEmptyFileAndAThumbnailCountTheAmount() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+
+        final Mark start = mark();
+        final String dataId = register(bean, CIRCLE_1_ID, "empty file");
+        assertEquals(OBJECT_BYTES, counted() - start.counted());
+        assertEquals(1, objectsSince(start));
+
+        final Mark withFile = mark();
+        assertTrue(bean.storeThumbnail(token, dataId, "image/jpeg", IMAGE.clone()).isOk());
+        assertEquals(1, objectsSince(withFile));
+        assertTrue(bytesSince(withFile) > 0);
+        assertEquals(OBJECT_BYTES + bytesSince(withFile), counted() - withFile.counted());
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 3: content counts its stored bytes and one object; an overwrite only the difference, and less is never refused. */
+    @Test
+    void testAFileWithContentCountsOneObjectAndAnOverwriteOnlyTheDifference() {
+        final ShareBean bean = prepareShareBean();
+        final Mark start = mark();
+        final ProcessDataResponse added = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "with content", 1_000));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        assertEquals(1, objectsSince(start));
+        assertTrue(bytesSince(start) > 1_000);
+        assertEquals(OBJECT_BYTES + bytesSince(start), counted() - start.counted());
+
+        // Less content, above the ceiling: never refused.
+        final Settings capped = cappedAt(counted() - 1);
+        final Mark whole = mark();
+        final ProcessDataRequest update = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        update.setAction(Action.UPDATE);
+        update.setDataId(added.getDataId());
+        update.setData(generateData(100));
+        final ProcessDataResponse smaller = prepareShareBean(capped).processData(update);
+        assertTrue(smaller.isOk(), smaller.getReturnMessage());
+        assertEquals(0, objectsSince(whole));
+        assertTrue(bytesSince(whole) < 0);
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criteria 3 and 4: an overwrite which drops the thumbnail counts it minus one, with its bytes. */
+    @Test
+    void testAnOverwriteWhichDropsAThumbnailCountsMinusOne() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String overwritten = register(bean, CIRCLE_1_ID, "overwritten, pictured");
+        assertTrue(bean.uploadContent(token, overwritten, new ByteArrayInputStream(generateData(1_000)), 1_000, null).isOk());
+        assertTrue(bean.storeThumbnail(token, overwritten, "image/jpeg", IMAGE.clone()).isOk());
+        final Mark before = mark();
+        assertTrue(bean.uploadContent(token, overwritten, new ByteArrayInputStream(generateData(1_000)), 1_000, null).isOk());
+        assertEquals(-1, objectsSince(before));
+        assertTrue(bytesSince(before) < 0);
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 4: a delete counts the object and its thumbnail, minus two. */
+    @Test
+    void testADeleteCountsTheObjectAndItsThumbnail() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String deleted = register(bean, CIRCLE_1_ID, "deleted, pictured");
+        assertTrue(bean.uploadContent(token, deleted, new ByteArrayInputStream(generateData(1_000)), 1_000, null).isOk());
+        assertTrue(bean.storeThumbnail(token, deleted, "image/jpeg", IMAGE.clone()).isOk());
+        final Mark before = mark();
+        assertTrue(bean.processData(deleteRequest(deleted)).isOk());
+        assertEquals(-2, objectsSince(before));
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 5: a move without a thumbnail leaves the counted total, with one it is lowered by the thumbnail. */
+    @Test
+    void testAMoveCountsOnlyTheThumbnailItDrops() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String plain = register(bean, CIRCLE_1_ID, "moved, plain");
+        assertTrue(bean.uploadContent(token, plain, new ByteArrayInputStream(generateData(1_000)), 1_000, null).isOk());
+        Mark before = mark();
+        assertTrue(bean.processData(moveRequest(plain)).isOk());
+        assertEquals(0, counted() - before.counted());
+
+        final String pictured = register(bean, CIRCLE_1_ID, "moved, pictured");
+        assertTrue(bean.uploadContent(token, pictured, new ByteArrayInputStream(generateData(1_000)), 1_000, null).isOk());
+        assertTrue(bean.storeThumbnail(token, pictured, "image/jpeg", IMAGE.clone()).isOk());
+        before = mark();
+        assertTrue(bean.processData(moveRequest(pictured)).isOk());
+        assertEquals(-1, objectsSince(before));
+        assertEquals(-OBJECT_BYTES + bytesSince(before), counted() - before.counted());
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 5: a copy adds the amount and the stored bytes of the content, also for an empty source. */
+    @Test
+    void testACopyCountsTheObjectAndItsBytes() {
+        final ShareBean bean = prepareShareBean();
+        final String empty = register(bean, CIRCLE_1_ID, "empty source");
+        final Mark before = mark();
+        final ProcessDataRequest copy = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        copy.setAction(Action.COPY);
+        copy.setDataId(empty);
+        copy.setTargetCircleId(CIRCLE_2_ID);
+        assertTrue(bean.processData(copy).isOk());
+        assertEquals(OBJECT_BYTES, counted() - before.counted());
+        assertEquals(1, objectsSince(before));
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criteria 6 and 7: an enable counts the hidden folder, an entry its object, and a removal lowers by exactly what they held. */
+    @Test
+    void testAFeatureCountsItsFolderAndItsEntries() {
+        final Mark start = mark();
+        final FeatureBean features = features();
+        assertEquals(1, objectsSince(start));
+        final byte[] member1 = login(MEMBER_1);
+
+        // An enable which creates nothing changes no count.
+        final Mark enabled = mark();
+        assertTrue(features.setCircleFeature(member1, CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
+        assertEquals(0, counted() - enabled.counted());
+
+        final Mark beforeEntries = mark();
+        final Entry note = added(features.addEntry(member1, CIRCLE_1_ID, BOARD, body("note", null, "a note")));
+        assertEquals(1, objectsSince(beforeEntries));
+        assertEquals(OBJECT_BYTES + bytesSince(beforeEntries), counted() - beforeEntries.counted());
+        added(features.addEntry(member1, CIRCLE_1_ID, BOARD, body("vote", note.getEntryId(), "yes")));
+        for (int i = 0; i < 4; i++) {
+            added(features.addEntry(member1, CIRCLE_1_ID, BOARD, body("log", null, "line " + i)));
+        }
+        assertTotalsMatchTheParts();
+
+        assertTrue(features.removeCircleFeature(member1, CIRCLE_1_ID, BOARD).isOk());
+        assertEquals(0, objectsSince(start));
+        assertEquals(0, counted() - start.counted());
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criteria 7, 8 and 17: a new Circle counts its weight exactly, and its delete takes all of it out of the sum again. */
+    @Test
+    void testANewCircleCountsItsWeightAndItsDeleteTakesItOut() {
+        final Mark start = mark();
+        final String circleId = createCircle("weighed");
+        assertEquals(CIRCLE_OBJECTS * OBJECT_BYTES, counted() - start.counted());
+        assertEquals(CIRCLE_OBJECTS, objectsSince(start));
+        assertEquals(0, bytesSince(start));
+
+        assertTrue(prepareShareBean().processData(prepareAddDataRequest(MEMBER_1, circleId, "in the Circle", 500)).isOk());
+        final ProcessCircleRequest delete = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setCircleId(circleId);
+        assertTrue(prepareManagementBean().processCircle(delete).isOk());
+        assertEquals(0, counted() - start.counted());
+        assertEquals(0, objectsSince(start));
+        assertTotalsMatchTheParts();
+    }
+
+    /** Criterion 11: the status counts stored bytes plus the amount for each object, as the sum of the columns says. */
+    @Test
+    void testTheStatusTotalIsTheBytesPlusTheAmountForEachObject() {
+        final double used = new StatusManager(settings, entityManager).inventory().get("storageUsed");
+        final long bytes = count(Sql.SUM_OF_STORED_BYTES);
+        final long objects = count(Sql.SUM_OF_OBJECT_COUNT);
+        assertTrue(objects > 0);
+        assertEquals((double) (bytes + (OBJECT_BYTES * objects)), used, 0.5);
+        assertEquals(used, (double) counted(), 0.5);
+    }
+
+    /** Criterion 10: no drift on the seed, and one for a metadata row which no counter knows, with the counts in the warning. */
+    @Test
+    void testTheDriftIsZeroOnTheSeedAndNotForARawInsert() {
+        final StatusManager status = new StatusManager(settings, entityManager);
+        assertEquals(0, status.checkStoredBytes());
+        assertTotalsMatchTheParts();
+
+        final long circle = circleOf(CIRCLE_2_ID).getId();
+        final long counted = count(Sql.OBJECT_COUNT_OF_CIRCLE, circle);
+        entityManager.createNativeQuery("INSERT INTO eds_metadata (external_id, parent_id, circle_id, datatype_id, name, name_lower) "
+                        + "VALUES ('raw-insert', (SELECT id FROM eds_metadata WHERE circle_id = ? AND name = '/'), ?, 1, 'raw', 'raw')")
+                .setParameter(1, circle)
+                .setParameter(2, circle)
+                .executeUpdate();
+        try (LogCapture log = LogCapture.of(StatusManager.class)) {
+            assertEquals(1, status.checkStoredBytes());
+            assertTrue(log.warnings().contains("The object count of the Circle with the internal id " + circle + " is " + counted + ", but it has "
+                    + (counted + 1) + " objects."), String.join("; ", log.warnings()));
+        }
+        assertEquals(1.0, status.inventory().get("storedBytesDrift"));
     }
 
     // =========================================================================
@@ -416,16 +669,21 @@ final class StoredBytesTest extends DatabaseSetup {
     }
 
     private static List<String> differingTotals(final EntityManager em) {
-        // A Circle without its row of stored bytes shows -1.
+        // A Circle without its row of stored bytes shows -1. The object count is the metadata rows, and a Circle counts
+        // its weight with its root folder (which is one of the rows).
         final List<?> rows = em.createNativeQuery("SELECT c.name, COALESCE(s.stored_bytes, -1), "
                 + "(SELECT COALESCE(SUM(p.part_length), 0) FROM eds_metadata m JOIN eds_data d ON d.metadata_id = m.id "
-                + "JOIN eds_data_parts p ON p.data_id = d.id WHERE m.circle_id = c.id) FROM eds_circles c "
+                + "JOIN eds_data_parts p ON p.data_id = d.id WHERE m.circle_id = c.id), COALESCE(s.object_count, -1), "
+                + "(SELECT COUNT(*) FROM eds_metadata m WHERE m.circle_id = c.id) FROM eds_circles c "
                 + "LEFT JOIN eds_circle_storage s ON s.circle_id = c.id").getResultList();
         final List<String> differing = new ArrayList<>();
         for (final Object row : rows) {
             final Object[] values = (Object[]) row;
             if (((Number) values[1]).longValue() != ((Number) values[2]).longValue()) {
                 differing.add(values[0] + ": " + values[1] + " stored bytes, " + values[2] + " in parts");
+            }
+            if (((Number) values[3]).longValue() != ((Number) values[4]).longValue() + CIRCLE_OBJECTS - 1) {
+                differing.add(values[0] + ": " + values[3] + " objects counted, " + values[4] + " rows");
             }
         }
         return differing;
@@ -440,10 +698,65 @@ final class StoredBytesTest extends DatabaseSetup {
         return count(Sql.SUM_OF_STORED_BYTES);
     }
 
+    /** What the status counts: the stored bytes plus the amount for each object, from the columns. */
+    private long countedOfAll() {
+        return count(Sql.SUM_OF_STORED_BYTES) + (OBJECT_BYTES * count(Sql.SUM_OF_OBJECT_COUNT));
+    }
+
+    /** The counted total as the ceiling reads it. */
+    private long counted() {
+        return new CommonDao(entityManager).storedBytes();
+    }
+
+    /** The counted total and the stored bytes at a moment, so what a request changed can be told in bytes and in objects. */
+    private record Mark(long counted, long bytes) { }
+
+    private Mark mark() {
+        return new Mark(counted(), storedBytesOfAll());
+    }
+
+    private long bytesSince(final Mark mark) {
+        return storedBytesOfAll() - mark.bytes();
+    }
+
+    /** The objects the counted total changed by since the mark, which is what is left of its change when the bytes are taken out. */
+    private long objectsSince(final Mark mark) {
+        final long amount = (counted() - mark.counted()) - bytesSince(mark);
+        assertEquals(0, amount % OBJECT_BYTES, "The counted total changed by a part of an object");
+        return amount / OBJECT_BYTES;
+    }
+
+    private Settings cappedAt(final long ceiling) {
+        final Settings capped = newSettings();
+        capped.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), String.valueOf(ceiling));
+        return capped;
+    }
+
+    private static ProcessDataRequest folderRequest(final String name) {
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, 0);
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+        return request;
+    }
+
+    private static ProcessDataRequest deleteRequest(final String dataId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.DELETE);
+        request.setDataId(dataId);
+        return request;
+    }
+
+    private static ProcessDataRequest moveRequest(final String dataId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.MOVE);
+        request.setDataId(dataId);
+        request.setTargetCircleId(CIRCLE_2_ID);
+        return request;
+    }
+
     /** The statements of the checks, a closed set of constants: the values are parameters. */
     private enum Sql {
         COUNT_METADATA_OF_DATA, COUNT_DATA_OF_KEY,
-        SUM_OF_STORED_BYTES, DATA_OF_OBJECT
+        SUM_OF_STORED_BYTES, SUM_OF_OBJECT_COUNT, OBJECT_COUNT_OF_CIRCLE, DATA_OF_OBJECT
     }
 
     private static String sql(final Sql statement) {
@@ -451,6 +764,8 @@ final class StoredBytesTest extends DatabaseSetup {
             case COUNT_METADATA_OF_DATA -> "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ?";
             case COUNT_DATA_OF_KEY -> "SELECT COUNT(*) FROM eds_data d JOIN eds_keys k ON k.id = d.key_id WHERE k.id = ?";
             case SUM_OF_STORED_BYTES -> "SELECT COALESCE(SUM(stored_bytes), 0) FROM eds_circle_storage";
+            case SUM_OF_OBJECT_COUNT -> "SELECT COALESCE(SUM(object_count), 0) FROM eds_circle_storage";
+            case OBJECT_COUNT_OF_CIRCLE -> "SELECT object_count FROM eds_circle_storage WHERE circle_id = ?";
             case DATA_OF_OBJECT -> "SELECT d.id FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.external_id = ?";
         };
     }

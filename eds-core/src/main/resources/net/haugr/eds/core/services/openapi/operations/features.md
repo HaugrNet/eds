@@ -106,6 +106,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The stone doesn't offer the feature.
 - VERIFICATION_WARNING: The state is missing.
 - ILLEGAL_ACTION: The Circle has something with the name of the feature's folder already.
+- INSUFFICIENT_STORAGE: Turning the feature on makes objects (its folder) which would bring the stored content and objects above `eds.data.max.total.size`, the ceiling for all stored content and objects. Turning it off, or on again when nothing is made, is never refused for this.
 - INTEGRITY_ERROR: The Circle has no root folder (damaged data structure).
 
 Requires the trust level `ADMIN` in the Circle. Gives the feature the `state` of the
@@ -168,7 +169,7 @@ permission: FETCH_DATA
 - VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind; or, in a chamber, the content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the content of a chamber is sealed by its client. The same for the entry which a Member's own entry is replaced by.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
 - ILLEGAL_ACTION: The feature is read-only in the Circle, or the entry would be about a closed one.
-- INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`, the ceiling for all stored content.
+- INSUFFICIENT_STORAGE: The content and the amount counted for the new entry (or for the hidden folder of a feature which is switched on) would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects.
 
 **Fields:**
 

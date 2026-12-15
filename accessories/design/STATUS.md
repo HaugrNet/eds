@@ -142,8 +142,8 @@ sample's time.
 
 | Name | From |
 |---|---|
-| `storageUsed`, `storageCeiling` | the sum of the Circles' totals (`eds_circle_storage`) and the ceiling (`PLAN.md`, Streaming, "The storage ceiling") |
-| `storedBytesDrift` | the number of Circles whose stored total differs from the sum of the parts of their objects (0 is right; a WARN is logged for each such Circle, nothing is corrected) |
+| `storageUsed`, `storageCeiling` | the stored bytes of the Circles plus the amount for each of their objects (`eds_circle_storage`; the amount is `SchemaManager.OBJECT_BYTES`), and the ceiling (`PLAN.md`, Streaming, "The storage ceiling") |
+| `storedBytesDrift` | the number of Circles whose stored total differs from the sum of the parts of their objects, or whose object count differs from the rows of their objects (0 is right; a WARN is logged for each such Circle, nothing is corrected) |
 | `accounts`, `circles` | counts (accounts without pending invitations) |
 | `files` | Data Objects other than folders, thumbnails and entries |
 | `entries` | entries of features |

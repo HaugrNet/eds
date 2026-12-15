@@ -239,7 +239,9 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   with download tokens (60 minutes, bound to the Session) for media elements.
 - A ceiling for all stored content together (`eds.data.max.total.size`, 0 means 2 GiB
   on a test stone and 250 GiB on a production stone), with a running total kept for
-  each Circle.
+  each Circle. It counts the stored bytes and an amount for each object (defined in
+  `SchemaManager.OBJECT_BYTES`), so objects without content count too; the data which fits is
+  somewhat less than the ceiling.
 - Uploads and downloads have a slowest pace (32 KiB/s on average) and a write
   timeout; downloads at once are 16 for the stone and 6 for a Member by default,
   below the pool of database connections (30).

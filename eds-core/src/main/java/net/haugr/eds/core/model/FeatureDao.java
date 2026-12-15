@@ -401,9 +401,10 @@ public final class FeatureDao extends DataDao {
         for (final Object id : content) {
             entityManager.detach(entityManager.getReference(DataEntity.class, ((Number) id).longValue()));
         }
-        entityManager.createNativeQuery(rows.lockMetadata())
+        final int objects = entityManager.createNativeQuery(rows.lockMetadata())
                 .setParameter(IDS, ids)
-                .getResultList();
+                .getResultList()
+                .size();
         // Whatever of them the persistence context holds is let go of: it would be written again, or name what is gone, at the next flush.
         // getReference doesn't load them.
         for (final Object row : entityManager.createNativeQuery(rows.keys())
@@ -417,6 +418,7 @@ public final class FeatureDao extends DataDao {
                 .setParameter(IDS, ids)
                 .getSingleResult()).longValue();
         changeStoredBytes(circleId, -stored);
+        changeObjects(circleId, -objects);
         entityManager.createNativeQuery(rows.deleteContent())
                 .setParameter(IDS, ids)
                 .executeUpdate();

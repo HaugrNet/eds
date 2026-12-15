@@ -387,7 +387,7 @@ caller can correct, 5xx an error of the stone):
 | 500 | `ERROR` | 500 | an unexpected error; `returnMessage` has a reference, the log the details |
 | 502 | `NETWORK_ERROR` | 502 | a network resource (the MasterKey URL) could not be read |
 | 503 | `SERVICE_BUSY` | 503 | the stone is busy, or the request conflicted with another one (nothing was changed); send it again shortly |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | the content would exceed `eds.data.max.total.size` |
+| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size` |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
@@ -1850,18 +1850,43 @@ logins) while they do.
 
 ### The storage ceiling: a total for the stone
 
-`eds.data.max.total.size` limits all stored, encrypted content together. `0` (the
+`eds.data.max.total.size` limits all stored, encrypted content together, and an amount
+for each object (a file, folder, thumbnail, entry, the root folder of a Circle and the
+hidden folder of a feature; a new Circle counts as several). `0` (the
 default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production
 system; a positive value (at most 1 PiB) sets it explicitly. Beyond it a write is
 `507` `INSUFFICIENT_STORAGE`, "The content cannot be stored, the storage limit of EDS
-is reached." (the usage of the stone isn't told to the Member). Replaced content
-doesn't count; a move adds nothing. The version operation and the status report the
-ceiling in effect (`storageCeiling`).
+is reached." (the usage of the stone isn't told to the Member; the text is the same for
+a folder, which is acceptable). Replaced content
+doesn't count; a move of an object without a thumbnail adds nothing. The version
+operation and the status report the ceiling in effect (`storageCeiling`).
+
+- **What counts, and what the data capacity is.** The counted total is `SUM(stored_bytes)
+  + OBJECT_BYTES x SUM(object_count)`. The amount for an object, `SchemaManager.OBJECT_BYTES`,
+  and the weight of a new Circle, `SchemaManager.CIRCLE_OBJECTS`, are constants of the code
+  (one place, beside the default ceilings), meant to be near what the stone stores around an
+  object (its metadata row, and its content row and first part, which an empty file reserves
+  too), rounded. They are not settings: only a change of the schema changes what the stone
+  writes. The Circles keep the number of objects, not the amount, so a change of the constant
+  needs no recount. The usable data capacity therefore ends below the nominal ceiling by the
+  amount for each object; an operator estimates it from the objects of the status (`files`
+  and `entries`, with the folders, thumbnails and one root folder for each Circle on top, a
+  Circle counting as `CIRCLE_OBJECTS` objects) times the amount, and raises the ceiling by it
+  for the data it must hold. A stone with many small objects is affected most, which is the
+  case the ceiling must stop. Measured once on PostgreSQL (rows of names of 20 characters, one
+  part of 100 bytes, size of table and indexes divided by the rows), a folder, an empty file,
+  a file with one part and an entry took between a few hundred bytes and about a kilobyte
+  and a half each, and a new Circle about five times a folder: the constants are a rounding
+  of that, for one database with its settings, not a fact about every stone. Not counted:
+  accounts, sessions, invitations, keys, the Trustee rows of the further members of a Circle
+  (bounded by members times Circles, and members are made only by an administrator), indexes,
+  WAL and the overhead of the database.
 
 - **The total** is kept in a table of its own, `eds_circle_storage` (`circle_id`, the
   key and a foreign key to `eds_circles` with `ON DELETE CASCADE`; `stored_bytes BIGINT
-  DEFAULT 0 NOT NULL`), a row per Circle: the sum of `part_length` of its objects'
-  parts. It changes in the same transaction as the parts, so it is exact and every
+  DEFAULT 0 NOT NULL`; `object_count BIGINT DEFAULT 0 NOT NULL`), a row per Circle: the
+  sum of `part_length` of its objects' parts, and the number of its objects (the rows of
+  `eds_metadata`, and the weight of the Circle itself). It changes in the same transaction as the parts, so it is exact and every
   stone on the database sees it. It is a table, not a column of `eds_circles`, so that
   a write never locks the Circle's row while it holds content rows, the reverse of the
   order in which deleting a Circle takes them (*The order of the locks*). It isn't part
@@ -1869,13 +1894,17 @@ ceiling in effect (`storageCeiling`).
   sums one row per Circle, not every part: summing the parts made the cost of every
   write, also of every chat message, grow with everything the stone holds.
 - **One statement, never read-then-write**: `UPDATE eds_circle_storage SET
-  stored_bytes = stored_bytes + ? WHERE circle_id = ?` (`CommonDao.changeStoredBytes`),
+  stored_bytes = stored_bytes + ?, object_count = object_count + ? WHERE circle_id = ?`
+  (`CommonDao.changeStoredBytes` and `changeObjects`, merged per Circle),
   after the parts are written and the Trustee rows are held (the Trustee row comes before
   the stored bytes for every writer). It locks the row until the commit, so writes to one
   Circle wait for each other and writes to other Circles don't. Reading, adding and
   saving through JPA would lose updates (the entities have no `@Version`).
 - **Where it changes**, all in `CommonDao` and `DataDao`: saving a new Circle makes its
-  row; saving a new `DataEntity` adds its inline content (`ProcessDataManager`,
+  row, with the weight of the Circle less the one object its root folder adds; saving a new
+  `MetadataEntity` counts one object, and deleting one (`CommonDao.delete`, or
+  `FeatureDao.deleteRows` for the entries of a feature, in the same statement as their
+  bytes) takes it off, which includes each thumbnail an overwrite, a delete or a move drops; saving a new `DataEntity` adds its inline content (`ProcessDataManager`,
   `AbstractManager.encryptAndSave` for entries and thumbnails); `DataDao.writeContent`
   adds the difference of the stored length before and after (uploads, copies to the
   target Circle, the rotation, which keeps the length and so changes nothing);
@@ -1889,25 +1918,32 @@ ceiling in effect (`storageCeiling`).
   after the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`), so the row
   isn't held while the content streams, nor while the write waits for its Trustee row. An
   upload deletes the old thumbnails after the content is written.
-- **The check** (`StorageCeiling.check`): `storedBytes()` (the sum of the rows plus the
+- **The check** (`StorageCeiling.check`): `storedBytes()` (the counted total: the sum of the rows plus the
   changes held) less the stored length of the content being replaced, before the write,
   with no lock, so uploads don't wait for each other while they stream.
 - **The last check, before the commit** (`StorageCeiling.confirm`): writes which each
-  passed the check could together pass the ceiling. So a request which adds stored
-  bytes (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
-  thumbnail) checks again once it has written, as the last thing it does, after the Trustee
+  passed the check could together pass the ceiling. So a request which adds to the counted
+  total (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
+  thumbnail, a folder or an empty file, a new Circle, the enable of a feature which makes
+  its hidden folder) checks again once it has written, as the last thing it does, after the Trustee
   hold and the stored bytes: it locks the
   rows of `eds_versions` (`CommonDao.lockStoredBytes`), reads the sum anew (it now
   holds what writes before it committed), and is rolled back with `507` if the total
   passes the ceiling. The lock is held until the commit, so the writes check one after
   the other and none waits for another while it streams; as the last lock a write
   takes, it can't deadlock. A write which removes as much as it adds, or more, takes no
-  lock and is never refused, also if the ceiling was set below what is stored.
+  lock and is never refused, also if the ceiling was set below what is stored. Every
+  folder create, Circle create and feature enable therefore takes the last lock (class 7 of
+  *The order of the locks*) for the short time until its commit.
 - **Kept honest**: the inventory reads `storedBytes()` as `storageUsed`, and
   `StatusManager.checkStoredBytes` compares in one statement each Circle's total with
-  the sum of its parts, logs a WARN with the internal ID and both numbers for a
+  the sum of its parts, and its object count with the rows of its objects plus the weight of
+  the Circle less one (a subselect for each sum, not a join which would count a row for each
+  part), logs a WARN with the internal ID and both numbers for a
   difference (-1 for a Circle without its row), and corrects nothing (that would race
-  the writers). `storedBytesDrift` should always be 0.
+  the writers). `storedBytesDrift` should always be 0. Another stone on the same database
+  which counts otherwise (an older version) leaves the count wrong in both directions: both
+  stones are to run the same version.
 - Not chosen: a total in memory (with two stones on one database each sees only its own
   writes, and a missed rollback leaves it wrong until restart), and a total refreshed
   every 30 seconds (every refresh still reads every part).
@@ -3040,9 +3076,9 @@ VARCHAR(16384) (the Session copy of the private keys, wrapped twice, *Several se
 `circle_rotate_due_idx`); `row_mac`.
 
 **`eds_circle_storage`**: `circle_id` BIGINT primary key and FK `eds_circles` `ON DELETE
-CASCADE`; `stored_bytes` BIGINT default 0. The sum of `part_length` of the parts of the
-Circle's objects, changed in the same transaction as the parts by one statement which adds
-to it (*Streaming*, "The storage ceiling"). A table of its own, not a column of
+CASCADE`; `stored_bytes` BIGINT default 0; `object_count` BIGINT default 0. The sum of
+`part_length` of the parts of the Circle's objects, and the number of its objects, changed
+in the same transaction as the rows they count by one statement which adds to them (*Streaming*, "The storage ceiling"). A table of its own, not a column of
 `eds_circles`, because a write holds this row until it commits while the delete of a
 Circle locks the Circle's row first, so the two never wait for each other.
 
@@ -3341,7 +3377,7 @@ the last a transaction takes the classes below; a class which the request does n
    them after its Trustee row (5): the data writers hold their changes from the first one and write them after
    the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`).
 7. **The rows of `eds_versions`** (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
-   taken only by a request which adds stored bytes, for the last check of the storage ceiling. The claim of a
+   taken only by a request which adds to the counted total (stored bytes, and objects), for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
 
 **The Trustee row before the stored bytes.** The rule the tests enforce is "the Trustee row before the stored

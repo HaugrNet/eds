@@ -442,7 +442,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
-| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content. `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
+| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one hourly run; `0` for no limit |
 
@@ -588,16 +588,25 @@ on a second database connection while the re-encrypted copy is written, so such 
 request uses two connections of the pool. EDS writes no temporary files.
 
 `eds.data.max.total.size` puts a ceiling on all stored content, checked before
-content is written (uploads, the JSON `data`, copies). Left at `0`, it is 2 GiB on a
+content is written (uploads, the JSON `data`, copies) and once more when a request
+which adds an object (a file, folder, thumbnail, entry, a new Circle or the folder of a
+feature) is written. Left at `0`, it is 2 GiB on a
 test system (in-memory H2), which protects its memory, and 250 GiB on a production
 system; set a positive value to allow more or less. A write above it fails with
 `507` (`INSUFFICIENT_STORAGE`). The content which is replaced doesn't count, and a
 move adds nothing. The check before a write takes no lock, so uploads don't wait for
 each other while they stream; a write which adds content is checked once more when it
 is written, just before its commit, one after the other, so writes at the same time
-can't together pass the ceiling. It counts the encrypted bytes, not
-the database's own overhead (indexes, WAL, dead rows before VACUUM), so leave a
-margin to the real space. If the database itself runs out of space, the write fails
+can't together pass the ceiling. It counts the encrypted bytes and, for each object, an
+amount which is meant to be near what the stone stores around it (defined in
+`SchemaManager.OBJECT_BYTES`, with `CIRCLE_OBJECTS` for a new Circle), not the database's
+own overhead (indexes, WAL, dead rows before VACUUM), so leave a margin to the real space.
+The data which fits is therefore somewhat less than the ceiling, by that amount for each
+object: estimate it from the number of objects (`files` and `entries` of the status, with
+the folders, thumbnails and one root folder for each Circle on top) and raise the ceiling
+by it if the stone must hold a given amount of data. A stone with many small objects is
+affected most. A database made before the objects were counted is not started (the log
+says to create it anew); nothing recounts it. If the database itself runs out of space, the write fails
 and is rolled back.
 
 ### MasterKey

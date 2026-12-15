@@ -26,6 +26,7 @@ import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -103,8 +104,9 @@ public final class GenerateTestData {
         append(builder, "    " + circleRow(2, DatabaseSetup.CIRCLE_2_ID, DatabaseSetup.CIRCLE_2) + ",");
         append(builder, "    " + circleRow(3, DatabaseSetup.CIRCLE_3_ID, DatabaseSetup.CIRCLE_3) + ";");
         append(builder, "");
-        append(builder, "-- Each Circle has its row of stored bytes.");
-        append(builder, "INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);");
+        append(builder, "-- Each Circle has its row of stored bytes, and counts its weight in objects, its one root folder included.");
+        append(builder, "INSERT INTO eds_circle_storage (circle_id, object_count) VALUES (1, " + SchemaManager.CIRCLE_OBJECTS + "), (2, "
+                + SchemaManager.CIRCLE_OBJECTS + "), (3, " + SchemaManager.CIRCLE_OBJECTS + ");");
         append(builder, "");
         append(builder, "-- For each Circle, we need to have a unique Key, but with the same settings.");
         // The rows get the IDs 1 to 3 in the order of the statement, and the seal covers the ID.

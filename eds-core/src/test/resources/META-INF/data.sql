@@ -83,8 +83,8 @@ INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, row_mac) 
     ('8ba34e12-8830-4a1f-9681-b689cad52009', 'circle2', 'circle2', 'clrcle2', '1.1.s8J/+j5ZNtWhT0QsRkN5wo5YWsLBf+vgs+DkyRnoK3Y='),
     ('a2797176-a5b9-4dc9-867b-8c5c1bb3a9f9', 'circle3', 'circle3', 'clrcle3', '1.1.u7qJ+ULHSHZrroHpDf+kpYNEu5GmwmM5IUd1zXDargY=');
 
--- Each Circle has its row of stored bytes.
-INSERT INTO eds_circle_storage (circle_id) VALUES (1), (2), (3);
+-- Each Circle has its row of stored bytes, and counts its weight in objects, its one root folder included.
+INSERT INTO eds_circle_storage (circle_id, object_count) VALUES (1, 5), (2, 5), (3, 5);
 
 -- For each Circle, we need to have a unique Key, but with the same settings.
 INSERT INTO eds_keys (circle_id, algorithm, status, row_mac) VALUES

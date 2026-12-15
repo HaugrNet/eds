@@ -152,6 +152,33 @@ final class SchemaManagerTest {
         }
     }
 
+    /**
+     * A database made from the script as it was before the circles kept their number of objects: the script of today with the
+     * column {@code object_count} of {@code eds_circle_storage} cut out. The start stops, and the log says to create the
+     * database anew.
+     */
+    @Test
+    void testDatabaseMadeBeforeTheObjectCountIsRefused() throws Exception {
+        final DataSource dataSource = newDatabase();
+        final String script = new String(getClass().getClassLoader()
+                .getResourceAsStream("META-INF/eds-schema.sql").readAllBytes(), StandardCharsets.UTF_8);
+        final int table = script.indexOf("CREATE TABLE eds_circle_storage");
+        final int column = script.indexOf("  object_count ", table);
+        final int end = script.indexOf('\n', column) + 1;
+        assertTrue((table > 0) && (column > table) && (column < script.indexOf(");", table)),
+                "The column is in the table of the storage rows.");
+        try (Connection connection = dataSource.getConnection()) {
+            RunScript.execute(connection, new StringReader(script.substring(0, column) + script.substring(end)));
+        }
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
+            assertTrue(log.errors().stream().anyMatch(
+                    message -> message.contains("before the object count of eds_circle_storage: create it anew")),
+                    log.errors().toString());
+        }
+    }
+
     /** A Circle inserted without the kind is a room (the column defaults to 0), and the kind is 0 or 1 only. */
     @Test
     void testACircleWithoutAKindIsARoomAndTheKindIsZeroOrOne() throws SQLException {

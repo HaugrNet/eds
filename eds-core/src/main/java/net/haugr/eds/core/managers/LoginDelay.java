@@ -92,8 +92,8 @@ public final class LoginDelay {
     static final int SOURCES_TO_FILL = 10;
     /** The most account names one source keeps at once. */
     static final int MAX_NAMES_PER_SOURCE = MAX_NAMES / SOURCES_TO_FILL;
-    // 2^30 times the longest base is still a long; beyond it the ceiling is reached anyway.
-    private static final int MAX_DOUBLINGS = 30;
+    // 2^26 times the longest base (60 s in nanoseconds) is still a long; a base of 1 ms or more reaches the longest ceiling after 17 doublings, so beyond 26 the ceiling is reached anyway.
+    private static final int MAX_DOUBLINGS = 26;
     // Between the name and the source in the key: a name may hold one (a login's name is not name-ruled), a source has none, so the last one still divides them.
     private static final char SEPARATOR = '\u0000';
     private static final String NO_SOURCE = "";

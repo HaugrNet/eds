@@ -454,6 +454,24 @@ final class LoginDelayTest {
         assertEquals(600 * MILLI, still.failed("alice", GUESSER, settings));
     }
 
+    /** The doubling does not overflow at a base of 8590 ms (the first to) or at the extremes: each wait grows to the ceiling and stays there. */
+    @Test
+    void testTheDelayStaysAtTheCeilingForTheLargestBases() {
+        for (final String base : new String[] {"8589", "8590", "60000", String.valueOf(Integer.MAX_VALUE), String.valueOf(Long.MAX_VALUE)}) {
+            final LoginDelay own = new LoginDelay(now::get, now::addAndGet);
+            settings.set(StandardSetting.AUTH_DELAY_FREE_ATTEMPTS, "0");
+            settings.set(StandardSetting.AUTH_DELAY_BASE_MILLIS, base);
+            settings.set(StandardSetting.AUTH_DELAY_MAX_MILLIS, "60000");
+            long last = 0;
+            for (int i = 0; i < 80; i++) {
+                last = wrong(own, "alice" + base, null);
+                assertTrue(last >= 0, base + " attempt " + i);
+                assertTrue(last <= 60_000 * MILLI, base + " attempt " + i);
+            }
+            assertEquals(60_000 * MILLI, last, base);
+        }
+    }
+
     /** Guesses at alice from the guesser until each guess waits the longest delay. */
     private void guessAtAlice() {
         for (int i = 0; i < 10; i++) {

@@ -87,6 +87,21 @@ final class EdsAuthLimitTest {
                 .body("returnCode", equalTo(ReturnCode.SUCCESS.getCode()));
     }
 
+    /**
+     * Lets as many passphrases be checked at once as the test sends, and lets a request wait for its place
+     * as long as the stone allows: the test is about the count of the failures, and a stone which answers
+     * busy (503) when the machine is loaded, as it is made to, would not count the refused ones.
+     */
+    private void allowAllPassphrasesAtOnce() {
+        given().contentType(ContentType.JSON)
+                .body("""
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.concurrent.passphrases": "%d", "eds.auth.passphrase.wait.millis": "60000"}}
+                        """.formatted(ADMIN_CREDENTIAL, CONCURRENT_ATTEMPTS))
+                .when().post("/settings")
+                .then().statusCode(200)
+                .body("returnCode", equalTo(ReturnCode.SUCCESS.getCode()));
+    }
+
     @AfterEach
     void disableFeature() {
         // Restore the default, so the shared application's global settings do
@@ -97,7 +112,8 @@ final class EdsAuthLimitTest {
         setMaxFailedAttempts("0");
         given().contentType(ContentType.JSON)
                 .body("""
-                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.delay.base.millis": "100", "eds.auth.source.share.percent": "25"}}
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.delay.base.millis": "100", "eds.auth.source.share.percent": "25",
+                        "eds.auth.concurrent.passphrases": "0", "eds.auth.passphrase.wait.millis": "2000"}}
                         """.formatted(ADMIN_CREDENTIAL))
                 .when().post("/settings")
                 .then().statusCode(200)
@@ -163,6 +179,7 @@ final class EdsAuthLimitTest {
         // single count lost to another would leave the account unlocked.
         createVictim(CONCURRENT_VICTIM);
         setMaxFailedAttempts(Integer.toString(CONCURRENT_ATTEMPTS));
+        allowAllPassphrasesAtOnce();
 
         final List<Future<Integer>> results = new ArrayList<>(CONCURRENT_ATTEMPTS);
         try (ExecutorService pool = Executors.newFixedThreadPool(CONCURRENT_ATTEMPTS)) {

@@ -312,11 +312,14 @@ public final class DataFormat {
      * The nonce of one chunk: prefix (7), chunk index (4, big-endian), last flag (1).
      * The cast of the index writes its low 32 bits, which for an index from 2^31 to
      * 2^32 - 1 is exactly the unsigned big-endian encoding of the index (the int is
-     * negative, its four bytes are not). The counter cannot wrap, because readers
-     * refuse more than 2^32 - 1 chunks ({@link #storedChunkCount}) and writers are
-     * bounded by the upload limit, far below that.
+     * negative, its four bytes are not). The counter cannot wrap: readers
+     * refuse more than 2^32 - 1 chunks ({@link #storedChunkCount}), and the writer
+     * refuses an index beyond the last of those, so no nonce is made twice.
      */
     static Nonce chunkNonce(final byte[] prefix, final long index, final boolean last) {
+        if ((index < 0) || (index >= 0xFFFFFFFFL)) {
+            throw new CryptoException("The data has too many chunks.");
+        }
         final ByteBuffer buffer = ByteBuffer.allocate(Constants.GCM_NONCE_BYTES);
         buffer.put(prefix).putInt((int) index).put(last ? LAST_CHUNK : 0);
 

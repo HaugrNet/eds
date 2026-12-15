@@ -47,6 +47,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -162,7 +163,9 @@ public final class MasterKey {
     /** The answer when {@value #MAX_FETCHES} sources are being read already; it depends on no URL. */
     public static final String SOURCES_BUSY = UNREADABLE + " (other sources are being read).";
     private static final AtomicLong FAILURE_MILLIS = new AtomicLong(DEADLINE_MILLIS);
-    private static final AtomicLong LAST_UNAUTHENTICATED = new AtomicLong(0);
+    /** The value of {@link #LAST_UNAUTHENTICATED} before any read: the clock of System.nanoTime may read 0 or less. */
+    private static final long NEVER = Long.MIN_VALUE;
+    private static final AtomicLong LAST_UNAUTHENTICATED = new AtomicLong(NEVER);
     private static final int IPV4_BYTES = 4;
     private static final int BYTE_MASK = 0xFF;
     // The IPv4 ranges which are not reachable on the internet (IANA special-purpose registry).
@@ -562,16 +565,20 @@ public final class MasterKey {
         if ((before == null) || (version >= before.current()) || !before.versions().containsKey(version)) {
             return false;
         }
+        // The update may run again when another thread changed the versions meanwhile: the last run counts.
+        final AtomicBoolean removed = new AtomicBoolean(false);
         keys().updateAndGet(keys -> {
-            if ((keys == null) || (version >= keys.current())) {
+            removed.set(false);
+            if ((keys == null) || (version >= keys.current()) || !keys.versions().containsKey(version)) {
                 return keys;
             }
             final Map<Integer, Material> fewer = new HashMap<>(keys.versions());
             fewer.remove(version);
+            removed.set(true);
             return new Installed(Map.copyOf(fewer), keys.current(), keys.newer(), keys.newerFrom());
         });
 
-        return true;
+        return removed.get();
     }
 
     /**
@@ -990,12 +997,12 @@ public final class MasterKey {
         final long now = System.nanoTime();
         final long last = LAST_UNAUTHENTICATED.get();
 
-        return ((last == 0) || (now - last >= TimeUnit.MILLISECONDS.toNanos(DEADLINE_MILLIS))) && LAST_UNAUTHENTICATED.compareAndSet(last, now);
+        return ((last == NEVER) || (now - last >= TimeUnit.MILLISECONDS.toNanos(DEADLINE_MILLIS))) && LAST_UNAUTHENTICATED.compareAndSet(last, now);
     }
 
     /** Forgets the last read for somebody not yet authenticated, for the tests. */
     public static void forgetUnauthenticatedRead() {
-        LAST_UNAUTHENTICATED.set(0);
+        LAST_UNAUTHENTICATED.set(NEVER);
     }
 
     /**

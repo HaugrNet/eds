@@ -31,6 +31,7 @@ import java.util.HexFormat;
 import java.util.Properties;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -280,6 +281,15 @@ final class DataFormatTest extends DatabaseSetup {
     }
 
     @Test
+    void testChunkNonceRefusesAnIndexWhichWouldWrap() {
+        final byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
+
+        assertThrows(CryptoException.class, () -> DataFormat.chunkNonce(prefix, 0xFFFFFFFFL, true));
+        assertThrows(CryptoException.class, () -> DataFormat.chunkNonce(prefix, 0x100000000L, false));
+        assertThrows(CryptoException.class, () -> DataFormat.chunkNonce(prefix, -1, false));
+    }
+
+    @Test
     void testChunkNonceOfHighIndices() {
         final byte[] prefix = {1, 2, 3, 4, 5, 6, 7};
         final long[] indices = {0x7FFFFFFFL, 0x80000000L, 0xFFFFFFFEL};
@@ -303,9 +313,6 @@ final class DataFormatTest extends DatabaseSetup {
                 HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[2], false).getBytes()));
         assertNotEquals(HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], false).getBytes()),
                 HexFormat.of().formatHex(DataFormat.chunkNonce(prefix, indices[1], true).getBytes()));
-
-        // The counter wraps at 2^32; only the reader's refusal of more than 2^32 - 1 chunks keeps that from happening.
-        assertArrayEquals(DataFormat.chunkNonce(prefix, 0, false).getBytes(), DataFormat.chunkNonce(prefix, 0x100000000L, false).getBytes());
     }
 
     private static SecretEDSKey secret(final byte[] bytes) {

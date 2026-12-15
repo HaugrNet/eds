@@ -29,6 +29,7 @@ import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
 
@@ -425,6 +426,67 @@ public final class FeatureDao extends DataDao {
         entityManager.createNativeQuery(rows.deleteMetadata())
                 .setParameter(IDS, ids)
                 .executeUpdate();
+    }
+
+    /**
+     * A page of a feature's folder, without the entries which are past their age (and, unless asked for, the hidden names).
+     *
+     * @param member        The requesting Member
+     * @param folderId      The folder of the feature
+     * @param includeHidden True to list names starting with a dot too
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired
+     * @param pageNumber    Page number, from 1
+     * @param pageSize      Page size
+     * @return The page
+     */
+    public List<MetadataEntity> findFolderPageWithoutExpired(final MemberEntity member, final Long folderId, final boolean includeHidden,
+                                                             final Map<String, LocalDateTime> cutoffs, final int pageNumber, final int pageSize) {
+        final long firstResult = ((long) pageNumber - 1) * pageSize;
+        if (firstResult > Integer.MAX_VALUE) {
+            return List.of();
+        }
+        final StringBuilder jpql = new StringBuilder("select m from MetadataEntity m, TrusteeEntity t where m.circle.id = t.circle.id and t.member = :member")
+                .append(" and m.parentId = :parentId and m.id <> m.parentId");
+        withoutExpired(jpql, includeHidden, cutoffs);
+        final TypedQuery<MetadataEntity> query = entityManager.createQuery(jpql.append(" order by m.id desc").toString(), MetadataEntity.class)
+                .setParameter(MEMBER, member)
+                .setParameter(PARENT_ID, folderId)
+                .setMaxResults(pageSize)
+                .setFirstResult((int) firstResult);
+        bind(query, cutoffs);
+        final List<MetadataEntity> found = findList(query);
+        if (!found.isEmpty()) {
+            // A folder is in one Circle, so is its content.
+            verifyMembership(member.getId(), found.getFirst().getCircle().getId());
+        }
+
+        return found;
+    }
+
+    /**
+     * Counts what {@link #findFolderPageWithoutExpired} lists.
+     *
+     * @param folderId      The folder of the feature
+     * @param includeHidden True to count names starting with a dot too
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired
+     * @return The number of entries
+     */
+    public long countFolderWithoutExpired(final Long folderId, final boolean includeHidden, final Map<String, LocalDateTime> cutoffs) {
+        final StringBuilder jpql = new StringBuilder("select count(m.id) from MetadataEntity m where m.parentId = :parentId and m.id <> m.parentId");
+        withoutExpired(jpql, includeHidden, cutoffs);
+        final TypedQuery<Long> query = entityManager.createQuery(jpql.toString(), Long.class).setParameter(PARENT_ID, folderId);
+        bind(query, cutoffs);
+
+        return query.getSingleResult();
+    }
+
+    private static void withoutExpired(final StringBuilder jpql, final boolean includeHidden, final Map<String, LocalDateTime> cutoffs) {
+        if (!includeHidden) {
+            jpql.append(" and m.name not like '.%'");
+        }
+        jpql.append(" and not exists (select e.id from EntryEntity e where e.metadata = m and (");
+        terms(jpql, cutoffs);
+        jpql.append("))");
     }
 
     // The entries which are past their age: of a kind, and added before the time of the kind.

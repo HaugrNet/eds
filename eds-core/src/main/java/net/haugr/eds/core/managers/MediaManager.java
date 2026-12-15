@@ -105,8 +105,8 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         verifyRequest(request(sessionToken), Permission.FETCH_DATA);
         final MetadataEntity metadata = findDataObject(dataId);
         final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-        // An entry of a feature which is switched off isn't read (FEATURES.md).
-        throwConditionalException(FeatureFolder.isSwitchedOff(dao, metadata),
+        // An entry of a feature which is switched off, or past its age, isn't read (FEATURES.md).
+        throwConditionalException(FeatureFolder.isHidden(dao, metadata),
                 ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
         final DownloadDataManager.Located located = DownloadDataManager.locate(dao, metadata);
 

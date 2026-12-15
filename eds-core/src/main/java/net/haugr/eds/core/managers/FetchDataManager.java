@@ -16,9 +16,11 @@
  */
 package net.haugr.eds.core.managers;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Constants;
@@ -32,6 +34,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.EncryptedDataStore;
@@ -99,7 +102,14 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // the folders of the features (FEATURES.md).
             final List<MetadataEntity> found;
             final long count;
-            if (request.includesHidden()) {
+            final Map<String, LocalDateTime> expiry = FeatureFolder.expiryOfFolder(dao, root);
+            if (!expiry.isEmpty()) {
+                // The folder of a feature leaves out the entries past their age.
+                final FeatureDao features = new FeatureDao(dao.entityManager());
+                final boolean hidden = request.includesHidden();
+                found = features.findFolderPageWithoutExpired(member, root.getId(), hidden, expiry, pageNumber, pageSize);
+                count = features.countFolderWithoutExpired(root.getId(), hidden, expiry);
+            } else if (request.includesHidden()) {
                 found = dao.findMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
                 count = dao.countFolderContent(root.getId());
             } else {
@@ -143,9 +153,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             found = dao.findRootByMemberCircle(member.getId(), circleId);
         }
 
-        // What belongs to a feature which is switched off in its Circle isn't
+        // What belongs to a feature which is switched off in its Circle, and an entry past its age, isn't
         // read (FEATURES.md): it is as if it weren't there.
-        return FeatureFolder.isSwitchedOff(dao, found) ? null : found;
+        return FeatureFolder.isHidden(dao, found) ? null : found;
     }
 
     private FetchDataResponse readMetadata(final MetadataEntity metadata) {

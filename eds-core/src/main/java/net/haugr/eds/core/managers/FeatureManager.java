@@ -1035,7 +1035,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * What the feature keeps up to an age: for each kind which does, the time before which its entries are
      * expired, taken once for the request.
      */
-    private static Map<String, LocalDateTime> expiry(final CircleFeatureEntity circleFeature) {
+    static Map<String, LocalDateTime> expiry(final CircleFeatureEntity circleFeature) {
         final Map<String, LocalDateTime> cutoffs = new TreeMap<>();
         final LocalDateTime now = Utilities.newDate();
         for (final FeatureDeclaration.Kind kind : declaration(circleFeature).kinds().values()) {

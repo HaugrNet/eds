@@ -216,7 +216,7 @@ mistyped rule is never silently no rule.
   hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,
   change, move, copy or remove them, nor create anything in or move anything into the
   feature's folder; all writing goes through the feature so its rules hold. While a feature
-  is `OFF` they cannot read them either. The data requests refuse every name which
+  is `OFF` they cannot read them either, and an entry past its age (`keep: age`) is not found by them, as on the feature's own requests, in any state: not its metadata, content, download token or place in a listing of the feature's folder (it is hidden, deleted as above). The data requests refuse every name which
   starts with a dot (`VERIFICATION_WARNING`, "A name must not start with a dot; names starting with a dot are kept for the
   stone."; the name as it is stored, so spaces in front do not hide it), so a name of a user can never be the
   folder name of a feature, whatever features the stone offers; the rule is not for entry names, which live in the

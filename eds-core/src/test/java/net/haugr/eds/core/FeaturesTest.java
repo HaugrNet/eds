@@ -37,6 +37,8 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.dtos.Entry;
+import net.haugr.eds.api.dtos.Metadata;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -952,6 +954,50 @@ final class FeaturesTest extends DatabaseSetup {
         // Also when the entries of the kind are asked for.
         final List<Entry> ticks = features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all().kind("tick")).getEntries();
         assertEquals(List.of(fresh.getEntryId()), ticks.stream().map(Entry::getEntryId).toList());
+    }
+
+    @Test
+    void testAnEntryPastItsAgeIsNotFoundOnTheDataRequestsEither() {
+        final FeatureBean features = features();
+        on(features);
+        final ShareBean share = prepareShareBean();
+        final Entry old = add(features, MEMBER_2, "tick", null, null, "old").getEntries().getFirst();
+        final Entry note = add(features, MEMBER_2, "note", null, null, "notes stay").getEntries().getFirst();
+        entityManager.flush();
+        // The token is made while the entry is still kept.
+        final String token = share.downloadToken(session(MEMBER_3), old.getEntryId()).getToken();
+        assertNotNull(token);
+        entityManager.createNativeQuery("update eds_entries set added = dateadd('HOUR', -2, added) where kind = 'tick'").executeUpdate();
+        entityManager.clear();
+
+        // Not the metadata, by its ID or by its name.
+        final FetchDataRequest byId = prepareRequest(FetchDataRequest.class, MEMBER_3);
+        byId.setDataId(old.getEntryId());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), share.fetchData(byId).getReturnCode());
+        final FetchDataRequest byIdOnly = prepareRequest(FetchDataRequest.class, MEMBER_3);
+        byIdOnly.setDataId(old.getEntryId());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), share.fetchData(byIdOnly, true).getReturnCode());
+        // Not the content, with the Session or with a token.
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), share.prepareContent(session(MEMBER_3), old.getEntryId(), null, null).error().getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), share.prepareContentWithToken(token, old.getEntryId(), null, null).error().getReturnCode());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), share.downloadToken(session(MEMBER_3), old.getEntryId()).getReturnCode());
+        // Not in the listing of the folder, nor in its count; what is kept is.
+        final FetchDataRequest listing = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        listing.setDataId(folder().getExternalId());
+        listing.setIncludeHidden(true);
+        final FetchDataResponse listed = share.fetchData(listing);
+        assertEquals(1L, listed.getRecords());
+        assertEquals(List.of(note.getEntryId()), listed.getMetadata().stream().map(Metadata::getDataId).toList());
+        // What is kept is read as before.
+        final FetchDataRequest kept = prepareRequest(FetchDataRequest.class, MEMBER_3);
+        kept.setDataId(note.getEntryId());
+        assertTrue(share.fetchData(kept).isOk());
+        assertTrue(share.prepareContent(session(MEMBER_3), note.getEntryId(), null, null).isOk());
+
+        // It is hidden, not deleted: the Feature API prunes it at the next listing, which the data requests did not.
+        assertEquals(1L, entityManager.createQuery("select count(e) from EntryEntity e where e.kind = 'tick'", Long.class).getSingleResult());
+        assertEquals(1, features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all()).getEntries().size());
+        assertEquals(0L, entityManager.createQuery("select count(e) from EntryEntity e where e.kind = 'tick'", Long.class).getSingleResult());
     }
 
     // =========================================================================

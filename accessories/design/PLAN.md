@@ -1610,7 +1610,7 @@ Non-goals:
 
 - Needs `READ` in the Circle (`FETCH_DATA`), a session or a download token. A
   folder is `ILLEGAL_ACTION`, an object without content, an unknown one, and an
-  entry of a feature which is switched off are `IDENTIFICATION_WARNING`.
+  entry of a feature which is switched off, or an entry past its age, are `IDENTIFICATION_WARNING`.
 - Without `Range`: `200` and the full content.
 - `Range: bytes=a-b`, `bytes=a-` or `bytes=-n` (one range only; `ByteRange`): `206
   Partial Content` with `Content-Range: bytes first-last/size`. A range which starts

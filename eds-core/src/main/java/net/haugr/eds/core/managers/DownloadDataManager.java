@@ -151,8 +151,8 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
 
     private ContentDownload prepareContent(final DownloadGrant grant, final String dataId, final String rangeHeader, final String ifRange) {
         final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
-        // An entry of a feature which is switched off isn't read (FEATURES.md).
-        if ((metadata == null) || FeatureFolder.isSwitchedOff(dao, metadata)) {
+        // An entry of a feature which is switched off, or past its age, isn't read (FEATURES.md).
+        if ((metadata == null) || FeatureFolder.isHidden(dao, metadata)) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
         }
         if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {

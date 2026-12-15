@@ -49,7 +49,6 @@ import java.util.function.BooleanSupplier;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.socket.SocketHub;
-import net.haugr.eds.core.socket.UnsentProbe;
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

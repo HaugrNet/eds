@@ -3300,6 +3300,12 @@ lost). The rules:
 - **A Circle deleted while a request waited for its lock** is answered, not failed: `lockCircle` gives
   IDENTIFICATION_WARNING (404, "No Circle could be found with the given Id."), `lockCircles` (the passphrase
   choice and the rotation of the keys, which name no Circle) gives SERVICE_BUSY (503, try again).
+- **A request of a Member whose keys are replaced while it runs** (a rotation of the keys, or an account recovery, which
+  commits between the moment the request opened the Member's private keys from its Session and the moment it read its
+  Trustee row, which is wrapped to the new keys) can't open the Circle Secret with the keys it holds. It is answered
+  SERVICE_BUSY (503, "The keys of the account were replaced while the request ran; try again."), not `CRYPTO_ERROR`:
+  `unwrap` reads the Member's committed public key when it fails, and a key which differs from the one the request holds
+  is that replacement. Any other failure to unwrap stays `CRYPTO_ERROR`. The Session ended with the keys, so the retry logs in.
 - **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
   requesting Member's Trustee row anew under the lock and checks its level again
   (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the

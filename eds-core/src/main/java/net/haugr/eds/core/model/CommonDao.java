@@ -575,6 +575,22 @@ public class CommonDao {
     }
 
     /**
+     * The public key of a Member as it is committed now, read without loading the Member: a request whose Member had new
+     * keys made meanwhile compares it with the key it holds. Nothing is locked.
+     *
+     * @param id Internal ID of the Member
+     * @return The armored public key, or null if the Member is gone
+     */
+    public String committedPublicKey(final long id) {
+        guarded("committedPublicKey");
+        final List<String> found = entityManager.createQuery("select m.publicKey from MemberEntity m where m.id = :id", String.class)
+                .setParameter("id", id)
+                .getResultList();
+
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /**
      * Holds the row of a Member until the end of the transaction, shared (a
      * change of its role waits for the commit), and reads it anew, if it is
      * still there. Members come before Circles in the order of the locks, so

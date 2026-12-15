@@ -173,6 +173,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     protected static final String NOT_OF_THE_CONVENTION = "The shared value of a chamber must be of the convention (e2e 1 and a version of 1 or more).";
     /** The answer to a write whose Circle Secret was rotated, from start to end, while it ran. */
     public static final String ROTATED_MEANWHILE = "The Circle Secret was renewed while the request ran; try again.";
+    /** The answer to a request whose Member had new keys made while it ran, which can no longer open the Circle Secrets it read. */
+    public static final String KEYS_REPLACED_MEANWHILE = "The keys of the account were replaced while the request ran; try again.";
 
     /**
      * General Constructor.
@@ -1283,7 +1285,25 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private SecretEDSKey unwrap(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
         final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
         final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
-        return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+        try {
+            return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+        } catch (CryptoException e) {
+            throw keysReplacedMeanwhile(trustee.getMember(), e);
+        }
+    }
+
+    /**
+     * The answer to a Circle Secret which the keys of the request can't open: if the Member's keys were replaced and committed
+     * while the request ran (a rekey or a recovery came between the opening of the keys and the read of the row, which is
+     * wrapped to the new ones), it is busy, try again, as the next request has the new keys; any other failure stays.
+     */
+    private RuntimeException keysReplacedMeanwhile(final MemberEntity owner, final CryptoException failure) {
+        final String committed = dao.committedPublicKey(owner.getId());
+        if (!Objects.equals(committed, owner.getPublicKey())) {
+            return new EDSException(ReturnCode.SERVICE_BUSY, KEYS_REPLACED_MEANWHILE, failure);
+        }
+
+        return failure;
     }
 
     /**

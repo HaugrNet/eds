@@ -29,6 +29,8 @@ import jakarta.persistence.EntityManagerFactory;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -46,6 +48,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
@@ -928,6 +931,68 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         }
 
         assertTrue(login.isOk(), login.getReturnMessage());
+    }
+
+    // =========================================================================
+    // A request of the Member, while the Member's own keys are replaced
+    // =========================================================================
+
+    /**
+     * The Member's keys are replaced after a Session request has opened the private keys from its Session and before it reads
+     * its Trustee row: the row is wrapped to the new keys, which the request's copy of the private keys can't open. It is
+     * answered as busy, try again, as the next login has the new keys; no cryptographic error.
+     */
+    @Test
+    void testARequestOfASessionWhoseMemberRekeysBeforeItReadsItsTrusteeIsAnsweredAsBusy() {
+        final Account account = ownAccount("own keys, session");
+        final String circleId = circleWithAdministrators("keys rotate, session");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)).isOk());
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, account.name()));
+
+        final ProcessDataResponse busy = inOwnTransaction(em -> {
+            final ProcessDataRequest request = prepareSessionRequest(ProcessDataRequest.class, token);
+            request.setAction(Action.ADD);
+            request.setCircleId(circleId);
+            request.setDataName("written by a session while the keys rotate");
+            request.setTypeName(Constants.DATA_TYPENAME);
+            request.setData(generateData(10));
+            return prepareShareBean(rekeyingBeforeTheTrusteesAreRead(em, account), settings).processData(request);
+        });
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode(), busy.getReturnMessage());
+        assertEquals(AbstractManager.KEYS_REPLACED_MEANWHILE, busy.getReturnMessage());
+        // The Session ended with the keys; a new login has the new keys, and is served.
+        final byte[] again = inOwnTransaction(em -> sessionIn(em, account.name()));
+        final ProcessDataResponse served = inOwnTransaction(em -> {
+            final ProcessDataRequest request = prepareSessionRequest(ProcessDataRequest.class, again);
+            request.setAction(Action.ADD);
+            request.setCircleId(circleId);
+            request.setDataName("written after the keys rotated");
+            request.setTypeName(Constants.DATA_TYPENAME);
+            request.setData(generateData(10));
+            return prepareShareBean(em, settings).processData(request);
+        });
+        assertTrue(served.isOk(), served.getReturnMessage());
+    }
+
+    /**
+     * The entity manager of a request, which has the account rotate its keys, committed, when the request first asks for its
+     * Trustee rows: after it authenticated, before it unwraps what the rows hold.
+     */
+    private EntityManager rekeyingBeforeTheTrusteesAreRead(final EntityManager em, final Account account) {
+        final String query = "trustee.findByNameAndCircle";
+        final AtomicBoolean rekeyed = new AtomicBoolean(false);
+
+        return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { EntityManager.class }, (proxy, method, arguments) -> {
+            if ("createNamedQuery".equals(method.getName()) && String.valueOf(arguments[0]).equals(query) && rekeyed.compareAndSet(false, true)) {
+                assertTrue(inOwnTransaction(other -> rekey(other, account.name())).isOk());
+            }
+            try {
+                return method.invoke(em, arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
     }
 
     private ProcessMemberResponse login(final EntityManager em, final String account) {

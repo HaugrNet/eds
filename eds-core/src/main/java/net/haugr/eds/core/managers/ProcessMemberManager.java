@@ -143,7 +143,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             sameAsTheOneToReplace = member.isMustChangePassphrase()
                     && (request.getAction() == Action.UPDATE)
                     && (request.getNewCredential() != null)
-                    && Arrays.equals(request.getCredential(), request.getNewCredential());
+                    && Crypto.sameSecret(request.getCredential(), request.getNewCredential());
             if (request.getAction() == Action.REKEY) {
                 passphraseOfTheRequest = request.getCredential().clone();
             }

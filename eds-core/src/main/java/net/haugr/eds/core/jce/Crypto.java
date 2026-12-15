@@ -208,6 +208,33 @@ public final class Crypto {
         }
     }
 
+    /**
+     * Tells if two secrets are the same passphrase for the stretch: both are
+     * taken as {@link #generateSecretChars} takes them, so two secrets are the
+     * same exactly when they derive the same key from any salt (equal after
+     * NFKC, or equal binary). The inputs are not changed or wiped; the char
+     * copies made here are wiped. Not constant time.
+     *
+     * @param first  The first secret, not null
+     * @param second The second secret, not null
+     * @return True if they are the same secret
+     * @throws NullPointerException if either is null (the caller checks)
+     */
+    public static boolean sameSecret(final byte[] first, final byte[] second) {
+        final char[] firstChars = generateSecretChars(first);
+        char[] secondChars = null;
+        try {
+            secondChars = generateSecretChars(second);
+
+            return Arrays.equals(firstChars, secondChars);
+        } finally {
+            Arrays.fill(firstChars, (char) 0);
+            if (secondChars != null) {
+                Arrays.fill(secondChars, (char) 0);
+            }
+        }
+    }
+
     /** Decodes strict UTF-8 into the buffer; false if the bytes are no UTF-8. No exception, which would be one more place to hold on to the secret. */
     private static boolean decodeUtf8(final byte[] secret, final CharBuffer decoded) {
         return !StandardCharsets.UTF_8.newDecoder()

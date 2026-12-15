@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
@@ -163,6 +165,61 @@ final class PassphraseChoiceTest extends DatabaseSetup {
         assertTrue(dao.findMemberByName(NEW_MEMBER).isMustChangePassphrase());
     }
 
+    // Criteria 1, 2, 3, 5: the new passphrase in another form of the first one is refused, and the refusal changes nothing.
+    @Test
+    void testTheFirstPassphraseInAnotherFormIsRefusedAsTheNewOne() {
+        final String composed = "caf\u00e9 cr\u00e8me br\u00fbl\u00e9e, bitte: 7-Zwerge";
+        final String[] forms = {
+            composed,
+            Normalizer.normalize(composed, Normalizer.Form.NFD),
+            "caf\u00e9\u00a0cr\u00e8me\u00a0br\u00fbl\u00e9e, bitte: \uff17-Zwerge"
+        };
+        final ManagementBean bean = prepareManagementBean();
+        createMemberWith(bean, NEW_MEMBER, composed.getBytes(StandardCharsets.UTF_8));
+        final String salt = dao.findMemberByName(NEW_MEMBER).getSalt();
+
+        for (final String form : forms) {
+            final ProcessMemberRequest same = memberRequest(NEW_MEMBER, Action.UPDATE);
+            same.setCredential(composed.getBytes(StandardCharsets.UTF_8));
+            same.setNewCredential(form.getBytes(StandardCharsets.UTF_8));
+            final ProcessMemberResponse refused = bean.processMember(same);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals("The new passphrase is the one the account was made with; choose another.", refused.getReturnMessage());
+            assertTrue(dao.findMemberByName(NEW_MEMBER).isMustChangePassphrase());
+            assertEquals(salt, dao.findMemberByName(NEW_MEMBER).getSalt());
+        }
+
+        // The first passphrase, in its decomposed form, still logs in, and the account is as it was.
+        final ProcessMemberRequest login = memberRequest(NEW_MEMBER, Action.LOGIN);
+        login.setCredential(Normalizer.normalize(composed, Normalizer.Form.NFD).getBytes(StandardCharsets.UTF_8));
+        assertTrue(bean.processMember(login).isOk());
+        assertTrue(dao.findMemberByName(NEW_MEMBER).isMustChangePassphrase());
+        assertEquals(salt, dao.findMemberByName(NEW_MEMBER).getSalt());
+
+        // Criterion 4: another passphrase, also one which differs in case only, makes the first choice.
+        final ProcessMemberRequest choose = memberRequest(NEW_MEMBER, Action.UPDATE);
+        choose.setCredential(composed.getBytes(StandardCharsets.UTF_8));
+        choose.setNewCredential(composed.toUpperCase(java.util.Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+        final ProcessMemberResponse chosen = bean.processMember(choose);
+        assertTrue(chosen.isOk(), chosen.getReturnMessage());
+        assertFalse(dao.findMemberByName(NEW_MEMBER).isMustChangePassphrase());
+    }
+
+    // Criterion 4: a passphrase with one letter changed is another passphrase.
+    @Test
+    void testAPassphraseWithOneLetterChangedMakesTheFirstChoice() {
+        final String composed = "caf\u00e9 cr\u00e8me br\u00fbl\u00e9e, bitte: 7-Zwerge";
+        final ManagementBean bean = prepareManagementBean();
+        createMemberWith(bean, NEW_MEMBER, composed.getBytes(StandardCharsets.UTF_8));
+
+        final ProcessMemberRequest choose = memberRequest(NEW_MEMBER, Action.UPDATE);
+        choose.setCredential(composed.getBytes(StandardCharsets.UTF_8));
+        choose.setNewCredential("caf\u00e9 cr\u00e8me br\u00fbl\u00e9e, bitte: 7-Zwergen".getBytes(StandardCharsets.UTF_8));
+        final ProcessMemberResponse chosen = bean.processMember(choose);
+        assertTrue(chosen.isOk(), chosen.getReturnMessage());
+        assertFalse(dao.findMemberByName(NEW_MEMBER).isMustChangePassphrase());
+    }
+
     @Test
     void testAMemberWhoChoseTheirPassphraseMayChangeItToAnyOther() {
         final ManagementBean bean = prepareManagementBean();
@@ -211,10 +268,14 @@ final class PassphraseChoiceTest extends DatabaseSetup {
     // =========================================================================
 
     private String createMember(final ManagementBean bean, final String account) {
+        return createMemberWith(bean, account, credentialOf(account));
+    }
+
+    private String createMemberWith(final ManagementBean bean, final String account, final byte[] passphrase) {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
         request.setAction(Action.CREATE);
         request.setNewAccountName(account);
-        request.setNewCredential(credentialOf(account));
+        request.setNewCredential(passphrase);
         final ProcessMemberResponse response = bean.processMember(request);
         assertTrue(response.isOk(), response.getReturnMessage());
 

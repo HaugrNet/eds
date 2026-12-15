@@ -239,7 +239,7 @@ passphrase is the Member's alone"). Tolk then says "Choose a passphrase of your 
 made the account and knows its passphrase. Then run `tolk update stone <name> --passphrase`". `tolk register stone` and
 `tolk update stone` look at the account while they check the entry: at a terminal they ask for the new passphrase at
 once (twice) and keep it in the container; without a terminal they stop with exit code 3 and say that the passphrase
-must be chosen in Rune first. The passphrase the account was made with is refused as the new one. An answer that is not
+must be chosen in Rune first. The passphrase the account was made with, in any form the stone treats as the same (NFKC), is refused as the new one. An answer that is not
 EDS's with HTTP 502, 503 or 504 gives 5, with 404 gives 4.
 
 **A busy stone** (503 with the stone's own return code, in the body or, for a HEAD, only as the status) is asked again,

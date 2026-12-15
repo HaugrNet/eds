@@ -2195,7 +2195,7 @@ which need the passphrase in the request (a session is answered `VERIFICATION_WA
   `fetchMembers` of the own account and `logout` are allowed; every other request answers
   `428` `PASSPHRASE_CHANGE_REQUIRED` ("The account has the passphrase which an
   administrator made it with; choose a new passphrase first."; a new passphrase equal to
-  it: "The new passphrase is the one the account was made with; choose another."). Such an
+  it, in any form the stone treats as the same (NFKC): "The new passphrase is the one the account was made with; choose another."). Such an
   account can't be a Trustee, the owner of a Circle made for it, or be added to a Circle by its name
   until it has chosen (`ILLEGAL_ACTION`: "The Member has not chosen their own passphrase yet, so can't
   be a Trustee."), and the first choice gives it a new key pair.

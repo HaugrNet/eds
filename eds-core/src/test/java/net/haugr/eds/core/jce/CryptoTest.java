@@ -310,6 +310,34 @@ final class CryptoTest extends DatabaseSetup {
         assertArrayEquals("fi A".toCharArray(), Crypto.generateSecretChars("\ufb01\u00a0\uff21".getBytes(StandardCharsets.UTF_8)));
     }
 
+    // Criterion 6: the same secret is the same key from one salt, for every pair.
+    @Test
+    void testSameSecretIsTheSameKeyFromOneSalt() {
+        final byte[][] pool = {
+            utf8("caf\u00e9"), utf8("cafe\u0301"), utf8("\uff11\uff12\uff13 abc"), utf8("123 abc"), utf8("\ufb01x"), utf8("fix"),
+            utf8("\u212b"), utf8("\u00c5"), utf8("A\u030a"), utf8("\u00bd"), utf8("1\u20442"), utf8("1/2"),
+            utf8("stra\u00dfe"), utf8("strasse"), utf8("\u1112\u1161\u11ab"), utf8("\ud55c"), utf8("pass \ud83d\ude00"),
+            utf8("blank"), utf8("blank "), utf8("Upper"), utf8("upper"), new byte[0], new byte[] { (byte) 0xe9 }, utf8("\u00e9"), utf8("x")
+        };
+        final byte[] salt = generateData(16);
+        final byte[][] keys = new byte[pool.length][];
+        for (int i = 0; i < pool.length; i++) {
+            keys[i] = crypto.generatePasswordKey(KeyAlgorithm.PBE_GCM_256, pool[i].clone(), salt, 1000).getKey().getEncoded();
+        }
+        for (int i = 0; i < pool.length; i++) {
+            for (int j = 0; j < pool.length; j++) {
+                assertEquals(Arrays.equals(keys[i], keys[j]), Crypto.sameSecret(pool[i], pool[j]), "pair " + i + "," + j);
+            }
+        }
+        // The inputs are not changed.
+        assertArrayEquals(utf8("cafe\u0301"), pool[1]);
+        assertArrayEquals(utf8("\u212b"), pool[6]);
+    }
+
+    private static byte[] utf8(final String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
     @Test
     void testGeneratingSymmetricKeyWithInvalidAlgorithm() {
         final EDSException cause = assertThrows(EDSException.class, () -> Crypto.generateSymmetricKey(KeyAlgorithm.MLKEM1024_P384));

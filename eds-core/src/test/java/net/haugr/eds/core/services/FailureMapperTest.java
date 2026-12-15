@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.PessimisticLockException;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.NotAllowedException;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -74,11 +77,37 @@ final class FailureMapperTest {
     }
 
     @Test
-    void testTheAnswersOfTheHttpLayerStay() {
-        final NotFoundException notFound = new NotFoundException();
-        try (Response response = mapper.toResponse(notFound)) {
-            assertSame(notFound.getResponse(), response);
-            assertEquals(404, response.getStatus());
+    void testTheAnswerOfTheHttpLayerWithoutABodyIsTheEdsAnswerWithItsStatus() {
+        final int[] statuses = { 400, 404, 405, 406, 415, 500, 503 };
+        for (final int status : statuses) {
+            try (Response response = mapper.toResponse(new WebApplicationException("framework text " + status, status))) {
+                assertEquals(status, response.getStatus());
+                assertEquals(CommonService.PRODUCES, response.getMediaType().toString());
+                final EDSResponse answer = (EDSResponse) response.getEntity();
+                assertFalse(answer.getReturnMessage().contains("framework"), answer.getReturnMessage());
+            }
+        }
+        try (Response response = mapper.toResponse(new BadRequestException())) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), ((EDSResponse) response.getEntity()).getReturnCode());
+        }
+        try (Response response = mapper.toResponse(new NotFoundException())) {
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), ((EDSResponse) response.getEntity()).getReturnCode());
+        }
+        try (Response response = mapper.toResponse(new NotAllowedException("POST"))) {
+            assertEquals(405, response.getStatus());
+            assertTrue(response.getHeaders().containsKey("Allow"));
+        }
+    }
+
+    @Test
+    void testAnAnswerWithABodyOrNotAnErrorStaysAsItIs() {
+        final WebApplicationException withBody = new WebApplicationException(Response.status(409).entity("own body").build());
+        try (Response response = mapper.toResponse(withBody)) {
+            assertSame(withBody.getResponse(), response);
+        }
+        final WebApplicationException redirect = new WebApplicationException(Response.status(304).build());
+        try (Response response = mapper.toResponse(redirect)) {
+            assertSame(redirect.getResponse(), response);
         }
     }
 }

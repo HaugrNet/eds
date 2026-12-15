@@ -18,10 +18,14 @@ package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,11 +49,30 @@ final class EdsFailureAnswerTest {
     }
 
     @Test
-    void testTheAnswersOfTheHttpLayerStay() {
-        given().contentType(ContentType.JSON).body("{\"accountName\": ").when().post("/members/login")
-                .then().statusCode(400);
-        given().when().get("/no-such-endpoint").then().statusCode(404);
-        given().contentType(ContentType.TEXT).body("text").when().post("/members/login").then().statusCode(415);
+    void testTheAnswersOfTheHttpLayerKeepTheirStatusAndAreTheEdsAnswer() {
+        edsAnswer(given().contentType(ContentType.JSON).body("{\"accountName\": ").when().post("/members/login"), 400);
+        edsAnswer(given().contentType(ContentType.JSON).body("{\"accountName\": \"a\", \"action\": \"NOT_AN_ACTION\"}")
+                .when().post("/circles/createCircle"), 400);
+        edsAnswer(given().when().get("/status?since=abc"), 404);
+        edsAnswer(given().when().get("/no-such-endpoint"), 404);
+        edsAnswer(given().contentType(ContentType.TEXT).body("text").when().post("/members/login"), 415);
+        edsAnswer(given().when().delete("/status"), 405);
+    }
+
+    @Test
+    void testAMissingBodyIsTheEdsAnswerWithoutNamesOfTheMethod() {
+        final Response empty = given().contentType(ContentType.JSON).when().post("/members/login");
+        edsAnswer(empty, 400);
+        final Response noBody = given().contentType(ContentType.JSON).body("null").when().post("/circles/createCircle");
+        edsAnswer(noBody, 400);
+        assertFalse(empty.asString().contains("arg0") || empty.asString().contains("Constraint"), empty.asString());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), empty.jsonPath().getInt("returnCode"));
+    }
+
+    private static void edsAnswer(final Response response, final int status) {
+        response.then().statusCode(status).contentType(ContentType.JSON).body("returnCode", notNullValue()).body("returnMessage", notNullValue());
+        final String body = response.asString();
+        assertFalse(body.contains("Exception") || body.contains("at net.") || body.contains("jakarta") || body.contains("Jsonb"), body);
     }
 
     @Test

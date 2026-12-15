@@ -35,9 +35,12 @@ import net.haugr.eds.core.exceptions.EDSException;
  * Return Code, as the resource and streaming endpoints answer.</p>
  *
  * <p>The answers of the HTTP layer itself (an unknown path, a method or a
- * media type which isn't supported, a body which isn't JSON) are
- * {@link WebApplicationException}s, or have mappers of their own, and stay as
- * they are.</p>
+ * media type which isn't supported, a body which isn't JSON, an enumeration
+ * or a number which isn't understood) are {@link WebApplicationException}s.
+ * Those which are an error (400 and above) and carry no body are given the
+ * EDS answer with a fixed text, which tells nothing of the HTTP layer; their
+ * status and headers (such as {@code Allow}) stay as they were. Those which
+ * carry a body of their own, or aren't errors, stay as they are.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -54,10 +57,38 @@ public final class FailureMapper implements ExceptionMapper<Throwable> {
         // for the default, empty, constructor.
     }
 
+    private static Response answerOf(final Response response) {
+        final int status = response.getStatus();
+        if (response.hasEntity() || (status < Response.Status.BAD_REQUEST.getStatusCode())) {
+            return response;
+        }
+        final ReturnCode returnCode;
+        if (status >= Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()) {
+            returnCode = ReturnCode.ERROR;
+        } else if (status == Response.Status.BAD_REQUEST.getStatusCode()) {
+            returnCode = ReturnCode.VERIFICATION_WARNING;
+        } else if (status == Response.Status.NOT_FOUND.getStatusCode()) {
+            returnCode = ReturnCode.IDENTIFICATION_WARNING;
+        } else {
+            returnCode = ReturnCode.WARNING;
+        }
+
+        return Response.fromResponse(response)
+                .type(CommonService.PRODUCES)
+                .entity(new EDSResponse(returnCode, "The request could not be answered: " + reason(status) + "."))
+                .build();
+    }
+
+    private static String reason(final int status) {
+        final Response.Status known = Response.Status.fromStatusCode(status);
+
+        return (known != null) ? known.getReasonPhrase() : ("HTTP " + status);
+    }
+
     @Override
     public Response toResponse(final Throwable failure) {
         if (failure instanceof WebApplicationException web) {
-            return web.getResponse();
+            return answerOf(web.getResponse());
         }
         final EDSResponse answer = (failure instanceof EDSException known)
                 ? new EDSResponse(known.getReturnCode(), known.getMessage())

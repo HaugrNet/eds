@@ -3227,8 +3227,21 @@ the stone is locked).
   by `FailureMapper` (a JAX-RS `ExceptionMapper<Throwable>`): a conflict as `SERVICE_BUSY`,
   a failure of EDS with its Return Code, anything else as `ERROR` (500) with a reference
   which the log has with the details; the HTTP status is that of the Return Code. The
-  answers of the HTTP layer itself (an unknown path, a body which is not JSON, a media type
-  which is not taken) stay.
+  answers of the HTTP layer itself (an unknown path, a body which is not JSON or does not
+  fit the request, a body which is missing, a query value which is not a number, a method
+  or a media type which is not taken) keep their status and headers and are given the EDS
+  answer with a fixed text, which names neither the property, the method nor the value which
+  the client sent. The status gives the Return Code: 400 `VERIFICATION_WARNING`, 404
+  `IDENTIFICATION_WARNING`, any other 4XX (405, 406, 415 among them) `WARNING`, 5XX `ERROR`.
+  The early refusals of the body limit and of the body receiver, and of `PlainPath`, have
+  their own pairs of status and Return Code, which stay. The mappers of the body which does
+  not fit the request and of a constraint which the request breaks are `MismatchedInputMapper`
+  in `eds-quarkus`, as those of Jackson and of Quarkus answer with a JSON of their own and
+  the value or the name of the method; any other violation (of the returned value, of a
+  component inside the stone) and any other failure of validation is a failure of the stone:
+  `ERROR` (500), logged with a reference like any other 500. The answers which Vert.x gives before the request is routed (414 for a line which is
+  too long, 431 for headers which are too large, and a 404 outside the API base, an HTML
+  "Resource not found") are not mapped by the stone and stay as they are.
 
 **The answer of a request which loses a race.** The check before the write is the answer to
 nearly every request; the constraint is the backstop for the one which was beside it. The

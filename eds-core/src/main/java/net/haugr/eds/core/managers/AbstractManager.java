@@ -421,7 +421,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
                 }
                 session = sessionEntity;
             } else {
-                dao.removeSession(sessionEntity);
+                // The row is not removed here: the exception rolls this request back, so a
+                // delete would never commit. The sanity run removes expired Sessions.
                 throw new AuthenticationException("The Session has expired.");
             }
         } else {

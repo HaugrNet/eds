@@ -181,6 +181,19 @@ final class SessionsTest extends DatabaseSetup {
         assertTrue(works(bean, lasting));
     }
 
+    @Test
+    void testARefusedExpiredSessionLeavesItsRowToTheSanityJob() {
+        final Settings expiring = newSettings();
+        expiring.set(StandardSetting.SESSION_TIMEOUT.getKey(), "-1");
+        final byte[] expired = login(prepareManagementBean(expiring), MEMBER_1);
+        final int before = sessions(MEMBER_1);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), fetch(prepareManagementBean(), expired));
+
+        entityManager.clear();
+        assertEquals(before, sessions(MEMBER_1));
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================

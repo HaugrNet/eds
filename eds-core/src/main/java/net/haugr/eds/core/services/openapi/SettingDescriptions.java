@@ -95,8 +95,8 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.STREAM_READ_BATCH_SIZE, "Bytes of a part which content is stored in, and so written or read per query "
                 + "when streaming content; 1 to 16 MiB, kept within 64 KiB and 16 MiB, and used for content written after a change.");
         DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads and uploads the stone streams at once, together, 0 to 1000; 0 for no limit. "
-                + "Each holds a connection of the database and a thread while it runs, so this stays below the pool of connections (EDS_DB_POOL_SIZE, default 30), "
-                + "which keeps the rest for everything else. One beyond it is answered 503.");
+                + "Each holds a connection of the database and a thread while it runs, so a value above the pool of connections "
+                + "(EDS_DB_POOL_SIZE, default 30) less its reserve is held at that, which keeps the rest for everything else. One beyond it is answered 503.");
         DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER, "Content downloads and uploads one Member has at once, together, 0 to 1000; 0 for no limit. "
                 + "A browser reads six at once. One beyond it is answered 503.");
         DESCRIPTIONS.put(StandardSetting.STREAM_WRITE_TIMEOUT, "Seconds a download waits for the client to take what is written to it, 1 to 3600, before it is ended "

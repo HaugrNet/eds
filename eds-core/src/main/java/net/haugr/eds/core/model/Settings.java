@@ -28,6 +28,7 @@ import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.stream.PoolSize;
 
 /**
  * <p>This Class holds the general settings for the EDS. All settings used by
@@ -522,12 +523,13 @@ public final class Settings {
     /**
      * How many content downloads the stone streams at once, 0 to
      * {@link #MAX_STREAMS}; 0 for no limit. A download holds a connection of
-     * the database and a thread while it is written.
+     * the database and a thread while it is written, so a limit is held at the
+     * pool of connections less its reserve ({@link PoolSize#budget(int)}).
      *
      * @return Downloads at once
      */
     public int getStreamMaxDownloads() {
-        return boundedSetting(StandardSetting.STREAM_MAX_DOWNLOADS, 0, MAX_STREAMS);
+        return boundedSetting(StandardSetting.STREAM_MAX_DOWNLOADS, 0, Math.min(MAX_STREAMS, PoolSize.budget(PoolSize.size())));
     }
 
     /**

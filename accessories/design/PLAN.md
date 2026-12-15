@@ -1828,7 +1828,8 @@ stone would fail. The stone limits them instead of reading differently:
 5. **A pool with a reserve**: `EDS_DB_POOL_SIZE` (default 30) for both databases. A reserve of a
    fifth of the pool rounded up, at least 4 (6 of 30), is kept for logins and reads (`PoolSize`); the writes and
    the streams share the rest (24 of 30). `eds.stream.max.downloads` (16) is set below that rest;
-   a limit above it is open to the same starvation again (`RUNNING.md`).
+   a limit above it is held at it when it is read (`Settings`), and 0 (no limit) stays the operator's
+   own choice, open to the same starvation (`RUNNING.md`).
 6. **Places of the writes** (`WriteLimit`, `SECURITY.md`): a write which locks rows
    takes a place at its entry, by Member (4) and by stone: the writes in the path plus the streams
    which hold a place may not exceed the pool less its reserve (24 of the default 30; the budget

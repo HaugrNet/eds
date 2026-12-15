@@ -26,6 +26,7 @@ import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.stream.PoolSize;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -104,11 +105,30 @@ final class StreamSettingsTest extends DatabaseSetup {
 
         mySettings.set(StandardSetting.STREAM_MAX_DOWNLOADS.getKey(), "5000");
         mySettings.set(StandardSetting.STREAM_WRITE_TIMEOUT.getKey(), "999999999");
-        assertEquals(Settings.MAX_STREAMS, mySettings.getStreamMaxDownloads());
+        // Above the pool less its reserve, the streams would take the connections of everything else: held below it.
+        assertEquals(PoolSize.budget(PoolSize.size()), mySettings.getStreamMaxDownloads());
         assertEquals(Settings.MAX_STREAM_WRITE_TIMEOUT_SECONDS, mySettings.getStreamWriteTimeoutSeconds());
 
         mySettings.remove(StandardSetting.STREAM_WRITE_TIMEOUT.getKey());
         assertEquals(60, mySettings.getStreamWriteTimeoutSeconds());
+    }
+
+    @Test
+    void testTheStoneStreamsStayBelowThePoolLessItsReserve() {
+        final Settings mySettings = newSettings();
+        final int budget = PoolSize.budget(PoolSize.size());
+        final String key = StandardSetting.STREAM_MAX_DOWNLOADS.getKey();
+        mySettings.set(key, String.valueOf(budget));
+        assertEquals(budget, mySettings.getStreamMaxDownloads());
+        mySettings.set(key, String.valueOf(budget + 1));
+        assertEquals(budget, mySettings.getStreamMaxDownloads());
+        mySettings.set(key, "1000");
+        assertEquals(budget, mySettings.getStreamMaxDownloads());
+        mySettings.set(key, "1");
+        assertEquals(1, mySettings.getStreamMaxDownloads());
+        // 0 stays the operator's explicit choice of no limit.
+        mySettings.set(key, "0");
+        assertEquals(0, mySettings.getStreamMaxDownloads());
     }
 
     private static int change(final ManagementBean bean, final String key, final String value) {

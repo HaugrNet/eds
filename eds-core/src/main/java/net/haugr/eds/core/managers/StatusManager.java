@@ -44,6 +44,7 @@ import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.CryptoException;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
@@ -207,19 +208,23 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 ReturnCode.IDENTIFICATION_WARNING, "A status key with the label '" + trimmed + "' exists already.");
 
         final byte[] key = new byte[KEY_LENGTH];
-        RANDOM.nextBytes(key);
-        final StatusKeyEntity entity = new StatusKeyEntity();
-        entity.setLabel(trimmed);
-        entity.setChecksum(checksum(key));
-        confirmAdministratorRole();
-        dao.save(entity);
+        try {
+            RANDOM.nextBytes(key);
+            final StatusKeyEntity entity = new StatusKeyEntity();
+            entity.setLabel(trimmed);
+            entity.setChecksum(checksum(key));
+            confirmAdministratorRole();
+            dao.saveChecked(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING,
+                    "A status key with the label '" + trimmed + "' exists already."), null);
 
-        final StatusKeyResponse response = new StatusKeyResponse("The status key '" + trimmed + "' was created. It is shown once.");
-        response.setKey(Base64.getUrlEncoder().withoutPadding().encodeToString(key));
-        response.setKeys(labels());
-        java.util.Arrays.fill(key, (byte) 0);
+            final StatusKeyResponse response = new StatusKeyResponse("The status key '" + trimmed + "' was created. It is shown once.");
+            response.setKey(Base64.getUrlEncoder().withoutPadding().encodeToString(key));
+            response.setKeys(labels());
 
-        return response;
+            return response;
+        } finally {
+            java.util.Arrays.fill(key, (byte) 0);
+        }
     }
 
     /**

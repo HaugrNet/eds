@@ -47,6 +47,7 @@ import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.peers.Peers.Message;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * What the stones say to each other (PLAN.md, Several stones on one database),
@@ -61,8 +62,9 @@ import org.junit.jupiter.api.Test;
 final class PeersTest {
 
     private static final long WAIT_SECONDS = 10;
-    // The longest the flood of 100000 forged pieces may take: far above a loaded machine, far below a stall.
-    private static final long FLOOD_MILLIS = 120_000;
+    // How often the flood of 100000 forged pieces is stopped to count what the channel keeps.
+    private static final int FLOOD_CHECK_EVERY = 1_000;
+    private static final int FLOOD_PIECES = 100_000;
     private static final String NOTE = "note";
 
     private final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
@@ -259,6 +261,7 @@ final class PeersTest {
     }
 
     @Test
+    @Timeout(value = 5, unit = TimeUnit.MINUTES)
     void testAFloodOfPiecesOfInventedSendersDoesNotStallTheChannelOrFillMemory() throws InterruptedException {
         final Peers one = stone();
         final Peers two = stone();
@@ -270,24 +273,39 @@ final class PeersTest {
         one.publish("flush", "");
         assertNotNull(next(flushed));
 
-        // Every piece is of another sender with a message of 299 pieces, with a seal of the piece made with the wrong key.
+        // Every piece is of another invented sender with a message of 299 pieces, sealed with the key of the database, as a
+        // stone of it would: the seal holds, so the pieces come to be kept, and what bounds them is the store.
         final String data = "A".repeat(Peers.PIECE);
-        final String forged = tag(other, one.stone(), 1, 299, 0, data);
-        final long begun = System.nanoTime();
-        for (int i = 0; i < 100_000; i++) {
-            two.received("2." + String.format("%032x", i) + ".1.299.0." + forged + '.' + data);
+        int mostKept = 0;
+        for (int i = 0; i < FLOOD_PIECES; i++) {
+            final String sender = String.format("%032x", i);
+            two.received("2." + sender + ".1.299.0." + tag(key, sender, 1, 299, 0, data) + '.' + data);
+            if (i % FLOOD_CHECK_EVERY == 0) {
+                mostKept = Math.max(mostKept, two.incompleteMessages());
+                assertTrue(two.incompleteMessages() <= Peers.INCOMPLETE.messages(), "kept after " + i + " pieces: " + two.incompleteMessages());
+            }
         }
-        final long millis = (System.nanoTime() - begun) / 1_000_000;
         assertTrue(two.incompleteMessages() <= Peers.INCOMPLETE.messages(), "kept: " + two.incompleteMessages());
-        // A stall, not a pace: each piece costs one check of a seal, so the time grows with the load of the machine (the
-        // tests of the module run in eight JVMs at once; 12 to 21 s were seen on a machine of eight cores).
-        // A channel which stalled, or kept the pieces, would take minutes or the memory (TEST-2).
-        assertTrue(millis < FLOOD_MILLIS, "100000 pieces took " + millis + " ms");
+        assertTrue(mostKept > 0, "The pieces with a seal which holds were not kept at all, so the limits were not tried.");
+        // No clock: how long the pieces take grows with the load of the machine; the timeout of the test is for a stall.
+        // What the flood must not do is fill the memory, which the counts above tell, or leave the channel unable to
+        // serve the next message of a known stone, which the next lines ask (TEST-2).
 
         // The channel is as before: a long message of a stone which is known is assembled and handled.
         final String body = "x".repeat(Peers.PIECE * 3);
         one.publish(NOTE, body);
         assertEquals(body, next(byTwo).body());
+    }
+
+    @Test
+    void testManyMessagesOfOneInventedSenderAreKeptOnlyUpToItsShare() {
+        final Peers two = stone();
+        final String data = "A".repeat(Peers.PIECE);
+        final String sender = "7".repeat(32);
+        for (int number = 1; number <= Peers.INCOMPLETE.perSender() * 3; number++) {
+            two.received("2." + sender + '.' + number + ".299.0." + tag(key, sender, number, 299, 0, data) + '.' + data);
+        }
+        assertEquals(Peers.INCOMPLETE.perSender(), two.incompleteMessages());
     }
 
     @Test

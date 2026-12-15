@@ -23,7 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPResource;
+import io.agroal.api.AgroalDataSource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.vertx.core.Vertx;
@@ -67,7 +70,17 @@ import org.junit.jupiter.api.Test;
  * @since EDS 2.0
  */
 @QuarkusTest
+@TestProfile(EdsSlowReaderTest.Metered.class)
 final class EdsSlowReaderTest {
+
+    /** The pool of the database counts its connections, which the test reads: how many were in use at most. */
+    public static final class Metered implements QuarkusTestProfile {
+
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return Map.of("quarkus.datasource.h2.metrics.enabled", "true");
+        }
+    }
 
     private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
     private static final String MEMBER_CREDENTIAL = encode("slow reader member lkjhg.qwert-82i23.8kq4h_9s");
@@ -87,6 +100,10 @@ final class EdsSlowReaderTest {
 
     @Inject
     Vertx vertx;
+
+    @Inject
+    @io.quarkus.agroal.DataSource("h2")
+    AgroalDataSource pool;
 
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
     private final List<Download> downloads = new ArrayList<>();
@@ -121,6 +138,7 @@ final class EdsSlowReaderTest {
     @Test
     void testSlowReadersDoNotStarveTheStone() throws ExecutionException, TimeoutException, InterruptedException {
         final String session = fixture();
+        pool.getMetrics().reset();
 
         for (int i = 0; i < SLOW_READERS; i++) {
             slowDownload(session);
@@ -129,8 +147,10 @@ final class EdsSlowReaderTest {
         answers();
         assertTrue(await(() -> StreamLimit.SHARED.running() > 0, 30), "No download is streaming.");
 
-        // Whatever the stone does with the downloads, the others are served at once.
-        final long start = System.nanoTime();
+        // Whatever the stone does with the downloads, the others are served: each request is answered (the 200 of each is
+        // asserted) while the downloads are still not read. A starved request would wait for a connection of the database
+        // until the acquisition timeout, and be answered as busy or late. No clock is read, as a loaded machine is slow all the same
+        // (TEST-2): the pool of the database counts instead, and it must never have been used up while the downloads streamed.
         given().contentType(ContentType.JSON).body("{}").when().post("/version").then().statusCode(200);
         given().contentType(ContentType.JSON)
                 .body("""
@@ -144,10 +164,11 @@ final class EdsSlowReaderTest {
                         """.formatted(OTHER_CREDENTIAL))
                 .when().post("/circles/fetchCircles")
                 .then().statusCode(200).body("returnCode", equalTo(200));
-        final long millis = (System.nanoTime() - start) / 1_000_000;
-        // A starved request waits for a connection of the database, up to the acquisition timeout (5 s), and may then still be a 200.
-        assertTrue(millis < 4500, "Three requests took " + millis + " ms while " + SLOW_READERS + " downloads were not read.");
         assertTrue(StreamLimit.SHARED.running() > 0, "The downloads ended before the requests were answered.");
+        final long poolSize = pool.getConfiguration().connectionPoolConfiguration().maxSize();
+        assertTrue(pool.getMetrics().maxUsedCount() < poolSize,
+                "The downloads used up the " + poolSize + " connections of the database: " + pool.getMetrics().maxUsedCount());
+        assertEquals(0, pool.getMetrics().awaitingCount(), "A request waits for a connection of the database.");
     }
 
     @Test

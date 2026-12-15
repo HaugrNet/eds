@@ -2188,7 +2188,8 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   separated by commas or blanks, no path, never `*` or `null`. Allowed: methods `GET,
   HEAD, POST, PUT, DELETE, OPTIONS`; headers `Content-Type, Authorization, Range,
   If-Range, If-Match, If-None-Match`; exposed `Content-Length, Content-Range, Content-Disposition, ETag`; no
-  credentials (cookies aren't used). A request from another origin gets no CORS headers.
+  credentials (cookies aren't used). The refusals written before the JAX-RS pipeline (411, 413, the 400 of `PlainPath`) carry the
+  same headers, from `BodyLimit.refuse`. A request from another origin gets no CORS headers.
 - **Plain HTTP**: without a certificate the stone is plain HTTP (a quick start, tests, a
   stone behind a proxy doing TLS). With one (`EDS_TLS_CERT`, `EDS_TLS_KEY`, port 8443),
   plain requests are redirected (308) to `EDS_PUBLIC_HOST` over HTTPS, or refused with

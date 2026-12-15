@@ -96,6 +96,33 @@ final class EdsBodyLimitTest {
     }
 
     @Test
+    void testARefusalBeforeThePipelineHasTheCorsHeadersOfAnAllowedOrigin() throws IOException {
+        final String allowed = "http://localhost:5173";
+        Settings.getInstance().set(StandardSetting.CORS, allowed);
+        try {
+            final String tooLarge = headersOnly("POST", Constants.REST_API + "/members/login",
+                    "Content-Type: application/json\r\nContent-Length: 314572800\r\nOrigin: " + allowed + "\r\n").toLowerCase(Locale.ROOT);
+            assertTrue(tooLarge.startsWith("http/1.1 413"), tooLarge);
+            assertTrue(tooLarge.contains("\naccess-control-allow-origin: " + allowed + "\n"), tooLarge);
+            assertTrue(tooLarge.contains("\naccess-control-expose-headers: "), tooLarge);
+            assertTrue(tooLarge.contains("\nvary: origin\n"), tooLarge);
+
+            final String noLength = headersOnly("POST", Constants.REST_API + "/trustees/setSecrets",
+                    "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nOrigin: " + allowed + "\r\n").toLowerCase(Locale.ROOT);
+            assertTrue(noLength.startsWith("http/1.1 411"), noLength);
+            assertTrue(noLength.contains("\naccess-control-allow-origin: " + allowed + "\n"), noLength);
+
+            // Another origin, or none, is told nothing.
+            final String other = headersOnly("POST", Constants.REST_API + "/members/login",
+                    "Content-Type: application/json\r\nContent-Length: 314572800\r\nOrigin: https://elsewhere.example\r\n");
+            assertTrue(other.startsWith("HTTP/1.1 413"), other);
+            assertFalse(other.toLowerCase(Locale.ROOT).contains("access-control-allow-origin"), other);
+        } finally {
+            Settings.getInstance().set(StandardSetting.CORS, "");
+        }
+    }
+
+    @Test
     void testADotSegmentDoesNotMakeAnUpload() throws IOException {
         // The review: the raw path looked like an upload, while the request
         // was routed by the normalized one, to PUT /data/{dataId} with JSON.

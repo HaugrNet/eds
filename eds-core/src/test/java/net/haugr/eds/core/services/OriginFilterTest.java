@@ -16,9 +16,11 @@
  */
 package net.haugr.eds.core.services;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -71,5 +73,19 @@ final class OriginFilterTest extends DatabaseSetup {
         assertFalse(filter.allowed("*"));
         assertFalse(filter.allowed("https://rune.example.com/"));
         assertFalse(filter.allowed("https://rune.example.com"));
+    }
+
+    @Test
+    void testTheHeadersAreThoseOfAnAllowedOriginOnly() {
+        final Settings mySettings = newSettings();
+        mySettings.set(StandardSetting.CORS.getKey(), "https://rune.example.com");
+        final OriginFilter filter = new OriginFilter(mySettings);
+
+        final Map<String, String> headers = filter.headers("https://rune.example.com");
+        assertEquals("https://rune.example.com", headers.get(OriginFilter.ALLOW_ORIGIN));
+        assertEquals(OriginFilter.VALUE_EXPOSED, headers.get(OriginFilter.EXPOSE_HEADERS));
+        assertEquals("Origin", headers.get("Vary"));
+        assertTrue(filter.headers("https://elsewhere.example").isEmpty());
+        assertTrue(filter.headers(null).isEmpty());
     }
 }

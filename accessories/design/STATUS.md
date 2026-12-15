@@ -191,7 +191,8 @@ development; no path, and neither `*` (every page could read the answers) nor `n
 A request from an allowed origin gets `Access-Control-Allow-Origin` (the origin itself), methods `GET, HEAD,
 POST, PUT, DELETE, OPTIONS`, headers `Content-Type, Authorization, Range, If-Range, If-Match, If-None-Match`, exposed headers
 `Content-Length, Content-Range, Content-Disposition, ETag`, `Access-Control-Max-Age: 600` and `Vary:
-Origin`; a browser's preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered with 204. A
+Origin`; a browser's preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered with 204. The refusals which the HTTP layer writes before the pipeline (411, 413, and the 400 of a path with a dot segment) carry the same headers
+for an allowed origin. A
 request from another origin gets no CORS headers, so the browser keeps the answer from the page. The stone's
 own Rune comes from the stone's address and is not affected. Cookies are not used, so credentials are not
 allowed.

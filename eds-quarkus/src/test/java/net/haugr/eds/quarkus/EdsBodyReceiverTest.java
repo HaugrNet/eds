@@ -44,6 +44,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
 import org.junit.jupiter.api.Test;
 
@@ -111,6 +112,32 @@ final class EdsBodyReceiverTest {
             waitFor(() -> answers.stream().filter(answer -> answer.getNow(0) == BodyReceiver.REQUEST_TIMEOUT).count() == SLOW_BODIES);
             waitFor(() -> receiver.gate().held() == 0);
         } finally {
+            client.close();
+        }
+    }
+
+    @Test
+    void testALateBodyIsRefusedWithTheCorsHeadersOfAnAllowedOrigin() throws Exception {
+        final String allowed = "http://localhost:5173";
+        Settings.getInstance().set(StandardSetting.CORS, allowed);
+        receiver.caps(1, 1, 1);
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        try {
+            final CompletableFuture<HttpClientResponse> answer = new CompletableFuture<>();
+            client.request(HttpMethod.POST, root.getPort(), root.getHost(), LOGIN)
+                    .onSuccess(request -> {
+                        request.putHeader("Content-Type", JSON_TYPE).putHeader("Content-Length", "5000").putHeader("Origin", allowed);
+                        request.response().onSuccess(answer::complete).onFailure(answer::completeExceptionally);
+                        request.write("{");
+                    })
+                    .onFailure(answer::completeExceptionally);
+            final HttpClientResponse response = answer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(BodyReceiver.REQUEST_TIMEOUT, response.statusCode());
+            assertEquals(allowed, response.getHeader("Access-Control-Allow-Origin"));
+            assertTrue(response.getHeader("Vary").contains("Origin"));
+        } finally {
+            receiver.caps(BodyReceiver.PRE_AUTH_SECONDS, BodyReceiver.JSON_SECONDS, BodyReceiver.LARGE_SECONDS);
+            Settings.getInstance().set(StandardSetting.CORS, "");
             client.close();
         }
     }

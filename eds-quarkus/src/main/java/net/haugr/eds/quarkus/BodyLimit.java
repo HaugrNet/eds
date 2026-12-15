@@ -30,10 +30,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.services.OriginFilter;
 import net.haugr.eds.core.services.BodyCounter;
 
 /**
@@ -91,6 +93,7 @@ public class BodyLimit {
     private static final int PRIORITY = 1000;
     // A length of up to 18 digits always fits a long.
     private static final Pattern LENGTH = Pattern.compile("\\d{1,18}");
+    private static final String ORIGIN = "Origin";
     private static final String LENGTH_REQUIRED = "A request body needs a Content-Length.";
     // The stream of a refused request is ended, as its body is never read.
     static final long CANCEL = 8;
@@ -317,6 +320,16 @@ public class BodyLimit {
         };
     }
 
+    /**
+     * Gives an answer written before the JAX-RS pipeline the CORS headers which {@link OriginFilter} gives the others,
+     * so the page of an allowed origin can read it.
+     */
+    private static void addCors(final String origin, final HttpServerResponse response) {
+        for (final Map.Entry<String, String> header : new OriginFilter().headers(origin).entrySet()) {
+            response.putHeader(header.getKey(), header.getValue());
+        }
+    }
+
     static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {
         // The body is never read. In HTTP/1.1 the connection can't be used
         // again, so it is closed once the answer is out, also while the
@@ -329,6 +342,7 @@ public class BodyLimit {
         if (!http2) {
             response.putHeader(HttpHeaders.CONNECTION, "close");
         }
+        addCors(context.request().getHeader(ORIGIN), response);
         response.end("{\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":\"" + message + "\"}")
                 .onComplete(_ -> {
                     if (http2) {

@@ -24,6 +24,8 @@ import jakarta.ws.rs.container.PreMatching;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.Provider;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import net.haugr.eds.core.model.Origins;
 import net.haugr.eds.core.model.Settings;
 
@@ -75,7 +77,12 @@ public final class OriginFilter implements ContainerRequestFilter, ContainerResp
         this(Settings.getInstance());
     }
 
-    OriginFilter(final Settings settings) {
+    /**
+     * Constructor.
+     *
+     * @param settings The settings, which name the allowed origins
+     */
+    public OriginFilter(final Settings settings) {
         this.settings = settings;
     }
 
@@ -98,16 +105,36 @@ public final class OriginFilter implements ContainerRequestFilter, ContainerResp
      */
     @Override
     public void filter(final ContainerRequestContext request, final ContainerResponseContext response) {
-        final String origin = request.getHeaderString(ORIGIN);
-        if (allowed(origin)) {
-            response.getHeaders().putSingle(ALLOW_ORIGIN, origin);
-            response.getHeaders().putSingle(ALLOW_METHODS, VALUE_METHODS);
-            response.getHeaders().putSingle(ALLOW_HEADERS, VALUE_HEADERS);
-            response.getHeaders().putSingle(EXPOSE_HEADERS, VALUE_EXPOSED);
-            response.getHeaders().putSingle(MAX_AGE, "600");
-            // The answer depends on who asks, which caches must know.
-            response.getHeaders().add(HttpHeaders.VARY, ORIGIN);
+        final Map<String, String> headers = headers(request.getHeaderString(ORIGIN));
+        for (final Map.Entry<String, String> header : headers.entrySet()) {
+            if (HttpHeaders.VARY.equals(header.getKey())) {
+                // The answer depends on who asks, which caches must know.
+                response.getHeaders().add(HttpHeaders.VARY, header.getValue());
+            } else {
+                response.getHeaders().putSingle(header.getKey(), header.getValue());
+            }
         }
+    }
+
+    /**
+     * The headers which let the page of the origin read the answer: for an answer written
+     * before the JAX-RS pipeline (a refusal of the HTTP layer), which does not run this filter.
+     *
+     * @param origin The Origin header of the request, or null
+     * @return The headers by name, empty if the origin is not allowed; the value of {@code Vary} is to be added to any held
+     */
+    public Map<String, String> headers(final String origin) {
+        if (!allowed(origin)) {
+            return Map.of();
+        }
+        final Map<String, String> headers = new LinkedHashMap<>();
+        headers.put(ALLOW_ORIGIN, origin);
+        headers.put(ALLOW_METHODS, VALUE_METHODS);
+        headers.put(ALLOW_HEADERS, VALUE_HEADERS);
+        headers.put(EXPOSE_HEADERS, VALUE_EXPOSED);
+        headers.put(MAX_AGE, "600");
+        headers.put(HttpHeaders.VARY, ORIGIN);
+        return headers;
     }
 
     /**

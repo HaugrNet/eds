@@ -35,7 +35,6 @@ import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
-import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.DataStreams;
@@ -74,6 +73,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
 
     /** The answer to an upload which the database failed, without the database's own text. */
     static final String DATABASE_FAILED = "The upload failed and was rolled back, as the database failed; the stone's log has the cause.";
+    /** The answer to an upload which failed while its body was read, the same for every cause, which is not told. */
+    static final String ROLLED_BACK = "The upload failed and was rolled back: the body ended early, it arrived too slowly, or the connection failed.";
     /** The answer to an If-None-Match which is not the star. */
     static final String IF_NONE_MATCH_STAR_ONLY = "If-None-Match is only understood as '*' (store only if the Data Object has no content); "
             + "a list or an ETag is not read.";
@@ -339,7 +340,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * limit; a conflict with another request (a deadlock, a lock given up) as busy, try again;
      * any other failure of the database without its text, which tells of the
      * database's inside; else (the body ended early, the client failed) with
-     * the cause.
+     * a fixed text, {@link #ROLLED_BACK}, and the cause only in the exception (logged at debug).
      */
     static EDSException rolledBack(final RuntimeException e) {
         // First: a driver may wrap the interruption of a revocation in an SQLException.
@@ -353,7 +354,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         if (rootCause(e) instanceof SQLException) {
             return new EDSException(ReturnCode.DATABASE_ERROR, DATABASE_FAILED, e);
         }
-        return new EDSException(ReturnCode.VERIFICATION_WARNING, "The upload failed and was rolled back: " + rootMessage(e), e);
+        return new EDSException(ReturnCode.VERIFICATION_WARNING, ROLLED_BACK, e);
     }
 
     /**
@@ -418,19 +419,6 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     private String etagOf(final long id) {
         final byte[] header = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
         return (header.length == DataFormat.HEADER_BYTES) ? DataFormat.etag(DataFormat.Header.read(header)) : null;
-    }
-
-    /**
-     * What the client is told of the cause of a failed upload: the message of the first failure of EDS in the chain,
-     * which is a fixed text, else the one of the root cause (the body ended early, the database gave up); a failure of
-     * the JCE is told with the fixed text of a cryptographic failure, as its own text tells how the library works inside.
-     */
-    static String rootMessage(final Throwable throwable) {
-        final Throwable cause = rootCause(throwable);
-        if (cause instanceof GeneralSecurityException) {
-            return CryptoException.FAILED;
-        }
-        return (cause.getMessage() != null) ? cause.getMessage() : cause.getClass().getSimpleName();
     }
 
     private static boolean isRevoked(final Throwable throwable) {

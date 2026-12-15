@@ -1567,7 +1567,8 @@ Non-goals:
   the body is read, and the storage ceiling is checked up front (`507`). The
   length is not checked against what arrives later than by the write: a body which
   ends early fails the upload (rolled back, `VERIFICATION_WARNING` "The upload
-  failed and was rolled back: ...").
+  failed and was rolled back: the body ended early, it arrived too slowly, or the
+  connection failed." The text of the cause is never sent).
 - Without `Content-Length` (chunked transfer, e.g. from a pipe) the body is read to
   its end and the same format is written; which chunk is last is found by reading
   one byte ahead. The limits are enforced while reading: the plaintext is cut off

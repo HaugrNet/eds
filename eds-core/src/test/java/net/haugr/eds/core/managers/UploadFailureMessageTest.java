@@ -40,20 +40,14 @@ import org.junit.jupiter.api.Test;
  */
 final class UploadFailureMessageTest {
 
-    /** Fails without the change, as the text of the root cause, the JCE's, was told. */
+    /** Fails without the change, as the text of the root cause, the JCE's or the client's, was told. */
     @Test
-    void testAFailureOfTheJceIsToldWithTheTextOfEds() {
+    void testTheCauseOfAFailureIsNeverTold() {
         final AEADBadTagException jce = new AEADBadTagException("Tag mismatch");
-        assertEquals(CryptoException.FAILED, UploadDataManager.rootMessage(new UncheckedIOException(new IOException(jce))));
-        assertEquals(CryptoException.FAILED, UploadDataManager.rootMessage(new IllegalStateException(new CryptoException(jce))));
-        assertEquals("The public keys could not be read.",
-                UploadDataManager.rootMessage(new IllegalStateException(new CryptoException("The public keys could not be read.", jce))));
-    }
-
-    @Test
-    void testAnyOtherCauseIsToldWithItsOwnText() {
-        assertEquals("Early EOF", UploadDataManager.rootMessage(new UncheckedIOException(new IOException("Early EOF"))));
-        assertEquals("closed", UploadDataManager.rootMessage(new IllegalStateException("closed")));
+        assertEquals(UploadDataManager.ROLLED_BACK, UploadDataManager.rolledBack(new UncheckedIOException(new IOException(jce))).getMessage());
+        assertEquals(UploadDataManager.ROLLED_BACK, UploadDataManager.rolledBack(new IllegalStateException(new CryptoException(jce))).getMessage());
+        assertEquals(UploadDataManager.ROLLED_BACK, UploadDataManager.rolledBack(new IllegalStateException("closed")).getMessage());
+        assertFalse(UploadDataManager.rolledBack(new IllegalStateException(new IOException())).getMessage().contains("null"));
     }
 
     /**
@@ -91,7 +85,8 @@ final class UploadFailureMessageTest {
         // The driver reports the failed read of the body as a failure of the write; the cause is the client's.
         final EDSException answer = UploadDataManager.rolledBack(new PersistenceException(new SQLException("I/O error", "08006", new IOException("Early EOF"))));
         assertEquals(ReturnCode.VERIFICATION_WARNING, answer.getReturnCode());
-        assertEquals("The upload failed and was rolled back: Early EOF", answer.getMessage());
+        assertEquals(UploadDataManager.ROLLED_BACK, answer.getMessage());
+        assertFalse(answer.getMessage().contains("Early EOF"));
     }
 
     /**
@@ -113,11 +108,5 @@ final class UploadFailureMessageTest {
                 new PersistenceException(new SQLException("I/O error", "08006", new StreamLimit.Revoked(new InterruptedIOException()))));
         assertEquals(ReturnCode.SERVICE_BUSY, wrapped.getReturnCode());
         assertEquals(StreamLimit.REVOKED, wrapped.getMessage());
-    }
-
-    @Test
-    void testACauseWithoutTextIsNeverToldAsNull() {
-        assertEquals("InterruptedIOException", UploadDataManager.rootMessage(new UncheckedIOException(new InterruptedIOException())));
-        assertFalse(UploadDataManager.rolledBack(new IllegalStateException(new IOException())).getMessage().contains("null"));
     }
 }

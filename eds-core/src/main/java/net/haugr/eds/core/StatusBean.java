@@ -237,7 +237,7 @@ public class StatusBean {
     /** A status key is enough; without one it takes the Session of an account with the role ADMIN. */
     private void authorize(final byte[] token) {
         if ((token == null) || (token.length == 0)) {
-            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "A status key or the Session of the Stone Administrator is needed.");
+            throw new EDSException(ReturnCode.AUTHENTICATION_WARNING, "A status key or the Session of an administrator is needed.");
         }
         final long now = System.nanoTime();
         final String checksum = StatusManager.checksum(token);

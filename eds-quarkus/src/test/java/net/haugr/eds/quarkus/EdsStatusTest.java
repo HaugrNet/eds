@@ -163,7 +163,7 @@ final class EdsStatusTest {
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
     }
 
-    /** Only an account with the role ADMIN makes status keys, a Member is refused; the key of the test. */
+    /** Only the Stone Administrator makes status keys, a Member is refused; the key of the test. */
     private static String statusKey(final String admin, final String member) {
         as(member).body("""
                         {"label": "not mine"}

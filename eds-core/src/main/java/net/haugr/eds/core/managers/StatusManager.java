@@ -57,9 +57,9 @@ import org.slf4j.LoggerFactory;
  * who may read the status, and the queries of the inventory.</p>
  *
  * <p>A status key reads the status and nothing else. It is 256 random
- * bits, returned once; the stone keeps its SHA-512 hash. An account with
- * the role ADMIN creates keys, each with a label, lists the labels and
- * withdraws a key.</p>
+ * bits, returned once; the stone keeps its SHA-512 hash. The Stone
+ * Administrator creates keys, each with a label, and withdraws a key; every
+ * account with the role ADMIN lists the labels.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -124,7 +124,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     public void administrator(final byte[] token) {
         verifyRequest(request(token), Permission.SETTING);
         if (member.getMemberRole() != MemberRole.ADMIN) {
-            throw new AuthorizationException("The status is read by the Stone Administrator, or with a status key.");
+            throw new AuthorizationException("The status is read by an administrator, or with a status key.");
         }
     }
 
@@ -191,6 +191,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
 
     public StatusKeyResponse createKey(final byte[] token, final String label) {
         administrator(token);
+        requireStoneAdministrator();
         final String trimmed = labelOf(label);
         throwConditionalException(trimmed.isEmpty() || (trimmed.length() > Constants.MAX_NAME_LENGTH),
                 ReturnCode.VERIFICATION_WARNING, "The label of a status key has 1 to " + Constants.MAX_NAME_LENGTH + " characters.");
@@ -221,12 +222,13 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
     /**
      * Withdraws a status key.
      *
-     * @param token Session token of an account with the role ADMIN
+     * @param token Session token of the Stone Administrator
      * @param label The label of the key
      * @return The labels which are left, and in the message the hash which is no longer valid
      */
     public StatusKeyResponse deleteKey(final byte[] token, final String label) {
         administrator(token);
+        requireStoneAdministrator();
         final StatusKeyEntity entity = find(labelOf(label));
         throwConditionalNullException(entity,
                 ReturnCode.IDENTIFICATION_WARNING, "There is no status key with the label '" + label + "'.");

@@ -42,7 +42,9 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.StatusKeyResponse;
 import net.haugr.eds.api.responses.StatusResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.StatusManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.StatusKeyEntity;
@@ -82,6 +84,67 @@ final class StatusTest extends DatabaseSetup {
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), status.keys(session(MEMBER_1)).getReturnCode());
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), status.deleteKey(session(MEMBER_1), "mine").getReturnCode());
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), status.keys(new byte[32]).getReturnCode());
+    }
+
+    @Test
+    void testASecondAdministratorDoesNotMakeAStatusKey() {
+        final StatusBean status = status();
+        final String other = createAdministrator(prepareManagementBean());
+        final long before = keyCount();
+
+        final StatusKeyResponse refused = status.createKey(session(other), "mine");
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, refused.getReturnMessage());
+        assertNull(refused.getKey());
+        assertEquals(before, keyCount());
+        assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testASecondAdministratorDoesNotWithdrawAStatusKey() {
+        final StatusBean status = status();
+        final byte[] key = key(status, "to keep");
+        final String other = createAdministrator(prepareManagementBean());
+        final byte[] session = session(other);
+
+        final StatusKeyResponse refused = status.deleteKey(session, "to keep");
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, refused.getReturnMessage());
+        assertTrue(status.status(key, null, null).isOk());
+        assertEquals(List.of("to keep"), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+
+        // Nothing is withdrawn, so nothing is dropped from the cache and nothing is told to the other stones.
+        final StatusManager manager = new StatusManager(settings, entityManager);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refusedCode(() -> manager.deleteKey(session, "to keep")));
+        assertNull(manager.withdrawn());
+    }
+
+    @Test
+    void testASecondAdministratorIsRefusedBeforeAnyAnswerAboutTheLabel() {
+        final StatusBean status = status();
+        key(status, "exists");
+        final byte[] session = session(createAdministrator(prepareManagementBean()));
+
+        for (final String label : new String[] { "exists", "unknown", "home\tbad", "  ", "x".repeat(76) }) {
+            final StatusKeyResponse made = status.createKey(session, label);
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), made.getReturnCode(), label);
+            assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, made.getReturnMessage(), label);
+            final StatusKeyResponse withdrawn = status.deleteKey(session, label);
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), withdrawn.getReturnCode(), label);
+            assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, withdrawn.getReturnMessage(), label);
+        }
+        assertEquals(List.of("exists"), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testASecondAdministratorListsTheStatusKeys() {
+        final StatusBean status = status();
+        key(status, "one");
+        final byte[] session = session(createAdministrator(prepareManagementBean()));
+
+        final StatusKeyResponse listed = status.keys(session);
+        assertTrue(listed.isOk(), listed.getReturnMessage());
+        assertEquals(List.of("one"), listed.getKeys());
     }
 
     @Test
@@ -569,6 +632,19 @@ final class StatusTest extends DatabaseSetup {
         }
 
         return false;
+    }
+
+    private long keyCount() {
+        return entityManager.createQuery("select count(k) from StatusKeyEntity k", Long.class).getSingleResult();
+    }
+
+    private static int refusedCode(final Runnable call) {
+        try {
+            call.run();
+        } catch (EDSException e) {
+            return e.getReturnCode().getCode();
+        }
+        return ReturnCode.SUCCESS.getCode();
     }
 
     private StatusBean status() {

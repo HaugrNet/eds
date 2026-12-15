@@ -1219,9 +1219,10 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
 - **A mistyped name** at the first request is the name of the Stone Administrator;
   it is corrected by changing the name, with the passphrase which was given.
 
-**Several administrators.** A stone may have more than one Stone Administrator.
-The first one, which claimed the stone, has a place no other has: besides the
-MasterKey, it alone changes the settings, offers and withdraws the features, changes
+**Several administrators.** A stone may have more than one administrator, but only one
+Stone Administrator. The Stone Administrator, which claimed the stone, has a place no other has: besides the
+MasterKey, it alone changes the settings, offers and withdraws the features, makes and
+withdraws the status keys, changes
 the Data Types, deletes accounts, makes a room for another Member, makes and unmakes
 administrators, and runs every room. The others create and invite users and read the
 settings, the users and the rooms, but can't do any of that, nor run a room in which they
@@ -2778,7 +2779,8 @@ curl -q --noproxy '*' -s -H "Authorization: Bearer $KEY" "http://localhost:8080/
 | `eds.cors.value` | (empty) | The origins of pages which may call the stone from a browser, separated by commas or blanks, e.g. `https://rune.example.com`: each `https://` with a host and an optional port, or `http://` on `localhost`, `127.0.0.1` or `[::1]` (a Rune in development), without a path; `*` and `null` are refused, as they would let every page, or every page without an origin of its own, read the answers. Empty, the default, allows no other origin: Rune of the stone itself comes from the stone's own address and needs none. A Rune which shows several stones is named here on each of them. |
 
 A status key also works while the stone is locked and waits for its MasterKey;
-`DELETE /api/v1/status/keys/{label}` withdraws it. Everything gathered is kept in memory: the last 720 samples of the
+`DELETE /api/v1/status/keys/{label}` withdraws it. Only the Stone Administrator makes and withdraws keys; another administrator lists the labels
+(`GET /api/v1/status/keys`) and reads the status. Everything gathered is kept in memory: the last 720 samples of the
 load, the last 24 hours in steps of five minutes, and the last 720 samples of the
 inventory. A restart starts them anew. The load of the database itself isn't told;
 `databaseMillis`, the time a trivial query takes, rises with it. Stones on the same

@@ -73,7 +73,8 @@ permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
 
-For an administrator only. Returns the labels of the status keys of the stone in
+For an administrator only: every administrator lists the keys, only the Stone Administrator
+makes and withdraws them. Returns the labels of the status keys of the stone in
 `keys`. The keys themselves aren't kept, only their hashes.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
@@ -81,11 +82,11 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## POST /status/keys
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - VERIFICATION_WARNING: The label is missing, longer than 75 characters, or breaks the rule of every name (see Conventions in the overview), or has a part, between `/` or `\`, which is `.` or `..` (no path can carry such a label, so the key could not be withdrawn). Every space in a label is stored as one plain space, so two spellings with different spaces are one label.
 - IDENTIFICATION_WARNING: A status key with the label exists already.
 
-For an administrator only. Creates a status key with the `label` of the body, and
+For the Stone Administrator only. Creates a status key with the `label` of the body, and
 returns it once in `key`: 256 random bits as Base64 (URL-safe). EDS keeps only its
 SHA-512 hash. Someone who looks after several stones gives the key to a client which
 shows them together; they needn't log in to each stone, and a key which gets into
@@ -97,10 +98,10 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## DELETE /status/keys/{label}
 permission: SETTING
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
-- AUTHORIZATION_WARNING: The requesting Member isn't an administrator.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
 - IDENTIFICATION_WARNING: There is no status key with the label.
 
-For an administrator only. Withdraws the status key with the label; it is refused
+For the Stone Administrator only. Withdraws the status key with the label; it is refused
 from then on. A label with a `/`, a `%` or another character is written escaped in the
 path (`%2F`, `%25`), as the overview says; a label which no path can carry is not made.
 

@@ -296,7 +296,7 @@ not give more; an account with a passphrase goes through channels the administra
 may be an administrator. The member data has `firstAdministrator`, so the clients mark the Stone Administrator and
 offer the choice of role only to it. In the texts of the API, "Stone Administrator only" is the
 Stone Administrator, the mark; where an operation allows every administrator, the text says "an
-administrator" (status, status keys, create, invite; *OpenAPI*, "Roles").
+administrator" (status, listing status keys, create, invite; *OpenAPI*, "Roles").
 
 ## OpenAPI
 
@@ -462,7 +462,7 @@ Stone Administrator can't read a Circle's data without being one. The texts of t
 Administrator, the mark, may do (the settings, the features, the Data Types, deleting accounts,
 the MasterKey operations, making and unmaking administrators); the `SYSOP` line of an operation
 says "an administrator" (the role `ADMIN`), which reads the settings and the Data Types and
-makes status keys. A Circle is run by the mark or the trust level `ADMIN` in that Circle.
+lists status keys. A Circle is run by the mark or the trust level `ADMIN` in that Circle.
 Operations of the status take a status key or the session of an administrator.
 
 ### Operations
@@ -548,7 +548,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`), and optionally `nextSecret` (memory only, S1); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |
-| `GET /status`, `GET/POST /status/keys`, `DELETE /status/keys/{label}` | status key or an administrator's session; keys: an administrator | `STATUS.md` |
+| `GET /status`, `GET/POST /status/keys`, `DELETE /status/keys/{label}` | status key or an administrator's session; list of keys: an administrator; make and withdraw: the Stone Administrator | `STATUS.md` |
 
 **The JSON of the MasterKey operations** (`MasterKeyRequest`, `MasterKeyRotationRequest`; both are JSON API
 operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has the fields of

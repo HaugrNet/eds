@@ -52,8 +52,8 @@ as its samples were of another step.
 - **An administrator** of the stone: any account with the member role ADMIN (the Stone Administrator
   too), with their Session, for their own stone. A Session cannot be read while the stone is locked (it
   needs the MasterKey).
-- **The holder of a status key.** An administrator creates keys, each with a label, sees a key
-  once, lists the labels and withdraws a key. A key is 256 random bits, returned once as Base64url
+- **The holder of a status key.** The Stone Administrator creates keys, each with a label, sees a key
+  once, and withdraws a key; every administrator lists the labels. A key is 256 random bits, returned once as Base64url
   without padding; the stone keeps only its SHA-512 hash (hex, `eds_status_keys.checksum`, unique), and
   the label (1 to 75 characters, unique, under the stone's name rule). A label which is `.` or `..`, or
   has such a part between `/` or `\`, is refused when the key is made (`VERIFICATION_WARNING`, 406): no
@@ -81,12 +81,12 @@ URL-safe). The contract is the OpenAPI documentation (tag "Status").
 |---|---|---|
 | the status | `GET /status?since=<sequence>&history=<bool>` | status key or administrator |
 | list the labels of the keys | `GET /status/keys` | administrator |
-| create a key | `POST /status/keys`, body `{ "label": … }`; the answer holds `key` once and the labels | administrator |
-| withdraw a key | `DELETE /status/keys/{label}` | administrator |
+| create a key | `POST /status/keys`, body `{ "label": … }`; the answer holds `key` once and the labels | the Stone Administrator |
+| withdraw a key | `DELETE /status/keys/{label}` | the Stone Administrator |
 
-A refusal is `AUTHENTICATION_WARNING` (401) without a token ("A status key or the Session of the Stone
-Administrator is needed."), `AUTHORIZATION_WARNING` (403) for a Session of an account without the role
-ADMIN, `IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist, and
+A refusal is `AUTHENTICATION_WARNING` (401) without a token ("A status key or the Session of an
+administrator is needed."), `AUTHORIZATION_WARNING` (403) for a Session of an account without the role
+ADMIN, and for making or withdrawing a key with the Session of an administrator who is not the Stone Administrator (before the label is looked at), `IDENTIFICATION_WARNING` (404) for a label that exists already or does not exist, and
 `VERIFICATION_WARNING` (406) for a label that is not 1 to 75 characters, breaks the name rule, or is or has
 a part `.` or `..` (see above).
 

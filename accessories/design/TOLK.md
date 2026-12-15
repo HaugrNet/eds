@@ -407,7 +407,7 @@ in `STATUS.md`. What Tolk does:
 - Status keys per stone in the container. A stone's entry can keep a status key (`tolk update stone --status-key`, or
   `tolk stone key create --keep`), and a stone can be kept with a status key only, without an account
   (`tolk register stone <name> --url … --status-key`). `tolk stone key` lists, creates and withdraws keys on a stone
-  (a new key is shown once), and `tolk stone name` reads or sets how the stone calls itself. `--output json` of
+  (a new key is shown once; making and withdrawing need the Stone Administrator's account, listing any administrator's), and `tolk stone name` reads or sets how the stone calls itself. `--output json` of
   `stone key` and `stone key withdraw` is `{"stone", "keys": [labels]}`; of `stone key create` `{"stone", "label",
   "key", "url"}`; of `stone name` without a name `{"stone", "name"}`, with a name the `stone set` shape below.
 - `tolk status [stone …]`: a table (stone, state, storage, people, requests per second, processor share, memory), the

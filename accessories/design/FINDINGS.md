@@ -36,7 +36,6 @@ No row blocks 2.0 today.
 | R9-AUTHZ-3 | Low | The login delay overflows and switches itself off when `eds.auth.delay.base.millis` is 8590 or more. | Clamp before the shift; test at the largest base. | |
 | R9-CRYPTO-2 | Low | A rotation of a Circle Secret that ends in an exception is offered again at every request of a Trustee, with no wait. | Wait before the retry; show the Circle in the status. | |
 | R9-CRYPTO-3 | Low | The start sets up a first MasterKey on a database that is not empty, and commits it. | Stay locked with an ERROR when members or Circles exist and no MasterKey row. | |
-| R9-FEAT-4 | Low | Two faults of the entry code: a replacement under `keep: member` keeps the old `about`; a feature switched off and on again while a write waits ends in an internal error. | Set `aboutId` in `replace`; compare the id of the row found. | |
 | R9-HTTP-2 | Low | `eds.stream.max.downloads` and `.uploads` are not held below the pool of connections, though `SECURITY.md` says so. | Refuse or clamp a value above the pool less a reserve. | |
 | R9-HTTP-9 | Low | The forced close of an abusive socket reaches the transport by the name of a library class; a rename breaks it silently. | Keep `EdsSocketAbortTest` in the gate; re-read the class on library upgrades. | |
 | R9-HTTP-10 | Low | `SocketHub` timers can reject after the shutdown (`RejectedExecutionException`). | Catch it at the schedule and run the abort at once. | |

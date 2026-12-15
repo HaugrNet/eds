@@ -193,7 +193,8 @@ mistyped rule is never silently no rule.
     not open is shown as none and counted as a failed row seal.
 - **Position**: counted per feature and Circle from 1 under the lock of the Circle. An
   entry which replaces its Member's old one (`member`, `member-about`) keeps its ID, takes a
-  new position and is announced as changed.
+  new position, is about the entry the new one names (under `member` that may differ from the old) and is
+  announced as changed.
 - **Names**: an entry may be given a name (1 to 75 characters, the stone's name rule,
   `SECURITY.md`, "Names, invitations and Circle Administrators"), unique in the feature and Circle ignoring case; without one the
   stone makes a unique one. Names starting with the same text can be listed together

@@ -295,6 +295,28 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         }
     }
 
+    @Test
+    void testAnAddWhichWaitedWhileTheFeatureWasRemovedAndPutAgainIsAnsweredNotFound() throws Exception {
+        final String circleId = featureIn(1, 0, 0);
+        final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
+        final byte[] owner = session(MEMBER_1);
+
+        try (EntityManager em = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            em.getTransaction().begin();
+            final FeatureBean changing = new FeatureBean(em, settings, null, limit);
+            assertTrue(changing.removeCircleFeature(owner, circleId, FEATURE).isOk());
+            assertTrue(changing.setCircleFeature(owner, circleId, FEATURE, FeatureState.ON).isOk());
+            // The transaction holds the lock of the Circle: the add has read the feature as it was, and waits for the lock.
+            final Future<Outcome> adding = executor.submit(() -> timed(() -> inOwnTransaction(
+                    em2 -> new FeatureBean(em2, settings, null, limit).addEntry(owner, circleId, FEATURE, body("chat", "late")))));
+            awaitBlocked(adding);
+            em.getTransaction().commit();
+            final Outcome outcome = adding.get(60, TimeUnit.SECONDS);
+
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), outcome.code(), outcome.toString());
+        }
+    }
+
     // =========================================================================
     // The entries of a Member who left: the step of the rotation
     // which removes them, beside the requests, with every row locked in the order

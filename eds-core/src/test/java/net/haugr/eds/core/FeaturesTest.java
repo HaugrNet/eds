@@ -898,6 +898,27 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAReplacementUnderOnePerMemberIsAboutTheEntryItNames() {
+        final String declaration = "{\"feature\": \"reading\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"size\": 10}, "
+                + "\"seen\": {\"add\": \"READ\", \"about\": \"note\", \"keep\": \"member\", \"size\": 10}}}";
+        final FeatureBean features = features();
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "reading", declaration).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "reading", FeatureState.ON).isOk());
+        final byte[] writer = session(MEMBER_2);
+        final String one = features.addEntry(writer, CIRCLE_1_ID, "reading", body("note", null, null, "one")).getEntries().getFirst().getEntryId();
+        final String two = features.addEntry(writer, CIRCLE_1_ID, "reading", body("note", null, null, "two")).getEntries().getFirst().getEntryId();
+
+        final Entry first = features.addEntry(writer, CIRCLE_1_ID, "reading", body("seen", one, null, "x")).getEntries().getFirst();
+        final EntryResponse replaced = features.addEntry(writer, CIRCLE_1_ID, "reading", body("seen", two, null, "y"));
+
+        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+        assertEquals(first.getEntryId(), replaced.getEntries().getFirst().getEntryId());
+        assertEquals(two, replaced.getEntries().getFirst().getAbout());
+        final Entry read = features.entry(session(MEMBER_1), CIRCLE_1_ID, "reading", first.getEntryId()).getEntries().getFirst();
+        assertEquals(two, read.getAbout());
+    }
+
+    @Test
     void testOnePerMemberAboutEachEntry() {
         final FeatureBean features = features();
         on(features);

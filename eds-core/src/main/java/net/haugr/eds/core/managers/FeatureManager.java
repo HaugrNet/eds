@@ -426,7 +426,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             final EntryEntity own = dao.findOwnEntry(circleFeature, kind.name(), ownerTags(circleSecret, circleId), (kind.keep() == FeatureDeclaration.Keep.MEMBER_ABOUT) ? about.getId() : null);
             if (own != null) {
                 refuseClosed(own);
-                final EntryResponse replaced = replace(trustee, circleFeature, circleSecret, own, name, content);
+                final EntryResponse replaced = replace(trustee, circleFeature, circleSecret, own, about, name, content);
                 StorageCeiling.confirm(settings, dao);
                 return replaced;
             }
@@ -743,7 +743,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     private void stillWritable(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final TrustLevel level) {
         confirmTrustee(trustee, level);
         final String feature = circleFeature.getFeature().getName();
-        throwConditionalNullException(dao.findCircleFeature(trustee.getCircle(), feature),
+        // A feature which was removed and put again is another row, however it is named: not the one this request read.
+        final CircleFeatureEntity found = dao.findCircleFeature(trustee.getCircle(), feature);
+        throwConditionalException((found == null) || !found.getId().equals(circleFeature.getId()),
                 ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
         dao.entityManager().refresh(circleFeature);
         writable(trustee, feature);
@@ -934,7 +936,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** A Member's new entry takes the place of their old one of the kind. */
     private EntryResponse replace(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final SecretEDSKey circleSecret,
-                                  final EntryEntity own, final String name, final byte[] content) {
+                                  final EntryEntity own, final EntryEntity about, final String name, final byte[] content) {
         final String circleId = trustee.getCircle().getExternalId();
         final MetadataEntity metadata = own.getMetadata();
         if (name != null) {
@@ -946,6 +948,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // The new position is taken before the old one is given up, as two
         // entries can't share one.
         own.setPosition(nextPosition(circleFeature));
+        own.setAboutId((about != null) ? about.getId() : null);
         own.setChanged(Utilities.newDate());
         dao.save(own);
 

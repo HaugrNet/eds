@@ -25,7 +25,11 @@ import jakarta.websocket.OnOpen;
 import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerEndpoint;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.source.RequestSource;
@@ -69,6 +73,9 @@ public class SocketEndpoint {
      */
     static final int MAX_FRAME_BYTES = 256 * 1024;
 
+    /** What the runtime does about the transport (see {@link SocketTransportGuard}); loaded once, as the providers do not change. */
+    private static final List<SocketTransportGuard> GUARDS = guards();
+
     private SocketHub hub = null;
     /** The fragments of the message which is under way, or null when none is. */
     private StringBuilder partial = null;
@@ -80,8 +87,25 @@ public class SocketEndpoint {
      */
     private boolean refused = false;
 
+    /** The providers, each of which is loaded alone: one which can't be is warned of and left out, the endpoint stays usable. */
+    private static List<SocketTransportGuard> guards() {
+        final List<SocketTransportGuard> found = new ArrayList<>();
+        final Iterator<SocketTransportGuard> providers = ServiceLoader.load(SocketTransportGuard.class, SocketTransportGuard.class.getClassLoader()).iterator();
+        while (true) {
+            try {
+                if (!providers.hasNext()) {
+                    return List.copyOf(found);
+                }
+                found.add(providers.next());
+            } catch (ServiceConfigurationError | LinkageError e) {
+                LOGGER.warn("A transport guard could not be loaded and is left out: {}", e.getMessage());
+            }
+        }
+    }
+
     @OnOpen
     public void open(final Session session) {
+        GUARDS.forEach(guard -> guard.protect(session));
         hub().open(new SessionConnection(session));
     }
 

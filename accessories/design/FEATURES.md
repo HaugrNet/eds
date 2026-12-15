@@ -259,7 +259,7 @@ contract and its texts are the OpenAPI documentation (tag "Features").
 | Operation | Endpoint | Who |
 |---|---|---|
 | list the features of the stone | `GET /features` | every Member |
-| add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's; 406 for a name which is reserved (`file`, `thumbnail`, `name`) | Stone Administrator |
+| add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's; 406 for a name which is reserved (`file`, `thumbnail`, `name`) or a feature `calls` with a kind `signal` | Stone Administrator |
 | remove one | `DELETE /features/{feature}` | Stone Administrator |
 | list the features of a Circle | `GET /circles/{circleId}/features` | every Trustee |
 | switch | `PUT /circles/{circleId}/features/{feature}`, body `{ "state": "ON" \| "READONLY" \| "OFF" }` | Circle Administrator |
@@ -685,7 +685,7 @@ form gets a new context name. The first word of a context says what the content 
 "Content"), so the words **`file`, `thumbnail` and `name` are reserved**: no feature is called one
 of them, or its contexts `<feature>|<kind>` could be taken for the content of a file (`file|<id>`),
 a thumbnail (`thumbnail|<id>`) or a name (`name`). The stone enforces it: `PUT /features/{feature}` of one of
-these names is refused with 406 (a feature already stored under one is still listed and can be removed). Rune's test (`scripts/test-features.ts`) also fails
+these names is refused with 406 (a feature already stored under one is still listed and can be removed), and so is a feature `calls` with a kind `signal`, whose context `calls|signal` is the one of the signal of a call. Rune's test (`scripts/test-features.ts`) also fails
 over a declaration in `src/features/declarations/` with one of these names. `vectors.json` (`passing`) holds one position sealed with fixed salt
 and nonce prefix; Rune reproduces it.
 

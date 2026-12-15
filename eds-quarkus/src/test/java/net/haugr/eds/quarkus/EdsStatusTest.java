@@ -355,5 +355,6 @@ final class EdsStatusTest {
         final JsonPath health = JsonPath.from(response.body());
         assertEquals("UP", health.getString("checks.find { it.name == 'EDS' }.status"), response.body());
         assertEquals("EDS is ready", health.getString("checks.find { it.name == 'EDS' }.data.status"), response.body());
+        assertEquals("unlocked", health.getString("checks.find { it.name == 'EDS' }.data.masterKey"), response.body());
     }
 }

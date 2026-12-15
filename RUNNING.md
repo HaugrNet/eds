@@ -1448,6 +1448,11 @@ the orchestrator and the operator only (see Network Exposure below):
 | `/q/health/started` | Startup completed |
 | `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while any Data Object is marked as failed (damaged), with the counts and the time of the last run. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
+`/q/health/ready` is `UP` when the database is prepared, also while the stone is
+locked, because a locked stone waits for the MasterKey request and must be reachable;
+its `masterKey` item says `locked` or `unlocked`. Do not unroute or restart a stone for
+being locked.
+
 The container `HEALTHCHECK` uses the readiness endpoint, which is why the
 image is built in the Docker format; the OCI format doesn't support it. For
 Kubernetes, use the same endpoints for the probes, on port `9000`.

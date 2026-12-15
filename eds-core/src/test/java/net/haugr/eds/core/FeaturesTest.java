@@ -78,6 +78,10 @@ final class FeaturesTest extends DatabaseSetup {
               "topic": {"add": "WRITE", "close": ["administrators"], "size": 100},
               "reply": {"add": "WRITE", "about": "topic", "close": ["administrators"], "size": 100}
             }}""";
+    private static final String CALLS_DECLARATION = """
+            {"feature": "calls", "version": 1, "kinds": {
+              "relay": {"add": "WRITE", "size": 100}
+            }}""";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "signals": 1000, "kinds": {
               "note":   {"add": "WRITE", "change": ["author"], "remove": ["author", "administrators"], "close": ["administrators"], "size": 100},
@@ -153,6 +157,35 @@ final class FeaturesTest extends DatabaseSetup {
 
         // A refused put left nothing behind.
         assertEquals("The feature 'board' was successfully added.", features.putFeature(admin, BOARD, DECLARATION).getReturnMessage());
+    }
+
+    @Test
+    void testTheKindSignalOfCallsIsRefused() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final String calls = CALLS_DECLARATION.replace("\"relay\"", "\"signal\"");
+
+        final FeatureResponse refused = features.putFeature(admin, "calls", calls);
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("The kind 'signal' of the feature 'calls' is reserved: its context 'calls|signal' is the one of the signal of a call.",
+                refused.getReturnMessage());
+        assertTrue(features.features(admin).getFeatures().isEmpty());
+        assertEquals("calls|signal", String.join(",", FeatureDeclaration.RESERVED_CONTEXTS));
+        assertEquals("signal", FeatureDeclaration.reservedContext("calls", List.of("relay", "signal")));
+        assertNull(FeatureDeclaration.reservedContext("calls", List.of("relay")));
+    }
+
+    @Test
+    void testTheKindsWhichAreNotReservedAreAccepted() {
+        final FeatureBean features = features();
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+
+        // calls with relay, another feature with a kind signal, and a replaced declaration of a stored feature.
+        assertTrue(features.putFeature(admin, "calls", CALLS_DECLARATION).isOk());
+        assertTrue(features.putFeature(admin, "other", CALLS_DECLARATION.replace("\"calls\"", "\"other\"").replace("\"relay\"", "\"signal\"")).isOk());
+        final FeatureResponse replaced = features.putFeature(admin, "calls", CALLS_DECLARATION.replace("\"version\": 1", "\"version\": 2"));
+        assertEquals("The feature 'calls' was successfully replaced.", replaced.getReturnMessage());
+        assertEquals(2, features.features(admin).getFeatures().size());
     }
 
     @Test

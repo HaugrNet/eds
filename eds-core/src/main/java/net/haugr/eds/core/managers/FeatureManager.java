@@ -237,6 +237,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.VERIFICATION_WARNING, "The declaration is of the feature '" + parsed.name() + "', not of '" + name + "'.");
         throwConditionalException(FeatureDeclaration.isReserved(name), ReturnCode.VERIFICATION_WARNING,
                 "The name '" + name + "' is reserved: no feature is called file, thumbnail or name, as the first word of a context says what content is.");
+        final String reservedKind = FeatureDeclaration.reservedContext(name, parsed.kinds().keySet());
+        throwConditionalException(reservedKind != null, ReturnCode.VERIFICATION_WARNING, "The kind '" + reservedKind + "' of the feature '" + name
+                + "' is reserved: its context '" + name + '|' + reservedKind + "' is the one of the signal of a call.");
 
         FeatureEntity entity = dao.findFeature(name);
         final boolean added = entity == null;

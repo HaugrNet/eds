@@ -66,7 +66,8 @@ import net.haugr.eds.core.exceptions.VerificationException;
  *   <li><b>feature</b>: the name, a lower case letter followed by lower case
  *   letters, digits or hyphens, at most 32 characters. The folder of the
  *   feature in a Circle is a dot and this name. The names file, thumbnail and name are reserved
- *   (see {@link #RESERVED}): putting a feature of one of them is refused.</li>
+ *   (see {@link #RESERVED}): putting a feature of one of them is refused,
+ *   and so is a kind of a feature whose context is one of {@link #RESERVED_CONTEXTS}.</li>
  *   <li><b>version</b>: a number from 1, for the clients.</li>
  *   <li><b>signals</b>: optional; the least milliseconds between two
  *   signals of one connection. Without it, the feature has no signals.</li>
@@ -149,6 +150,8 @@ public final class FeatureDeclaration {
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9-]{0," + (Constants.MAX_FEATURE_NAME_LENGTH - 1) + '}');
     /** The first words of a context which are content, not features; no feature is called one of them. */
     public static final Set<String> RESERVED = Set.of("file", "thumbnail", "name");
+    /** The contexts <code>&lt;feature&gt;|&lt;kind&gt;</code> which are another content already: the signal of a call. */
+    public static final Set<String> RESERVED_CONTEXTS = Set.of("calls|signal");
     private static final String FIELD_SIGNALS = "signals";
     private static final String FIELD_ABOUT = "about";
     private static final String FIELD_LEAVE = "leave";
@@ -238,6 +241,24 @@ public final class FeatureDeclaration {
      */
     public static String folder(final String feature) {
         return '.' + feature;
+    }
+
+    /**
+     * The first kind of a feature whose context <code>name|kind</code> is a
+     * reserved one ({@link #RESERVED_CONTEXTS}), which would make an entry
+     * and another content open each other. Only putting a feature asks.
+     *
+     * @param name  The name of the feature
+     * @param kinds The names of its kinds
+     * @return The first kind with a reserved context, or null if there is none
+     */
+    public static String reservedContext(final String name, final Iterable<String> kinds) {
+        for (final String kind : kinds) {
+            if (RESERVED_CONTEXTS.contains(name + '|' + kind)) {
+                return kind;
+            }
+        }
+        return null;
     }
 
     /**

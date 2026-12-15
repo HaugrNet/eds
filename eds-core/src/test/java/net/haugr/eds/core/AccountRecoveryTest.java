@@ -802,8 +802,24 @@ final class AccountRecoveryTest extends DatabaseSetup {
 
     @Test
     void testASessionMadeAgainstTheOldSaltIsNotOpenedAfterAPassphraseChange() {
+        assertOldSaltSessionRefused(false);
+    }
+
+    @Test
+    void testASessionMadeAgainstTheOldSaltIsNotOpenedWhenAnEarlierSessionOfTheMemberExists() {
+        assertOldSaltSessionRefused(true);
+    }
+
+    private void assertOldSaltSessionRefused(final boolean withEarlierSession) {
+        if (withEarlierSession) {
+            // The Member has a Session which expires before the one of the test, as one left by anything else would.
+            assertTrue(login(MEMBER_1).isOk());
+        }
+        final List<Long> before = dao.findSessions(dao.findMemberByName(MEMBER_1)).stream().map(SessionEntity::getId).toList();
         final byte[] session = login(MEMBER_1).getSession();
-        final SessionEntity old = dao.findSessions(dao.findMemberByName(MEMBER_1)).getFirst();
+        // The Session of this login, whatever other Sessions the Member has (the list is ordered by expiry, not by login).
+        final SessionEntity old = dao.findSessions(dao.findMemberByName(MEMBER_1)).stream()
+                .filter(found -> !before.contains(found.getId())).findFirst().orElseThrow();
         final String checksum = old.getChecksum();
         final String crypto = old.getCrypto();
         final var expire = old.getExpire();

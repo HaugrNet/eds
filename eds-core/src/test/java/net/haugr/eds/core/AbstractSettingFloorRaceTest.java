@@ -30,12 +30,10 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -111,7 +109,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                 assertTrue(raised.isOk(), raised.getReturnMessage());
 
                 final Future<SettingResponse> second = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "35"))));
-                awaitBlocked(second, GRACE_MILLIS);
+                BlockedSessions.await(database, 1, GRACE_MILLIS, second);
                 assertFalse(second.isDone(), "The second request should wait for the first.");
                 first.getTransaction().commit();
 
@@ -162,7 +160,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                     waiting.lockSettings();
                     return waiting.findSettingByName(LENGTH_KEY).getSetting();
                 }));
-                awaitBlocked(second, GRACE_MILLIS);
+                BlockedSessions.await(database, 1, GRACE_MILLIS, second);
                 assertFalse(second.isDone(), "The second transaction should wait for the lock of the settings.");
                 first.getTransaction().commit();
 
@@ -189,7 +187,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                 new CommonDao(first).lockSettings();
 
                 final Future<SettingResponse> request = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "45"))));
-                awaitBlocked(request, GRACE_MILLIS);
+                BlockedSessions.await(database, 1, GRACE_MILLIS, request);
                 assertFalse(request.isDone(), "The request should wait for the settings.");
                 assertTrue(isHeld(administrator), "The request should hold the row of its Administrator while it waits for the settings.");
                 endIfOpen(first);
@@ -358,43 +356,6 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                     em.getTransaction().rollback();
                 }
             }
-        }
-    }
-
-    /**
-     * Waits until a request waits for a lock, or has ended (e.g. failed before it came to wait).
-     */
-    private static void awaitBlocked(final Future<?> request, final long graceMillis) throws SQLException {
-        final long start = System.currentTimeMillis();
-        final long until = start + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            while (System.currentTimeMillis() < until) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= 1)) {
-                        return;
-                    }
-                }
-                if (ended(request) || ((graceMillis > 0) && (System.currentTimeMillis() - start >= graceMillis))) {
-                    return;
-                }
-            }
-        }
-        fail("The request didn't come to wait for the lock.");
-    }
-
-    private static boolean ended(final Future<?> request) {
-        try {
-            request.get(20, TimeUnit.MILLISECONDS);
-            return true;
-        } catch (TimeoutException _) {
-            return request.isDone();
-        } catch (ExecutionException _) {
-            return true;
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-            return true;
         }
     }
 }

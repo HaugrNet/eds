@@ -50,7 +50,6 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -114,8 +113,6 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     // How long the holder waits for a row, before it counts as a deadlock.
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
-    /** How often in one wait H2 may fail to list its sessions as one was closed meanwhile, see awaitBlocked. */
-    private static final int MAX_RACED_LISTINGS = 50;
 
     private static final String CHOOSER = "first chooser";
     // The states the stone answers as busy, try again: a deadlock (PostgreSQL), a foreign key (PostgreSQL, H2).
@@ -169,7 +166,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<EntryResponse> added = executor.submit(() -> inOwnTransaction(em ->
                         new FeatureBean(em, settings).addEntry(token, circleId, feature, note("written while the Circle was locked"))));
-                awaitBlocked(1, added);
+                BlockedSessions.await(database, 1, 0, added);
                 assertFalse(added.isDone(), "The write didn't wait for the Circle");
                 assertEquals(1, offered.size(), "The Circle Secret wasn't unwrapped before the write waited for the Circle");
 
@@ -216,7 +213,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_DATA_KEY, dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 // The rotation replaces the parts of the row it holds.
                 assertDoesNotThrow(() -> replaceParts(holder, dataId));
@@ -239,7 +236,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_CIRCLE, circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 // The end of the rotation changes the Trustees of the Circle.
                 assertDoesNotThrow(() -> update(holder, LockSql.CLEAR_PREVIOUS_KEY, circle));
@@ -266,7 +263,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     new DataDao(em).deleteContent(em.find(MetadataEntity.class, metadataId));
                     return null;
                 }));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 assertDoesNotThrow(() -> replaceParts(holder, dataId));
                 holder.commit();
@@ -323,7 +320,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 final Future<RotationManager.Outcome> ended = executor.submit(() -> inOwnTransaction(em ->
                         new RotationManager(settings, em, null).end(rotation)));
                 // Either step may finish before it waits, if it fails.
-                awaitBlocked(2, resealed, ended);
+                BlockedSessions.await(database, 2, 0, resealed, ended);
                 holder.commit();
 
                 assertEquals(-1L, resealed.get(30, TimeUnit.SECONDS));
@@ -369,7 +366,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final Future<ProcessDataResponse> moved = executor.submit(() -> inOwnTransaction(em -> new ShareBean(em, streamed, readers).processData(move)));
             assertTrue(opened.await(20, TimeUnit.SECONDS));
             final Future<Boolean> reencrypted = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, dataId)));
-            awaitBlocked(1, reencrypted);
+            BlockedSessions.await(database, 1, 0, reencrypted);
             proceed.countDown();
 
             final ProcessDataResponse response = moved.get(30, TimeUnit.SECONDS);
@@ -395,7 +392,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_MEMBER, member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 // The deletion waits for the Member, and holds none of its Circles.
                 assertDoesNotThrow(() -> lock(holder, LockSql.LOCK_CIRCLE, circle));
@@ -426,10 +423,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_CIRCLE, circle);
             try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
                 final Future<ProcessMemberResponse> first = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, "the first choice of the account, long enough")));
-                awaitBlocked(1, first);
+                BlockedSessions.await(database, 1, 0, first);
                 assertFalse(first.isDone());
                 final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> firstChoice(em, "another choice of the same account, long enough")));
-                awaitBlocked(2, first, second);
+                BlockedSessions.await(database, 2, 0, first, second);
                 assertFalse(second.isDone());
                 holder.rollback();
 
@@ -459,7 +456,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_CIRCLE, circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 // member1 leaves the Circle meanwhile.
                 update(holder, LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED, circle, MEMBER_1);
@@ -482,7 +479,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_MEMBER, member);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> second = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
-                awaitBlocked(1, second);
+                BlockedSessions.await(database, 1, 0, second);
 
                 // The first deletion.
                 update(holder, LockSql.DELETE_MEMBER, member);
@@ -504,7 +501,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_CIRCLE, circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessMemberResponse> deleted = executor.submit(() -> inOwnTransaction(em -> deleteMember(em, leavingId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
 
                 // The Circle is deleted meanwhile.
                 update(holder, LockSql.DELETE_TRUSTEES_OF_CIRCLE, circle);
@@ -574,7 +571,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     request.setAvatar("hearth");
                     return prepareManagementBean(em, settings).processMember(request);
                 }));
-                awaitBlocked(1, changed);
+                BlockedSessions.await(database, 1, 0, changed);
 
                 setSalt(holder, member, "changed by the passphrase (avatar)");
                 holder.commit();
@@ -673,7 +670,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 work.accept(em);
                 return null;
             }));
-            awaitBlocked(1, requested);
+            BlockedSessions.await(database, 1, 0, requested);
             assertFalse(requested.isDone(), "The request didn't wait for the Circle");
             starting.getTransaction().commit();
             requested.get(30, TimeUnit.SECONDS);
@@ -803,7 +800,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     request.setMemberRole(MemberRole.ADMIN);
                     return prepareManagementBean(em, settings).processMember(request);
                 }));
-                awaitBlocked(1, altered);
+                BlockedSessions.await(database, 1, 0, altered);
 
                 setSalt(holder, member, "changed by the passphrase (role)");
                 holder.commit();
@@ -831,7 +828,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     request.setNewCredential(credentialOf("another passphrase of the same account, long enough"));
                     return prepareManagementBean(em, settings).processMember(request);
                 }));
-                awaitBlocked(1, second);
+                BlockedSessions.await(database, 1, 0, second);
 
                 // The first change of the passphrase commits meanwhile.
                 setSalt(holder, member, "changed by the first");
@@ -867,7 +864,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     request.setAvatar("hearth");
                     return prepareManagementBean(em, settings).processMember(request);
                 }));
-                awaitBlocked(1, changed);
+                BlockedSessions.await(database, 1, 0, changed);
 
                 try (PreparedStatement statement = holder.prepareStatement("UPDATE eds_members SET external_key = ? WHERE id = ?")) {
                     statement.setString(1, "a public key registered meanwhile");
@@ -904,7 +901,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                     request.setAction(Action.INVALIDATE);
                     return prepareManagementBean(em, settings).processMember(request);
                 }));
-                awaitBlocked(1, invalidated);
+                BlockedSessions.await(database, 1, 0, invalidated);
 
                 try (PreparedStatement statement = holder.prepareStatement("UPDATE eds_members SET avatar = ? WHERE id = ?")) {
                     statement.setString(1, "changed meanwhile");
@@ -955,7 +952,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_CIRCLE, circle);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessCircleResponse> second = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, circleId)));
-                awaitBlocked(1, second);
+                BlockedSessions.await(database, 1, 0, second);
 
                 // The first delete, which held the Circle.
                 update(holder, LockSql.DELETE_TRUSTEES_OF_CIRCLE, circle);
@@ -986,7 +983,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_DATA_KEY, dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(copy)));
-                awaitBlocked(1, copied);
+                BlockedSessions.await(database, 1, 0, copied);
 
                 // The update: a new content row of the same Data Object, the old one gone.
                 replaceContentRow(holder, dataId);
@@ -1041,7 +1038,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             insertFirstContent(holder, metadata, circle, 40);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> deleted = executor.submit(() -> inOwnTransaction(delete(objectId)));
-                awaitBlocked(1, deleted);
+                BlockedSessions.await(database, 1, 0, deleted);
                 assertFalse(deleted.isDone(), "The delete waits for the row of the object.");
                 holder.commit();
 
@@ -1072,10 +1069,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_STORAGE, circle);
             try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
                 final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(uploadOf(objectId, content)));
-                awaitBlocked(1, upload);
+                BlockedSessions.await(database, 1, 0, upload);
                 assertFalse(upload.isDone());
                 final Future<ProcessDataResponse> moved = executor.submit(() -> inOwnTransaction(processed(move)));
-                awaitBlocked(2, upload, moved);
+                BlockedSessions.await(database, 2, 0, upload, moved);
                 assertFalse(moved.isDone(), "The move waits for the row of the object.");
                 holder.commit();
 
@@ -1117,7 +1114,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_DATA, dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> processed = executor.submit(() -> inOwnTransaction(request));
-                awaitBlocked(1, processed);
+                BlockedSessions.await(database, 1, 0, processed);
                 assertFalse(processed.isDone(), name);
 
                 assertDoesNotThrow(() -> lock(holder, LockSql.LOCK_METADATA, metadata), name);
@@ -1145,7 +1142,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_DATA, dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(copy));
-                awaitBlocked(1, copied);
+                BlockedSessions.await(database, 1, 0, copied);
                 assertFalse(copied.isDone());
 
                 // The delete goes on with the rows of the folders, which the copy mustn't hold.
@@ -1179,7 +1176,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             update(holder, LockSql.DELETE_DATA_BY_ID, dataId);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> copied = executor.submit(() -> inOwnTransaction(copy));
-                awaitBlocked(1, copied);
+                BlockedSessions.await(database, 1, 0, copied);
                 assertFalse(copied.isDone());
                 holder.commit();
 
@@ -1255,7 +1252,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             lock(holder, LockSql.LOCK_DATA, first);
             try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
                 final Future<ProcessDataResponse> processed = executor.submit(() -> inOwnTransaction(request));
-                awaitBlocked(1, processed);
+                BlockedSessions.await(database, 1, 0, processed);
 
                 // The delete goes on with the second row, which the request mustn't hold.
                 assertDoesNotThrow(() -> lock(holder, LockSql.LOCK_DATA, second), name);
@@ -1589,7 +1586,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             assertTrue(offered.await(20, TimeUnit.SECONDS), "The write didn't unwrap the Circle Secret");
             final Future<Rotated> rotating = executor.submit(() -> wholeRotation(handed.get()));
             // The rotation ends, or waits for a row of the write.
-            awaitBlocked(1, rotating);
+            BlockedSessions.await(database, 1, 0, rotating);
             if (outlasting) {
                 final Rotated ended = assertDoesNotThrow(() -> rotating.get(3, TimeUnit.SECONDS), "The end of the rotation waited for the write");
                 assertEquals(RotationManager.Outcome.MORE, ended.outcome());
@@ -1848,9 +1845,9 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             final Future<EntryResponse> changed = executor.submit(() -> inOwnTransaction(em ->
                     new FeatureBean(em, settings).changeEntry(token, room.circleId(), ENTRY_FEATURE, room.entryId(), note("changed while the data write waited"))));
             // The entry write holds the Circle and the Trustee row, and waits for its content row.
-            awaitBlocked(1, changed);
+            BlockedSessions.await(database, 1, 0, changed);
             final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
-            awaitBlocked(waiting, changed, written);
+            BlockedSessions.await(database, waiting, 0, changed, written);
             holder.commit();
 
             final EntryResponse entry = changed.get(30, TimeUnit.SECONDS);
@@ -1919,7 +1916,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
             }
             final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
-            awaitBlocked(1, written);
+            BlockedSessions.await(database, 1, 0, written);
             assertFalse(written.isDone(), name + ": the write didn't wait for the Trustee row");
             // The stored bytes are free: a write which held them (the order before) makes this wait, and give up.
             for (final long circle : writer.changes()) {
@@ -1948,7 +1945,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
             final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
-            awaitBlocked(1, written);
+            BlockedSessions.await(database, 1, 0, written);
             // Longer than a request waits for a row, shorter than the upload waits at its end.
             assertThrows(TimeoutException.class, () -> written.get(LockTimeout.millis() + 1500, TimeUnit.MILLISECONDS));
             holder.commit();
@@ -1974,7 +1971,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
             final Future<Raced> written = executor.submit(() -> attempt(writer.run()));
-            awaitBlocked(1, written);
+            BlockedSessions.await(database, 1, 0, written);
             update(holder, LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED, circle, MEMBER_1);
             holder.commit();
 
@@ -2003,7 +2000,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_TRUSTEE_OF_MEMBER1, circle);
             final Future<Raced> written = executor.submit(() -> attempt(em -> prepareShareBean(em, capped).processData(prepareAddDataRequest(MEMBER_1, circleId, "refused", 100))));
-            awaitBlocked(1, written);
+            BlockedSessions.await(database, 1, 0, written);
             update(holder, LockSql.ADD_STORED_BYTES, 250, other);
             holder.commit();
 
@@ -2278,59 +2275,6 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 }
                 return result.getLong(1);
             }
-        }
-    }
-
-    /**
-     * Waits until as many sessions wait for a lock, or one of the steps has
-     * ended (e.g. failed before it came to wait).
-     */
-    private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
-        final long until = System.currentTimeMillis() + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            int raced = 0;
-            while (System.currentTimeMillis() < until) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= sessions)) {
-                        return;
-                    }
-                } catch (SQLException e) {
-                    // H2 lists its sessions without a lock. A session which is closed meanwhile has no transaction
-                    // any more, and the view then fails with an internal NullPointerException. That answer says
-                    // nothing about the locks, so the poll asks again a bounded number of times. Any other
-                    // failure is a failure of the test.
-                    raced++;
-                    if (!isSessionClosedWhileListed(e) || (raced > MAX_RACED_LISTINGS)) {
-                        throw e;
-                    }
-                }
-                if (ended(steps)) {
-                    return;
-                }
-            }
-        }
-        fail("The steps didn't come to wait for the lock.");
-    }
-
-    /** Whether H2 failed to list the sessions because one of them was closed while it was read. */
-    private static boolean isSessionClosedWhileListed(final SQLException e) {
-        return (e.getMessage() != null) && e.getMessage().contains("this.transaction is null");
-    }
-
-    /** Whether a step has ended; waits a moment for the first one. */
-    private static boolean ended(final Future<?>... steps) {
-        try {
-            steps[0].get(20, TimeUnit.MILLISECONDS);
-            return true;
-        } catch (TimeoutException _) {
-            return Arrays.stream(steps).anyMatch(Future::isDone);
-        } catch (ExecutionException _) {
-            return true;
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-            return true;
         }
     }
 }

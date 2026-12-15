@@ -528,7 +528,7 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
             }
             final long until = System.currentTimeMillis() + 2000;
             while (System.currentTimeMillis() < until) {
-                mostBlocked = Math.max(mostBlocked, blockedSessions());
+                mostBlocked = Math.max(mostBlocked, BlockedSessions.count(database));
             }
             holder.commit();
             for (final Future<Outcome> rename : renames) {
@@ -1046,20 +1046,10 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
         }
     }
 
-    private static int blockedSessions() throws SQLException {
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? result.getInt(1) : 0;
-            }
-        }
-    }
-
     private static void awaitBlockedAtLeast(final int sessions, final Future<?>... steps) throws SQLException {
         final long until = System.currentTimeMillis() + 20_000;
         while (System.currentTimeMillis() < until) {
-            if (blockedSessions() >= sessions) {
+            if (BlockedSessions.count(database) >= sessions) {
                 return;
             }
         }

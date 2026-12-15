@@ -226,7 +226,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 lock.executeQuery().close();
             }
             final Future<Outcome> removal = executor.submit(() -> timed(() -> inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).removeCircleFeature(token, circleId, FEATURE))));
-            awaitBlocked(removal);
+            BlockedSessions.awaitStrict(database, 1, removal);
 
             // The removal waits for the content row, and holds no row of the stored bytes: the rotation goes on, and ends.
             try (PreparedStatement bytes = holder.prepareStatement("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + 0 WHERE circle_id = ?")) {
@@ -259,7 +259,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 lock.executeQuery().close();
             }
             final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(token, circleId, FEATURE, EntryQuery.all()))));
-            awaitBlocked(listing);
+            BlockedSessions.awaitStrict(database, 1, listing);
 
             try (PreparedStatement bytes = holder.prepareStatement("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + 0 WHERE circle_id = ?")) {
                 bytes.setLong(1, circle);
@@ -287,7 +287,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             assertTrue(changing.setCircleFeature(owner, circleId, FEATURE, FeatureState.ON).isOk());
             // The transaction holds the lock of the Circle: the listing finds entries past their age, and waits for it.
             final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em2 -> new FeatureBean(em2, settings, null, limit).entries(owner, circleId, FEATURE, EntryQuery.all()))));
-            awaitBlocked(listing);
+            BlockedSessions.awaitStrict(database, 1, listing);
             em.getTransaction().commit();
             final Outcome outcome = listing.get(60, TimeUnit.SECONDS);
 
@@ -309,7 +309,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             // The transaction holds the lock of the Circle: the add has read the feature as it was, and waits for the lock.
             final Future<Outcome> adding = executor.submit(() -> timed(() -> inOwnTransaction(
                     em2 -> new FeatureBean(em2, settings, null, limit).addEntry(owner, circleId, FEATURE, body("chat", "late")))));
-            awaitBlocked(adding);
+            BlockedSessions.awaitStrict(database, 1, adding);
             em.getTransaction().commit();
             final Outcome outcome = adding.get(60, TimeUnit.SECONDS);
 
@@ -458,7 +458,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 lock.executeQuery().close();
             }
             final Future<RotationManager.Swept> sweeping = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(rotation, 0, 1000)));
-            awaitBlocked(sweeping);
+            BlockedSessions.awaitStrict(database, 1, sweeping);
 
             try (PreparedStatement bytes = holder.prepareStatement("UPDATE eds_circle_storage SET stored_bytes = stored_bytes + 0 WHERE circle_id = ?")) {
                 bytes.setLong(1, leaver.circle());
@@ -487,7 +487,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 lock.executeQuery().close();
             }
             final Future<RotationManager.Swept> sweeping = executor.submit(() -> inOwnTransaction(em -> new RotationManager(settings, em, null).removeLeft(rotation, 0, 100)));
-            awaitBlocked(sweeping);
+            BlockedSessions.awaitStrict(database, 1, sweeping);
 
             try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_DATA.text(database.dialect()))) {
                 lock.setLong(1, dataId);
@@ -729,23 +729,6 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private static long sumOfParts(final long circle) {
         return single("SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?", circle);
-    }
-
-    /** Waits until a session waits for a lock. */
-    private static void awaitBlocked(final Future<?> request) throws SQLException {
-        final long until = System.currentTimeMillis() + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            while ((System.currentTimeMillis() < until) && !request.isDone()) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= 1)) {
-                        return;
-                    }
-                }
-            }
-        }
-        fail("The removal didn't come to wait for the row");
     }
 
 }

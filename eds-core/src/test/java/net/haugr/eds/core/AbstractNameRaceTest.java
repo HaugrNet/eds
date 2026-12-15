@@ -37,12 +37,10 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -178,7 +176,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             insertMetadata(holder, target, to, "moved.TXT");
             final Future<ProcessDataResponse> copy = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(Action.COPY, file, to))));
-            awaitBlocked(copy, UNIQUE_KEY_WAIT_MILLIS);
+            BlockedSessions.await(database, 1, UNIQUE_KEY_WAIT_MILLIS, copy);
             assertFalse(copy.isDone(), "The copy should wait for the name which the other holds.");
             assertTrue(isHeld(content), "The copy should hold the content row of its source while it waits for its name.");
             holder.commit();
@@ -825,7 +823,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             held.hold(holder);
             final Future<T> running = executor.submit(request);
             // H2 doesn't count a wait for a unique key as a blocked session, so it is taken for one after a while.
-            awaitBlocked(running, mustWait ? 0 : UNIQUE_KEY_WAIT_MILLIS);
+            BlockedSessions.await(database, 1, mustWait ? 0 : UNIQUE_KEY_WAIT_MILLIS, running);
             if (mustWait) {
                 assertFalse(running.isDone(), "The request should wait for the lock of the other.");
             }
@@ -1176,42 +1174,5 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final long stored = count(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId);
         final long parts = count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId);
         assertEquals(parts, stored);
-    }
-
-    /**
-     * Waits until the request waits for a lock, or has ended (e.g. failed before it came to wait).
-     */
-    private static void awaitBlocked(final Future<?> request, final long graceMillis) throws SQLException {
-        final long start = System.currentTimeMillis();
-        final long until = start + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            while (System.currentTimeMillis() < until) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= 1)) {
-                        return;
-                    }
-                }
-                if (ended(request) || ((graceMillis > 0) && (System.currentTimeMillis() - start >= graceMillis))) {
-                    return;
-                }
-            }
-        }
-        fail("The request didn't come to wait for the row.");
-    }
-
-    private static boolean ended(final Future<?> request) {
-        try {
-            request.get(20, TimeUnit.MILLISECONDS);
-            return true;
-        } catch (TimeoutException _) {
-            return request.isDone();
-        } catch (ExecutionException _) {
-            return true;
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-            return true;
-        }
     }
 }

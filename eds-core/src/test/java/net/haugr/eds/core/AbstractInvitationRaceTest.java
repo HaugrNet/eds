@@ -19,7 +19,6 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
@@ -112,7 +111,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 }
                 try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
                     final Future<ProcessMemberResponse> renewal = executor.submit(() -> inOwnTransaction(e -> manager(e).processMember(invite(inviter, name, circle))));
-                    awaitBlocked(renewal);
+                    BlockedSessions.await(database, 1, 0, renewal);
                     em.getTransaction().commit();
                     return renewal.get(60, TimeUnit.SECONDS);
                 }
@@ -204,7 +203,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 }
                 try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
                     final Future<ProcessMemberResponse> f = executor.submit(() -> inOwnTransaction(e -> manager(e).processMember(invite(MEMBER_1, alike, CIRCLE_1_ID))));
-                    awaitBlocked(f);
+                    BlockedSessions.await(database, 1, 0, f);
                     em.getTransaction().commit();
                     renewal = f.get(60, TimeUnit.SECONDS);
                 }
@@ -235,7 +234,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 assertTrue(d.isOk(), d.getReturnMessage());
                 try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
                     final Future<ProcessMemberResponse> f = executor.submit(() -> inOwnTransaction(e -> manager(e).processMember(invite(MEMBER_1, name, CIRCLE_1_ID))));
-                    awaitBlocked(f);
+                    BlockedSessions.await(database, 1, 0, f);
                     em.getTransaction().commit();
                     renewal = f.get(60, TimeUnit.SECONDS);
                 }
@@ -321,7 +320,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 s.executeQuery().close();
             }
             final Future<ProcessMemberResponse> f = executor.submit(() -> inOwnTransaction(e -> manager(e).processMember(invite(MEMBER_1, name, CIRCLE_1_ID))));
-            awaitBlocked(f);
+            BlockedSessions.await(database, 1, 0, f);
             // The invitation was pending when the request read it; it expires while the request waits.
             setExpiry(name, Utilities.newDate().minusMinutes(1).truncatedTo(ChronoUnit.SECONDS));
             holder.commit();
@@ -351,7 +350,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 }
                 try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
                     final Future<ProcessMemberResponse> f = executor.submit(() -> inOwnTransaction(e -> manager(e).processMember(invite(Constants.ADMIN_ACCOUNT, alike, null))));
-                    awaitBlocked(f);
+                    BlockedSessions.await(database, 1, 0, f);
                     em.getTransaction().commit();
                     renewal = f.get(60, TimeUnit.SECONDS);
                 }
@@ -455,24 +454,5 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
                 }
             }
         }
-    }
-
-    private static void awaitBlocked(final Future<?> request) throws SQLException {
-        final long until = System.currentTimeMillis() + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            while (System.currentTimeMillis() < until) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= 1)) {
-                        return;
-                    }
-                }
-                if (request.isDone()) {
-                    return;
-                }
-            }
-        }
-        fail("The request didn't come to wait for the row.");
     }
 }

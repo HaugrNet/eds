@@ -37,17 +37,14 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -140,9 +137,9 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
             lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(circleId));
             final Future<ProcessTrusteeResponse> byOne = executor.submit(() -> inOwnTransaction(em -> alter(em, MEMBER_1, circleId, MEMBER_2_ID, TrustLevel.WRITE)));
-            awaitBlocked(1, byOne);
+            BlockedSessions.await(database, 1, 0, byOne);
             final Future<ProcessTrusteeResponse> byTwo = executor.submit(() -> inOwnTransaction(em -> alter(em, MEMBER_2, circleId, MEMBER_1_ID, TrustLevel.WRITE)));
-            awaitBlocked(2, byOne, byTwo);
+            BlockedSessions.await(database, 2, 0, byOne, byTwo);
             holder.commit();
             answers = new ProcessTrusteeResponse[] { byOne.get(WAIT_SECONDS, TimeUnit.SECONDS), byTwo.get(WAIT_SECONDS, TimeUnit.SECONDS) };
         }
@@ -363,7 +360,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 holder.getTransaction().begin();
                 remove(target, MEMBER_2_ID).accept(holder);
                 final Future<ProcessDataResponse> copying = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(copy)));
-                awaitBlocked(1, copying);
+                BlockedSessions.await(database, 1, 0, copying);
                 holder.getTransaction().commit();
                 copied = copying.get(WAIT_SECONDS, TimeUnit.SECONDS);
             } catch (Exception | Error e) {
@@ -422,7 +419,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
             try {
                 lock(holder, LockSql.LOCK_DATA, content);
                 final Future<ProcessDataResponse> waiting = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(request)));
-                awaitBlocked(1, waiting);
+                BlockedSessions.await(database, 1, 0, waiting);
                 deleteTrustee(holder, circleIdOf(source), MEMBER_2);
                 holder.commit();
                 return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -450,7 +447,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
             remove(circleId, MEMBER_2_ID).accept(holder);
             final Future<ProcessDataResponse> upload = executor.submit(() -> inOwnTransaction(em ->
                     prepareShareBean(em, settings).uploadContent(token, dataId, new ByteArrayInputStream(content), content.length, null)));
-            awaitBlocked(1, upload);
+            BlockedSessions.await(database, 1, 0, upload);
             holder.getTransaction().commit();
             return upload.get(WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (Exception | Error e) {
@@ -502,7 +499,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
             assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The upload didn't start to stream.");
             final Future<ProcessCircleResponse> deletion = executor.submit(() -> inOwnTransaction(em -> deleteCircle(em, MEMBER_1, circleId)));
             try {
-                awaitBlocked(1, deletion);
+                BlockedSessions.await(database, 1, 0, deletion);
             } finally {
                 release.countDown();
             }
@@ -566,7 +563,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                     prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "first", 1000))));
             final Future<ProcessDataResponse> second = executor.submit(() -> inOwnTransaction(em ->
                     prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_2, circleId, "second", 1000))));
-            awaitBlocked(2, first, second);
+            BlockedSessions.await(database, 2, 0, first, second);
             holder.commit();
             answers = new ProcessDataResponse[] { first.get(WAIT_SECONDS, TimeUnit.SECONDS), second.get(WAIT_SECONDS, TimeUnit.SECONDS) };
         }
@@ -727,7 +724,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 firstChoice(holder, account);
                 holder.flush();
                 final Future<ProcessTrusteeResponse> adding = executor.submit(() -> inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE)));
-                awaitBlocked(1, adding);
+                BlockedSessions.await(database, 1, 0, adding);
                 // The choice does not commit, so the account has still not chosen, and the add is refused.
                 holder.getTransaction().rollback();
 
@@ -772,7 +769,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(circleId));
             final Future<ProcessMemberResponse> inviting = executor.submit(() -> inOwnTransaction(em -> invite(em, circleId, name)));
-            awaitBlocked(1, inviting);
+            BlockedSessions.await(database, 1, 0, inviting);
             final ProcessMemberResponse accepted = inOwnTransaction(em -> {
                 final ProcessMemberRequest accept = new ProcessMemberRequest();
                 accept.setAccountName(name);
@@ -815,7 +812,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 assertNotNull(new RotationManager(settings, job, null).begin(new CircleRotations.Handoff(internalId, circleId, keyId, secret, null, null)));
                 job.flush();
                 final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
-                awaitBlocked(1, rotation);
+                BlockedSessions.await(database, 1, 0, rotation);
                 job.getTransaction().commit();
                 final ProcessMemberResponse first = rotation.get(WAIT_SECONDS, TimeUnit.SECONDS);
                 assertTrue(first.isOk(), first.getReturnMessage());
@@ -895,7 +892,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             update(holder, LockSql.DELETE_SESSION, oldest);
             final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
-            awaitBlocked(1, waiting);
+            BlockedSessions.await(database, 1, 0, waiting);
             assertFalse(waiting.isDone(), "The login waits for the Session row which the holder has ended.");
             holder.commit();
             login = waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -920,7 +917,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             lock(holder, LockSql.LOCK_MEMBER_AGAINST_ITS_SESSIONS, memberRow);
             final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
-            awaitBlocked(1, waiting);
+            BlockedSessions.await(database, 1, 0, waiting);
             // H2 does not lock the parent row of a foreign key, so the login need not wait there.
             if (database.locksTheParentOfAForeignKey()) {
                 assertFalse(waiting.isDone(), "The login waits for the row of its account.");
@@ -1026,9 +1023,9 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
             lock(holder, LockSql.LOCK_CIRCLE, circleIdOf(heldId));
             final Future<ProcessMemberResponse> rotation = executor.submit(() -> inOwnTransaction(em -> rekey(em, account.name())));
-            awaitBlocked(1, rotation);
+            BlockedSessions.await(database, 1, 0, rotation);
             final Future<? extends EDSResponse> wrapping = executor.submit(() -> inOwnTransaction(request));
-            awaitBlocked(2, rotation, wrapping);
+            BlockedSessions.await(database, 2, 0, rotation, wrapping);
             holder.commit();
             answers = new EDSResponse[] { rotation.get(WAIT_SECONDS, TimeUnit.SECONDS), wrapping.get(WAIT_SECONDS, TimeUnit.SECONDS) };
         }
@@ -1107,7 +1104,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 dao.lockCircle(dao.find(CircleEntity.class, circleId));
                 change.accept(holder);
                 final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
-                awaitBlocked(1, waiting);
+                BlockedSessions.await(database, 1, 0, waiting);
                 holder.getTransaction().commit();
 
                 return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -1128,7 +1125,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 change.accept(holder);
                 holder.flush();
                 final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
-                awaitBlocked(1, waiting);
+                BlockedSessions.await(database, 1, 0, waiting);
                 holder.getTransaction().commit();
 
                 return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -1375,43 +1372,5 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
 
     private static long countOf(final Object value) {
         return (value instanceof Number number) ? number.longValue() : 1L;
-    }
-
-    /**
-     * Waits until as many sessions wait for a lock, or one of the steps has
-     * ended (e.g. it didn't come to wait, as it was not to).
-     */
-    private static void awaitBlocked(final int sessions, final Future<?>... steps) throws SQLException {
-        final long until = System.currentTimeMillis() + 20_000;
-        try (Connection connection = database.dataSource().getConnection();
-             PreparedStatement statement = connection.prepareStatement(LockSql.BLOCKED_SESSIONS_NAMED.text(database.dialect()))) {
-            statement.setString(1, database.sessionName());
-            while (System.currentTimeMillis() < until) {
-                try (ResultSet result = statement.executeQuery()) {
-                    if (result.next() && (result.getLong(1) >= sessions)) {
-                        return;
-                    }
-                }
-                if (ended(steps)) {
-                    return;
-                }
-            }
-        }
-        fail("The steps didn't come to wait for the lock.");
-    }
-
-    /** Whether a step has ended; waits a moment for the first one. */
-    private static boolean ended(final Future<?>... steps) {
-        try {
-            steps[0].get(20, TimeUnit.MILLISECONDS);
-            return true;
-        } catch (TimeoutException _) {
-            return Arrays.stream(steps).anyMatch(Future::isDone);
-        } catch (ExecutionException _) {
-            return true;
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-            return true;
-        }
     }
 }

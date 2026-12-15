@@ -55,7 +55,6 @@ No row blocks 2.0 today.
 | R5-FEAT-6 / R6-FEAT-6 | Low | Signal frames have no frame-rate limit; each is checked against the database before the interval. | Spend a frame-budget unit before the database check. | |
 | R6-FEAT-7 | Low | Edits, closes and removals of entries are invisible to a client that was offline (no new position). | Give them a position, or document "relist after a gap". | |
 | R8-FEAT-5 | Low | `keep: member` lets a member replace their entry whatever `change` and `remove` say. | Owner decides which rule wins (see below). | |
-| R6-HTTP-8b | Low | The thumbnail path takes an upper-case id raw and answers "not found". | Lower-case the id in the two thumbnail routes. | |
 | R4-3 | Low | The stone starts on a version-4 database whose id columns are still INTEGER. | Accept, or check the column types at start. | |
 | R4-4 | Low | In a mixed restart, an old and a new stone take different advisory lock forms. | Accept; say so in the release notes. | |
 | AUTHZ4-10 | Low | Dense scripts (CJK) are refused below 15 code points regardless of entropy. | Owner decides: document, or weight length by script. | |

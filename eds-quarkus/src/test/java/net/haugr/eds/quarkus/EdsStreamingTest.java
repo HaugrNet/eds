@@ -607,6 +607,30 @@ final class EdsStreamingTest {
     }
 
     /**
+     * The thumbnail is stored, and read back, with the ids in upper case, as with the lower case ones.
+     */
+    @Test
+    void testThumbnailRoutesTakeUpperCaseIds() {
+        final String circleId = prepareMemberAndCircle("upper-member", "Upper Circle");
+        final String session = login("upper-member");
+        final String dataId = given().header("Authorization", "Bearer " + session).contentType(ContentType.JSON)
+                .body("""
+                        {"circleId": "%s", "dataName": "picture.png", "mediaType": "image/png"}
+                        """.formatted(circleId))
+                .when().post("/data")
+                .then().statusCode(200).extract().path("dataId");
+        final byte[] image = { (byte) 0x89, 'P', 'N', 'G', 4, 5, 6 };
+        final String thumbnailId = given().header("Authorization", "Bearer " + session).contentType("image/png").body(image)
+                .when().put("/data/{dataId}/thumbnail", dataId.toUpperCase())
+                .then().statusCode(200).body("returnCode", equalTo(200)).extract().path("dataId");
+        final String token = given().header("Authorization", "Bearer " + session).when().post("/data/{dataId}/token", thumbnailId.toUpperCase())
+                .then().statusCode(200).extract().path("token");
+        final Response thumbnail = given().queryParam("token", token).when().get(CONTENT, thumbnailId.toUpperCase());
+        thumbnail.then().statusCode(200).header("Content-Type", "image/png");
+        assertArrayEquals(image, thumbnail.asByteArray());
+    }
+
+    /**
      * The sanity health group (S4) is served on the management port.
      */
     @Test

@@ -662,7 +662,10 @@ holds the key check value, the salt and the iterations, so a wrong source is det
 default MasterKey: without a valid source, EDS stays locked, and requests fail with
 CRYPTO_ERROR (591) until the Stone Administrator unlocks it with the MasterKey
 request. On a fresh database, the first MasterKey (from the source or the request)
-is set up as version 1.
+is set up as version 1. A database which holds accounts or Circles but no MasterKey
+row (a restore which lost the table `eds_masterkey`, or the wrong database) is not a
+fresh one: a stone started with a source logs one ERROR line and stays locked, and
+sets no MasterKey up.
 
 **Unlocking a locked stone.** The Stone Administrator sends the secret itself with the MasterKey
 request (`eds.sh masterkey load`, or Tolk), with the passphrase. While EDS is locked the Stone

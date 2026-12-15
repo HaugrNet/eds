@@ -2970,7 +2970,10 @@ hours is *overdue*: counted in the status (`claimsOverdue`), and the holder of t
 `0x4544535345545550`, `SchemaManager` `0x4544535343484D41`): transaction advisory locks
 for the first setup of the MasterKey, for starting and finishing a MasterKey replacement,
 and for creating or migrating the schema (*The schema and its migrations*). Two stones
-which start on an empty database set the MasterKey up once.
+which start on an empty database set the MasterKey up once. A start on a database which holds
+accounts or Circles but no MasterKey row sets none up: the stone logs one ERROR line and stays
+locked, as a restore which lost the table, or a wrong database, would otherwise be hidden by a
+key which has nothing to do with the old data.
 
 **What is not shared.** The limits of a connection (the budgets of frames and signals) are
 those of the connection, which is on one stone. The delays and the places for checking

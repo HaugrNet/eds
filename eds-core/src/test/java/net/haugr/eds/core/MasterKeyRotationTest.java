@@ -1576,6 +1576,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     @Test
     void testTheFirstStartOnAnEmptyDatabaseKeepsTheNextSourceToo() throws java.io.IOException {
         try {
+            // An empty database: a first MasterKey is set up on one without accounts and Circles only.
+            entityManager.createNativeQuery("DELETE FROM eds_members").executeUpdate();
+            deleteCircles(entityManager);
             entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
             entityManager.clear();
             writeSource("eds.masterkey.url", TEST_MASTERKEY_SECRET);

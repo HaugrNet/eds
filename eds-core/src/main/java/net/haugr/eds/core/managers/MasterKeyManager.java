@@ -164,7 +164,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 dao.lockSetup();
                 final MasterKeyEntity stored = dao.findCurrentMasterKey();
 
-                if (stored == null) {
+                if ((stored == null) && !isEmptyDatabase()) {
+                    LOGGER.error("The database holds accounts or Circles but no MasterKey (a restore without the table eds_masterkey, or the wrong "
+                            + "database?): EDS stays locked, it sets a first MasterKey up on an empty database only.");
+                    masterKey.lock();
+                } else if (stored == null) {
                     setupMasterKey(secret);
                     LOGGER.info("The MasterKey was set up, version 1.");
                     // A stone which is given both sources on its first start has the next one too.
@@ -184,6 +188,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         }
 
         return unlocked;
+    }
+
+    /** A database without accounts and Circles, the only one a first MasterKey is set up on at the start. */
+    private boolean isEmptyDatabase() {
+        return (dao.countMembers() == 0) && (dao.countCircles() == 0);
     }
 
     private static void wipe(final byte[] secret) {

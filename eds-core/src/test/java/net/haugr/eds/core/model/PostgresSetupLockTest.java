@@ -117,8 +117,10 @@ final class PostgresSetupLockTest {
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
                 "jakarta.persistence.jdbc.password", login.getProperty("password")));
              EntityManager first = factory.createEntityManager()) {
-            // The persistence unit of the tests loads the test data, with a MasterKey: this stone is new.
-            try (Connection connection = database.getConnection(); PreparedStatement statement = connection.prepareStatement("DELETE FROM eds_masterkey")) {
+            // The persistence unit of the tests loads the test data, with a MasterKey, accounts and Circles: this stone is new, so the
+            // database is empty (a first MasterKey is set up on an empty database only).
+            try (Connection connection = database.getConnection();
+                 PreparedStatement statement = connection.prepareStatement("TRUNCATE eds_members, eds_circles, eds_masterkey CASCADE")) {
                 statement.executeUpdate();
             }
             try {

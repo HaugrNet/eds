@@ -249,8 +249,9 @@ is refused at startup, and so is one of a
 newer version than the EDS knows: EDS doesn't become ready, and says so in the log.
 A database made before the chamber flag of `eds_circles` (the kind of a Circle, a room or a chamber, chosen when it is made) has
 the same version 4 and is refused too: the start stops with "The database was made before the chamber flag of eds_circles: create it
-anew"; it is created anew, not repaired (so is one whose `eds_members.public_key` is still 4096 characters wide, as the column is 16384 now). Create a fresh database for the first.
+anew"; it is created anew, not repaired. Create a fresh database for it.
 A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
+No check at the start refuses two other development databases: one made by a build before the identities were 64 bit (its `id` columns are `INTEGER`) and one made before `eds_members.public_key` was 16384 wide (4096 then) start, and fail only when an id passes 2^31 or a key does not fit; create such a development database anew.
 A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered (R9-CRYPTO-1) starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
 Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
@@ -348,7 +349,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain application port (8080); the management interface at 127.0.0.1:9000 is separate and stays. `redirect` and `disabled` need a certificate: `disabled` without one stops the start with "EDS_INSECURE_REQUESTS=disabled needs a TLS certificate (EDS_TLS_CERT and EDS_TLS_KEY): without one the stone would serve nothing." (no plain HTTP and no HTTPS leaves nothing to serve). Read from the environment, a system property, a `.env` file in the working directory of the process, `config/application.properties` or `application.properties`; **not from a file given by `quarkus.config.locations`**: the stone then stops with "EDS_INSECURE_REQUESTS=disabled would not close the plain port: the HTTP layer has quarkus.http.insecure-requests=<value or (not set)>. Set EDS_INSECURE_REQUESTS in the environment, in a .env file in the working directory of the process (that is where it is read from, not beside the JAR), in config/application.properties there or in application.properties; a file given by quarkus.config.locations is not read in time for it. If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled." An explicit `QUARKUS_HTTP_INSECURE_REQUESTS` which is not `disabled` contradicts `disabled` and stops the start in the same way |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. A client uses the HTTPS address: a plain-HTTP request is redirected only after its body (a passphrase) was sent in the clear. Only a host name or an address, no scheme and no path; anything else stops the start |
 | `EDS_TRUSTED_PROXIES` / `eds.proxy.trusted` | (empty, nobody) | The reverse proxies the stone trusts to tell the client address in `X-Forwarded-For`: addresses and CIDR ranges, separated by commas, IPv4 or IPv6, and the word `local`, which stands for the addresses of the stone's own network interfaces and loopback: a proxy on the same host. **A proxy on the same host can't be told from any other process of that host**: in a rootless Podman container (pasta) every connection from the host, the proxy's too, comes from the host's own address (so `127.0.0.1` alone trusts nobody there, `local` is needed), and with a bridge network (Docker, rootful Podman) from the bridge's gateway, e.g. `172.17.0.1`, which is not local: list that address. Either way every user and service of the host can then name any client, and so pass for any address (guess at passphrases as many sources, or use up the places of a chosen client). So trust a proxy on the host only where every user and service of the host is trusted; the stone warns at its start and `stone check` tells it. A proxy on another host, or in a container of its own on a network with the stone, has an address of its own: list that. Not trusting the proxy has its own price: every client behind it is then one source, which shares one share of the places, and one delay of the wrong passphrases for each account ("Checking Passphrases"). The stone logs once which address a request with `X-Forwarded-For` came from, if it isn't trusted. The limits for requests nobody has authenticated (the places to check passphrases, the WebSockets which wait for their AUTH) are kept by the source of a request: the address of its connection, or, if that is a trusted proxy, the client it names. A name is not accepted, only addresses; a wrong entry stops the start. Leave it empty if no proxy is in front of the stone: the header is then never read. `stone init` leaves it empty; `stone help proxy` tells when to set it. Which address to list for which setup, how to find it, and what the proxy must do for any proxy: "Behind a Reverse Proxy". `local` covers the host's own address a rootless Podman (pasta) shows for a proxy connecting to `127.0.0.1`, but not `169.254.1.2` (a connection to the host's LAN address), the gateway (`--no-splice`) nor a container's address on another network: list those |
-| `EDS_HTTP_IDLE_TIMEOUT` | `5M` | A connection which sends and receives nothing for this long is closed (Rune connects its chat again). A client which opens connections and sends nothing holds each for at most this |
+| `EDS_HTTP_IDLE_TIMEOUT` | `5M` | An HTTP connection which sends and receives nothing for this long is closed. It does not close a WebSocket once upgraded: a socket ends with its Session (`eds.session.timeout.minutes`), the peer, or the stone's own close. A client which opens HTTP connections and sends nothing holds each for at most this |
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
@@ -1323,6 +1324,8 @@ EDS_PUBLIC_HOST=stone.example.com:8443
 #EDS_INSECURE_REQUESTS=redirect
 ```
 
+The plain HTTP address is not for pages of another origin: its 308 and 426 answers are written before the API and carry no CORS headers, and a browser never follows a redirect of a preflight, so a page of another origin sees a failed request; give the clients the HTTPS address.
+
 The same variables can also be set in the environment of `eds.sh`, which then
 take precedence over the file.
 
@@ -1444,7 +1447,7 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready |
+| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start. It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
 | `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while any Data Object is marked as failed (damaged), with the counts and the time of the last run. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
@@ -2190,10 +2193,11 @@ Whichever proxy it is:
   each of them. A proxy which does not write the header makes every client its address.
 - **Pass on the WebSocket upgrade**, for `/api/v1/socket` (the chat and calls), with `Upgrade` and `Connection`.
 - **Pass on the `Authorization` header and the others** as they are, and `Host`.
-- **Keep its idle timeouts above 5 minutes**, the stone's `quarkus.http.idle-timeout`
-  (`EDS_HTTP_IDLE_TIMEOUT`): the stone closes a connection which sends and receives nothing
-  for that long, and Rune's chat then connects again. A proxy with a shorter timeout only
-  causes more reconnects; a request which lasts as long as a large file needs a time
+- **Keep its idle timeouts long**: the stone closes an HTTP connection which sends and receives
+  nothing for `quarkus.http.idle-timeout` (`EDS_HTTP_IDLE_TIMEOUT`, 5 minutes) but never a quiet
+  WebSocket, so for the socket the proxy's own read timeout is the only idle limit; a proxy with a
+  shorter one (often 60 seconds) cuts quiet sockets and Rune's chat connects again, so give the
+  path of the socket a long one. A request which lasts as long as a large file needs a time
   above that of the file.
 - **TLS:** end it at the proxy (the stone then speaks plain HTTP on the host, see step 8) or
   pass it through to the stone's own certificate. Where it ends at the proxy, the proxy adds

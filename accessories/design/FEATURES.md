@@ -63,7 +63,7 @@ mistyped rule is never silently no rule.
 | `kinds` | an object of 1 to 32 kinds, named like a feature |
 | kind `add` | the trust level needed to add: `READ`, `WRITE` or `ADMIN` (a level includes the stronger ones) |
 | kind `change`, `remove`, `close` | who may change, remove, close an entry (and open it again): a list of any of `author`, `adders` (everyone who may add the kind), `administrators` (`ADMIN` in the Circle); empty or absent: nobody |
-| kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1) |
+| kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1). `member` and `member-about` replace the Member's old entry by an add, so they follow `add` and not `change` or `remove`: whoever may add the kind may always replace their own entry of it (a closed one excepted), also where `change` is empty. A kind whose entries must not be replaced says `keep: all` |
 | kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
 | kind `leave` | optional; only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the next rotation of the Circle Secret (see "An author who has left"); absent: the entries stay. Refused for a kind which another kind is `about` (nothing of another Member goes with a departure) |
 | kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
@@ -362,6 +362,7 @@ passes on what it is given, and knows nothing of a call. Nothing of it is stored
   their other devices (the sending connection itself does not get it). Whether the Member is
   shown as present does not matter. A signal carries `memberId` and `accountName` of the sender
   and `to`.
+- Presence and signals name a Member as it was named when its connection authenticated (its account name, `READY`, `PRESENT` and the `accountName` of a signal); a rename shows with the next connection.
 - A signal is allowed for every Trustee, in a feature that is `ON` and declares signals; one that
   comes sooner than the feature's interval after the connection's last for that feature and
   Circle, or over the budget, is dropped silently (the interval is not used up by a dropped one).

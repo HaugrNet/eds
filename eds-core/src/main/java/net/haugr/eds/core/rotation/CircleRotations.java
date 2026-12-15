@@ -38,8 +38,13 @@ import org.slf4j.LoggerFactory;
  * Circle Secret; only a Trustee's request unwraps it. So when a request
  * unwraps the secret of a Circle whose rotation is due, or which is being
  * rotated, it offers the secret here, and the runtime starts the rotation in
- * the background (eds-quarkus installs the runner). The request isn't held
- * up by it.</p>
+ * the background (eds-quarkus installs the runner). The rotation does not hold
+ * the request up, but the claim of it is taken on the request's thread, by the
+ * request which offers a Circle whose rotation is due or under way, and again
+ * after 30 seconds while another stone has it: on PostgreSQL that is one
+ * connection and two short statements, milliseconds, and the wait for it is
+ * bounded (20 seconds) where the database does not answer; on H2 there is no
+ * wait.</p>
  *
  * <p>A Circle is rotated by one job of this stone at a time; an offer for a
  * Circle with a job is ignored. Without a runner (a test which runs the

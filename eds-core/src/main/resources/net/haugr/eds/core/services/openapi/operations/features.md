@@ -47,7 +47,7 @@ The rules of a kind:
 | `change` | no | Who may change an entry: any of `author` (while it may still add entries of the kind), `adders` (everyone who may add) and `administrators` (of the Circle). Empty or absent: nobody. |
 | `remove` | no | Who may remove an entry; as `change`. |
 | `close` | no | Who may close an entry and open it again; as `change`. |
-| `keep` | no | What is kept: `all` (the default); `member`, one entry per Member, where a new one replaces the old; `member-about`, one per Member about each entry; `age:<seconds>`, entries up to an age, from 1 to 315360000 seconds (ten years); `count:<number>`, the newest up to a number. |
+| `keep` | no | What is kept: `all` (the default); `member`, one entry per Member, where a new one replaces the old; `member-about`, one per Member about each entry; `age:<seconds>`, entries up to an age, from 1 to 315360000 seconds (ten years); `count:<number>`, the newest up to a number. `member` and `member-about` replace the Member's old entry by an add, so they follow `add` and not `change` or `remove`: whoever may add the kind may always replace their own entry of it (a closed one excepted), also where `change` is empty; a kind whose entries must not be replaced says `all`. |
 | `about` | no | The kind of entry which an entry of this kind is about. Such an entry names the other when it is added, and goes when the other is removed. A chain of kinds, each about the one before, has at most 16 kinds, and no kind is about itself, directly or through others. |
 | `leave` | no | Only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, in the next rotation of the Circle Secret, which leaving a Circle sets due. Absent: the entries stay. Not for a kind which another kind is about. |
 | `size` | yes | The largest content of an entry in bytes, at most `eds.data.max.inline.size`. Larger things are files, which an entry can name. |
@@ -222,8 +222,8 @@ permission: FETCH_DATA
 
 Changes the `content` of an entry, its `name`, or both; what isn't given stays. Who
 may is a rule of the kind. EDS notes the time of the change, and the entry keeps its
-author and its position. The `kind` and `about` of the request are not read here: an entry
-keeps its kind and what it is about.
+author and its position. The `kind` and `about` of the request are read only when an entry is
+added; here they are ignored, without an error, and an entry keeps its kind and what it is about.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

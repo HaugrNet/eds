@@ -354,6 +354,16 @@ public class DataDao extends CommonDao {
         return found;
     }
 
+    /**
+     * Lists a page of a folder, the hidden entries (names starting with a dot) included, but not the folder
+     * of a feature which is switched off in the Circle: that is as if it weren't there.
+     *
+     * @param member     The requesting Member
+     * @param parentId   The folder
+     * @param pageNumber Page number, from 1
+     * @param pageSize   Page size
+     * @return The page
+     */
     public List<MetadataEntity> findMetadataByMemberAndFolder(final MemberEntity member, final Long parentId, final int pageNumber, final int pageSize) {
         return findPage("metadata.findByMemberAndFolder", member, parentId, pageNumber, pageSize);
     }
@@ -396,6 +406,21 @@ public class DataDao extends CommonDao {
         }
 
         return found;
+    }
+
+    /**
+     * Counts the entries of a folder as {@link #findMetadataByMemberAndFolder} lists them: the hidden ones
+     * included, a folder of a feature which is switched off not.
+     *
+     * @param parentId The folder
+     * @return Number of listed entries
+     */
+    public long countListedFolderContent(final Long parentId) {
+        final Query query = entityManager
+                .createNamedQuery("metadata.countListedFolderContent")
+                .setParameter(PARENT_ID, parentId);
+
+        return (long) query.getSingleResult();
     }
 
     /**

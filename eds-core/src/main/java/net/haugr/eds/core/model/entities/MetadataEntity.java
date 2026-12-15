@@ -77,8 +77,15 @@ import jakarta.persistence.Table;
                 "where m.circle.id = t.circle.id" +
                 "  and t.member = :member" +
                 "  and m.parentId = :parentId" +
-                "  and m.id <> m.parentId " +
+                "  and m.id <> m.parentId" +
+                "  and not exists (select f.id from CircleFeatureEntity f where f.folderId = m.id and f.state = 'OFF') " +
                 "order by m.id desc")
+@NamedQuery(name = "metadata.countListedFolderContent",
+        query = "select count(m.id) " +
+                "from MetadataEntity m " +
+                "where m.parentId = :parentId" +
+                "  and m.id <> m.parentId" +
+                "  and not exists (select f.id from CircleFeatureEntity f where f.folderId = m.id and f.state = 'OFF')")
 @NamedQuery(name = "metadata.findRootByMemberAndCircle",
         query = "select m " +
                 "from MetadataEntity m," +

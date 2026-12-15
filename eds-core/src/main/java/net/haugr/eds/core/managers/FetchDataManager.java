@@ -111,7 +111,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 count = features.countFolderWithoutExpired(root.getId(), hidden, expiry);
             } else if (request.includesHidden()) {
                 found = dao.findMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
-                count = dao.countFolderContent(root.getId());
+                count = dao.countListedFolderContent(root.getId());
             } else {
                 found = dao.findVisibleMetadataByMemberAndFolder(member, root.getId(), pageNumber, pageSize);
                 count = dao.countVisibleFolderContent(root.getId());

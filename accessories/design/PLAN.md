@@ -2490,7 +2490,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   Secret must be wrapped for a new Trustee, so the requester must be a Trustee, the Stone
   Administrator without membership is `ILLEGAL_ACTION`); `removeTrustee` of another needs
   `ADMIN` or the Stone Administrator, of the own `memberId` only membership (every Trustee
-  may leave, also the last administrator); the last Trustee, and the last administrator
+  may leave, but not the last administrator); the last Trustee, and the last administrator
   where the level would drop, can't leave, be removed or lowered; the Circle Secret is
   rotated after a removal. `secret` is a text of a client (at most 65536 characters) sealed
   by the stone with a key derived from the Circle's key; it is returned with the requester's

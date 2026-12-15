@@ -229,8 +229,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
-        enterWrite();
         onlyStoneAdministrator();
+        enterWrite();
 
         final FeatureDeclaration parsed = FeatureDeclaration.parse(declaration, maxSize());
         throwConditionalException(!Objects.equals(parsed.name(), name),
@@ -265,8 +265,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      */
     public FeatureResponse deleteFeature(final byte[] token, final String name) {
         verifyRequest(request(token), Permission.FETCH_CIRCLE);
-        enterWrite();
         onlyStoneAdministrator();
+        enterWrite();
 
         final FeatureEntity entity = offered(name);
         final long circles = dao.countCirclesUsing(entity);

@@ -299,9 +299,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     /**
      * Every Trustee may leave a Circle, i.e. remove themselves, which only
      * needs the membership; removing someone else needs the trust level ADMIN
-     * (or the Stone Administrator), as before. Even the last administrator
-     * may leave; the Stone Administrator can then make another Trustee an
-     * administrator. The last Trustee can't: see {@link #removeTrustee}.
+     * (or the Stone Administrator), as before. The last administrator and the
+     * last Trustee can't leave: see {@link #removeTrustee}.
      */
     private ProcessTrusteeResponse removeOrLeave(final ProcessTrusteeRequest request) {
         verifyRequest(request, Permission.FETCH_TRUSTEE);

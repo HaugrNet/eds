@@ -330,6 +330,20 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheRootListingLeavesOutTheFolderOfAFeatureWhichIsSwitchedOff() {
+        final FeatureBean features = features();
+        on(features);
+        final ShareBean share = prepareShareBean();
+        final String name = folder().getName();
+
+        assertEquals(List.of(name), hiddenOfTheRoot(share));
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.OFF).isOk());
+        assertEquals(List.of(), hiddenOfTheRoot(share));
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.READONLY).isOk());
+        assertEquals(List.of(name), hiddenOfTheRoot(share));
+    }
+
+    @Test
     void testRemovingAFeatureFromACircleTakesItsEntries() {
         final FeatureBean features = features();
         on(features);
@@ -1411,6 +1425,19 @@ final class FeaturesTest extends DatabaseSetup {
             query.setParameter(i + 1, parameters[i]);
         }
         return ((Number) query.getSingleResult()).longValue();
+    }
+
+    /** The names starting with a dot which a root listing shows when asked for the hidden ones, and its count of them. */
+    private List<String> hiddenOfTheRoot(final ShareBean share) {
+        final FetchDataRequest listing = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        listing.setCircleId(CIRCLE_1_ID);
+        listing.setIncludeHidden(true);
+        final FetchDataResponse listed = share.fetchData(listing);
+        assertTrue(listed.isOk(), listed.getReturnMessage());
+        final List<String> names = listed.getMetadata().stream().map(Metadata::getDataName).filter(n -> n.startsWith(".")).toList();
+        assertEquals(listed.getMetadata().size(), listed.getRecords());
+
+        return names;
     }
 
     private MetadataEntity folder() {

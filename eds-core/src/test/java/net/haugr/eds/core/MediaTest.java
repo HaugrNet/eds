@@ -448,6 +448,22 @@ final class MediaTest extends DatabaseSetup {
     }
 
     @Test
+    void testAThumbnailMayBeDeletedByItsIdWhileItsDataObjectStays() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] session = login(MEMBER_1);
+        final String dataId = upload(bean, session, "kept.jpg", "image/jpeg", generateData(50));
+        final String thumbnailId = bean.storeThumbnail(copy(session), dataId, "image/webp", IMAGE.clone()).getDataId();
+        assertEquals(thumbnailId, metadata(bean, session, dataId).getThumbnailId());
+
+        final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setDataId(thumbnailId);
+        assertTrue(bean.processData(delete).isOk());
+
+        assertNull(metadata(bean, session, dataId).getThumbnailId());
+    }
+
+    @Test
     void testThumbnailRules() {
         final ShareBean bean = prepareShareBean();
         final byte[] session = login(MEMBER_1);

@@ -84,8 +84,8 @@ permission: FETCH_TRUSTEE
 Removes another Member from the Circle, which requires the trust level `ADMIN` in
 the Circle (or the Stone Administrator), or removes the requesting Member, i.e.
 leaves the Circle, which every Trustee may. The Member loses access to the Circle's
-data at once; their open connections of the socket get `LEFT`. Even the last administrator may
-leave; the Stone Administrator can then make another Trustee an administrator.
+data at once; their open connections of the socket get `LEFT`. The last administrator of
+the Circle can not leave; another Trustee is made an administrator first.
 Afterwards the Circle Secret is rotated, so what the Member may have kept of it is of
 no use (see `rotateCircle`).
 

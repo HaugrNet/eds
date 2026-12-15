@@ -46,14 +46,17 @@ import org.slf4j.LoggerFactory;
 public class MasterKeyRotationBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MasterKeyRotationBean.class);
-    /** How long the job waits before it seals with the new MasterKey, for the other stones to load it. */
-    private static final long GRACE_MILLIS = MasterKey.DEFAULT_NEWER_DELAY_MILLIS;
+    /**
+     * How long the job waits before it seals with the new MasterKey, for the other stones to load it: a minute and a half, longer than
+     * the minute after which every stone has looked at the database, also one which missed the message.
+     */
+    static final long GRACE_MILLIS = MasterKey.DEFAULT_NEWER_DELAY_MILLIS;
     /**
      * How long the job waits after the new MasterKey took over before it lets go of the old one, for a stone which
      * didn't know yet and wrote with the old one: longer than the minute after which every stone has looked at the
      * database (MasterKeyRotationRunner), also one which missed the message of the take-over.
      */
-    private static final long RETIRE_GRACE_MILLIS = 90_000;
+    static final long RETIRE_GRACE_MILLIS = 90_000;
 
     private final EntityManager entityManager;
     private final UserTransaction userTransaction;

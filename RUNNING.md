@@ -715,7 +715,7 @@ source, so destroy the old copies, and the old source after the replacement is d
    requests; see the operation in `openapi.json`), or `./eds.sh masterkey rotate` / `stone masterkey rotate`, which
    ask for them. It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
    Tolk command for it yet.
-4. The job waits half a minute (for the other stones to load the new MasterKey), then seals every stored value anew in the background. Requests and logins go on;
+4. The job waits a minute and a half (for the other stones to load the new MasterKey, also one which missed the message and loads it at its look of each minute), then seals every stored value anew in the background. Requests and logins go on;
    from the same moment what they write is sealed with the new MasterKey too, so the job ends however busy the stone is. Follow `masterKeyRotationRemaining` (and
    `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
    (by any stone, within a minute), also after a restart: the rows which are left are its state.

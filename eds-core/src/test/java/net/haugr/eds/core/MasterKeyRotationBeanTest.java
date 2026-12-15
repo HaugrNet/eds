@@ -76,6 +76,12 @@ final class MasterKeyRotationBeanTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheRetireWaitIsNotShorterThanTheFirstWait() {
+        assertTrue(MasterKeyRotationBean.RETIRE_GRACE_MILLIS >= MasterKeyRotationBean.GRACE_MILLIS,
+                "the old MasterKey is not let go of sooner than the new one is first used");
+    }
+
+    @Test
     void testALockedStoneDoesNotRunTheJobAndTheRunIsOver() {
         start();
         MasterKeyRotations.install(() -> { });

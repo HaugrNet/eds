@@ -116,7 +116,7 @@ current one; the answer gives both versions. A job then runs in the background, 
 value which is sealed under the MasterKey (private keys, salts, recovery wrappers, the Circle Secret of each Trustee,
 the grant of each invitation) and the seal of every row which has one anew with the new version, a batch at a time, each
 batch in a transaction of its own. Requests and logins go on: what is written is sealed with the current version for
-the first half minute (while the other stones load the new one), then with the new one, and both open. The job can be
+the first minute and a half (while the other stones load the new one, also one which missed the message), then with the new one, and both open. The job can be
 stopped and started (a failure, a restart): the rows which are left are the state of it. Its progress is
 `masterKeyRotationRemaining` in the status. A row which fails its seal, or a value of which doesn't open where it is, is
 never sealed anew: the job seals the others, names it in the log, and the new version does not take over until it is repaired.

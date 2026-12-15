@@ -121,8 +121,14 @@ public final class MasterKey {
     public static final int MAX_ITERATIONS = 10_000_000;
     /** The bytes of the random salt of the stretch, stored in the database. */
     public static final int SALT_BYTES = 32;
-    /** How long a stone waits, after it learned that a version replaces the current one, before what it writes is sealed with it. */
-    public static final long DEFAULT_NEWER_DELAY_MILLIS = 30_000;
+    /**
+     * How long a stone waits, after it learned that a version replaces the current one, before what it writes is sealed with it, and
+     * so how long the job waits before its first batch: longer than the minute after which every stone has looked at the database
+     * (a stone which missed the message loads the new version at its next look), with the stretch of the source and the skew of the
+     * scheduler in the 30 seconds which remain. A stone which skips a look because the one before is still running (a database which
+     * is not answering) is outside this margin.
+     */
+    public static final long DEFAULT_NEWER_DELAY_MILLIS = 90_000;
     private static final AtomicLong NEWER_DELAY_MILLIS = new AtomicLong(DEFAULT_NEWER_DELAY_MILLIS);
 
     private static final String HKDF_ALGORITHM = "HKDF-SHA512";

@@ -113,7 +113,7 @@ final class MasterKeyRotationIT {
     private static final String KEY_CHECK = "doesn't match the stored key check value";
     private static final String LOG_PREFIX = "MasterKeyRotationIT: ";
     private static final long WAIT_SECONDS = 30;
-    private static final long STONE_SECONDS = 120;
+    private static final long STONE_SECONDS = 180;
     private static final int BIG_BYTES = 4 * 1024 * 1024;
     private static final int ENTRIES_PER_WORKER = 30;
     private static final int UNAUTHENTICATED = 401;

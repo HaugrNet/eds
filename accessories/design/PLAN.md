@@ -3801,7 +3801,7 @@ check value, salt and iterations, and a state:
 
 More than one version is loaded at the same time while a replacement runs. A value or seal
 names its version and opens with it; what is written is sealed with the current version or,
-from 30 s after a stone learned of it, the one which replaces it (`MasterKey.writeNewer`).
+from a minute and a half after a stone learned of it, the one which replaces it (`MasterKey.writeNewer`).
 
 ### What a replacement gives, and what it does not
 
@@ -3867,7 +3867,7 @@ would hold every row of the database).
 
 1. Take the claim, or answer `ELSEWHERE`. If the next version is not loaded here (this stone has
    no next source) answer `NO_KEY`: another stone which has it runs the job.
-2. Wait 30 s (the first wait, below).
+2. Wait a minute and a half (the first wait, below).
 3. Rounds, at most 10 for one run: for each table in order `eds_members`, `eds_trustees`,
    `eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
    `eds_settings`, batches of 100 rows, each batch in a transaction of its own. Each row of a batch is
@@ -3914,15 +3914,19 @@ ERROR instead of a silent end, without a take-over; put back as `NEXT`, the job 
 
 **The first wait.** The other stones load the new MasterKey when they are told (one stretch of the
 source, about a second), and the job seals the first value with it within milliseconds of the
-request. So the job waits 30 s (`MasterKey.DEFAULT_NEWER_DELAY_MILLIS`) before its first batch: a
-stone which has the new source has loaded it by then, and no request of a user meets a value which
-its stone cannot open yet. Without the wait a second stone met such a value 66 ms after the request
+request. A stone which missed the message loads it at its next look at the database, within a
+minute. So the job waits 90 s (`MasterKey.DEFAULT_NEWER_DELAY_MILLIS`, the minute of the look and 30 s
+for the stretch and the skew of the scheduler) before its first batch: a stone which has the new
+source has loaded it by then, and no request of a user meets a value which its stone cannot open
+yet. A stone which skips a look because the one before is still running (a database which is not
+answering) is outside this margin, and fails such rows until it loads. A test ties the delay to the
+interval of the look (`MasterKeyWatchGuardTest`). Without the wait a second stone met such a value 66 ms after the request
 in a run of two real stones on PostgreSQL, and requests failed.
 
 **Writers go on, with the new version.** Both versions open (`MasterKey` holds both). The job seals
 with the new one on its own thread (`MasterKey.sealingWith`). A stone which has the new MasterKey
 loaded and has seen its committed row (`NEXT`: at the start, when it looks at the database, or when
-the job starts on it) seals what its writers write with the new version too, from 30 s after that on
+the job starts on it) seals what its writers write with the new version too, from 90 s after that on
 (`MasterKey.writeNewer`, the same wait, for the other stones to load it); the lookup tokens and the
 check value stay those of the current version until the flip. So the rows of the old version only
 become fewer, and the job comes to an end however much is written (when writers kept writing the old

@@ -48,6 +48,11 @@ final class BodyDeadlineTest {
     }
 
     @Test
+    void testTheAnswerToASlowBodyNamesTheSettingOfThePace() {
+        assertEquals("The request body arrived slower than 32768 bytes a second (eds.stream.min.bytes.per.second).", BodyReceiver.slowText(32768));
+    }
+
+    @Test
     void testALargeBodySentAllButOneByteAtOnceIsEndedAtTheCapNotAtThePace() {
         final long received = BodyCounter.MIN_LIMIT - 1;
         // The pace alone allows 10 s and 16 MiB over 32 KiB/s, 522 s, for the last byte.

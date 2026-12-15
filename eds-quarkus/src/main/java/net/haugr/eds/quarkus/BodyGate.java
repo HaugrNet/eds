@@ -75,6 +75,8 @@ final class BodyGate {
     private final long[] budgets = new long[BodyPool.values().length];
     private final long[] shares = new long[BodyPool.values().length];
     private final long[] held = new long[BodyPool.values().length];
+    // The largest body of the pool of the large bodies the budget and the share were made for; raised when the limit is.
+    private long largeLimit;
 
     /**
      * A gate whose largest bodies are those of the classes of the table of {@link BodyClass} at the smallest
@@ -103,6 +105,26 @@ final class BodyGate {
         shares[BodyPool.PRE_AUTH.ordinal()] = shareOf(preAuth, SMALL_FRACTION, preAuthLimit);
         shares[BodyPool.JSON.ordinal()] = shareOf(json, SMALL_FRACTION, jsonLimit);
         shares[BodyPool.LARGE.ordinal()] = shareOf(large, LARGE_FRACTION, largeLimit);
+        this.largeLimit = largeLimit;
+    }
+
+    /**
+     * Makes the pool of the large bodies and the share of a source fit a larger limit of a body, which the operator
+     * raised while the stone runs: the pool holds at least two bodies of it, and a source its share of that. A limit
+     * which is not larger than the one the gate is made for changes nothing, so a lowered limit keeps the larger
+     * pool, which is safe.
+     *
+     * @param limit The largest large body, in bytes
+     */
+    void raiseLargeLimit(final long limit) {
+        synchronized (lock) {
+            if (limit > largeLimit) {
+                final int index = BodyPool.LARGE.ordinal();
+                budgets[index] = Math.max(budgets[index], FLOOR_BODIES * limit);
+                shares[index] = shareOf(budgets[index], LARGE_FRACTION, limit);
+                largeLimit = limit;
+            }
+        }
     }
 
     // The fixed classes only: the limit of a class which is not fixed needs the settings, which the gate has none of.

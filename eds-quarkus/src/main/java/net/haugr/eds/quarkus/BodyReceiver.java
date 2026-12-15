@@ -157,6 +157,16 @@ public class BodyReceiver {
         this.caps.set(new Caps(preAuthSeconds, jsonSeconds, largeSeconds));
     }
 
+    /**
+     * The answer to a body which arrived slower than the pace, with the setting which holds it.
+     *
+     * @param bytesPerSecond The pace the body had to keep
+     * @return The text
+     */
+    static String slowText(final long bytesPerSecond) {
+        return "The request body arrived slower than " + bytesPerSecond + " bytes a second (eds.stream.min.bytes.per.second).";
+    }
+
     /** What the bodies may hold; for the tests. */
     BodyGate gate() {
         return gate.get();
@@ -266,6 +276,10 @@ public class BodyReceiver {
             this.bodyClass = bodyClass;
             this.pool = bodyClass.pool();
             this.limit = bodyClass.limit(settings);
+            if (pool == BodyPool.LARGE) {
+                // The limit may have been raised since the gate was made.
+                taking.raiseLargeLimit(limit);
+            }
             this.http2 = context.request().version() == HttpVersion.HTTP_2;
             this.deadline = deadline(pool);
         }
@@ -346,7 +360,7 @@ public class BodyReceiver {
                 LOGGER.info("A request body of the pool {} was ended: it arrived slower than {} bytes a second after {} seconds of grace.",
                         pool, deadline.bytesPerSecond(), GRACE_SECONDS);
                 refuse(REQUEST_TIMEOUT, ReturnCode.VERIFICATION_WARNING,
-                        "The request body arrived slower than " + deadline.bytesPerSecond() + " bytes a second.");
+                        slowText(deadline.bytesPerSecond()));
             }
         }
 

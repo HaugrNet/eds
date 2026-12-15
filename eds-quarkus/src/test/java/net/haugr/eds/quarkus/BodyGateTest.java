@@ -48,6 +48,38 @@ final class BodyGateTest {
     }
 
     @Test
+    void testARaisedLimitOfTheLargeBodiesRaisesTheShareOfASource() {
+        // The gate was made for bodies of 1000 bytes: a pool of 4000 and a share of 2000.
+        final BodyGate gate = new BodyGate(1000, 2000, 4000, 10, 10, 1000);
+        assertEquals(BodyGate.Fit.SOURCE_FULL, gate.take(A, BodyPool.LARGE, 3000), "A body above the share.");
+        gate.raiseLargeLimit(3000);
+        assertEquals(6000, gate.budget(BodyPool.LARGE));
+        assertEquals(6000, gate.share(BodyPool.LARGE), "Two bodies of the new limit.");
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(A, BodyPool.LARGE, 3000));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(A, BodyPool.LARGE, 3000));
+        assertEquals(BodyGate.Fit.POOL_FULL, gate.take(A, BodyPool.LARGE, 1));
+        // A lowered limit keeps what was made.
+        gate.raiseLargeLimit(500);
+        assertEquals(6000, gate.budget(BodyPool.LARGE));
+        assertEquals(6000, gate.share(BodyPool.LARGE));
+    }
+
+    @Test
+    void testARaisedLimitKeepsWhatAnInFlightBodyHolds() {
+        final BodyGate gate = new BodyGate(1000, 2000, 4000, 10, 10, 1000);
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(A, BodyPool.LARGE, 1500), "A body which is under way.");
+        gate.raiseLargeLimit(3000);
+        assertEquals(1500, gate.held(BodyPool.LARGE), "What it holds is still counted.");
+        assertEquals(1500, gate.heldBy(A));
+        assertEquals(BodyGate.Fit.TAKEN, gate.take(A, BodyPool.LARGE, 3000), "A body of the new limit fits beside it.");
+        gate.give(A, BodyPool.LARGE, 1500);
+        assertEquals(3000, gate.held(BodyPool.LARGE), "Its reservation is given back once, whatever the raise.");
+        gate.give(A, BodyPool.LARGE, 3000);
+        assertEquals(0, gate.held(BodyPool.LARGE));
+        assertEquals(0, gate.heldBy(A));
+    }
+
+    @Test
     void testASourceHoldsOnlyItsShareOfAPoolInBytes() {
         final BodyGate gate = smallPools();
         assertEquals(250, gate.share(BodyPool.PRE_AUTH));

@@ -1631,7 +1631,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testOneSourceHoldsOnlyAFewPlacesBeforeAuthAndAnotherStillGetsIn() throws InterruptedException {
-        final List<Peer> flood = new java.util.ArrayList<>();
+        final List<Peer> flood = new ArrayList<>();
         for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
             flood.add(openFrom("203.0.113.9"));
         }
@@ -1651,7 +1651,7 @@ final class SocketHubTest extends DatabaseSetup {
     @Test
     void testARealUserIsNotRefusedWhenAnonymousSourcesHoldAllTheSlots() {
         // 32 sources hold 8 each: every place.
-        final List<Peer> held = new java.util.ArrayList<>();
+        final List<Peer> held = new ArrayList<>();
         for (int source = 0; source < SocketHub.MAX_WAITING_FOR_AUTH / SocketHub.MAX_WAITING_PER_SOURCE; source++) {
             for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
                 held.add(openFrom("10.0.0." + source));
@@ -1760,7 +1760,7 @@ final class SocketHubTest extends DatabaseSetup {
 
     @Test
     void testAMessageWhichIsTooBigFreesThePlaceForTheAuth() throws InterruptedException {
-        final List<Peer> held = new java.util.ArrayList<>();
+        final List<Peer> held = new ArrayList<>();
         for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
             held.add(openFrom("203.0.113.7"));
         }
@@ -2091,6 +2091,46 @@ final class SocketHubTest extends DatabaseSetup {
         clock.advance(Duration.ofSeconds(1));
         writer.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"after a second\""));
         assertEquals("after a second", reader.expect("SIGNAL").getString("signal"));
+    }
+
+    @Test
+    void testSignalFramesHaveARateAndTheDatabaseIsAskedForThoseWhichPass() throws InterruptedException {
+        final AtomicInteger checked = new AtomicInteger();
+        replace(new SocketHub(new FeatureBean(shared, settings, event -> listening.get().featureChanged(event)) {
+            @Override
+            public long signal(final byte[] token, final String circleId, final String feature) {
+                checked.incrementAndGet();
+                return super.signal(token, circleId, feature);
+            }
+        }, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000));
+        final Peer writer = joined(MEMBER_2);
+        final Peer reader = joined(MEMBER_3);
+        final int burst = (int) SocketHub.SIGNAL_FRAME_BURST;
+
+        // Empty signals cost no characters of the budget; the frames over the burst are dropped before the access is looked up.
+        for (int i = 0; i < burst + 1; i++) {
+            writer.tell(frame("SIGNAL", "\"feature\":\"fast\""));
+        }
+        writer.tell(frame("COUNT", "\"feature\":\"fast\""));
+        writer.expect("COUNTED");
+        assertEquals(burst, checked.get());
+        for (int i = 0; i < burst; i++) {
+            reader.expect("SIGNAL");
+        }
+
+        // Half a second gives back a part of the burst.
+        clock.advance(Duration.ofMillis(500));
+        final int back = (int) (SocketHub.SIGNAL_FRAME_RATE / 2);
+        for (int i = 0; i < back + 10; i++) {
+            writer.tell(frame("SIGNAL", "\"feature\":\"fast\""));
+        }
+        writer.tell(frame("COUNT", "\"feature\":\"fast\""));
+        writer.expect("COUNTED");
+        assertEquals(burst + back, checked.get());
+        for (int i = 0; i < back; i++) {
+            reader.expect("SIGNAL");
+        }
+        assertNull(reader.frames.poll(300, TimeUnit.MILLISECONDS));
     }
 
     @Test

@@ -27,6 +27,7 @@ import jakarta.json.JsonReader;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -659,6 +660,32 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         }).toList();
         assertEquals(List.of("READY", "ERROR"), types);
         awaitTrue(() -> hub.unsentHeld() == 0);
+    }
+
+    @Test
+    void testAPageTooLargeForAConnectionIsAnErrorAndTheConnectionStays() {
+        // A connection holds 5,000 characters here, and an entry of a page counts for more than 550 of them.
+        manual(10_000, 10_000, 200);
+        final Peer writer = joined(MEMBER_2, true);
+        for (int i = 0; i < 9; i++) {
+            writer.tell(frame("ADD", "\"feature\":\"fast\",\"kind\":\"note\",\"content\":\""
+                    + Base64.getEncoder().encodeToString(("n" + i).getBytes(StandardCharsets.UTF_8)) + "\""));
+            writer.text("DONE");
+        }
+
+        writer.tell(frame("LIST", "\"feature\":\"fast\",\"limit\":8,\"ref\":\"fits\""));
+        final JsonObject fits = writer.expect("ENTRIES");
+        assertEquals(8, fits.getJsonArray("entries").size());
+        writer.tell(frame("LIST", "\"feature\":\"fast\",\"limit\":9,\"ref\":\"over\""));
+        final JsonObject over = writer.expect("ERROR");
+        assertEquals("over", over.getString("ref"));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), over.getInt("returnCode"));
+        assertTrue(over.getString("returnMessage").contains("too large"), over.toString());
+
+        // The connection was not closed: the next page is answered.
+        writer.tell(frame("LIST", "\"feature\":\"fast\",\"limit\":1,\"ref\":\"small\""));
+        assertEquals("small", writer.expect("ENTRIES").getString("ref"));
+        assertEquals(0, writer.closes.get());
     }
 
     // =========================================================================

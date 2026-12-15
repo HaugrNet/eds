@@ -293,7 +293,7 @@ on after the transaction committed.
 | `JOIN` a Circle (needs READ there); `unseen: true` joins without being shown | `JOINED` with `features` (with state) and `present` |
 | `LEAVE` | `LEFT` |
 | `ADD`, `CHANGE`, `REMOVE`, `CLOSE`, `GET` (a joined Circle, a feature, `kind`, `entryId`, `about`, `name`, `content`, `closed`) | `DONE` with the entries and the message |
-| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES` |
+| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` when the page is too large for a connection (ask for fewer, or `bare`) |
 | `COUNT` (`kind`, `after`) | `COUNTED` |
 | `SIGNAL` (`signal`, optionally `to`) | none |
 
@@ -324,6 +324,7 @@ after AUTH"):
 | characters and frames waiting to be sent | 32 MiB and 4096 frames |
 | a connection over a limit | closed with 1013 "Too much is waiting" |
 | budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
+| frames of signals after AUTH, for each connection | 100 at once, 50 a second back; over it a signal is dropped silently, before its access is looked up |
 | budget for changes of entries after AUTH | 100 at once, 20 a second back; over it `SERVICE_BUSY` |
 | signal | up to 32768 characters (`MAX_SIGNAL_LENGTH`) |
 | close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database), 1009 for a message over its limit (Rune reconnects) |

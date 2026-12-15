@@ -2601,7 +2601,7 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
 | `REMOVE` | `circleId`, `feature`, `entryId` | `DONE` (the entries removed, without content, the entry itself last) |
 | `CLOSE` | `circleId`, `feature`, `entryId`, `closed` | `DONE` |
 | `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content |
-| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES` |
+| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` if the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
 | `COUNT` | `circleId`, `feature`, optionally `kind`, `after` | `COUNTED` with `count` |
 | `SIGNAL` | `circleId`, `feature`, `signal` (at most 32768 characters), optionally `to` (a Member ID) | none |
 
@@ -2612,7 +2612,7 @@ and `accountName` of the sender (and `to` if given); with `to`, only to the conn
 Member which joined the Circle (the sender may name themselves, to reach their other devices).
 It is neither stored nor answered. The feature must be on (not read-only) and declare signals
 (`signals`, the least milliseconds between two of a connection, may be 0, else `ILLEGAL_ACTION`
-"has no signals"); one which comes sooner, or over the budget, is dropped silently. The
+"has no signals"); one which comes sooner, or over the budget or over the rate of signal frames, is dropped silently. The
 checks run in the order: joined, feature, `to`, the signal, access to the feature.
 
 **Frames from the stone** (to every connection which joined the Circle, once the change is
@@ -2664,7 +2664,7 @@ virtual thread per frame), and sent by a thread of their own, so a blocked send 
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
 each second, one more is `SERVICE_BUSY` ("Too many changes of entries at once; try again
 shortly."); **signals** 256 K characters at once and 32 K more each second, a signal over it is
-dropped. Closes: **1008** policy violation (clients take it for an ended session), **1013** try
+dropped, and so is one over **100 signal frames** at once and 50 more each second (for each connection; the 16 connections of a Member have 16 times that). Closes: **1008** policy violation (clients take it for an ended session), **1013** try
 again later. If the channel between stones is cut and made good, or a hole shows in the numbers of a sender, the connections are closed
 (1013, "The stone lost contact with the other stones, try again") so clients read again what they
 show.

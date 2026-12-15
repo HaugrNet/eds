@@ -171,6 +171,11 @@ public class SocketHub {
     /** The characters of signals a connection may send at once, and how many come back a second. */
     static final long SIGNAL_BURST = 256L * 1024;
     static final long SIGNAL_RATE = 32L * 1024;
+    /** The signal frames a connection may send at once, and how many come back a second: asked before the database is. */
+    static final long SIGNAL_FRAME_BURST = 100;
+    static final long SIGNAL_FRAME_RATE = 50;
+    /** What an entry of a page takes besides its content and name, when its frame is built (characters, rounded up). */
+    static final long ENTRY_FRAME_OVERHEAD = 512;
     /** The changes of entries a connection may make at once, and how many come back a second. */
     static final long ENTRY_BURST = 100;
     static final long ENTRY_RATE = 20;
@@ -1163,12 +1168,31 @@ public class SocketHub {
                 .after(frame.getAfter()).before(frame.getBefore()).oldestFirst(frame.getOldestFirst())
                 .limit(frame.getLimit()).content(!Boolean.TRUE.equals(frame.getBare()));
         final EntryResponse found = checked(features.entries(client.token(), circleId, feature(frame), query));
+        if (pageCharacters(found.getEntries()) > unsent.connectionLimit()) {
+            throw new EDSException(ReturnCode.VERIFICATION_WARNING,
+                    "The page is too large; ask for fewer entries, or without the content.");
+        }
 
         final SocketFrame page = reply(SocketFrameType.ENTRIES, frame);
         page.setCircleId(circleId);
         page.setFeature(frame.getFeature());
         page.setEntries(found.getEntries());
         client.send(page);
+    }
+
+    /** About how many characters the frame of a page takes: the content and the name of each entry, and a fixed share. */
+    private static long pageCharacters(final List<Entry> entries) {
+        long total = 0;
+        if (entries == null) {
+            return total;
+        }
+        for (final Entry entry : entries) {
+            total += ENTRY_FRAME_OVERHEAD;
+            total += (entry.getContent() != null) ? entry.getContent().length() : 0;
+            total += (entry.getName() != null) ? entry.getName().length() : 0;
+        }
+
+        return total;
     }
 
     private void count(final Client client, final SocketFrame frame) {
@@ -1187,7 +1211,8 @@ public class SocketHub {
      * the connections of the one Member it names, and neither stored nor
      * answered. One which comes too soon after the connection's last one
      * for the feature and Circle is dropped silently, and so is one over the
-     * connection's budget for signals.
+     * connection's budget for signals. Frames come at a rate: those over it
+     * are dropped before the access is looked up.
      */
     private void signal(final Client client, final SocketFrame frame) {
         // The checks run in this order: joined, feature, to, the signal, and
@@ -1196,9 +1221,10 @@ public class SocketHub {
         final String feature = feature(frame);
         final String to = (frame.getTo() != null) ? checkId(frame.getTo(), Constants.FIELD_TO) : null;
         final String signal = signalOf(frame);
-        final long interval = features.signal(client.token(), circleId, feature);
+        final boolean inRate = client.signalFrames.take(1);
+        final long interval = inRate ? features.signal(client.token(), circleId, feature) : 0L;
         final String key = circleId + '|' + feature;
-        if (due(client, key, interval) && client.signals.take(signal.length())) {
+        if (inRate && due(client, key, interval) && client.signals.take(signal.length())) {
             client.signalled.put(key, clock.millis());
             final SocketFrame passed = new SocketFrame(SocketFrameType.SIGNAL);
             passed.setCircleId(circleId);
@@ -1693,6 +1719,7 @@ public class SocketHub {
         /** Whether the connection still waits for its AUTH. */
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         private final Budget signals;
+        private final Budget signalFrames;
         private final Budget entries;
         private final AtomicReference<byte[]> token = new AtomicReference<>();
         private final AtomicReference<FeatureManager.Identity> identity = new AtomicReference<>();
@@ -1703,6 +1730,7 @@ public class SocketHub {
             this.connection = connection;
             this.overloaded = overloaded;
             this.signals = new Budget(SIGNAL_BURST, SIGNAL_RATE, clock);
+            this.signalFrames = new Budget(SIGNAL_FRAME_BURST, SIGNAL_FRAME_RATE, clock);
             this.entries = new Budget(ENTRY_BURST, ENTRY_RATE, clock);
             this.handler = new SerialExecutor(work);
             this.sender = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, queue,

@@ -293,10 +293,11 @@ public final class DataFormat {
      */
     public static SecretEDSKey objectKey(final SecretEDSKey circleSecret, final Context context, final byte[] salt) {
         final byte[] secret = circleSecret.getEncoded();
-        final SecretEDSKey key = Crypto.deriveKey(secret, salt, ("eds/object|" + context.binding()).getBytes(StandardCharsets.UTF_8));
-        Arrays.fill(secret, (byte) 0);
-
-        return key;
+        try {
+            return Crypto.deriveKey(secret, salt, ("eds/object|" + context.binding()).getBytes(StandardCharsets.UTF_8));
+        } finally {
+            Arrays.fill(secret, (byte) 0);
+        }
     }
 
     static byte[] aad(final Header header, final Context context) {

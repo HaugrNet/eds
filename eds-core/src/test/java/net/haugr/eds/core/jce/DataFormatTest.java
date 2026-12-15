@@ -254,6 +254,25 @@ final class DataFormatTest extends DatabaseSetup {
         assertArrayEquals(HEX.parseHex(vector.getProperty("kek")), kek);
     }
 
+    @Test
+    void testTheCombinerClearsTheTemporarySecretsItWasGiven() throws Exception {
+        final Properties vector = load("test-vectors/hybrid-kem-v1.properties");
+        final MemberKeyPair.Public publicKeys = new MemberKeyPair.Public(KeyAlgorithm.MLKEM1024_P384,
+                java.security.KeyFactory.getInstance("ML-KEM").generatePublic(new java.security.spec.X509EncodedKeySpec(HEX.parseHex(vector.getProperty("mlkemPublic")))),
+                java.security.KeyFactory.getInstance("EC").generatePublic(new java.security.spec.X509EncodedKeySpec(HEX.parseHex(vector.getProperty("ecPublic")))));
+        final byte[] wrapped = HEX.parseHex(vector.getProperty("wrapped"));
+        final ByteBuffer buffer = ByteBuffer.wrap(wrapped, 1, wrapped.length - 1);
+        final byte[] ct = MemberKeyPair.readPart(buffer);
+        final byte[] epk = MemberKeyPair.readPart(buffer);
+        final byte[] ssKem = HEX.parseHex(vector.getProperty("ssKem"));
+        final byte[] ssEcdh = HEX.parseHex(vector.getProperty("ssEcdh"));
+
+        HybridKem.combine(ssKem, ssEcdh, ct, epk, publicKeys);
+
+        assertArrayEquals(new byte[ssKem.length], ssKem);
+        assertArrayEquals(new byte[ssEcdh.length], ssEcdh);
+    }
+
     private static byte[] flipped(final byte[] bytes) {
         final byte[] copy = Arrays.copyOf(bytes, bytes.length);
         copy[copy.length - 1] ^= 1;

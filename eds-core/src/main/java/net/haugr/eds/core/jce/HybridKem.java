@@ -16,7 +16,6 @@
  */
 package net.haugr.eds.core.jce;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +31,6 @@ import java.util.Arrays;
 import javax.crypto.KDF;
 import javax.crypto.KEM;
 import javax.crypto.KeyAgreement;
-import javax.crypto.SecretKey;
 import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import net.haugr.eds.core.enums.KeyAlgorithm;
@@ -85,29 +83,38 @@ public final class HybridKem {
      * @return Wrapped secret
      */
     public static byte[] wrap(final MemberKeyPair.Public recipient, final byte[] aad, final byte[] secret) {
+        byte[] ssKem = null;
+        byte[] ssEcdh = null;
         try {
             final KEM.Encapsulated encapsulated = KEM.getInstance(MemberKeyPair.MLKEM_ALGORITHM).newEncapsulator(recipient.mlkem()).encapsulate();
             final byte[] ctKem = encapsulated.encapsulation();
-            final byte[] ssKem = encapsulated.key().getEncoded();
+            ssKem = encapsulated.key().getEncoded();
 
             final KeyPairGenerator generator = KeyPairGenerator.getInstance(MemberKeyPair.EC_ALGORITHM);
             generator.initialize(new ECGenParameterSpec(MemberKeyPair.EC_CURVE));
             final KeyPair ephemeral = generator.generateKeyPair();
-            final byte[] ssEcdh = ecdh(ephemeral.getPrivate(), recipient.ec());
+            ssEcdh = ecdh(ephemeral.getPrivate(), recipient.ec());
             final byte[] epk = ephemeral.getPublic().getEncoded();
 
             final SecretEDSKey kek = combine(ssKem, ssEcdh, ctKem, epk, recipient);
             final byte[] sealed = Crypto.seal(kek, aad, secret);
 
-            final ByteArrayOutputStream stream = new ByteArrayOutputStream();
-            stream.write(VERSION);
-            stream.writeBytes(MemberKeyPair.encode(ctKem, epk));
-            stream.writeBytes(sealed);
-
-            return stream.toByteArray();
+            return pack(MemberKeyPair.encode(ctKem, epk), sealed);
         } catch (GeneralSecurityException e) {
             throw new CryptoException(e);
+        } finally {
+            wipe(ssKem);
+            wipe(ssEcdh);
         }
+    }
+
+    private static byte[] pack(final byte[] keys, final byte[] sealed) {
+        final byte[] packed = new byte[1 + keys.length + sealed.length];
+        packed[0] = VERSION;
+        System.arraycopy(keys, 0, packed, 1, keys.length);
+        System.arraycopy(sealed, 0, packed, 1 + keys.length, sealed.length);
+
+        return packed;
     }
 
     /**
@@ -119,6 +126,8 @@ public final class HybridKem {
      * @return The secret
      */
     public static byte[] unwrap(final MemberKeyPair own, final byte[] aad, final byte[] wrapped) {
+        byte[] ssKem = null;
+        byte[] ssEcdh = null;
         try {
             if ((wrapped == null) || (wrapped.length < 1) || (wrapped[0] != VERSION)) {
                 throw new CryptoException("Unsupported hybrid KEM format.");
@@ -129,14 +138,24 @@ public final class HybridKem {
             final byte[] sealed = new byte[buffer.remaining()];
             buffer.get(sealed);
 
-            final byte[] ssKem = KEM.getInstance(MemberKeyPair.MLKEM_ALGORITHM).newDecapsulator(own.getMlkemPrivate()).decapsulate(ctKem).getEncoded();
+            ssKem = KEM.getInstance(MemberKeyPair.MLKEM_ALGORITHM).newDecapsulator(own.getMlkemPrivate()).decapsulate(ctKem).getEncoded();
             final PublicKey ephemeral = KeyFactory.getInstance(MemberKeyPair.EC_ALGORITHM).generatePublic(new X509EncodedKeySpec(epk));
-            final byte[] ssEcdh = ecdh(own.getEcPrivate(), ephemeral);
+            ssEcdh = ecdh(own.getEcPrivate(), ephemeral);
 
             final SecretEDSKey kek = combine(ssKem, ssEcdh, ctKem, epk, own.getPublic());
             return Crypto.open(kek, aad, sealed);
         } catch (GeneralSecurityException | IllegalArgumentException | BufferUnderflowException e) {
             throw new CryptoException("The wrapped secret could not be unwrapped.", e);
+        } finally {
+            wipe(ssKem);
+            wipe(ssEcdh);
+        }
+    }
+
+    /** Clears a temporary secret, if there is one. */
+    private static void wipe(final byte[] secret) {
+        if (secret != null) {
+            Arrays.fill(secret, (byte) 0);
         }
     }
 
@@ -163,24 +182,26 @@ public final class HybridKem {
         final byte[] transcript = digest.digest();
 
         final byte[] ikm = new byte[ssKem.length + ssEcdh.length];
-        System.arraycopy(ssKem, 0, ikm, 0, ssKem.length);
-        System.arraycopy(ssEcdh, 0, ikm, ssKem.length, ssEcdh.length);
-        final byte[] info = new byte[KEK_LABEL.length + transcript.length];
-        System.arraycopy(KEK_LABEL, 0, info, 0, KEK_LABEL.length);
-        System.arraycopy(transcript, 0, info, KEK_LABEL.length, transcript.length);
+        byte[] kek = null;
+        try {
+            System.arraycopy(ssKem, 0, ikm, 0, ssKem.length);
+            System.arraycopy(ssEcdh, 0, ikm, ssKem.length, ssEcdh.length);
+            final byte[] info = new byte[KEK_LABEL.length + transcript.length];
+            System.arraycopy(KEK_LABEL, 0, info, 0, KEK_LABEL.length);
+            System.arraycopy(transcript, 0, info, KEK_LABEL.length, transcript.length);
 
-        final byte[] kek = KDF.getInstance("HKDF-SHA512").deriveData(HKDFParameterSpec.ofExtract()
-                .addIKM(ikm)
-                .addSalt(SALT)
-                .thenExpand(info, KEK_BYTES));
-        Arrays.fill(ikm, (byte) 0);
-        Arrays.fill(ssKem, (byte) 0);
-        Arrays.fill(ssEcdh, (byte) 0);
+            kek = KDF.getInstance("HKDF-SHA512").deriveData(HKDFParameterSpec.ofExtract()
+                    .addIKM(ikm)
+                    .addSalt(SALT)
+                    .thenExpand(info, KEK_BYTES));
+            final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
 
-        final KeyAlgorithm algorithm = KeyAlgorithm.AES_GCM_256;
-        final SecretKey key = new SecretKeySpec(kek, algorithm.getName());
-        Arrays.fill(kek, (byte) 0);
-
-        return new SecretEDSKey(algorithm, key);
+            return new SecretEDSKey(algorithm, new SecretKeySpec(kek, algorithm.getName()));
+        } finally {
+            wipe(ikm);
+            wipe(kek);
+            wipe(ssKem);
+            wipe(ssEcdh);
+        }
     }
 }

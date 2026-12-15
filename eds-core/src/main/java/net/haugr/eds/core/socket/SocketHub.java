@@ -379,8 +379,8 @@ public class SocketHub {
                 LOGGER.debug("Socket connection {} refused: {}.", connection.id(), TOO_MANY_WAITING);
             }
             Thread.ofVirtual().name("eds-socket-refuse-" + connection.id()).start(() -> connection.close(SocketConnection.TRY_AGAIN_LATER, TOO_MANY_WAITING));
-            timer.schedule(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)),
-                    Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis), TimeUnit.MILLISECONDS);
+            later(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)),
+                    Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis));
             return;
         }
         final Client client = new Client(this, connection, this::overloaded, frameWork, clock);
@@ -392,11 +392,11 @@ public class SocketHub {
                 overloaded(evicted);
             }
         }
-        timer.schedule(() -> {
+        later(() -> {
             if ((client.identity() == null) && clients.containsKey(connection.id())) {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, "No AUTH frame within " + (authTimeoutMillis / 1000) + " seconds.");
             }
-        }, authTimeoutMillis, TimeUnit.MILLISECONDS);
+        }, authTimeoutMillis);
     }
 
     public void receive(final String connectionId, final String text) {
@@ -1438,7 +1438,19 @@ public class SocketHub {
      */
     private void forceAfterTimeout(final Client client, final int code, final String reason) {
         final long timeout = (client.identity() == null) ? Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis) : closeTimeoutMillis;
-        timer.schedule(() -> client.forceClose(code, reason), timeout, TimeUnit.MILLISECONDS);
+        later(() -> client.forceClose(code, reason), timeout);
+    }
+
+    /**
+     * Runs the task after the delay on the timer. A timer which has been shut down rejects it; the task is then run
+     * at once, as the delay can no longer be kept and a connection must not be left open for it.
+     */
+    private void later(final Runnable task, final long delayMillis) {
+        try {
+            timer.schedule(task, delayMillis, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException _) {
+            task.run();
+        }
     }
 
     /** Forces the transport shut; it is called on a virtual thread, as the library's close waits, and never on the event loop. */

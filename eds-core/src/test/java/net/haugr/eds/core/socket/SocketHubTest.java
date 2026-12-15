@@ -1432,6 +1432,40 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testAConnectionRefusedAfterTheShutdownIsAbortedAtOnce() throws InterruptedException {
+        // The timers are stopped: scheduling the forced close is rejected, and the abort is made at once instead.
+        final SocketHub stopped = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(stopped);
+        stopped.shutdown();
+        for (int i = 0; i < SocketHub.MAX_WAITING_PER_SOURCE; i++) {
+            final Peer waiting = new Peer(true);
+            waiting.source = "203.0.113.10";
+            stopped.open(waiting);
+        }
+        final Peer over = new Peer(false);
+        over.stubborn = true;
+        over.source = "203.0.113.10";
+        stopped.open(over);
+
+        assertTrue(over.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(1, over.aborts.get());
+    }
+
+    @Test
+    void testAConnectionOpenedAfterTheShutdownIsDroppedAtOnce() throws InterruptedException {
+        // The AUTH timer can't be scheduled: the connection which would wait for it is dropped now.
+        final SocketHub stopped = new SocketHub(features, 200, clock, 100);
+        stoppedHubs.add(stopped);
+        stopped.shutdown();
+        final Peer peer = new Peer(false);
+        peer.stubborn = true;
+        stopped.open(peer);
+
+        assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(0, stopped.connections());
+    }
+
+    @Test
     void testAnAbortWhichFailsIsLoggedAtDebugOnly() throws InterruptedException {
         // abort() may throw a RuntimeException; the hub still lets the connection go.
         final SocketHub hurried = new SocketHub(features, 200, clock, 100);

@@ -381,7 +381,7 @@ people working at once", the test is the evidence.
 |---|---|
 | Build | `mvn clean install` of every module from a clean tree is green |
 | Tests | no failure, no error; a skip only for a stated reason (PostgreSQL tests without PostgreSQL, tests reading Rune's sources without Rune); `-Pit` (PostgreSQL, FitNesse, two real stones) green; the flow tests of Rune and Tolk against a stone (`accessories/test/flow-gate.sh`, a step of `./eds.sh build --test`) green |
-| Coverage | at least 95 %, overall and of new code, JaCoCo aggregate across modules |
+| Coverage | at least 95 % overall and 98 % of new code, JaCoCo aggregate across modules |
 | SonarQube | the quality gate of the owner's server passes with 0 new violations; no suppression without the owner's approval of that case |
 | SBOM | `./eds.sh build --sbom` is run for each change and read as a hint (CycloneDX of the Maven modules, the container and Rune, scanned with Grype for High and Critical); a finding is updated or written down |
 | Contract | the build fails if the code differs from `openapi.json` |
@@ -395,7 +395,7 @@ The stone may go live when every box is checked on the same tree.
 - [ ] Full build with tests: green, with the numbers (tests run, failed, skipped with
       reasons) written in the report.
 - [ ] `-Pit` green: PostgreSQL tests, FitNesse suites, the two-stone test.
-- [ ] Coverage at least 95 % and the Sonar quality gate passed with 0 new violations
+- [ ] Coverage at least 95 % overall (98 % for new code) and the Sonar quality gate passed with 0 new violations
       on the tree to be released.
 - [ ] `./eds.sh build --sbom` run; its findings updated or written down.
 - [ ] A neutral review of the whole code base (a reader who did not write it) on this
@@ -446,18 +446,19 @@ The work on any change is governed by three documents; this file does not copy
 them.
 
 - **`DOD-LEVELS.md`, "The twelve rules"**: twelve rules. Build green (1), all tests pass
-  (2), coverage at least 95 % (3), SonarQube finds nothing new (4), a review of the
+  (2), coverage at least 95 % overall and 98 % for new code (3), SonarQube finds nothing new (4), a review of the
   consequences by someone who did not write the change (5), a test that fails without
   the fix and tests of abuse (6), what is claimed was checked (7), decisions are
   written into the plans in the same commit (8), the branches are the owner's (9),
   the design documents say how the system is built, with no tickets (10), the SBOM
-  run is made and read as a hint (11), improvements do not create findings (12).
+  run is made and read as a hint (11), improvements do not create findings (12); and the fifteen rules of every fix (one branch per row of production code, the load
+  test in both profiles before every merge, the deep review).
 - **`DOD-LEVELS.md`**: the order in which a ticket is worked, L0 ticket (why, scope,
   relevance by the lens above, budget), L1 requirements, L2 solution reviewed before
   any code, L3 implementation, L4 verification with an independent review, L5 close;
   with stop rules and budgets.
 - **`ITERATIONS.md`**: the process around the levels: one topic at a time, an iteration
-  branch with a sub-branch per agent, the loop of fix, verification and review rounds,
+  branch (one row of production code per branch, sub-branches per agent only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
   the criteria for merging into `feature/refactor`, the load test and the report.
 
 A change that does not meet all of them is not done, is not committed as done and is

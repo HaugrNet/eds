@@ -48,6 +48,9 @@ old ones.
   iteration is merged here, never into `feature/refactor` directly. The iteration
   branch is merged into `feature/refactor` once, at the end, when the owner's
   criteria are met.
+- **One row per branch.** The branch of a fix is `iteration/<name>`, one row of production
+  code per branch, never a set of rows (rule 1 of the rules of every fix in `DOD-LEVELS.md`).
+  Sub-branches per agent, as below, are only for work in parallel on documents and tests.
 - **Sub-branch per agent**: each agent works in its own git worktree on its own
   branch, started from the current head of the iteration branch (the agent resets
   its worktree branch to it first). The agent commits there, never pushes, never
@@ -133,7 +136,7 @@ are not defects).
   `.claude/scratch/`.
 - Read from the logs, with numbers: tests run, failed, skipped (with the reason of
   every skip) per module; the quality gate and each condition (new violations 0,
-  new coverage at least 95, duplications); the open issues of the new code. A gate
+  new coverage at least 98, overall at least 95, duplications); the open issues of the new code. A gate
   failing on new violations is fixed with a change that removes the cause, never with
   a suppression or `NOSONAR` without the owner's approval of that case.
 - The Sonar token is read from the environment only, never printed, never searched
@@ -204,11 +207,13 @@ All of them, on the same tree:
 
 ## 7. Load test
 
-Run once per iteration, on the tree which passed the last review round, because the
-formats, the keys and the limits change what the stone does under load.
+Run for every branch which changes production code, on the tree before the deep review and
+again after a fix which follows it, because the formats, the keys and the limits change what
+the stone does under load. The run is the one of rule 8 in `DOD-LEVELS.md` (15 minutes, both
+profiles); the long run below is for a release candidate.
 
-- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT3H` (shorter
-  only if the owner agrees), nothing else running, the log kept outside the tree.
+- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT3H` (the long run;
+  shorter only if the owner agrees), nothing else running, the log kept outside the tree.
 - Passes when the run ends without a failed request that is not an intended refusal,
   without an integrity error, with the stone answering at the end, and the report of
   the run is read, including the known degradation which is parked and not

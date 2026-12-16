@@ -966,6 +966,47 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAReplacementAboutAnotherEntryIsReadBackInANewPersistenceContext() {
+        final String declaration = "{\"feature\": \"reading\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"size\": 10}, "
+                + "\"seen\": {\"add\": \"READ\", \"about\": \"note\", \"keep\": \"member\", \"size\": 10}, "
+                + "\"state\": {\"add\": \"READ\", \"keep\": \"member\", \"size\": 10}}}";
+        final FeatureBean features = features();
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "reading", declaration).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "reading", FeatureState.ON).isOk());
+        final byte[] writer = session(MEMBER_2);
+        final String one = features.addEntry(writer, CIRCLE_1_ID, "reading", body("note", null, null, "one")).getEntries().getFirst().getEntryId();
+        final String two = features.addEntry(writer, CIRCLE_1_ID, "reading", body("note", null, null, "two")).getEntries().getFirst().getEntryId();
+        final String seen = features.addEntry(writer, CIRCLE_1_ID, "reading", body("seen", one, null, "x")).getEntries().getFirst().getEntryId();
+
+        // The same entry again: the about stays.
+        assertTrue(features.addEntry(writer, CIRCLE_1_ID, "reading", body("seen", one, null, "y")).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(one, aboutOf(features, seen));
+
+        // Another entry: the stored about follows, as the seal covers it.
+        final EntryResponse replaced = features.addEntry(writer, CIRCLE_1_ID, "reading", body("seen", two, null, "z"));
+        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(two, aboutOf(features, seen));
+
+        // A kind which is about nothing is replaced as before.
+        final String status = features.addEntry(writer, CIRCLE_1_ID, "reading", body("state", null, null, "a")).getEntries().getFirst().getEntryId();
+        assertTrue(features.addEntry(writer, CIRCLE_1_ID, "reading", body("state", null, null, "b")).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertNull(aboutOf(features, status));
+    }
+
+    private String aboutOf(final FeatureBean features, final String entryId) {
+        final EntryResponse listing = features.entries(session(MEMBER_3), CIRCLE_1_ID, "reading", EntryQuery.all());
+        assertTrue(listing.isOk(), listing.getReturnMessage());
+        assertFalse(listing.getEntries().isEmpty());
+        return listing.getEntries().stream().filter(e -> e.getEntryId().equals(entryId)).findFirst().orElseThrow().getAbout();
+    }
+
+    @Test
     void testOnePerMemberAboutEachEntry() {
         final FeatureBean features = features();
         on(features);

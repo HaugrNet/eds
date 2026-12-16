@@ -64,7 +64,7 @@ public class EntryEntity extends EDSEntity implements Sealed {
     private Long position = null;
 
     /** The internal ID of the entry which this one is about, or null. */
-    @Column(name = "about_id", updatable = false)
+    @Column(name = "about_id")
     private Long aboutId = null;
 
     @Column(name = "owner_tag", nullable = false, length = 64)

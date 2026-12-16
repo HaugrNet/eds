@@ -220,6 +220,19 @@ path not followed is a gap in the review, not a pass. An
 iteration which changes no production code (documents, tests, build files only) needs
 no deep review. The point is that fixing something never leaves a new problem behind.
 
+**The work happens on a sub-branch.** Every fix or iteration is done on a branch of its
+own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row, or per set
+of rows which belong together). It may hold as many commits as the work needs, and a
+step which turns out wrong is rolled back or corrected there, without touching the
+integration branch. The branch is merged into `feature/refactor` only when all of
+these hold: every step of the levels is complete (tests, Sonar gate, the load gate
+where it applies), the documents are changed in the same branch, and the deep review
+(G5) of the whole branch, read as one change against `feature/refactor`, has found
+nothing the branch caused. A change which touches only documents or tests is merged
+without that review, as before. Until then nothing of the branch is on
+`feature/refactor`. Pushing, rewriting history on `feature/refactor` and deleting
+branches stay with the owner.
+
 Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
 (status with the commits, counts computed by script), move decisions into the
 plans, write the report: what was done and where, what was verified with numbers,
@@ -326,11 +339,13 @@ level each rule is checked (table "The existing rules by level").
    assumed is called an assumption.
 8. **Decisions are written into the plans** in the same commit as the change, as
    work goes on from more than one computer; a note kept elsewhere is lost there.
-9. **The branches are the user's.** History is rewritten or branches made, moved
-   or pushed only when the user asks, and only as asked. One exception: when an
-   iteration meets every other rule, its iteration branch is merged into
-   `feature/refactor` without asking (`ITERATIONS.md`); pushing, rewriting and
-   deleting stay with the user.
+9. **The branches are the user's.** History is rewritten or branches moved or
+   pushed only when the user asks, and only as asked. Standing permission (owner,
+   2026-12-16): every fix or iteration is done on a sub-branch of its own, made from
+   `feature/refactor`, and merged into it without asking once all steps are complete
+   and the deep review of the whole branch has found nothing the branch caused
+   (L5, `ITERATIONS.md`); pushing, rewriting history on `feature/refactor` and
+   deleting branches stay with the user.
 10. **The design documents say how the system is built.** They don't describe
     commits or refer to bug tickets; what was found and is still open lives in
     `FINDINGS.md` (rule 5), and nowhere else.

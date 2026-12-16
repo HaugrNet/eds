@@ -2583,8 +2583,8 @@ places of that source with the logins of the users.
 ./mvnw -Pload verify -pl eds-testing -Deds.load.users=16 -Deds.load.duration=PT15M -Deds.load.pool=40
 ```
 
-The gate before a commit which changes the limits, the streams, the HTTP layer or the
-transactions. Once before the launch, one run with 40 users and a pool of 60
+The gate before the merge of every branch which changes production code, whatever it
+changes. Once before the launch, one run with 40 users and a pool of 60
 (`-Deds.load.users=40 -Deds.load.pool=60`). The stress run is far above the pace of people:
 a user of the test pauses for at most 20 ms and makes about 15 write attempts a second (249 a
 second over 16 users in the 1 hour run of 2026-12-06, from its log), where a person writes a

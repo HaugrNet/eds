@@ -36,6 +36,8 @@ public final class FakeUserTransaction implements UserTransaction {
 
     private boolean failBegin = false;
     private Exception commitFailure = null;
+    private RuntimeException nextCommitFailure = null;
+    private boolean timingOut = false;
     private boolean failRollback = false;
     private boolean failTimeoutReset = false;
 
@@ -57,6 +59,22 @@ public final class FakeUserTransaction implements UserTransaction {
      */
     public FakeUserTransaction failingCommit(final Exception failure) {
         commitFailure = failure;
+        return this;
+    }
+
+    /** The next commit() only throws the given exception, as a transaction manager does for a transaction which is no longer there. */
+    public FakeUserTransaction failingNextCommit(final RuntimeException failure) {
+        nextCommitFailure = failure;
+        return this;
+    }
+
+    /**
+     * After this, setRollbackOnly() leaves the transaction rolled back, as
+     * when the reaper of the transaction manager cancelled it at the end of
+     * its timeout, and its commit() throws a RollbackException, which ends it.
+     */
+    public FakeUserTransaction timingOut() {
+        timingOut = true;
         return this;
     }
 
@@ -94,6 +112,15 @@ public final class FakeUserTransaction implements UserTransaction {
 
     @Override
     public void commit() throws RollbackException, HeuristicMixedException, HeuristicRollbackException, SystemException {
+        if (nextCommitFailure != null) {
+            final RuntimeException failure = nextCommitFailure;
+            nextCommitFailure = null;
+            throw failure;
+        }
+        if (status == Status.STATUS_ROLLEDBACK) {
+            status = Status.STATUS_NO_TRANSACTION;
+            throw new RollbackException("The transaction was rolled back, as its timeout ended.");
+        }
         if (commitFailure instanceof RollbackException failure) {
             status = Status.STATUS_NO_TRANSACTION;
             throw failure;
@@ -122,7 +149,7 @@ public final class FakeUserTransaction implements UserTransaction {
 
     @Override
     public void setRollbackOnly() {
-        status = Status.STATUS_MARKED_ROLLBACK;
+        status = timingOut ? Status.STATUS_ROLLEDBACK : Status.STATUS_MARKED_ROLLBACK;
     }
 
     @Override

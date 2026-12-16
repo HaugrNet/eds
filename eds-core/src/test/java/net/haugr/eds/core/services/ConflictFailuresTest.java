@@ -28,6 +28,7 @@ import jakarta.ws.rs.core.Response;
 import java.sql.SQLException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.Settings;
 import org.hibernate.PessimisticLockException;
 import org.hibernate.exception.DataException;
@@ -168,5 +169,20 @@ final class ConflictFailuresTest {
             assertEquals(500, response.getStatus());
             assertEquals(ReturnCode.ERROR.getCode(), ((EDSResponse) response.getEntity()).getReturnCode());
         }
+    }
+
+    /**
+     * A transaction which was left marked rollback-only (the bean fails with DATABASE_ERROR, no cause) is answered as an
+     * error with a reference, not with that code; one which the transaction manager rolled back at the commit has a
+     * RollbackException among its causes, and is answered as a busy stone.
+     */
+    @Test
+    void testATransactionWhichFailedIsAnsweredAsAnErrorUnlessTheTransactionManagerRolledItBack() {
+        final EDSResponse marked = CommonService.failed(new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed."), "POST /test");
+        final EDSResponse rolledBack = CommonService.failed(
+                new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.", new RollbackException("The transaction was rolled back.")), "POST /test");
+
+        assertEquals(ReturnCode.ERROR.getCode(), marked.getReturnCode());
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), rolledBack.getReturnCode());
     }
 }

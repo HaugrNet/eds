@@ -1757,7 +1757,10 @@ parts are not the chunks of the format (*Crypto* §4).
   (PostgreSQL MVCC). No half-written object may commit: every manager which
   catches an `EDSException` marks the transaction rollback-only.
   A transaction which the work left marked rollback-only, with a result which is not a
-  refusal, is rolled back and answered `DATABASE_ERROR`, and no change event is sent.
+  refusal, is rolled back and the bean fails with `DATABASE_ERROR`; no change event is sent.
+  The REST layer does not map that code: the client is answered `ERROR` with a reference to
+  the log; a commit which the transaction manager rolled back (a conflict, a timeout) is
+  answered `SERVICE_BUSY`.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only
@@ -2059,7 +2062,13 @@ Connections are held for as short a time as the work allows:
   `eds.sanity.check.max.objects` (1000; 0: no limit) and never loops on an object it
   can't check (status BLOCKED, tried again by a later run: each batch goes on after the last id
   tried, and such an object does not count against the limit, but a run stops after as many
-  unresolved objects as that limit, so at most twice the limit are tried). A gap in the stored
+  unresolved objects as that limit, so at most twice the limit are tried). A transaction which fails
+  for one object (its timeout, a failure at the commit) leaves that object unresolved in the same
+  way, logged once with its id, and the run goes on; a run which meets five such failures in a row
+  stops, because each can have waited up to the transaction timeout while the run holds the claim.
+  An object which fails on every run is tried again, first, by every run, and as many of them as
+  the limit at the lowest ids keep the objects behind them from being checked: accepted for 2.0
+  (a cursor across runs and an unresolved count in the health data belong to the sanity concept). A gap in the stored
   parts (a part missing with parts after it) is damage like a changed byte: `FAILED`, if the
   content is still the one which was read; a failure of the database or a lock is no damage and marks nothing.
   The result is written only for the content which was read first
@@ -2384,7 +2393,7 @@ database*). The rows are sealed (*Authenticated rows*).
 | `eds.show.trustees` | `false` | not checked | A Member sees every Circle of every Member, not only shared ones |
 | `eds.sanity.check.startup` | `true` | not checked | Run the sanity check at startup |
 | `eds.sanity.check.interval.days` | `180` | 0 to 3650; 0 off | Days before an object is checked again |
-| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per hourly run |
+| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and at startup) |
 | `eds.session.timeout.minutes` | `480` | 5 to 10080 | Session lifetime |
 | `eds.session.max.per.member` | `10` | 1 to 1000 | Sessions of a Member; a login ends the one expiring first |
 | `eds.auth.max.failed.attempts` | `0` | 0 to 1000; 0 off | Failed passphrases before an account is locked |

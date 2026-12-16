@@ -24,6 +24,7 @@ import jakarta.transaction.UserTransaction;
 import java.util.List;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
@@ -54,6 +55,8 @@ public class SanitizerBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanitizerBean.class);
     private static final int DEFAULT_BATCH_SIZE = 100;
+    /** A run stops after this many transactions in a row failed, as each may have waited up to the transaction timeout. */
+    static final int MAX_TRANSACTION_FAILURES_IN_A_ROW = 5;
 
     private final SanityManager manager;
     private final Settings settings;
@@ -96,7 +99,9 @@ public class SanitizerBean {
      * in its own transaction with the stream timeout, as reading a large
      * object takes time; a run checks at most
      * {@code eds.sanity.check.max.objects}. The outcome is kept in the
-     * {@link SanityReport} for the health check.</p>
+     * {@link SanityReport} for the health check. A transaction which fails
+     * for an object (its timeout, a failure at the commit) leaves that object
+     * unresolved, as a failed check does, and the run goes on.</p>
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public void sanitize() {
@@ -122,7 +127,9 @@ public class SanitizerBean {
      * lock, a replacement meanwhile) is left for the next run and does not
      * stop the ones behind it. It does not use up the limit of checks, but a
      * run stops after as many unresolved ones as that limit, so it is bounded
-     * (at most twice the limit are tried).
+     * (at most twice the limit are tried), and after
+     * {@link #MAX_TRANSACTION_FAILURES_IN_A_ROW} transactions in a row which
+     * failed.
      *
      * @param timeout Timeout of each transaction, in seconds
      * @return How many were checked, how many of them had a flaw, and how many could not be resolved
@@ -130,23 +137,48 @@ public class SanitizerBean {
     private Counts checkAll(final int timeout) {
         final Counts counts = new Counts();
         List<Long> ids = nextBatch(timeout, 0L);
-        while (!ids.isEmpty() && !reachedLimit(counts)) {
+        while (!ids.isEmpty()) {
             for (final Long id : ids) {
                 if (reachedLimit(counts)) {
                     break;
                 }
-                // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
-                counts.add(StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED));
+                check(id, timeout, counts);
                 counts.last = id;
             }
-            ids = nextBatch(timeout, counts.last);
+            // The limit is tried before the next batch is asked for: a run which stopped for it must not meet a failing database there.
+            ids = reachedLimit(counts) ? List.of() : nextBatch(timeout, counts.last);
+        }
+
+        if (counts.failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW) {
+            LOGGER.error("The sanity check stopped after {} transactions in a row failed; the Data Objects not yet tried are left for the next run.", counts.failuresInARow);
         }
 
         return counts;
     }
 
+    /**
+     * Checks one Data Object in its own transaction. A transaction which
+     * fails for it (it could not be started, the timeout rolled it back, the
+     * commit failed) leaves it unresolved: not checked and not damaged, as
+     * it was not confirmed that a verdict was stored. Other failures, those
+     * of the strict calls of a run and any programming error, are not caught
+     * here ({@code processEntity} itself answers BLOCKED for any
+     * {@code RuntimeException} of the check, and logs it).
+     */
+    private void check(final Long id, final int timeout, final Counts counts) {
+        try {
+            // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
+            counts.add(StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED));
+        } catch (EDSException | IllegalStateException e) {
+            LOGGER.error("The sanity check of the Data Object with the internal Id {} could not be completed, its transaction failed, and a verdict was not confirmed stored: {}{}",
+                    id, e.getMessage(), (e.getCause() == null) ? "" : (" (" + e.getCause().getMessage() + ")"));
+            LOGGER.atDebug().setCause(e).addArgument(id).log("The failure of the transaction of the sanity check of the Data Object with the internal Id {}.");
+            counts.addTransactionFailure();
+        }
+    }
+
     private boolean reachedLimit(final Counts counts) {
-        return manager.reachedLimit(counts.checked) || manager.reachedLimit(counts.unresolved);
+        return manager.reachedLimit(counts.checked) || manager.reachedLimit(counts.unresolved) || (counts.failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW);
     }
 
     private List<Long> nextBatch(final int timeout, final long afterId) {
@@ -158,8 +190,15 @@ public class SanitizerBean {
         private long flawed = 0;
         private long unresolved = 0;
         private long last = 0;
+        private int failuresInARow = 0;
+
+        private void addTransactionFailure() {
+            unresolved++;
+            failuresInARow++;
+        }
 
         private void add(final SanityStatus status) {
+            failuresInARow = 0;
             if (status == SanityStatus.BLOCKED) {
                 unresolved++;
             } else {

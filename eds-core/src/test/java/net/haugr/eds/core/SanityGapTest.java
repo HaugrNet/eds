@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,6 +27,7 @@ import jakarta.persistence.Query;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,6 +42,7 @@ import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataPart;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -168,6 +171,101 @@ final class SanityGapTest extends DatabaseSetup {
         assertTrue(checkedRecently(healthy));
     }
 
+    /**
+     * A read fails and the transaction is rolled back by the reaper (its timeout), so its commit throws as well: the object is
+     * unresolved, the ones behind it are checked, and the next run does not stop at it either.
+     */
+    @Test
+    void testAnObjectWhoseTransactionAlwaysFailsDoesNotStopTheOnesBehind() {
+        final long first = addObject("failing", false);
+        final long second = addObject("second", false);
+        final long third = addObject("third", false);
+        final long fourth = addObject("fourth", false);
+        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
+        final FailingReads reads = new FailingReads(Set.of(first), transaction::setRollbackOnly);
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, 2);
+
+        assertDoesNotThrow(bean::sanitize);
+
+        assertFalse(checkedRecently(first));
+        assertTrue(checkedRecently(second));
+        assertTrue(checkedRecently(third));
+        assertTrue(checkedRecently(fourth));
+        assertEquals(3, SanityReport.current().checked());
+
+        assertDoesNotThrow(bean::sanitize);
+
+        assertFalse(checkedRecently(first));
+        assertEquals(0, SanityReport.current().checked());
+        // Four reads in the first run, one in the second: the others were not due again.
+        assertEquals(5, reads.attempts());
+    }
+
+    /** The limit of unresolved objects holds for transactions which failed, too. */
+    @Test
+    void testTransactionFailuresAreBoundedByTheLimit() {
+        addObject("failing 1", false);
+        addObject("failing 2", false);
+        addObject("failing 3", false);
+        final Settings limited = newSettings();
+        limited.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "2");
+        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
+        final FailingReads reads = new FailingReads(null, transaction::setRollbackOnly);
+
+        assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(limited, reads.entityManager()), limited, transaction, 2).sanitize());
+
+        assertEquals(2, reads.attempts());
+    }
+
+    /** Transactions which fail one after the other stop the run, as each may have cost up to the transaction timeout. */
+    @Test
+    void testTransactionsWhichFailInARowStopTheRun() {
+        final int count = SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW + 2;
+        for (int i = 0; i < count; i++) {
+            addObject("failing " + i, false);
+        }
+        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
+        final FailingReads reads = new FailingReads(null, transaction::setRollbackOnly);
+
+        assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, 2).sanitize());
+
+        assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, reads.attempts());
+        assertEquals(0, SanityReport.current().checked());
+    }
+
+    /** A run which stopped for its failures in a row ends in order, also when the database is gone and the next batch could not be asked for. */
+    @Test
+    void testTheStopForFailuresInARowDoesNotAskForAnotherBatch() {
+        final int count = SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW + 2;
+        for (int i = 0; i < count; i++) {
+            addObject("failing " + i, false);
+        }
+        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
+        final FailingReads reads = new FailingReads(null, transaction::setRollbackOnly).withTheCursorFailingAfterTheFirstBatch();
+
+        assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW).sanitize());
+
+        assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, reads.attempts());
+    }
+
+    /** Failures with an object checked in between do not add up. */
+    @Test
+    void testTransactionFailuresWithCheckedObjectsBetweenDoNotStopTheRun() {
+        final Set<Long> failing = new HashSet<>();
+        for (int i = 0; i < 2 * SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW; i++) {
+            final long id = addObject("object " + i, false);
+            if ((i % 2) == 0) {
+                failing.add(id);
+            }
+        }
+        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
+        final FailingReads reads = new FailingReads(failing, transaction::setRollbackOnly);
+
+        assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, 3).sanitize());
+
+        assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, SanityReport.current().checked());
+    }
+
     @Test
     void testFindNextBatchGoesOnAfterAnId() {
         final long first = addObject("first", false);
@@ -175,30 +273,31 @@ final class SanityGapTest extends DatabaseSetup {
         final long third = addObject("third", false);
         final SanityManager manager = new SanityManager(settings, entityManager);
 
-        assertEquals(List.of(first, second, third), manager.findNextBatch(100));
+        assertEquals(List.of(first, second, third), manager.findNextBatch(100, 0L));
         assertEquals(List.of(second, third), manager.findNextBatch(100, first));
         assertEquals(List.of(third), manager.findNextBatch(1, second));
         assertTrue(manager.findNextBatch(100, third).isEmpty());
     }
 
     /**
-     * A result is stored only for the content which was read first: content
-     * which was replaced since (it has another checksum) is not marked.
+     * A result is stored only for the content which was read first: content which was replaced between the read and
+     * the write (it has another checksum then) is not marked, nor counted as checked, and is looked at again later.
+     * It guards what the guarded write already does.
      */
     @Test
-    void testReplacedContentIsNotMarked() {
-        final long id = addObject("replaced", true);
-
-        final int updated = entityManager.createNamedQuery("data.updateSanityStatusIfChecksum")
-                .setParameter("id", id)
-                .setParameter("status", SanityStatus.FAILED)
-                .setParameter("checked", Utilities.newDate())
+    void testContentReplacedBetweenTheReadAndTheWriteIsUnresolved() {
+        final long id = addObject("replaced", false);
+        final SanityManager manager = new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, () -> entityManager
+                .createQuery("update DataEntity d set d.checksum = :checksum where d.id = :id")
                 .setParameter("checksum", "SHA-512:another")
-                .setParameter("failed", SanityStatus.FAILED)
-                .executeUpdate();
+                .setParameter("id", id)
+                .executeUpdate()));
 
-        assertEquals(0, updated);
+        new SanitizerBean(manager).sanitize();
+
         assertEquals(SanityStatus.OK, statusOf(id));
+        assertFalse(checkedRecently(id));
+        assertEquals(0, SanityReport.current().checked());
     }
 
     // =========================================================================
@@ -253,19 +352,38 @@ final class SanityGapTest extends DatabaseSetup {
     private final class FailingReads {
 
         private final Set<Long> failing;
+        private final Runnable onFailure;
         private final AtomicInteger attempts = new AtomicInteger();
+        private final AtomicInteger batches = new AtomicInteger();
+        private volatile boolean cursorFailsAfterTheFirstBatch = false;
 
         private FailingReads(final Set<Long> failing) {
+            this(failing, () -> { });
+        }
+
+        /** @param onFailure Runs just before a read fails, as an event of the transaction does */
+        private FailingReads(final Set<Long> failing, final Runnable onFailure) {
             this.failing = failing;
+            this.onFailure = onFailure;
         }
 
         private int attempts() {
             return attempts.get();
         }
 
+        /** The query for the next batch fails from its second use on, as when the database is gone. */
+        private FailingReads withTheCursorFailingAfterTheFirstBatch() {
+            cursorFailsAfterTheFirstBatch = true;
+            return this;
+        }
+
         private EntityManager entityManager() {
             return (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(), new Class<?>[] { EntityManager.class },
                     (proxy, method, arguments) -> {
+                        if ("createNamedQuery".equals(method.getName()) && "data.findIdsForSanityCheck".equals(arguments[0])
+                                && (batches.incrementAndGet() > 1) && cursorFailsAfterTheFirstBatch) {
+                            throw new IllegalStateException("The database is gone.");
+                        }
                         final Object result = delegate(entityManager, method, arguments);
                         final boolean checksum = "createNamedQuery".equals(method.getName()) && "data.findChecksum".equals(arguments[0]);
                         return checksum ? failingQuery((Query) result) : result;
@@ -284,6 +402,7 @@ final class SanityGapTest extends DatabaseSetup {
                     if ("getSingleResult".equals(method.getName())) {
                         attempts.incrementAndGet();
                         if ((failing == null) || failing.contains(id)) {
+                            onFailure.run();
                             throw new IllegalStateException("The database failed.");
                         }
                     }

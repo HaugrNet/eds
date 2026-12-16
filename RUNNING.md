@@ -445,7 +445,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one hourly run; `0` for no limit |
+| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one at startup); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
 
 A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would

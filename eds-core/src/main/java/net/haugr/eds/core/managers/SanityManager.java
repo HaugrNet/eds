@@ -116,10 +116,6 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                 .getSingleResult();
     }
 
-    public List<Long> findNextBatch(final int maxResults) {
-        return findNextBatch(maxResults, 0L);
-    }
-
     /**
      * The next Data Objects which are due for a check, in the order of their
      * ids, after the given one. A run goes on from the last id it tried, so an

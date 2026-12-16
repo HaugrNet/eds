@@ -248,10 +248,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                 response.setReturnMessage("The Encrypted Data Checksum is invalid, the data appears to have been corrupted.");
             }
 
-            // Regardless of what the Status is, it is saved, which also
-            // prevents that the Object is checked too soon. As an update by
-            // its id, it changes nothing if the Object was deleted meanwhile,
-            // where saving the read Entity would fail. A row which an upload
+            // The status is saved with a new check date, so the sanity run
+            // does not pick the Object again for a while, unless the row is
+            // held, replaced or deleted (below), or is FAILED and would be
+            // marked FAILED again: then the first mark and its date stay,
+            // and the change is told once. As an update by its id, it
+            // changes nothing if the Object was deleted meanwhile, where
+            // saving the read Entity would fail. A row which an upload
             // holds, or which was replaced after it was read, is left alone:
             // the upload writes the status itself.
             dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum());

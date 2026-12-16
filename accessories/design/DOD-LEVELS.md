@@ -204,6 +204,15 @@ changed code has to keep, every document and test that states the old behaviour,
 whether one fix of the iteration undoes another. Its findings are rated like any
 other; a finding which the iteration caused is fixed in the iteration, and the deep
 review is repeated on the fix until it finds nothing the iteration caused. An
+The review does not stop at the diff. It follows every code path which the changed
+code can affect: all callers up to the entry points (REST, sockets, jobs, startup),
+everything the changed code calls, and every place which reads or relies on a value,
+a state or a rule the change touches. When the change touches the database layer (an
+entity, a column, a named query, a DAO method, a transaction or lock rule, a seal or
+checksum), every use of that data is verified too: each query, each write path, each
+migration or schema text, each job and test which reads or writes it, so that no use
+is left which assumes the old behaviour. The reviewer lists the paths followed, and a
+path not followed is a gap in the review, not a pass. An
 iteration which changes no production code (documents, tests, build files only) needs
 no deep review. The point is that fixing something never leaves a new problem behind.
 

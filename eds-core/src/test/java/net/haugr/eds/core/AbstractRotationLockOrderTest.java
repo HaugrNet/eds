@@ -32,11 +32,14 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.EntryResponse;
@@ -196,9 +199,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     @AfterAll
-    static void closeOwnDatabase() {
+    static void closeOwnDatabase() throws SQLException {
         if (own != null) {
             own.close();
+            database.drop();
         }
     }
 
@@ -661,7 +665,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager starting = own.createEntityManager()) {
             starting.getTransaction().begin();
             rotation = new RotationManager(settings, starting, null).begin(handoff);
-            assertNotNull(rotation, "The rotation did not start");
+            assertStarted(rotation, handoff);
             stored = starting.find(CircleEntity.class, circle).getCircleKey();
             assertFalse(Arrays.equals(before, stored), "The rotation stored a new external key");
 
@@ -1641,7 +1645,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     /** Start, re-encryption of what is committed, and end, each in a transaction of its own, as the job runs them. */
     private Rotated wholeRotation(final CircleRotations.Handoff handoff) {
         final RotationManager.Rotation rotation = inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
-        assertNotNull(rotation, "The rotation didn't start");
+        assertStarted(rotation, handoff);
         reencryptAll(rotation);
         return new Rotated(rotation, endOrMore(rotation));
     }
@@ -2058,11 +2062,73 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertNotNull(handoff);
         try {
             final RotationManager.Rotation rotation = inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
-            assertNotNull(rotation);
+            assertStarted(rotation, handoff);
             return rotation;
         } finally {
             CircleRotations.finished(handoff);
         }
+    }
+
+    /** Fails with what the database shows, if the rotation did not start. */
+    private static void assertStarted(final RotationManager.Rotation rotation, final CircleRotations.Handoff handoff) {
+        if (rotation == null) {
+            fail("The rotation did not start: " + whatTheDatabaseShows(handoff));
+        }
+    }
+
+    /** Which of the reasons for a rotation not to start the rows of the Circle show, read with a connection of its own. */
+    private static String whatTheDatabaseShows(final CircleRotations.Handoff handoff) {
+        final String asked = "the handoff names the key " + handoff.keyId() + " and the previous key " + handoff.previousKeyId();
+        try (Connection connection = database.dataSource().getConnection()) {
+            final Map<Long, String> keys = keysOf(connection, handoff.circleId());
+            final String circle = circleRow(connection, handoff.circleId());
+            return asked + "; the Circle row: " + circle + "; its keys: " + keys + "; the time of the test: " + Utilities.newDate() + "; the reason: " + reasonOf(handoff, keys, circle);
+        } catch (SQLException e) {
+            return asked + "; the database could not be read: " + e.getMessage();
+        }
+    }
+
+    private static String circleRow(final Connection connection, final long circle) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT rotate_circle_key_due, CURRENT_TIMESTAMP FROM eds_circles WHERE id = ?")) {
+            statement.setLong(1, circle);
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next() ? ("due " + row.getTimestamp(1) + ", the database time " + row.getTimestamp(2)) : "missing";
+            }
+        }
+    }
+
+    private static Map<Long, String> keysOf(final Connection connection, final long circle) throws SQLException {
+        final Map<Long, String> keys = new LinkedHashMap<>();
+        try (PreparedStatement statement = connection.prepareStatement("SELECT id, status FROM eds_keys WHERE circle_id = ? ORDER BY id")) {
+            statement.setLong(1, circle);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    keys.put(rows.getLong(1), rows.getString(2));
+                }
+            }
+        }
+        return keys;
+    }
+
+    private static String reasonOf(final CircleRotations.Handoff handoff, final Map<Long, String> keys, final String circle) {
+        final Long active = keyWith(keys, "ACTIVE");
+        final Long retiring = keyWith(keys, "RETIRING");
+        if ("missing".equals(circle)) {
+            return "the Circle row is missing";
+        } else if (active == null) {
+            return "the Circle has no active key";
+        } else if (active != handoff.keyId()) {
+            return "the active key is " + active + ", not the one of the handoff";
+        } else if ((retiring != null) && !retiring.equals(handoff.previousKeyId())) {
+            return "a retiring key " + retiring + " exists which is not the previous key of the handoff";
+        } else if (retiring == null) {
+            return "no key is retiring, so the rotation needs the Circle to be due: its due time is not before the time of the test";
+        }
+        return "none of the known reasons: the rows look as a rotation can start on them";
+    }
+
+    private static Long keyWith(final Map<Long, String> keys, final String status) {
+        return keys.entrySet().stream().filter(key -> status.equals(key.getValue())).map(Map.Entry::getKey).findFirst().orElse(null);
     }
 
     private byte[] read(final String dataId) {

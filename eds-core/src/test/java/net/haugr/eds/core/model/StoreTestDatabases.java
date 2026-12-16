@@ -72,7 +72,7 @@ public final class StoreTestDatabases {
         return dataSource;
     }
 
-    public static DataSource postgresql(final String url) {
+    public static PGSimpleDataSource postgresql(final String url) {
         final PGSimpleDataSource dataSource = new PGSimpleDataSource();
         dataSource.setURL(url);
         return dataSource;
@@ -106,6 +106,25 @@ public final class StoreTestDatabases {
         }
         if (new SchemaManager(dataSource).prepare() != SchemaManager.Outcome.READY) {
             throw new SQLException("The EDS schema could not be created.");
+        }
+    }
+
+    /**
+     * Drops the schema of a PostgreSQL test database, for a test which made a schema of its own,
+     * so that its schemas do not pile up in the shared database.
+     *
+     * @param dataSource The test database, with its schema
+     * @throws SQLException if the schema can't be dropped
+     */
+    public static void dropSchema(final PGSimpleDataSource dataSource) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement function = connection.prepareStatement(
+                     "CREATE FUNCTION pg_temp.eds_drop_schema(schema_name text) RETURNS void LANGUAGE plpgsql AS $$ BEGIN "
+                             + "EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', schema_name); END $$");
+             PreparedStatement drop = connection.prepareStatement("SELECT pg_temp.eds_drop_schema(?)")) {
+            function.execute();
+            drop.setString(1, dataSource.getCurrentSchema());
+            drop.execute();
         }
     }
 

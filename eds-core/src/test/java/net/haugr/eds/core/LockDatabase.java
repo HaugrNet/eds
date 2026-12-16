@@ -33,6 +33,7 @@ import javax.sql.DataSource;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import org.h2.jdbcx.JdbcDataSource;
 import org.h2.tools.RunScript;
+import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * <p>The database of the lock order tests ({@link AbstractRotationLockOrderTest}),
@@ -61,6 +62,16 @@ interface LockDatabase {
     /** @return The name of the sessions, see {@link LockSql#BLOCKED_SESSIONS_NAMED} */
     default String sessionName() {
         return "eds-lock-order";
+    }
+
+    /**
+     * Removes what the database made for the run, once its connections are closed: a schema of its own
+     * is dropped, an in-memory database goes with the JVM.
+     *
+     * @throws SQLException if it can't be removed
+     */
+    default void drop() throws SQLException {
+        // Nothing to remove.
     }
 
     /**
@@ -145,7 +156,7 @@ interface LockDatabase {
      */
     static LockDatabase postgresql(final String url, final String name) throws SQLException {
         final String named = url + "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
-        final DataSource dataSource = StoreTestDatabases.postgresql(named);
+        final PGSimpleDataSource dataSource = StoreTestDatabases.postgresql(named);
         StoreTestDatabases.freshSchema(dataSource);
         try (Connection connection = dataSource.getConnection(); Reader script = testData()) {
             RunScript.execute(connection, script);
@@ -181,6 +192,11 @@ interface LockDatabase {
             @Override
             public String sessionName() {
                 return name;
+            }
+
+            @Override
+            public void drop() throws SQLException {
+                StoreTestDatabases.dropSchema(dataSource);
             }
 
             @Override

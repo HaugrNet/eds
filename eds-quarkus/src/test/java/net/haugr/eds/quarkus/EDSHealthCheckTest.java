@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import net.haugr.eds.core.EDSHealthCheck;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -42,18 +43,24 @@ final class EDSHealthCheckTest {
 
     private final Settings settings = Settings.getInstance();
     private String readyBefore;
+    private boolean owned;
 
     @BeforeEach
     void requireALockedKey() {
         // The MasterKey is one for the JVM: what a running stone has unlocked is left alone.
         assumeFalse(MasterKey.getInstance().isUnlocked(), "The MasterKey is unlocked by a stone which runs in this JVM");
         readyBefore = settings.get(StandardSetting.IS_READY.getKey());
+        owned = true;
     }
 
     @AfterEach
     void restore() {
-        MasterKey.getInstance().lock();
-        settings.set(StandardSetting.IS_READY, readyBefore);
+        // JUnit runs this also after a skipped set-up: then nothing was changed, and nothing is put back.
+        if (owned) {
+            MasterKey.getInstance().lock();
+            MasterKey.getInstance().setKnownVersions(List.of());
+            settings.set(StandardSetting.IS_READY, readyBefore);
+        }
     }
 
     @Test

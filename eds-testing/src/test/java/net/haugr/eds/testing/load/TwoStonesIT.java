@@ -17,8 +17,8 @@
 package net.haugr.eds.testing.load;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -74,6 +74,7 @@ final class TwoStonesIT {
     private static final String DATABASE = "eds_two_stones";
     private static final String BOARD = "board";
     private static final long WAIT_SECONDS = 30;
+    private static final int ABOUT_LINES = 10;
     private static final String DECLARATION = "{\"feature\": \"board\", \"version\": 1, \"signals\": 0, \"kinds\": "
             + "{\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"remove\": [\"author\"], \"size\": 100}}}";
     private static final String PASSPHRASE = "A passphrase of twenty-odd words, for two stones 2026!";
@@ -88,6 +89,7 @@ final class TwoStonesIT {
         private final CompletableFuture<Integer> closed = new CompletableFuture<>();
         private final StringBuilder partial = new StringBuilder();
         private WebSocket socket = null;
+        private volatile String failure = "nothing was waited for";
 
         @Override
         public CompletionStage<?> onText(final WebSocket webSocket, final CharSequence data, final boolean last) {
@@ -116,16 +118,46 @@ final class TwoStonesIT {
             closed.complete(-1);
         }
 
-        /** The next frame of the type, passing over the others; null if none comes in time. */
-        JsonNode expect(final String type) throws InterruptedException {
+        /**
+         * The next frame of the type, passing over the others; null if none comes: the socket was closed by the
+         * stone, an ERROR frame came instead, or the time passed. {@link #why()} tells which.
+         */
+        JsonNode await(final String type) throws InterruptedException {
             final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
             while (System.nanoTime() < deadline) {
-                final JsonNode frame = frames.poll(1, TimeUnit.SECONDS);
-                if ((frame != null) && type.equals(frame.path("type").asText())) {
-                    return frame;
+                // Read before the poll: a frame comes before the close, so with the socket closed the queue holds all there will be.
+                final boolean ended = closed.isDone();
+                final JsonNode frame = frames.poll(100, TimeUnit.MILLISECONDS);
+                if (frame != null) {
+                    final String received = frame.path("type").asText();
+                    if (type.equals(received)) {
+                        return frame;
+                    }
+                    if ("ERROR".equals(received)) {
+                        failure = "the stone answered with an ERROR frame: " + frame;
+                        return null;
+                    }
+                } else if (ended) {
+                    failure = "the stone closed the connection with the code " + closed.getNow(null);
+                    return null;
                 }
             }
+            failure = "no " + type + " frame came within " + WAIT_SECONDS + " seconds";
             return null;
+        }
+
+        /** The next frame of the type, as {@link #await}; the test fails, with the reason, if there is none. */
+        JsonNode expect(final String type, final String what) throws InterruptedException {
+            final JsonNode frame = await(type);
+            if (frame == null) {
+                fail(what + ": " + why());
+            }
+            return frame;
+        }
+
+        /** Why the last wait did not end with a frame. */
+        String why() {
+            return failure;
         }
 
         void send(final ObjectNode frame) {
@@ -152,13 +184,20 @@ final class TwoStonesIT {
 
         // The stones log at DEBUG, for the log of a failure.
         final List<String> options = List.of("-Deds.db.url=" + url, "-Dquarkus.log.level=DEBUG");
-        try (TestStone one = TestStone.start(TARGET, "stone-a", 18101, 19101, masterKey, options);
-             TestStone two = TestStone.start(TARGET, "stone-b", 18102, 19102, masterKey, options)) {
-            run(one, two, url);
-            assertTrue(one.alive(), "The first stone stopped.");
-            assertTrue(two.alive(), "The second stone stopped.");
-            assertEquals(List.of(), one.errors(), "ERROR in the log of the first stone");
-            assertEquals(List.of(), two.errors(), "ERROR in the log of the second stone");
+        // The log is read after the stones are stopped: what a stone writes while it stops is part of what it says.
+        Path logOfOne;
+        Path logOfTwo;
+        try {
+            try (TestStone one = TestStone.start(TARGET, "stone-a", 18101, 19101, masterKey, options);
+                 TestStone two = TestStone.start(TARGET, "stone-b", 18102, 19102, masterKey, options)) {
+                logOfOne = one.log();
+                logOfTwo = two.log();
+                run(one, two, url);
+                assertTrue(one.alive(), "The first stone stopped.");
+                assertTrue(two.alive(), "The second stone stopped.");
+            }
+            assertEquals(List.of(), TestStone.errorsIn(logOfOne), "ERROR in the log of the first stone");
+            assertEquals(List.of(), TestStone.errorsIn(logOfTwo), "ERROR in the log of the second stone");
         } finally {
             drop(server, DATABASE);
         }
@@ -203,19 +242,18 @@ final class TwoStonesIT {
                 .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("the content of the file")).build()), "upload");
 
         // Alice is on the first stone, Bob on the second: Bob sees that Alice is present, and what she does.
-        final Wire onA = open(a, alice);
+        final Wire onA = open(one, alice);
         joined(onA, circleId);
-        final Wire onB = open(b, bob);
+        final Wire onB = open(two, bob);
         final JsonNode joined = joined(onB, circleId);
         assertTrue(texts(joined.path("present")).contains(aliceId), "Bob is told who is present on the other stone: " + joined);
 
         expect(request(a, alice, "POST", "/circles/" + circleId + "/features/" + BOARD + "/entries",
                 object().put("kind", "note").put("content", Base64.getEncoder().encodeToString("through the first".getBytes(StandardCharsets.UTF_8)))), "add an entry");
-        assertNotNull(onB.expect("ADDED"), "an entry added through one stone is told to the connection of the other");
+        onB.expect("ADDED", "an entry added through one stone is told to the connection of the other");
 
         onA.send(object().put("type", "SIGNAL").put("circleId", circleId).put("feature", BOARD).put("signal", "over the channel"));
-        final JsonNode signal = onB.expect("SIGNAL");
-        assertNotNull(signal, "a signal reaches the other stone");
+        final JsonNode signal = onB.expect("SIGNAL", "a signal reaches the other stone");
         assertEquals("over the channel", signal.path("signal").asText());
 
         // A setting changed on one is read on the other.
@@ -250,13 +288,13 @@ final class TwoStonesIT {
         assertEquals(1013, beforeA.closed.get(WAIT_SECONDS, TimeUnit.SECONDS), "the connections are told to try again after a gap");
         assertTrue(eventually(() -> count(one, "is good again") > 0 && count(two, "is good again") > 0), "the channel is made again");
         final String bobAgain = login(b, "bob", PASSPHRASE);
-        final Wire newA = open(a, login(a, "alice", PASSPHRASE));
+        final Wire newA = open(one, login(a, "alice", PASSPHRASE));
         joined(newA, circleId);
-        final Wire newB = open(b, bobAgain);
+        final Wire newB = open(two, bobAgain);
         joined(newB, circleId);
         expect(request(a, alice, "POST", "/circles/" + circleId + "/features/" + BOARD + "/entries",
                 object().put("kind", "note").put("content", Base64.getEncoder().encodeToString("after the gap".getBytes(StandardCharsets.UTF_8)))), "add after the gap");
-        assertNotNull(newB.expect("ADDED"), "what one stone says is heard by the other after the channel was made again");
+        newB.expect("ADDED", "what one stone says is heard by the other after the channel was made again");
         nulCharacters(a, alice, circleId, newA);
         newA.socket.sendClose(1000, "done");
         newB.socket.sendClose(1000, "done");
@@ -283,8 +321,7 @@ final class TwoStonesIT {
         for (final ObjectNode frame : new ObjectNode[] { object().put("type", "LIST").put("kind", NUL), object().put("type", "LIST").put("name", NUL),
                 object().put("type", "COUNT").put("kind", NUL) }) {
             wire.send(frame.put("circleId", circleId).put("feature", BOARD));
-            final JsonNode answer = wire.expect("ERROR");
-            assertNotNull(answer, "the frame is answered: " + frame);
+            final JsonNode answer = wire.expect("ERROR", "the frame is answered: " + frame);
             assertEquals(406, answer.path("returnCode").asInt(), "a frame with a character the database can't store is refused: " + answer);
         }
     }
@@ -333,20 +370,20 @@ final class TwoStonesIT {
     // The socket
     // =========================================================================
 
-    private Wire open(final String api, final String session) throws Exception {
+    private Wire open(final TestStone stone, final String session) throws Exception {
         final Wire wire = new Wire();
         wire.socket = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
-                .buildAsync(URI.create(api.replaceFirst("^http", "ws") + "/socket"), wire).get(WAIT_SECONDS, TimeUnit.SECONDS);
+                .buildAsync(URI.create(stone.url().replaceFirst("^http", "ws") + "/socket"), wire).get(WAIT_SECONDS, TimeUnit.SECONDS);
         wire.send(object().put("type", "AUTH").put("token", session));
-        assertNotNull(wire.expect("READY"), "the connection authenticates");
+        if (wire.await("READY") == null) {
+            fail("the connection authenticates: " + wire.why() + "; what the log of the stone says about AUTH: " + about(stone, "AUTH"));
+        }
         return wire;
     }
 
     private JsonNode joined(final Wire wire, final String circleId) throws InterruptedException {
         wire.send(object().put("type", "JOIN").put("circleId", circleId));
-        final JsonNode joined = wire.expect("JOINED");
-        assertNotNull(joined, "the Circle is joined");
-        return joined;
+        return wire.expect("JOINED", "the Circle is joined");
     }
 
     private static List<String> texts(final JsonNode array) {
@@ -461,6 +498,16 @@ final class TwoStonesIT {
             Thread.sleep(500);
         }
         return condition.getAsBoolean();
+    }
+
+    /** The last lines of the stone's log which hold the text, for the message of a failure. */
+    private static List<String> about(final TestStone stone, final String text) {
+        try (Stream<String> lines = Files.lines(stone.log())) {
+            final List<String> found = lines.filter(line -> line.contains(text)).toList();
+            return found.subList(Math.max(0, found.size() - ABOUT_LINES), found.size());
+        } catch (IOException e) {
+            return List.of("the log could not be read: " + e.getMessage());
+        }
     }
 
     /** How many lines of the stone's log hold the text. */

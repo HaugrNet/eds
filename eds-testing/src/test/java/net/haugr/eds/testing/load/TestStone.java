@@ -241,6 +241,7 @@ final class TestStone implements AutoCloseable {
         command.addAll(options);
         command.add("-jar");
         command.add(runner.toString());
+        Files.deleteIfExists(log);
         final ProcessBuilder builder = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile());
@@ -260,6 +261,9 @@ final class TestStone implements AutoCloseable {
                 target.toAbsolutePath(), user, masterKeyUrl, options, System.getenv().keySet())) {
             run(command);
         }
+        // The log is made anew: the follower of a container of the same name, which the removal above stopped, may still
+        // write the end of its log, which belongs to no file of this run.
+        Files.deleteIfExists(log);
         final Process follower = new ProcessBuilder(PODMAN, "logs", "--follow", container)
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile())
@@ -394,6 +398,11 @@ final class TestStone implements AutoCloseable {
 
     /** The lines of the log at level ERROR, or with a stack trace of an exception. */
     List<String> errors() throws IOException {
+        return errorsIn(log);
+    }
+
+    /** The lines of the log, which may be of a stone which is stopped, at level ERROR, or with a stack trace of an exception. */
+    static List<String> errorsIn(final Path log) throws IOException {
         try (Stream<String> lines = Files.lines(log)) {
             return lines.filter(line -> line.contains(" ERROR ") || line.startsWith("Exception in thread")).toList();
         }

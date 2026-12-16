@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -103,7 +104,91 @@ final class StatusScheduleTest {
         assertEquals(List.of(false), statusBean.ticks);
     }
 
-    private static final class CountingStatusBean extends StatusBean {
+    @Test
+    void testNoTickStartsAfterTheStop() {
+        final CountingStatusBean statusBean = new CountingStatusBean();
+        final StatusSchedule schedule = new StatusSchedule(statusBean, startedDatabase());
+
+        schedule.gather();
+        schedule.stop(null);
+        schedule.gather();
+        schedule.gather();
+
+        assertEquals(List.of(true), statusBean.ticks);
+    }
+
+    @Test
+    void testATickWhichFailsIsNotHiddenAndTheNextOneRuns() {
+        final List<String> order = new CopyOnWriteArrayList<>();
+        final CountingStatusBean statusBean = new CountingStatusBean() {
+            @Override
+            public void tick(final boolean databaseReady) {
+                order.add("tick");
+                if (order.size() == 1) {
+                    throw new IllegalStateException("The connection has been closed.");
+                }
+            }
+        };
+        final StatusSchedule schedule = new StatusSchedule(statusBean, startedDatabase());
+
+        assertThrows(IllegalStateException.class, schedule::gather);
+        schedule.gather();
+
+        assertEquals(List.of("tick", "tick"), order);
+    }
+
+    @Test
+    void testTheStopWaitsForATickUnderWay() throws Exception {
+        final CountDownLatch inTick = new CountDownLatch(1);
+        final CountDownLatch letGo = new CountDownLatch(1);
+        final List<String> order = new CopyOnWriteArrayList<>();
+        final CountingStatusBean statusBean = new CountingStatusBean() {
+            @Override
+            public void tick(final boolean databaseReady) {
+                inTick.countDown();
+                try {
+                    letGo.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+                order.add("tick ended");
+            }
+        };
+        final StatusSchedule schedule = new StatusSchedule(statusBean, startedDatabase());
+
+        final Thread ticking = Thread.ofPlatform().name("test-tick").start(schedule::gather);
+        final Thread stopping = Thread.ofPlatform().name("test-stop").unstarted(() -> {
+            schedule.stop(null);
+            order.add("stop returned");
+        });
+        try {
+            assertTrue(inTick.await(10, TimeUnit.SECONDS));
+            stopping.start();
+            // The stop is waiting for the lock of the tick, a wait with a time.
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while ((stopping.getState() != Thread.State.TIMED_WAITING) && (System.nanoTime() < until)) {
+                Thread.onSpinWait();
+            }
+            assertEquals(Thread.State.TIMED_WAITING, stopping.getState(), "the stop waits for the tick");
+            assertTrue(order.isEmpty(), order.toString());
+        } finally {
+            letGo.countDown();
+        }
+        ticking.join(TimeUnit.SECONDS.toMillis(10));
+        stopping.join(TimeUnit.SECONDS.toMillis(10));
+        assertEquals(List.of("tick ended", "stop returned"), order);
+
+        schedule.gather();
+        assertEquals(List.of("tick ended", "stop returned"), order, "no tick starts after the stop");
+    }
+
+    private DatabaseStartup startedDatabase() {
+        final DatabaseStartup startup = new DatabaseStartup(new FixedStartupBean(settings, Outcome.READY), null, settings, Database.H2);
+        startup.attempt();
+        return startup;
+    }
+
+    private static class CountingStatusBean extends StatusBean {
 
         private final List<Boolean> ticks = new CopyOnWriteArrayList<>();
 

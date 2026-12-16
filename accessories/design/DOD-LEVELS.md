@@ -228,7 +228,15 @@ integration branch. The branch is merged into `feature/refactor` only when all o
 these hold: every step of the levels is complete (tests, Sonar gate, the load gate
 where it applies), the documents are changed in the same branch, and the deep review
 (G5) of the whole branch, read as one change against `feature/refactor`, has found
-nothing the branch caused. A change which touches only documents or tests is merged
+nothing the branch caused. **Before any merge, and without exception, there are no new
+issues and no degradation of coverage or quality**: after the full gate of the
+branch, the overall measures of the Sonar analysis are compared with the baseline
+taken on `feature/refactor` before the branch was made. Not allowed to fall: overall,
+line and branch coverage, and the number of tests. Not allowed to rise: violations,
+bugs, vulnerabilities, code smells, security hotspots, duplication, the three
+ratings, and failing tests. The comparison is a script (`sonar-baseline.sh save` at
+the start of a branch, `check` before the merge), and one measure out of line stops
+the merge until it is back in line or the owner has decided otherwise. A change which touches only documents or tests is merged
 without that review, as before. Until then nothing of the branch is on
 `feature/refactor`. Pushing, rewriting history on `feature/refactor` and deleting
 branches stay with the owner.

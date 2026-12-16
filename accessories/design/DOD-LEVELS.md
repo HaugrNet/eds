@@ -221,8 +221,9 @@ iteration which changes no production code (documents, tests, build files only) 
 no deep review. The point is that fixing something never leaves a new problem behind.
 
 **The work happens on a sub-branch.** Every fix or iteration is done on a branch of its
-own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row, or per set
-of rows which belong together). It may hold as many commits as the work needs, and a
+own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row for
+production code, never a set of rows; rows of documents, comments or tests only may
+share a branch or a commit). It may hold as many commits as the work needs, and a
 step which turns out wrong is rolled back or corrected there, without touching the
 integration branch. The branch is merged into `feature/refactor` only when all of
 these hold: every step of the levels is complete (tests, Sonar gate, the load gate
@@ -380,7 +381,9 @@ one is not done.
 **Before the code**
 
 1. **One finding, one branch, one loop.** The files are named up front. What else is
-   found on the way becomes a finding of its own, never a drive-by change.
+   found on the way becomes a finding of its own, never a drive-by change. Production
+   code is never batched: each row has its branch, its gates and its review. Broad
+   strokes are for documents, comments and tests only.
 2. **Fail first.** A test which fails on the current code for the right reason comes
    before the fix, and its failing output is kept. After the fix the production
    change is reverted once, and the test must fail again: it pins the fix.
@@ -402,8 +405,14 @@ one is not done.
 
 **The gates before a merge**
 
-8. **Tests:** the narrow tests, then the full run with the integration tests (H2 and
-   PostgreSQL). The load gate applies to a change of sockets, streams, HTTP or limits.
+8. **Tests and load:** the narrow tests, then the full run with the integration tests
+   (H2 and PostgreSQL), then the Sonar checks of rule 9, then the 15 minute load test
+   in both profiles (16 users with the pool matched to the load, and the realistic
+   profile of about 10 users). Every branch which changes production code runs the
+   load test before it is merged, whatever it changes; a branch of documents or tests
+   only does not. The order of the gates is: the quick Sonar analysis, the full run,
+   the Sonar gate and the baseline check, the load test, the deep review of the final
+   tree, the merge.
 9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
    degrades against the baseline.
 10. **A test which fails once is a finding.** No retry makes it pass. A cause which

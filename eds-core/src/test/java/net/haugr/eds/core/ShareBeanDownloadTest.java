@@ -315,6 +315,21 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         assertEquals(stored, cause.damagedChecksum());
     }
 
+    /** Two downloads of one damaged object count the damage once: only the change into FAILED is counted. */
+    @Test
+    void testRepeatedDamageIsCountedOnce() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final ContentDownload download = bean.prepareContent(token, upload(bean, token, "twice", null, generateData(SIZE)), null, null);
+        flipInTheThirdChunk(download);
+        final long before = SanityReport.current().failedTotal();
+
+        assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+        assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+    }
+
     /**
      * Damage which was seen in the content of one version is not marked on
      * the row if an upload replaced the content before the mark is written.

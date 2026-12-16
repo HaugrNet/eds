@@ -50,6 +50,8 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
 public class DataDao extends CommonDao {
 
     private static final String METADATA = "metadata";
+    private static final String SELECT_FREE = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED";
+    private static final String SELECT_FREE_NOT_FAILED = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? AND sanity_status <> ? FOR UPDATE SKIP LOCKED";
 
     public DataDao(final EntityManager entityManager) {
         super(entityManager);
@@ -139,19 +141,25 @@ public class DataDao extends CommonDao {
      * replacement in between (which sets the status itself) is not marked
      * for the damage of the content before. A status of OK over a mark of
      * FAILED is wanted here (the fetch of a small object takes the mark
-     * back, if the content is sound), so the status of the row is not asked.
+     * back, if the content is sound), so the status of the row is not asked,
+     * with one exception: a row which is marked FAILED is not marked again, so
+     * the change into FAILED is saved, and told, once.
      *
      * @param dataId   Internal Id of the content
      * @param status   New status
      * @param checksum The stored checksum of the content the verdict was made for, never null
-     * @return True if it was saved, false if the row was held by another transaction, or replaced or deleted
+     * @return True if it was saved, false if the row was held by another transaction, replaced or deleted, or was FAILED already and is to be marked FAILED
      */
     public boolean updateSanityStatusIfFree(final long dataId, final SanityStatus status, final String checksum) {
         guarded("updateSanityStatusIfFree");
-        final List<?> free = entityManager.createNativeQuery("SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED")
+        final boolean toFailed = (status == SanityStatus.FAILED);
+        final Query select = entityManager.createNativeQuery(toFailed ? SELECT_FREE_NOT_FAILED : SELECT_FREE)
                 .setParameter(1, dataId)
-                .setParameter(2, checksum)
-                .getResultList();
+                .setParameter(2, checksum);
+        if (toFailed) {
+            select.setParameter(3, SanityStatus.FAILED.name());
+        }
+        final List<?> free = select.getResultList();
         if (free.isEmpty()) {
             return false;
         }

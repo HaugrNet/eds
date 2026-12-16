@@ -2070,7 +2070,8 @@ Connections are held for as short a time as the work allows:
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
   also updated when a download finds a damaged object and marks it: a download whose mark was
-  skipped, because the row was held or the content replaced, or failed, does not raise it) and the health group
+  skipped, because the row was held or the content replaced, or failed, or the object is marked FAILED already,
+  does not raise it) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't

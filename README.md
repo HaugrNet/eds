@@ -178,8 +178,7 @@ The code refers to them by name (for example `PLAN.md` and `E2E.md`).
 
 ## Status
 
-The version of the tree is `2.0-SNAPSHOT`. What is still open is listed in
-`accessories/design/FINDINGS.md`.
+The version of the tree is `2.0-SNAPSHOT`.
 
 ## Quality
 

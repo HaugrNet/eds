@@ -19,7 +19,7 @@ build EDS, Rune and Tolk, and to control the EDS container:
 ./eds.sh start [stone] [--masterkey] | stop [--remove] | restart
 ./eds.sh status | logs
 ./eds.sh fitnesse start | fitnesse stop
-./eds.sh masterkey generate [--force] | masterkey load
+./eds.sh masterkey generate [--force | --next] | masterkey load | masterkey rotate | masterkey finish
 ./eds.sh install [--remove] | completion
 ```
 
@@ -173,7 +173,7 @@ says so in the record. The scan decides by the Go in the binaries:
   library or without a module, a Go version which cannot be read, and a failing
   build of Tolk, fail the build as well.
 * From ```tolkGoFixed``` on, every High or Critical finding fails the build
-  like the others, so the DoD of every ticket is red until the Go moves or a
+  like the others, so every build is red until the Go moves or a
   reviewed entry is in ```.grype.yaml```. This happens by itself when the Go which
   builds Tolk is 1.26.9 or later.
 * ```tolkGoFixed``` is the lowest Go release from which a finding fails the build.
@@ -2306,7 +2306,7 @@ client. So list it only where every user and service of the host is trusted; the
 at its start when the list trusts the host, and `stone check` tells it. Safer: run the proxy
 on another machine, or in a container of its own on a network with the stone, and list its
 address only. A socket file which only the proxy may open, or a secret header which the proxy
-adds, would be a way too, but they are not built (`FINDINGS.md`).
+adds, would be a way too, but they are not built.
 
 ### The limits which stay, for 2.0
 

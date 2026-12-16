@@ -3171,7 +3171,7 @@ name_key)` (NULLs repeat). The names and the media type are not sealed (the expo
 `eds_metadata` `CASCADE`, `UNIQUE`: one content row for an object, also the index of the
 key); `key_id` (FK `eds_keys`, no cascade; `CREATE INDEX data_key_idx (key_id, id)`, which
 lets the rotation take the next content of a key in id order from the index alone);
-`checksum` VARCHAR(256), `<algorithm>:<Base64 digest>` (at most 95 characters; not sealed, see
+`checksum` VARCHAR(256), `<algorithm>:<Base64 digest>` (at most 96 characters; not sealed, see
 "Authenticated rows"); `sanity_status` VARCHAR(256) default `Ok`; `sanity_checked`
 TIMESTAMP default now.
 

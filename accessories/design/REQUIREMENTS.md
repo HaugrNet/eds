@@ -138,8 +138,9 @@ These hold in every change. A change that breaks one is not done.
    answers `INTEGRITY_ERROR` (or a wrong passphrase at login); a tampered settings
    table makes the stone not ready, never silently the defaults. Rollback to a valid
    old row and deletion of rows are not covered (stated in `SECURITY.md`).
-5. **The MasterKey comes from an external source only** (`file:` or `https:`), has at
-   least 128 bits estimated entropy, and there is no default. Without it the stone is
+5. **The MasterKey comes from outside the stone**: from a `file:` or `https:` source, or
+   in the MasterKey request of the Stone Administrator (`secret`, `nextSecret`). It is
+   never stored, has at least 128 bits estimated entropy, and there is no default. Without it the stone is
    locked and answers `CRYPTO_ERROR`.
 6. **Access is checked on the server for every request**, by role, trust level and
    Circle membership (`Permission`), with the same logic for every endpoint that

@@ -324,7 +324,7 @@ after AUTH"):
 | time to the first frame, which must be a valid AUTH | 5 seconds |
 | characters of one message, in one frame or in several, before AUTH and after | 64 Ki and 256 Ki; over it the connection is closed with 1009 "Message too big" |
 | characters waiting to be handled, before AUTH and after | 64 KiB and 4 MiB |
-| characters and frames waiting to be sent | 32 MiB and 4096 frames |
+| characters and frames waiting to be sent, for one connection | 32 MiB (less where the heap is small) and 4096 frames |
 | a connection over a limit | closed with 1013 "Too much is waiting" |
 | budget for signals after AUTH | 256 KiB at once, 32 KiB a second back; over it a signal is dropped silently |
 | frames of signals after AUTH, for each connection | 100 at once, 50 a second back; over it a signal is dropped silently, before its access is looked up |

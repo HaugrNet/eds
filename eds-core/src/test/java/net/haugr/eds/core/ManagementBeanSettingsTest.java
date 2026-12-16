@@ -246,6 +246,49 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
     }
 
     @Test
+    void testDeletingACustomSettingWhichIsNotThereCreatesNothing() {
+        final Settings mine = newSettings();
+        final ManagementBean bean = prepareManagementBean(mine);
+        final String key = "never.existed";
+
+        assertTrue(change(bean, key, "").isOk());
+        assertEquals(0, rowsOf(key));
+        final SettingResponse second = change(bean, key, "");
+
+        assertTrue(second.isOk());
+        assertEquals(0, rowsOf(key));
+        assertEquals(StandardSetting.values().length, second.getSettings().size());
+        // A custom setting which is there is deleted, once; asking again is no change.
+        assertTrue(change(bean, key, "value").isOk());
+        assertEquals(1, rowsOf(key));
+        assertTrue(change(bean, key, "").isOk());
+        assertEquals(0, rowsOf(key));
+        assertTrue(change(bean, key, "").isOk());
+        assertEquals(0, rowsOf(key));
+        assertNull(mine.get(key));
+    }
+
+    @Test
+    void testAStandardSettingWhichMayBeEmptyIsStillSetToEmpty() {
+        final ManagementBean bean = prepareManagementBean(newSettings());
+        final String key = StandardSetting.STONE_NAME.getKey();
+        assertTrue(change(bean, key, "Vault").isOk());
+        assertEquals(1, rowsOf(key));
+
+        final SettingResponse cleared = change(bean, key, "");
+
+        assertTrue(cleared.isOk(), cleared.getReturnMessage());
+        assertEquals(0, rowsOf(key));
+    }
+
+    private int rowsOf(final String key) {
+        entityManager.flush();
+        entityManager.clear();
+
+        return ((Number) entityManager.createQuery("select count(s) from SettingEntity s where s.name = :name").setParameter("name", key).getSingleResult()).intValue();
+    }
+
+    @Test
     void testChangingIterationsWithMembers() {
         // The accounts keep the iterations of their passphrases, so the
         // setting may change while Members exist: it counts for new

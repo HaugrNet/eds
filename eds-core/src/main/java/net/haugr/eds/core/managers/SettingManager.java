@@ -320,8 +320,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return map;
     }
 
-    /** Whether writing the value changes what is stored. */
+    /** Whether writing the value changes what is stored: an empty value deletes a custom setting, which is no change if there is none. */
     private static boolean changes(final String key, final String value, final Map<String, String> stored) {
+        if ((StandardSetting.find(key) == null) && isEmpty(value)) {
+            return stored.containsKey(key);
+        }
+
         return !Objects.equals(stored.get(key), value);
     }
 
@@ -381,7 +385,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             } else {
                 persistAndUpdateSetting(existingSetting, key, value);
             }
-        } else {
+        } else if (!isEmpty(value)) {
+            // A custom setting which is not there is not created by deleting it.
             final SettingEntity entity = new SettingEntity();
             persistAndUpdateSetting(entity, key, value);
         }

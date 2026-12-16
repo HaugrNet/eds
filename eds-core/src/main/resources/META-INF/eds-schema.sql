@@ -528,9 +528,9 @@ INSERT INTO eds_datatypes (datatype_name, datatype_value) VALUES
 -- earlier check "parent_id < id" enforced this in the database as well, but
 -- it also refused moving a file into a Folder created after the file; it was
 -- dropped in November 2026.
---   A name is unique within its folder ignoring case: name_lower is the name
--- in lower case, set by the application wherever it sets the name, and unique
--- with the parent. A Folder is deleted only when empty, so the foreign key to
+--   A name is unique within its folder ignoring case: name_lower is the full
+-- case fold of the name (CaseFolding.of), set by the application wherever it
+-- sets the name, and unique with the parent. A Folder is deleted only when empty, so the foreign key to
 -- the parent has no cascade; the rows of a Circle go with the Circle, in one
 -- statement, which the database checks at its end.
 -- =============================================================================
@@ -541,7 +541,7 @@ CREATE TABLE eds_metadata (
   circle_id        BIGINT  NOT NULL,
   datatype_id      BIGINT  NOT NULL,
   name             VARCHAR(512) NOT NULL,
-  name_lower       VARCHAR(512) NOT NULL, -- The name in lower case, for the unique check which ignores case
+  name_lower       VARCHAR(512) NOT NULL, -- The full case fold of the name, for the unique check which ignores case
   name_key         VARCHAR(128),   -- Keyed hash of the name from a client of a chamber, as the name is ciphertext, see E2E.md
   media_type       VARCHAR(255),   -- Media type for serving the content, see PLAN.md, Streaming
   row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the external ID, the Circle, the folder and the type, made with a key of the MasterKey

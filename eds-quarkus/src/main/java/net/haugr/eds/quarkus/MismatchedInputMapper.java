@@ -35,9 +35,10 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
  * stone answers with the EDS answer, as the other failures.</p>
  *
  * <p>A body which is JSON but does not fit the request (an enumeration which
- * isn't known, a value of the wrong type, a property which isn't there) is
- * answered as the other bodies which cannot be read: 400 with the EDS answer,
- * {@code VERIFICATION_WARNING}, and a fixed text. The answer which Quarkus
+ * isn't known, a value of the wrong type) is answered as the other bodies
+ * which cannot be read: 400 with the EDS answer, {@code VERIFICATION_WARNING},
+ * and a fixed text. A property which the request does not have is not an
+ * error: unknown properties are ignored, as the contract says. The answer which Quarkus
  * has for it, a JSON of its own, names the property and returns the value
  * which the client sent, and isn't the EDS answer.</p>
  *

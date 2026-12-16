@@ -16,7 +16,8 @@
 !define CRYPTO_ERROR           { 591 }
 
 # Credentials, all secrets must pass the EDS Entropy Verifier. The
-# Administrator Passphrase must match the one used in the ControlEds fixture.
+# Administrator Passphrase must match the one used in the ControlEds fixture;
+# SetupPageTest fails if they differ.
 !define ADMIN_PASSPHRASE   {admin pjvgr.yxupm-37i23.8kq4h_9s}
 !define PASSPHRASE_1       {password1 pjvgr.yxupm-37i23.8kq4h_9s}
 !define PASSPHRASE_2       {password2 pjvgr.yxupm-37i23.8kq4h_9s}

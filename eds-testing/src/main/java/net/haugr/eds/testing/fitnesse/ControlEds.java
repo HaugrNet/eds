@@ -57,7 +57,8 @@ public final class ControlEds extends EDSRequest<FetchMemberResponse> {
 
     /**
      * Passphrase of the Stone Administrator Account, it must match the
-     * ADMIN_PASSPHRASE defined on the FitNesse Setup page.
+     * ADMIN_PASSPHRASE defined on the FitNesse Setup page; SetupPageTest
+     * fails if they differ.
      */
     public static final String ADMIN_PASSPHRASE = "admin pjvgr.yxupm-37i23.8kq4h_9s";
 

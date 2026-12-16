@@ -1244,7 +1244,7 @@ administrators, and runs every room. The others create and invite users and read
 settings, the users and the rooms, but can't do any of that, nor run a room in which they
 are not a room administrator. They can't delete the users they made either: a user made
 by mistake, or an invitation with a mistyped name (an invitation is an account until it is
-accepted or expires), is removed by the first Stone Administrator. Every Member
+accepted or expires), is removed by the Stone Administrator. Every Member
 who is not the first, an administrator too, may delete their own account.
 
 **The passphrase for the acts which last.** A stolen Session must not be enough to make
@@ -1274,7 +1274,7 @@ setting too, and asks for the account and its passphrase in its own screen at th
 memory only (a byte slice, zeroed on `l`, on a refusal, at the end and after 5 minutes without a key; the typed text and the
 call's JSON are Go strings, which cannot be wiped), so a terminal left open can change that stone's settings until then.
 
-- **Making one.** The first Stone Administrator creates the account with a
+- **Making one.** The Stone Administrator creates the account with a
   passphrase and the role of an administrator (Rune: "New user", or the API), or makes an
   existing user one (Rune: "Make administrator" under the user, or the API). The same
   takes the role back. Tolk has no command for it.
@@ -2428,8 +2428,8 @@ on it with a copy of the MasterKey: a backup which has never been restored is a 
 | The backup of the database, and the database | What was stored is gone. The MasterKey alone opens nothing |
 | The **passphrase of a Member**, with the account recovery code | Not lost: the Member chooses a new passphrase with the code and gets a new code; their rooms are as they were (`SECURITY.md`, "The account recovery code") |
 | The **passphrase of a Member** and its account recovery code (never made, removed, or the paper lost) | It stays lost. An administrator can't reset it (but see the first choice in `SECURITY.md`): the keys of the account are sealed by the passphrase and the code, so nothing else opens them (`SECURITY.md`, "A passphrase is the Member's alone"). The way on is a new account: the Stone Administrator deletes the old one, invites the name again, and an administrator of each Circle adds the new account. What the lost account alone could read is lost: a Circle where it was the only Trustee, its files and chat |
-| The passphrase of the **first administrator**, with its account recovery code | The first administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
-| The passphrase of the **first administrator** and its code | The same as for a Member. It also alone gives the MasterKey, makes administrators and changes the settings, the features and the Data Types, and deletes accounts. The other administrators create and invite users and read what the stone lists, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
+| The passphrase of the **Stone Administrator**, with its account recovery code | The Stone Administrator recovers the account with the code, in `updateMember`, or in the MasterKey request of a stone which restarted locked |
+| The passphrase of the **Stone Administrator** and its code | The same as for a Member. It also alone gives the MasterKey, makes administrators and changes the settings, the features and the Data Types, and deletes accounts. The other administrators create and invite users and read what the stone lists, but can't take its place. Let the stone start by itself (a MasterKey file on the host, or a source at an `https:` address) so a restart doesn't need that passphrase, and keep the passphrase and the code as carefully as the MasterKey |
 | The recovery key of a chamber, and every device with its keys | The private key of the account in the chamber is gone. The person sets up new keys, and an administrator of the chamber gives them its key again; a chamber where they were alone is lost |
 
 An account which an administrator made carries the passphrase it was made with until

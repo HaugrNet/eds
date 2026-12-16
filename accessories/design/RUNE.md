@@ -336,7 +336,7 @@ and decide every text, time and date of Rune.
   closes with unsaved changes; settings Rune does not know are shown at the end, in "Other settings". The setting for allowed
   origins says that several are separated by commas. Saving asks for the passphrase. The window also holds
   the features of the stone and the status keys (see "Features" and "The status of stones"). Every
-  administrator opens it and reads; only the first Stone Administrator changes anything (see "Rooms and
+  administrator opens it and reads; only the Stone Administrator changes anything (see "Rooms and
   users").
 - **About Rune**: how a room's content is encrypted and what is not, what chambers do and do not do,
   whether this is a test or a production system, whether the connection uses HTTPS. It names the algorithms
@@ -438,8 +438,8 @@ and decide every text, time and date of Rune.
   administrator. Only one's own rooms are listed; the Stone Administrator sees every room, creates users with a
   passphrase and deletes users. Users and rooms have avatars. Without rooms the pane says: Create one with "New
   room". Members who can only read a room get no chat input and no file changes.
-- **Several administrators**: a stone may have more than one administrator; the first, which claimed it, is the
-  first Stone Administrator, and alone makes, unmakes and deletes administrators, deletes users, changes the
+- **Several administrators**: a stone may have more than one administrator; the one which claimed it is the
+  Stone Administrator, and alone makes, unmakes and deletes administrators, deletes users, changes the
   settings and offers features (`RUNNING.md`, "The Stone Administrator"). Its "New user" dialog has the choice
   "User" or "Administrator"; for other administrators it makes users. A user's details have "Make administrator"
   or "Make user" for the first, never for itself; "Delete user" is shown to the first only, and for users only,
@@ -447,7 +447,7 @@ and decide every text, time and date of Rune.
   settings and the features there; for one who is not the first it is read-only (no Save, Offer, Update or
   Withdraw of a feature, no new or withdrawn status key, the list of keys stays readable, and a note says why).
   The chat is offered at the start by the first only. The management of a room (the members, the removal of a
-  user from a room) is shown to the administrators of the room and to the first Stone Administrator
+  user from a room) is shown to the administrators of the room and to the Stone Administrator
   (`access-rules.ts`). The list marks "first admin" and "admin", from `Member.firstAdministrator`. Invitations
   never carry a role, and the stone refuses one that does. The flow test checks these rules as a second
   administrator.

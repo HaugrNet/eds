@@ -194,13 +194,13 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   accounts, creates an administrator, changes a role, makes a room for another
   Member, and runs every room. Other administrators create and invite users and
   read the lists of the stone, but do not delete users and run only the rooms
-  where they are room administrators (decided 2026-12-07, ACCESS-1; this changes
+  where they are room administrators (decided 2026-12-07; this changes
   the earlier text, which let every administrator run rooms and settings).
 - Accounts are made by an administrator (`createMember`), by invitation
   (`inviteMember`; an invitation always makes a user, never an administrator) or by
   the claim. A stolen Session must not be enough to make an account, an invitation, a
   Trustee or a role, to change a setting, or to delete a Circle or an account: these
-  acts need the passphrase in the same request (decided 2026-12-07, AUTH-4).
+  acts need the passphrase in the same request (decided 2026-12-07).
 - Passphrases have a floor: at least 15 characters and 64 bits of estimated entropy
   by default; a Stone Administrator may raise it. A new account must choose its own
   passphrase before anything else is allowed (`PASSPHRASE_CHANGE_REQUIRED`).
@@ -208,7 +208,7 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   passphrase, an invalidation or deleting the account ends all; at most 10 per
   Member (default), 480 minutes (default).
 - The key pair of an account is stable across a passphrase change; a new pair is made
-  by `rotateKeys`, an invalidation, an accepted invitation or a claim.
+  by `rotateKeys`, an invalidation, an accepted invitation, a claim, or the first passphrase an account made by an administrator gets (the Member chooses it).
 - The **account recovery code** replaces a forgotten passphrase without any
   administrator (`eds.recovery.enabled`, default true).
 - Guessing at an account is slowed by a progressive delay per account name, on by
@@ -339,8 +339,11 @@ requirement is that each of these exists, has a safe default and a range:
 
 - A stone is ready (health at `/q/health/ready`, management port, `127.0.0.1` by
   default) only when its database is reachable, the schema has the right version,
-  the settings are intact and the MasterKey is loaded. If the database cannot be
-  reached it retries and never falls back.
+  and the settings are intact. A locked MasterKey does not make it not ready: a locked
+  stone waits for the MasterKey request and must stay reachable, so an orchestrator
+  does not unroute or restart it; the health data says whether the MasterKey is
+  `locked` or `unlocked`. If the database cannot be reached it retries and never
+  falls back.
 - A bad request, a slow client or a flood from one source must not take the stone
   down or lock the others out (invariant 7). The listening connection of the
   channel between stones is made again after a break.
@@ -434,8 +437,7 @@ between stones carry a version; stones on one database upgrade in a rolling way)
       documents (and no access to the code) can write a stone which speaks the same
       contract, keeps the same data format and passes the same checks. Where a document
       and the code disagree, the document is corrected or the code is (owner,
-      2026-12-12; the check is a reviewer who rebuilds from the documents alone, see
-      `FINDINGS.md`, R10-DOC-1).
+      2026-12-12; the check is a reviewer who rebuilds from the documents alone).
 
 ## 10. Definition of done, in one page
 

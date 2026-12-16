@@ -1,6 +1,6 @@
 # SOCKET-LIMITS-DESIGN: what is left of the limits of the socket and of the pace of a stream (L1 and L2)
 
-Status: design note for R2, written 2026-12-15 before any code. Nothing was built and nothing was run: a load test holds the
+Status: design note for R2, written 2026-12-15 before any code; most of it is built since (see the marks BUILT below), and the heartbeat (`HEARTBEAT-DESIGN.md`) replaced the statement that no ping is sent. When it was written nothing was built and nothing was run: a load test holds the
 machine, so every statement below is read in the tree (named by file and line, on `feature/refactor`) or reasoned, and is
 marked "not run" where a run would change it. No schema, seal or contract shape changes in any recommended item; one
 possible addition of a frame type is named and not recommended.

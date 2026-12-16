@@ -252,7 +252,7 @@ the same version 4 and is refused too: the start stops with "The database was ma
 anew"; it is created anew, not repaired. Create a fresh database for it.
 A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
 No check at the start refuses two other development databases: one made by a build before the identities were 64 bit (its `id` columns are `INTEGER`) and one made before `eds_members.public_key` was 16384 wide (4096 then) start, and fail only when an id passes 2^31 or a key does not fit; create such a development database anew.
-A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered (R9-CRYPTO-1) starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
+A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
 Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
 
@@ -353,7 +353,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_HTTP_READ_TIMEOUT` | `60S` | How long a blocking read of a request waits for data: the body of a content upload; every other body is received before it is read, at the pace below ("Streaming of content") |
 | `quarkus.http.limits.max-header-size`, `max-initial-line-length` | 20K, 4096 | The size of the headers and of the first line of a request, written down in `application.properties` at the values of the HTTP layer; the body is limited by `BodyLimit` and `BodyReceiver` (16 MiB, or what `eds.data.max.inline.size` needs, except the upload of content) |
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
-| `quarkus.websocket.max-frame-size` | 262144 | The largest frame of the WebSocket (a text frame of at most 256 KiB, counted in bytes). Fixed when the jar is built: a setting at start does not change it. The limit is of one frame; the WebSocket layer has no limit of a message of several frames, so the stone counts those itself, in characters: a message over 256 Ki characters, over 64 Ki before AUTH, closes the connection (1009). A single frame of up to this size is held before the count, and so is a message which is not finished, for as long as the connection lives (up to 256 Ki characters of it); a client which sends pings and does not read the pongs makes the stone queue them until the stone has closed the connection: a connection which never sends AUTH is closed at 5 seconds and its transport is forced shut 2 seconds later, whether or not the client reads (10 seconds after a close of an authenticated connection); an authenticated one which sends only pings is closed when its Session expires. The queueing for those seconds is bounded by the attacker's bandwidth times about 7 seconds for each connection waiting for AUTH (up to 8 for a source and 256 in all), so a fast attacker, on a LAN for instance, can still reach a small heap (the stone does not stop reading from a connection which does not read). That, and an unfinished message of an authenticated connection (R8-HTTP-2b), are accepted limits (`SECURITY.md`). The stone sets no total bound for the memory of the connections which wait for AUTH; what limits them is the time (at most 256 places, 8 for a source, and 5 seconds for the first frame) |
+| `quarkus.websocket.max-frame-size` | 262144 | The largest frame of the WebSocket (a text frame of at most 256 KiB, counted in bytes). Fixed when the jar is built: a setting at start does not change it. The limit is of one frame; the WebSocket layer has no limit of a message of several frames, so the stone counts those itself, in characters: a message over 256 Ki characters, over 64 Ki before AUTH, closes the connection (1009). A single frame of up to this size is held before the count, and so is a message which is not finished, for as long as the connection lives (up to 256 Ki characters of it); a client which sends pings and does not read the pongs makes the stone queue them until the stone has closed the connection: a connection which never sends AUTH is closed at 5 seconds and its transport is forced shut 2 seconds later, whether or not the client reads (10 seconds after a close of an authenticated connection); an authenticated one which sends only pings is closed when its Session expires. The queueing for those seconds is bounded by the attacker's bandwidth times about 7 seconds for each connection waiting for AUTH (up to 8 for a source and 256 in all), so a fast attacker, on a LAN for instance, can still reach a small heap (the stone does not stop reading from a connection which does not read). That, and an unfinished message of an authenticated connection, are accepted limits (`SECURITY.md`). The stone sets no total bound for the memory of the connections which wait for AUTH; what limits them is the time (at most 256 places, 8 for a source, and 5 seconds for the first frame) |
 | `quarkus.shutdown.timeout` | 30S | How long a stop (SIGTERM) waits for the requests under way: a download or an upload which started is finished, then the stone stops; what is still under way after this time is cut. Nothing under way: the stop takes a second (an idle WebSocket is closed at once). A request which stalls (a body which does not arrive) makes every stop take the whole 30 s. New requests during the wait are served, with `Connection: close`, and the readiness check stays up. The container is given 10 s more (`--stop-timeout 40` of `stone` and `eds.sh`) before it is killed; a longer timeout needs a longer `--stop-timeout` in both scripts. After this time Quarkus logs the ERROR `Timed out waiting for graceful shutdown, shutting down anyway.` |
 | `quarkus.management.port` | 9000 | Management port, with the health endpoints |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
@@ -466,7 +466,7 @@ gets a place again only while the shares are uneven. So a few Members who keep e
 place with downloads they never read from one address, or from a few, can't keep anybody
 else out.
 
-**Accepted limit (Q15, for 2.0): the places spread over addresses.** Three Members who
+**Accepted limit (for 2.0): the places spread over addresses.** Three Members who
 hold the sixteen places with one download each from sixteen different addresses (six, five
 and five, never read, each asked for again a minute after it ended) are not shared out:
 no address holds two more than another, so a newcomer, the administrator too, is answered
@@ -530,7 +530,7 @@ runs is `503` after about 3 seconds; so is the delete of a Circle while an uploa
 and a replacement upload of an object whose earlier upload was dropped but still holds its row,
 for up to the 60 seconds the transaction of that upload lasts. Rune and Tolk repeat a read, the
 delete of an object and a few other requests which can safely be sent twice, up to twice, when the
-stone answers `503` (CLIENT-BUSY-1); they never repeat a write which would be done twice. A script
+stone answers `503`; they never repeat a write which would be done twice. A script
 which sends more than four writes at once gets `503` for the rest.
 
 **A few Members can fill the stone's write room** (six Members of a pool of 30, with four
@@ -858,7 +858,7 @@ its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotation
 invitations into a Circle are deleted when its secret is rotated.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with
-them (R5-FEAT-4): the entries of the kinds which declare `leave: remove`, the position and the track of the
+them: the entries of the kinds which declare `leave: remove`, the position and the track of the
 location feature. It is the first step of the job, before the Data Objects, so it is run by every rotation (and
 repeated in a later round of the job only while it has not gone through), and shows at the next request of a Trustee
 which reads the secret, usually within seconds in a room in use. If it fails, it is tried again, and the rotation
@@ -1808,7 +1808,7 @@ The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseli
 
 This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
 post-quantum groups are offered and the stone falls back to P-384 for a client without one (never `strict`, which leaves only the post-quantum groups and refuses P-384).
-Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.1.1 (read in the source, and verified by starting the stone; the evidence is in `accessories/design/tickets/round9/PQC-1.md`):
+Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.1.1 (read in the source, and verified by starting the stone:
 a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override, and a list
 without `secp384r1` then refuses classical clients); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
 settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and
@@ -2096,7 +2096,7 @@ What happens at the start:
   characters has its keys from the old input and does not open with any form of its passphrase: there is no
   migration, make the database anew.
 
-- **The declarations of location and chat are version 2** (R5-FEAT-4: administrators remove a position, a track and a
+- **The declarations of location and chat are version 2** (administrators remove a position, a track and a
   message; a leaver's position and track go with them). The Stone Administrator offers them by hand (Rune, "Update" under the
   features of the stone, or `tolk stone features offer all`): a stone which already runs the old declaration keeps it
   until then. **Upgrade all stones of a database first, and press Update afterwards**: the declarations have a new rule
@@ -2290,9 +2290,9 @@ Accepted for 2.0 (`SECURITY.md`, "Known limits"), with what answers them:
   the pool of the small bodies, which stops the logins for the seconds a body may take.
   Each source keeps to its share; nothing counts them together. A candidate for 2.1.
   Answer: a rate limit by address in the proxy.
-- **Spread over addresses on the stream places** (accepted, Q15): when every source holds a place or two,
+- **Spread over addresses on the stream places** (accepted): when every source holds a place or two,
   nobody takes from anybody; streams are refused while it lasts, everything else works. Answer: the same.
-- **No deadline for the headers** (accepted, Q15: Vert.x has none), and no limit of the connections open at once: the proxy
+- **No deadline for the headers** (accepted: Vert.x has none), and no limit of the connections open at once: the proxy
   bounds both; a client which sends its headers a byte at a time keeps its connection until the idle timeout. A candidate for 2.1.
 - **Guessing which doesn't wait for its answers** is bounded by the places only, and by the
   strength of the passphrase ("Checking Passphrases"). A candidate for 2.1.
@@ -2540,7 +2540,7 @@ is so its Stone Administrator: it changes the settings, offers features, changes
 deletes users and rooms. Run against a stone which another account has claimed, it is only an
 administrator and about ten of its operations are refused (FAILED). The acts which need the passphrase
 (creating, inviting, deleting users and rooms, adding Trustees and changing their access, changing a
-setting) are sent with it, by the Administrator and by the users for their own rooms (AUTH-4), so the
+setting) are sent with it, by the Administrator and by the users for their own rooms, so the
 run puts one more passphrase check behind each of them. The run is one source: these checks share the
 places of that source with the logins of the users.
 
@@ -2687,7 +2687,7 @@ its `e2e` and `version`), so what a client says about its own method goes into t
 content of a chamber must carry the convention's header, which the stone checks (its first four bytes are `EDSE` and it is at least 70
 bytes; a copy or a move by the stone with a chamber on either side is refused, and so is content sent inline in `addData` or
 `updateData`), so a Data Object of a chamber is registered first (`addData` without `data`) and its content is uploaded with
-`PUT /data/{dataId}/content` (R9-E2E-7). The walk-through below uses nothing but
+`PUT /data/{dataId}/content`. The walk-through below uses nothing but
 `curl`, `jq` and OpenSSL: two people share a file which the stone can't read. It is
 an example of the fields, not a recommendation for the cryptography (the file has
 no integrity protection, for one, and it follows the content format of the convention in nothing but the outer form which the stone

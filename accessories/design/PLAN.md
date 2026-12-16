@@ -101,7 +101,7 @@ settings and variables, the database setup and the operation of a stone are in `
 |---|---|
 | `api`, `api.common` | The `Management` and `Share` interfaces; `Constants` (limits, field names, paths, `EDS_VERSION`), `ReturnCode`, the enums, `NameRule`, `NameForms` (the skeleton and the fold of names), `Utilities` |
 | `api.requests`, `api.responses`, `api.dtos` | The request and response objects (each request validates itself, `validate()`), the data objects, the socket frame |
-| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck`; `Transactions`, `StreamTransaction` (a transaction of a stream), `SanityReport`, `JsonFactories` |
+| `core` | The CDI beans: `ManagementBean`, `ShareBean`, `FeatureBean`, `StatusBean` and `SanitizerBean` (each `@Transactional`; the first two run the operations), `RotationBean`, `MasterKeyRotationBean`, `AuthLimitBean`; `StartupBean` (database, schema, MasterKey, claim); `EDSHealthCheck` (a locked MasterKey does not make the stone not ready; only the database, the schema and the settings count); `Transactions`, `StreamTransaction` (a transaction of a stream), `SanityReport`, `JsonFactories` |
 | `core.services` | The JAX-RS services: one per area, `EDSApplication` (`@ApplicationPath("/api/v1")`), `CommonService` (runs a request, builds the answer), `FailureMapper`, the filters `OriginFilter` (CORS), `IdCaseFilter` (the case of ids), `StatusFilter`, `BodyCounter`, and `SpecificationService` |
 | `core.services.openapi` | Build-time support for the contract: `EDSOpenApiFilter`, `OperationDocumenter`, `OperationDocs`, `ReturnCodeCauses`, `SettingDescriptions` |
 | `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
@@ -995,7 +995,7 @@ same server have the same mark without the address being told.
   PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces for a valid UTF-8 passphrase (for ASCII, the passphrase itself),
   and a passphrase typed in another form (an accent as a letter and a combining mark, full width letters, a
   non-breaking space) opens the same account. A secret which is no UTF-8 is binary (the strength check allows it)
-  and is taken as it is, one char per byte, not normalised (a lone Latin-1 byte is such a secret; the same person on a client which sends UTF-8 would have another key, so a client sends UTF-8 always). The chars are not made over a String unless the text is not normalised
+  and is taken as it is, each byte as one char (a byte over 127 is sign extended: 0xE9 becomes U+FFE9), not normalised (a lone Latin-1 byte is such a secret; the same person on a client which sends UTF-8 would have another key, so a client sends UTF-8 always). The chars are not made over a String unless the text is not normalised
   already, so they are wiped; a text which NFKC changes leaves the normaliser's String until the next garbage
   collection. Rune and Tolk send the typed passphrase as it is and need no normalisation of their own. The Member's salt is 16 random bytes, sealed under
   the MasterKey (AAD `eds/member/salt|<memberId>`) in `eds_members.salt`; `pbe_algorithm` and
@@ -2666,7 +2666,7 @@ up. Budgets (a token bucket, refilled each second): **changes of entries** 100 a
 each second, one more is `SERVICE_BUSY` ("Too many changes of entries at once; try again
 shortly."); **signals** 256 K characters at once and 32 K more each second, a signal over it is
 dropped, and so is one over **100 signal frames** at once and 50 more each second (for each connection; the 16 connections of a Member have 16 times that). Closes: **1008** policy violation (clients take it for an ended session), **1013** try
-again later. If the channel between stones is cut and made good, or a hole shows in the numbers of a sender, the connections are closed
+again later, **1001** going away (a connection which stayed silent after a ping; clients reconnect). If the channel between stones is cut and made good, or a hole shows in the numbers of a sender, the connections are closed
 (1013, "The stone lost contact with the other stones, try again") so clients read again what they
 show.
 

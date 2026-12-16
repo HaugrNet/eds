@@ -381,7 +381,7 @@ people working at once", the test is the evidence.
 |---|---|
 | Build | `mvn clean install` of every module from a clean tree is green |
 | Tests | no failure, no error; a skip only for a stated reason (PostgreSQL tests without PostgreSQL, tests reading Rune's sources without Rune); `-Pit` (PostgreSQL, FitNesse, two real stones) green; the flow tests of Rune and Tolk against a stone (`accessories/test/flow-gate.sh`, a step of `./eds.sh build --test`) green |
-| Coverage | at least 95 % overall and 98 % of new code, JaCoCo aggregate across modules |
+| Coverage | at least 95 % overall and 98 % of new code, JaCoCo aggregate across modules (the gate of the server says 95 for new code until all issues are resolved; the check script holds 98) |
 | SonarQube | the quality gate of the owner's server passes with 0 new violations; no suppression without the owner's approval of that case |
 | SBOM | `./eds.sh build --sbom` is run for each change and read as a hint (CycloneDX of the Maven modules, the container and Rune, scanned with Grype for High and Critical); a finding is updated or written down |
 | Contract | the build fails if the code differs from `openapi.json` |
@@ -395,7 +395,7 @@ The stone may go live when every box is checked on the same tree.
 - [ ] Full build with tests: green, with the numbers (tests run, failed, skipped with
       reasons) written in the report.
 - [ ] `-Pit` green: PostgreSQL tests, FitNesse suites, the two-stone test.
-- [ ] Coverage at least 95 % overall (98 % for new code) and the Sonar quality gate passed with 0 new violations
+- [ ] Coverage at least 95 % overall (98 % for new code; the gate of the server says 95 until all issues are resolved) and the Sonar quality gate passed with 0 new violations
       on the tree to be released.
 - [ ] `./eds.sh build --sbom` run; its findings updated or written down.
 - [ ] A neutral review of the whole code base (a reader who did not write it) on this
@@ -404,7 +404,7 @@ The stone may go live when every box is checked on the same tree.
 - [ ] `FINDINGS.md` holds no row with relevance "Blocks" that is not closed or
       decided by the owner.
 - [ ] The load test of four hours (`-Deds.load.duration=PT4H`) passed on this tree.
-- [ ] The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`) passed on this tree, once before the launch.
+- [ ] The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`, 30 minutes if no duration is given) passed on this tree, once before the launch.
 
 **Decisions**
 - [ ] Every "Owner decision" row of `FINDINGS.md` that touches the model or the
@@ -458,12 +458,11 @@ them.
   relevance by the lens above, budget), L1 requirements, L2 solution reviewed before
   any code, L3 implementation, L4 verification with an independent review, L5 close;
   with stop rules and budgets.
-- **`ITERATIONS.md`**: the process around the levels: one topic at a time, an iteration
-  branch (one row of production code per branch, sub-branches per agent only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
+- **`ITERATIONS.md`**: the process around the levels: one topic at a time, a branch of the fix (one row of production code per branch, branches of agents only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
   the criteria for merging into `feature/refactor`, the load test and the report.
 
 A change that does not meet all of them is not done, is not committed as done and is
-not described as done. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test, as rule 8 of the rules of every fix in `DOD-LEVELS.md` says.
+not described as done. A change which alters no compiled behaviour is under the exemption of rule 8 of the rules of every fix in `DOD-LEVELS.md`.
 
 ## 11. Constraints
 

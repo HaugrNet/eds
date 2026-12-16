@@ -29,8 +29,8 @@ An iteration closes ONE topic completely, then the next topic starts. Mixed iter
 old ones.
 
 - A **topic** is one thing the owner can name ("the login delay", "request
-  bodies", "names and look-alikes"). Documents and tests of a topic have one iteration branch
-  with small streams; production code has one branch per row. It has a narrow review: the topic itself and what its change touches directly.
+  bodies", "names and look-alikes"). Documents and tests of a topic have one branch of the fix
+  with small streams; production code has one branch per row. A topic has a narrow review: the topic itself and what its change touches directly.
 - **Misses are fixed, new topics are not.** A finding which the iteration's own
   change caused (a miss) is fixed in the same iteration. A finding which exists
   independently of the change is written into `FINDINGS.md` (or the backlog) as a
@@ -48,19 +48,19 @@ old ones.
 
 - **`feature/refactor`** receives an iteration only when the iteration meets
   every criterion of section 4. Nothing else is merged into it.
-- **Iteration branch**, `iteration/<name>` (for example `iteration/round-2`): made
+- **Branch of the fix**, `iteration/<name>` (the name `iteration/round-2` is an example for a set of documents and tests; for production code the name is `iteration/<row>`): made
   from `feature/refactor` (or from the state the owner names). All the work of the
   iteration is merged here, never into `feature/refactor` directly. The iteration
   branch is merged into `feature/refactor` once, at the end, when the owner's
   criteria are met.
 - **One row per branch.** The branch of a fix is `iteration/<name>`, one row of production
   code per branch, never a set of rows (rule 1 of the rules of every fix in `DOD-LEVELS.md`).
-  Sub-branches per agent, as below, are only for work in parallel on documents and tests.
-- **Sub-branch per agent**: each agent works in its own git worktree on its own
-  branch, started from the current head of the iteration branch (the agent resets
+  Branches of agents, as below, are only for work in parallel on documents and tests.
+- **Branch of an agent**: each agent works in its own git worktree on its own
+  branch, started from the current head of the branch of the fix (the agent resets
   its worktree branch to it first). The agent commits there, never pushes, never
-  touches another branch or worktree. The coordinator merges the sub-branches one
-  by one into the iteration branch, in the order that causes the fewest conflicts
+  touches another branch or worktree. The coordinator merges the branches of the agents one
+  by one into the branch of the fix, in the order that causes the fewest conflicts
   (the stream which changes shared formats first), and resolves conflicts by hand
   or by a merge agent when the code of two streams meets semantically (key
   handling, seals, settings).
@@ -71,21 +71,21 @@ old ones.
 - Branches are the owner's (rule 9 of "The twelve rules" of DOD-LEVELS.md): no history is
   rewritten, nothing is pushed, no branch is deleted or made outside this scheme
   unless the owner asks, and only as asked. The one exception is the merge of an
-  iteration branch into `feature/refactor` when every other criterion of section 4
-  is met: the coordinator makes that merge without asking. Agent worktrees and sub-branches stay until the owner agrees to delete
+  branch of the fix into `feature/refactor` when every other criterion of section 4
+  is met: the coordinator makes that merge without asking. Agent worktrees and branches of agents stay until the owner agrees to delete
   them.
 
 ## 2. The loop of an iteration
 
-The streams and sub-branches of this loop are for work in parallel on documents and tests.
+The streams and branches of agents of this loop are for work in parallel on documents and tests.
 A fix of production code is one row on one branch, and its gates, their order, the load test
 and the deep review are those of rule 8 of the rules of every fix and the levels in `DOD-LEVELS.md`, not the order
 below.
 
 ```
-plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
+plan  ->  fix streams (branches of agents)  ->  merge into the branch of the fix
       ->  full verification  ->  review round  ->  findings?
-              yes: next fix streams (same iteration branch, new sub-branches)
+              yes: next fix streams (same branch of the fix, new branches of agents)
               no (and no misses): load test -> final verification -> report -> merge
 ```
 
@@ -110,15 +110,15 @@ plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
    fix, the simplest design that closes the whole class of the finding; a mechanism
    which was bypassed twice (a heuristic, a fairness rule keyed by a source) is
    replaced by a more robust one or promises less, with the limit written down.
-3. **Merge** the sub-branches into the iteration branch. After the last merge the
+3. **Merge** the branches of the agents into the branch of the fix. After the last merge the
    tree is not yet trusted: it has not been verified as a whole.
-4. **Full verification** (section 3) of the merged iteration branch. Red results are
-   fixed on the iteration branch (by a new sub-branch, or directly when trivial)
+4. **Full verification** (section 3) of the merged branch of the fix. Red results are
+   fixed on the branch of the fix (by a new branch of an agent, or directly when trivial)
    and the verification is run again; the first green run of the whole tree is the
    starting point of the review.
 5. **Review round** (section 6) of the whole code base on the verified tree.
 6. **Decide.** If the round found anything, the findings are written into
-   `FINDINGS.md`, a new set of streams fixes them on the same iteration branch, and
+   `FINDINGS.md`, a new set of streams fixes them on the same branch of the fix, and
    the loop continues from step 3. The loop ends when a round finds nothing which
    a change of the iteration caused and nothing new of any severity that the owner
    does not accept as open (an accepted finding stays in `FINDINGS.md` with the
@@ -133,11 +133,11 @@ deadline; it is reported as running, with where it stands.
 
 ## 3. Verification of a tree
 
-Everything is run on the merged iteration branch, from a clean tree, with nothing
+Everything is run on the merged branch of the fix, from a clean tree, with nothing
 else running on the computer (a build next to a verification gives timeouts that
-are not defects). A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test, as rule 8 of the rules of every fix says; the build, the tests of the modules it touches and the quick Sonar analysis still run.
+are not defects). The exemption of rule 8 of the rules of every fix (a change which alters no compiled behaviour) replaces this verification by the build and the tests of the modules it touches and the quick Sonar analysis. The list below is the full run of rule 8, with the Sonar gate.
 
-- `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
+- The full run (rule 8 of the rules of every fix) is `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
   (which also runs the flow tests of Rune and Tolk against a stone of their own,
   `accessories/test/flow-gate.sh`; `--no-flow` leaves them out, not for a verification),
   then `-Dstone ... install`, `-Pit install` (the integration tests, the FitNesse
@@ -157,7 +157,7 @@ are not defects). A change which alters no compiled behaviour (documents, commen
 
 ## 4. Criteria for merging an iteration into `feature/refactor`
 
-All of them, on the same tree. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test (criteria 2 and 3), as rule 8 of the rules of every fix says; criteria 1, 4, 5 and 6, with the documents, the tests and the quick Sonar analysis, still hold.
+All of them, on the same tree. For a change under the exemption of rule 8 of the rules of every fix, criteria 2 and 3 do not apply, criterion 4 is the build, the tests of the modules it touches and the quick Sonar analysis, and of criterion 1 only what the exemption names applies; criteria 5 and 6 hold (the documents current, the tests, the report).
 
 1. The twelve rules of `DOD-LEVELS.md` ("The twelve rules": build, all tests, coverage, SonarQube, review,
    tests for fixes and abuse, claims checked, decisions in the plans, branches,
@@ -168,8 +168,8 @@ All of them, on the same tree. A change which alters no compiled behaviour (docu
    as open or accepted with its reason. The whole-code review round (section 6) is a
    condition for a release candidate or a set of closed rows, not of every merge.
 3. The load test of section 7 (the gate of a branch) passed on this tree, for a branch which changes production
-   code (a branch of documents, comments, tests or build files runs no load test).
-4. The final verification of section 3 is green on this tree.
+   code (a change under the exemption of rule 8 of the rules of every fix runs no load test).
+4. The final verification of section 3 (the full run of rule 8 of the rules of every fix and the Sonar gate) is green on this tree.
 5. `FINDINGS.md` and the design documents are current: the summary table is
    computed from the rows, fixed findings leave the plan except as the history the
    owner wants kept, and the decisions of the iteration are written down in the
@@ -180,14 +180,14 @@ All of them, on the same tree. A change which alters no compiled behaviour (docu
 
 ## 5. Brief for a fix agent
 
-- Own worktree and sub-branch, started from the head of the iteration branch.
+- Own worktree and branch of an agent, started from the head of the branch of the fix.
 - Rules of the project (`.claude/scratch/work/RULES.md`, kept in the working copy of the
   owner, not in the repository: no full Sonar analysis (the quick
   analysis of G3 is run), no full integration suite, the analysers' lessons, no Optional
   in logic, no suppressions) and the owner's constraints. An agent in a worktree does not
   run `mvn install`, as worktrees overwrite each other's snapshot jars; `mvn install` is
   allowed for the coordinator in the main tree.
-- Parallel agents with sub-branches are for documents and tests; production code is
+- Parallel agents with branches of their own are for documents and tests; production code is
   one row per branch (see the top of this file).
 - The findings of the stream with their reports, the streams it must not touch.
 - Root cause, whole-code-base search for the same pattern, tests that fail without
@@ -239,7 +239,7 @@ the stone does under load.
   without an integrity error, with the stone answering at the end, and the report of
   the run is read, including the known degradation which is parked and not
   investigated without the owner. A failure caused by the harness is fixed in the
-  harness and the run is repeated. The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`, `RUNNING.md`, "The two load profiles") is made once before the launch, with the long run.
+  harness and the run is repeated. The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`, `RUNNING.md`, "The two load profiles") is made once before the launch, with the long run, for 30 minutes (the default of the profile when no duration is given) unless the owner chooses another length.
 
 ## 8. Report to the owner
 

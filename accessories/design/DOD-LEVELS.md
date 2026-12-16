@@ -168,10 +168,10 @@ run which is not narrow. A violation is never learnt from the full verification.
 ### L4: verification and the review after
 
 1. **Verification of the tree**, once the leftovers of R4 are fixed (rule 8 of the rules of every fix holds the order of all gates; this list says what is checked), as in `ITERATIONS.md` section 3 and rules 1 to 4
-   and 11 of the twelve rules: build, all tests (the unit tests, the FitNesse suites,
+   and 11 of the twelve rules: the full run (rule 8 of the rules of every fix defines it: the build, all tests, the unit tests, the FitNesse suites,
    and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
-   `./eds.sh build --test` runs), coverage, Sonar gate, SBOM.
-   A flaky test is a defect to be understood, not rerun. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
+   `./eds.sh build --test` runs, the integration tests, the SBOM run), coverage, Sonar gate.
+   A flaky test is a defect to be understood, not rerun. The exemption of rule 8 of the rules of every fix lifts what it names.
 2. **Review R4, after**: a reviewer who wrote neither the design nor the code
    attacks the implemented change **and the code it affects**, not the diff alone.
    The affected code is everything which calls the changed code, is called by it,
@@ -197,7 +197,7 @@ run which is not narrow. A violation is never learnt from the full verification.
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit (the full test run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun; the load test and the deep review of rule 8 follow at L5); R4 covered the affected code and has no open miss or regression;
+**G4 (done)**: verification green on the final commit (the full run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun; the load test and the deep review of rule 8 of the rules of every fix follow at L5); R4 covered the affected code and has no open miss or regression;
 every acceptance criterion is approved twice, as written by R2 and as met by R4; the
 claims in the commit message and the documents were checked (rule 7 of the twelve rules).
 
@@ -219,19 +219,17 @@ entity, a column, a named query, a DAO method, a transaction or lock rule, a sea
 checksum), every use of that data is verified too: each query, each write path, each
 migration or schema text, each job and test which reads or writes it, so that no use
 is left which assumes the old behaviour. The reviewer lists the paths followed, and a
-path not followed is a gap in the review, not a pass. A change which alters no compiled
-behaviour: documents, comments, tests and build files, needs no deep review and no load
-test; it needs what rule 8 of the rules of every fix names. The point is that fixing something never leaves a new problem behind.
+path not followed is a gap in the review, not a pass. The exemption of rule 8 of the rules of every fix lifts the deep review for a change which alters no compiled
+behaviour. The point is that fixing something never leaves a new problem behind.
 
-**The work happens on a sub-branch.** Every fix or iteration is done on a branch of its
+**The work happens on the branch of the fix.** Every fix or iteration is done on a branch of its
 own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row for
-production code, never a set of rows; rows of a change which alters no compiled
-behaviour: documents, comments, tests and build files, may share a branch or a commit). It may hold as many commits as the work needs, and a
+production code, never a set of rows; rows of a change under the exemption of rule 8 of the rules of every fix may share a branch or a commit). It may hold as many commits as the work needs, and a
 step which turns out wrong is rolled back or corrected there, without touching the
 integration branch. The branch is merged into `feature/refactor` only when all of
 these hold: every step of the levels is complete (the gates of rule 8 of the rules of every fix, in its order), the documents are changed in the same branch, and the deep review
 (G5) of the whole branch, read as one change against `feature/refactor`, has found
-nothing the branch caused. **Before any merge, and without exception, there are no new
+nothing the branch caused. **Before any merge, and without exception for a change which alters compiled behaviour, there are no new
 issues and no degradation of coverage or quality**: after the full gate of the
 branch, the overall measures of the Sonar analysis are compared with the baseline
 taken on `feature/refactor` before the branch was made (the baseline is taken again from `feature/refactor` when a branch is made, and a branch which was made before another merged takes it again before its own check). Not allowed to fall: overall,
@@ -242,7 +240,7 @@ the start of a branch, `check` before the merge; kept in the working copy like `
 the merge until it is back in line or the owner has decided otherwise. **New code is
 covered to at least 98 percent** (the Sonar gate on the server still says 95; it is
 raised to 98 once all open issues are resolved, and until then the check script holds
-every branch to 98). A change which alters no compiled behaviour is merged
+every branch to 98). A change under the exemption of rule 8 of the rules of every fix is merged
 without that review, after the review of its changes. Nothing of the branch is on
 `feature/refactor` before its merge. Pushing, rewriting history on `feature/refactor` and deleting
 branches stay with the owner.
@@ -269,10 +267,10 @@ worktree clean-up is the owner's.
   them as well, as they are part of the build with tests. They do not cover the pages of
   Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
   the whole code base; per branch which changes production code a
-  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
-  (hours) and the full review. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says. The gate of the development branches is 15 minutes (the
-  owner chooses only that length, against the long run of a release candidate): short runs do not replace the long ones, they
-  catch what shows early. The load test is not a debugging tool: it runs on a branch whose tests are green.
+  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
+  (hours) and the full review. The exemption of rule 8 of the rules of every fix lifts the load test. The gate of the development branches is 15 minutes (the
+  long run of a release candidate is longer, and the owner chooses its length): short runs do not replace the long ones, they
+  catch what shows early. The report of the load test counts a request as ok, expected or failed, so "0 FAILED" means that every request in the end succeeded within its retries (a busy answer, 503, of a passphrase check or a login is sent again, up to 30 times). The first-try refusals are not counted by the harness. A counter of the retried requests in the report is a possible addition to the test harness. The load test is not a debugging tool: it runs on a branch whose tests are green.
 - **Build and Sonar after the last edit**: the gates of rule 8 of the rules of every fix run on the
   tree as it will be committed, after the leftovers of the narrow review (R4)
   are fixed, not before, and again after every later fix. Violations such as a line over 200 characters or a dead store are
@@ -314,8 +312,8 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 
 The user's rules for every change, of the backend, Rune or Tolk, whoever makes
 it and on whichever computer. A change which doesn't meet all of them isn't done,
-isn't committed as done, and isn't described as done (except as rule 8 of the rules of
-every fix says for a change which alters no compiled behaviour). The levels below say at which
+isn't committed as done, and isn't described as done (except under the exemption of rule 8 of the rules of
+every fix). The levels below say at which
 level each rule is checked (table "The existing rules by level").
 
 1. **The build is green.** `mvn clean install` of every module passes from a clean
@@ -355,11 +353,11 @@ level each rule is checked (table "The existing rules by level").
    work goes on from more than one computer; a note kept elsewhere is lost there.
 9. **The branches are the user's.** History is rewritten or branches moved or
    pushed only when the user asks, and only as asked. Standing permission (owner,
-   2026-12-16): every fix or iteration is done on a sub-branch of its own, made from
+   2026-12-16): every fix or iteration is done on a branch of its own (the branch of the fix), made from
    `feature/refactor`, and merged into it without asking once all steps are complete
    and the deep review of the whole branch has found nothing the branch caused
-   (L5, `ITERATIONS.md`; a change which alters no compiled behaviour has the review of
-   its changes instead, rule 8 of the rules of every fix); pushing, rewriting history on `feature/refactor` and
+   (L5, `ITERATIONS.md`; a change under the exemption of rule 8 of the rules of every fix has the review of
+   its changes instead); pushing, rewriting history on `feature/refactor` and
    deleting branches stay with the user.
 10. **The design documents say how the system is built.** They don't describe
     commits or refer to bug tickets; what was found and is still open lives in
@@ -372,7 +370,7 @@ level each rule is checked (table "The existing rules by level").
 12. **Improvements don't create findings.** A change is reviewed as a whole
     against the whole code base, and a fresh review of the result finds nothing the
     change caused; findings caused by a change are misses, and the review is
-    repeated until a round has none. Work is made on an iteration branch (a sub-branch per agent only for work in parallel on documents and tests), and reaches `feature/refactor` only when every criterion
+    repeated until a round has none. Work is made on a branch of the fix (a branch of an agent only for work in parallel on documents and tests), and reaches `feature/refactor` only when every criterion
     is met. How this is done is in `ITERATIONS.md`.
 
 ## The rules of every fix (approved by the owner, 2026-12-16)
@@ -385,8 +383,7 @@ one is not done.
 1. **One finding, one branch, one loop.** The files are named up front. What else is
    found on the way becomes a finding of its own, never a drive-by change. Production
    code is never batched: each row has its branch, its gates and its review. Broad
-   strokes are only for a change which alters no compiled behaviour: documents,
-   comments, tests and build files.
+   strokes are only for a change under the exemption of rule 8.
 2. **Fail first.** A test which fails on the current code for the right reason comes
    before the fix, and its failing output is kept. After the fix the production
    change is reverted once, and the test must fail again: it pins the fix.
@@ -409,15 +406,18 @@ one is not done.
 **The gates before a merge**
 
 8. **Tests and load, and the order of the gates:** the quick Sonar analysis (rule 7 of the rules of every fix),
-   the narrow tests, the review R4 of the changed code and of what it affects, not the diff alone (its leftovers fixed), the full
-   run with the integration tests (H2 and PostgreSQL), the Sonar gate and the baseline
+   the narrow tests, the review R4 of the changed code and of what it affects, not the diff alone (its leftovers fixed; R4 comes first, and L4
+   lists what is verified while this rule holds the order), the full run, the Sonar gate and the baseline
    check (rule 9 of the rules of every fix), the 15 minute load test in both profiles (16 users with the pool
    matched to the load, and the realistic profile of about 10 users), the deep review
    (rule 11 of the rules of every fix) of the final tree, the merge. Every branch which changes production code
-   runs the load test before it is merged, whatever it changes. A change which alters
-   no compiled behaviour: documents, comments, tests and build files, needs no load test
-   and no deep review; it needs a review of the changes by a fresh reader, the build and
-   the tests of the modules it touches, and the quick Sonar analysis, and nothing else. A fix made after the deep review repeats, on the fixed tree, the full run, the Sonar
+   runs the load test before it is merged, whatever it changes.
+   **The full run** is: the build with the tests of all modules (with the flow tests of Rune and Tolk), the integration
+   tests (`-Pit`: H2 and PostgreSQL, the FitNesse suites, the real two-stone test), the build of the stone
+   (`-Dstone`), the SBOM run (rule 11 of the twelve rules, read as a hint) and the test of the stone image, as
+   `ITERATIONS.md` section 3 lists them (`REQUIREMENTS.md` section 9 names only the build, `-Pit` and the SBOM run).
+   **The exemption.** A change which alters no compiled behaviour (documents, comments, tests; a build file only when it changes no dependency, plugin or version) needs: a review of the changes by a fresh reader, the build and the tests of the modules it touches, and the quick Sonar analysis. It needs no deep review, no load test, no full run of all modules, and no baseline check. A change of a dependency, a plugin or a version in a build file is production behaviour and follows the full rules.
+   A fix made after the deep review repeats, on the fixed tree, the full run, the Sonar
    gate, the baseline check and the load test, and then the deep review again
    (rule 12 of the rules of every fix); no other gate of this rule is repeated.
 9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
@@ -429,17 +429,16 @@ one is not done.
 
 11. **The deep review (G5)** is done by a fresh reader who gets the diff and the area,
     not the conclusions of the author. It follows every path and every use of the data
-    and lists the paths followed. A change which alters no compiled behaviour
-    is exempt (rule 8 of the rules of every fix).
+    and lists the paths followed. The exemption of rule 8 lifts it.
 12. **A loop closes only when a review round finds nothing the change caused.** What
-    it finds is fixed and the review is repeated. A change which alters no compiled behaviour is exempt (rule 8 of the rules of every fix).
+    it finds is fixed and the review is repeated. The exemption of rule 8 lifts it.
 13. **A commit message states only what was verified,** with the test counts and what
     was not run.
 14. **The stop rule.** If a gate fails twice for different reasons, or the change
     grows past about 300 lines or into a second subsystem, work stops and the design
     is made again with the owner. The 300 lines are a trigger to stop, not a limit of size.
 15. **The regression count of every review round is recorded:** how many findings the
-    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told. A change which alters no compiled behaviour is exempt (rule 8 of the rules of every fix).
+    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told. The exemption of rule 8 lifts it.
 
 ## The existing rules by level
 

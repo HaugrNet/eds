@@ -29,8 +29,8 @@ An iteration closes ONE topic completely, then the next topic starts. Mixed iter
 old ones.
 
 - A **topic** is one thing the owner can name ("the login delay", "request
-  bodies", "names and look-alikes"). It has one iteration branch, small streams,
-  and a narrow review: the topic itself and what its change touches directly.
+  bodies", "names and look-alikes"). Documents and tests of a topic have one iteration branch
+  with small streams; production code has one branch per row. It has a narrow review: the topic itself and what its change touches directly.
 - **Misses are fixed, new topics are not.** A finding which the iteration's own
   change caused (a miss) is fixed in the same iteration. A finding which exists
   independently of the change is written into `FINDINGS.md` (or the backlog) as a
@@ -79,7 +79,7 @@ old ones.
 
 The streams and sub-branches of this loop are for work in parallel on documents and tests.
 A fix of production code is one row on one branch, and its gates, their order, the load test
-and the deep review are those of rule 8 and the levels in `DOD-LEVELS.md`, not the order
+and the deep review are those of rule 8 of the rules of every fix and the levels in `DOD-LEVELS.md`, not the order
 below.
 
 ```
@@ -135,7 +135,7 @@ deadline; it is reported as running, with where it stands.
 
 Everything is run on the merged iteration branch, from a clean tree, with nothing
 else running on the computer (a build next to a verification gives timeouts that
-are not defects).
+are not defects). A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
 
 - `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
   (which also runs the flow tests of Rune and Tolk against a stone of their own,
@@ -157,16 +157,17 @@ are not defects).
 
 ## 4. Criteria for merging an iteration into `feature/refactor`
 
-All of them, on the same tree:
+All of them, on the same tree. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
 
 1. The twelve rules of `DOD-LEVELS.md` ("The twelve rules": build, all tests, coverage, SonarQube, review,
    tests for fixes and abuse, claims checked, decisions in the plans, branches,
    design documents, SBOM run, improvements do not create findings) and the fifteen
    rules of every fix, with the deep review.
-2. The last review round (section 6) found nothing which the iteration's changes
-   caused, and every other finding is fixed or recorded in `FINDINGS.md` as open or
-   accepted with its reason.
-3. The load test of section 7 passed on this tree, for a branch which changes production
+2. The deep review (G5) of the branch found nothing which the branch's changes caused (for a
+   change of production code), and every other finding is fixed or recorded in `FINDINGS.md`
+   as open or accepted with its reason. The whole-code review round (section 6) is a
+   condition for a release candidate or a set of closed rows, not of every merge.
+3. The load test of section 7 (the gate of a branch) passed on this tree, for a branch which changes production
    code (a branch of documents, comments, tests or build files runs no load test).
 4. The final verification of section 3 is green on this tree.
 5. `FINDINGS.md` and the design documents are current: the summary table is
@@ -174,7 +175,7 @@ All of them, on the same tree:
    owner wants kept, and the decisions of the iteration are written down in the
    plans that own them (`PLAN.md`, `SECURITY.md`, `RUNNING.md`, `RUNE.md`, `TOLK.md`).
 6. The owner has the report (section 8) and the list of open questions. The owner
-   does not have to approve the merge itself: rule 9 is dropped as a blocker once
+   does not have to approve the merge itself: rule 9 of "The twelve rules" is dropped as a blocker once
    criteria 1 to 5 are met, and the merge is made and reported.
 
 ## 5. Brief for a fix agent
@@ -226,12 +227,13 @@ All of them, on the same tree:
 
 Run for every branch which changes production code, on the tree before the deep review and
 again after a fix which follows it, because the formats, the keys and the limits change what
-the stone does under load. The run is the one of rule 8 in `DOD-LEVELS.md` (15 minutes, both
-profiles); the long run below is for a release candidate.
+the stone does under load.
 
-- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT4H` (the long run;
-  shorter only if the owner agrees), nothing else running, the log kept outside the tree.
-- Passes when the run ends without a failed request that is not an intended refusal,
+- **The gate of a branch** (criterion 3 of section 4) is the run of rule 8 of the rules of every fix in `DOD-LEVELS.md`:
+  15 minutes, both profiles, which passes by the criteria of `RUNNING.md`, "The two load
+  profiles".
+- **A release candidate** runs the long load test. `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT4H` (shorter only if the owner agrees),
+  nothing else running, the log kept outside the tree. It passes when the run ends without a failed request that is not an intended refusal,
   without an integrity error, with the stone answering at the end, and the report of
   the run is read, including the known degradation which is parked and not
   investigated without the owner. A failure caused by the harness is fixed in the

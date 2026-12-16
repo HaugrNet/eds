@@ -44,7 +44,7 @@ never the same agent.
 Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
 can name. A ticket comes from a bug or from a feature request, and from nothing else. A new build of a release because a dependency or a container has a
 vulnerability is neither: it makes no new version and needs no ticket (the SBOM run, rule 11
-of the twelve rules, reads it). It has:
+of the twelve rules, reads it). A ticket has:
 
 - **Why**: one paragraph, in terms of the users (small groups, usually fewer than 50
   trusted people; the promise is that whoever runs the server sees only ciphertext).
@@ -167,11 +167,11 @@ run which is not narrow. A violation is never learnt from the full verification.
 
 ### L4: verification and the review after
 
-1. **Verification of the tree**, once the leftovers of R4 are fixed (the order of all gates is in rule 8 of the rules of every fix), as in `ITERATIONS.md` section 3 and rules 1 to 4
+1. **Verification of the tree**, once the leftovers of R4 are fixed (rule 8 of the rules of every fix holds the order of all gates; this list says what is checked), as in `ITERATIONS.md` section 3 and rules 1 to 4
    and 11 of the twelve rules: build, all tests (the unit tests, the FitNesse suites,
    and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
    `./eds.sh build --test` runs), coverage, Sonar gate, SBOM.
-   A flaky test is a defect to be understood, not rerun.
+   A flaky test is a defect to be understood, not rerun. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
 2. **Review R4, after**: a reviewer who wrote neither the design nor the code
    attacks the implemented change **and the code it affects**, not the diff alone.
    The affected code is everything which calls the changed code, is called by it,
@@ -197,9 +197,9 @@ run which is not narrow. A violation is never learnt from the full verification.
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit (the full test run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun); R4 covered the affected code and has no open miss or regression;
+**G4 (done)**: verification green on the final commit (the full test run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun; the load test and the deep review of rule 8 follow at L5); R4 covered the affected code and has no open miss or regression;
 every acceptance criterion is approved twice, as written by R2 and as met by R4; the
-claims in the commit message and the documents were checked (rule 7).
+claims in the commit message and the documents were checked (rule 7 of the twelve rules).
 
 ### L5: close
 
@@ -211,7 +211,7 @@ may have broken or made worse: every caller of a changed method, every rule the
 changed code has to keep, every document and test that states the old behaviour, and
 whether one fix of the iteration undoes another. Its findings are rated like any
 other; a finding which the iteration caused is fixed in the iteration, the gates of
-rule 8 are repeated on the fixed tree, and the deep review is repeated on the fix until it finds nothing the iteration caused. The review does not stop at the diff. It follows every code path which the changed
+rule 8 of the rules of every fix are repeated on the fixed tree, and the deep review is repeated on the fix until it finds nothing the iteration caused. The review does not stop at the diff. It follows every code path which the changed
 code can affect: all callers up to the entry points (REST, sockets, jobs, startup),
 everything the changed code calls, and every place which reads or relies on a value,
 a state or a rule the change touches. When the change touches the database layer (an
@@ -234,7 +234,7 @@ these hold: every step of the levels is complete (the gates of rule 8 of the rul
 nothing the branch caused. **Before any merge, and without exception, there are no new
 issues and no degradation of coverage or quality**: after the full gate of the
 branch, the overall measures of the Sonar analysis are compared with the baseline
-taken on `feature/refactor` before the branch was made. Not allowed to fall: overall,
+taken on `feature/refactor` before the branch was made (the baseline is taken again from `feature/refactor` when a branch is made, and a branch which was made before another merged takes it again before its own check). Not allowed to fall: overall,
 line and branch coverage, and the number of tests. Not allowed to rise: violations,
 bugs, vulnerabilities, code smells, security hotspots, duplication, the three
 ratings, and failing tests. The comparison is a script (`sonar-baseline.sh save` at
@@ -270,17 +270,17 @@ worktree clean-up is the owner's.
   Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
   the whole code base; per branch which changes production code a
   **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
-  (hours) and the full review. The gate of the development branches is 15 minutes (the
+  (hours) and the full review. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says. The gate of the development branches is 15 minutes (the
   owner chooses only that length, against the long run of a release candidate): short runs do not replace the long ones, they
   catch what shows early. The load test is not a debugging tool: it runs on a branch whose tests are green.
-- **Build and Sonar after the last edit**: the gates of rule 8 run on the
+- **Build and Sonar after the last edit**: the gates of rule 8 of the rules of every fix run on the
   tree as it will be committed, after the leftovers of the narrow review (R4)
   are fixed, not before, and again after every later fix. Violations such as a line over 200 characters or a dead store are
   seen only by the Sonar run, not by the implementer's green build. A ticket is not closed
   by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
   missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
   written down as new rows.
-- **Honest reporting** (rule 7): a step that was not run is called not run; what was
+- **Honest reporting** (rule 7 of the twelve rules): a step that was not run is called not run; what was
   only reasoned is called reasoned; a count is a number from a log.
 - **Independence**: the reviewer gets the diff or the design and the goal, never the
   desired answer ("check whether it is safe" yields "it is safe"); the author of a
@@ -314,7 +314,8 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 
 The user's rules for every change, of the backend, Rune or Tolk, whoever makes
 it and on whichever computer. A change which doesn't meet all of them isn't done,
-isn't committed as done, and isn't described as done. The levels below say at which
+isn't committed as done, and isn't described as done (except as rule 8 of the rules of
+every fix says for a change which alters no compiled behaviour). The levels below say at which
 level each rule is checked (table "The existing rules by level").
 
 1. **The build is green.** `mvn clean install` of every module passes from a clean
@@ -464,7 +465,7 @@ one is not done.
 | 3 Find the siblings, 4 The impact map | L2 solution, R2 |
 | 5 Same commit, 6 Hard bans | L3, R4 |
 | 7 The quick Sonar analysis first | G3 |
-| 8 Tests and load, 9 The Sonar gate, 10 A test which fails once | L4 verification, in the order of rule 8 |
+| 8 Tests and load, 9 The Sonar gate, 10 A test which fails once | L4 verification and, for rule 8, L5 (the load test, the deep review, the merge), in the order of rule 8 |
 | 11 The deep review, 12 A loop closes on a clean round | L5, G5 |
 | 13 The commit message states what was verified | G4 |
 | 14 The stop rule | L3 stop rules |
@@ -476,7 +477,7 @@ one is not done.
 Ticket:        <name, one thing>
 Why:           <one paragraph, for the users>
 Scope:         stone | Rune | Tolk | ops      Relevance: blocks | fix if cheap | accept
-Budget:        <hours of working time; load tests (default: the runs of rule 8, up to 4)>
+Budget:        <hours of working time; load tests (default: the passes of rule 8 of the rules of every fix, up to 2)>
 Acceptance:    <in the owner's words>
 
 L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
@@ -493,11 +494,10 @@ The parameters which the draft left open have these values until the owner sets
 others. Each ticket may carry its own budget; where it does not, these apply.
 
 1. **Budget of a ticket**: at most 4 hours of working time of the agents, unless the
-   ticket says otherwise. There is no limit of changed lines (about 300 is the trigger of rule 14 to stop and
+   ticket says otherwise. There is no limit of changed lines (about 300 is the trigger of rule 14 of the rules of every fix to stop and
    design again with the owner). The time of a load
    test (and of the waiting for it) does not count; the time of the other
-   verification (the full suite, Sonar) does. A branch runs the load test of rule 8 in both profiles, and
-   the same again after a fix which follows the deep review (up to 4 runs); the gates are
+   verification (the full suite, Sonar) does. A branch runs the load test of rule 8 of the rules of every fix in both profiles (both profiles are one pass; up to two passes, the second after a fix which follows the deep review); the gates are
    repeated after every such fix and then the deep review is repeated. Before a
    further repeat the coordinator stops and asks the owner what to do, with the results. Past the time budget, the stop rules
    of L3 apply: stop, report, ask; over budget is a question to the owner, never a

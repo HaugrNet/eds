@@ -431,7 +431,7 @@ final class RowSealAttackTest extends DatabaseSetup {
             final DataDao data = new DataDao(entityManager);
             assertThrows(RecordIntegrityException.class, () -> data.findRootByMemberCircle(member, CIRCLE_3_ID));
             entityManager.clear();
-            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndName(member, "/"));
+            assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndName(member, CIRCLE_3_ID, "/", 0L, 2));
             entityManager.clear();
             final String root = rootOf(CIRCLE_3);
             assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndExternalId(member, root));

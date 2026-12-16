@@ -62,14 +62,25 @@ import jakarta.persistence.Table;
                 "  and t.member.id = :mid" +
                 "  and m.externalId = :eid " +
                 "order by m.id desc")
-@NamedQuery(name = "metadata.findByMemberAndName",
+@NamedQuery(name = "metadata.findByMemberAndNameLower",
         query = "select m " +
                 "from MetadataEntity m," +
                 "     TrusteeEntity t " +
                 "where m.circle.id = t.circle.id" +
                 "  and t.member.id = :mid" +
-                "  and m.name = :name " +
-                "order by m.id desc")
+                "  and m.nameLower = :nameLower" +
+                "  and m.id > :after " +
+                "order by m.id")
+@NamedQuery(name = "metadata.findByMemberCircleAndNameLower",
+        query = "select m " +
+                "from MetadataEntity m," +
+                "     TrusteeEntity t " +
+                "where m.circle.id = t.circle.id" +
+                "  and t.member.id = :mid" +
+                "  and m.circle.externalId = :cid" +
+                "  and m.nameLower = :nameLower" +
+                "  and m.id > :after " +
+                "order by m.id")
 @NamedQuery(name = "metadata.findByMemberAndFolder",
         query = "select m " +
                 "from MetadataEntity m," +

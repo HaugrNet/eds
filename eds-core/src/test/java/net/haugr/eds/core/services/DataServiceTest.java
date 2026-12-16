@@ -23,11 +23,14 @@ import jakarta.persistence.PessimisticLockException;
 import jakarta.ws.rs.core.HttpHeaders;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import jakarta.ws.rs.core.Response;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.ShareBean;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -185,6 +188,31 @@ final class DataServiceTest extends DatabaseSetup {
 
         try (final Response response = service.fetch(request)) {
             assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());
+        }
+    }
+
+    @Test
+    void testFetchByANameWhichMatchesTwoObjectsIsAnsweredWithTheVerificationWarning() {
+        final ShareBean bean = prepareShareBean();
+        for (final String circleId : new String[] { CIRCLE_1_ID, CIRCLE_2_ID }) {
+            final ProcessDataRequest add = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            add.setAction(Action.ADD);
+            add.setCircleId(circleId);
+            add.setDataName("twin.txt");
+            add.setTypeName(Constants.DATA_TYPENAME);
+            add.setData(generateData(10));
+            assertEquals(ReturnCode.SUCCESS.getCode(), bean.processData(add).getReturnCode());
+        }
+        final DataService service = new DataService(bean);
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setDataName("twin.txt");
+
+        try (final Response response = service.fetch(request)) {
+            // As for every request, the status of the HTTP answer is 200, and the return code is in the body.
+            assertEquals(ReturnCode.SUCCESS.getHttpCode(), response.getStatus());
+            final FetchDataResponse body = (FetchDataResponse) response.getEntity();
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), body.getReturnCode());
+            assertEquals("The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle.", body.getReturnMessage());
         }
     }
 }

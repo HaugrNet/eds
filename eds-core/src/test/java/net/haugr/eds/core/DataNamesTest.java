@@ -234,8 +234,8 @@ final class DataNamesTest extends DatabaseSetup {
             final ProcessDataResponse again = add(bean, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME);
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), again.getReturnCode(), name);
             final FetchDataRequest fetch = prepareRequest(FetchDataRequest.class, MEMBER_1);
-            // The lookup is by the exact name, as it always was; the spelling of the spaces is what changes.
-            fetch.setDataName(name.replace("screenshot", "Screenshot"));
+            // The lookup ignores case, as the uniqueness of names does, and reads the spaces as they are stored.
+            fetch.setDataName(name);
             final FetchDataResponse found = prepareShareBean().fetchData(fetch);
             assertEquals(ReturnCode.SUCCESS.getCode(), found.getReturnCode(), name);
         }

@@ -99,6 +99,7 @@ Requires the trust level `WRITE` in the Circle. Folders must be empty first. The
 ## POST /data/fetchData
 permission: FETCH_DATA
 - IDENTIFICATION_WARNING: Nothing was found for the given ID or name.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or a `dataName` without a `dataId` matches more than one Data Object or folder which the requester may read (in other Circles, or in other folders); nothing is chosen and nothing is returned. Give the `dataId` of the one wanted, or the `circleId` if the matches are in different Circles.
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
 
@@ -106,9 +107,9 @@ permission: FETCH_DATA
 
 | Field | Notes |
 |---|---|
-| `circleId` | List the Circle's root folder. |
+| `circleId` | List the Circle's root folder. With a `dataName`, the name is looked for in this Circle only. |
 | `dataId` | Fetch this Data Object (or list this folder). |
-| `dataName` | Fetch the Data Object with this name, if no `dataId` is given. A name is unique only within a folder: this takes the newest object of that name in any Circle of the requester. With a `circleId` as well, the answer is AUTHORIZATION_WARNING if that newest object is in another Circle. Use `dataId` when names repeat. The name is read as it is stored: spaces inside it are made plain and single first. |
+| `dataName` | Fetch the Data Object or folder with this name, if no `dataId` is given. A name is unique only within a folder, so it can repeat in other folders and in other Circles. With a `circleId` as well, only that Circle is searched; without one, the Circles the requester is a Trustee of. If the name matches more than one object, nothing is chosen: the answer is VERIFICATION_WARNING, and the request is repeated with the `dataId` of the one wanted, or with the `circleId`. The match ignores case, as the uniqueness of names does (`Plan.pdf` finds `plan.pdf`); spaces inside the name are made plain and single first. What belongs to a feature which is switched off, and an entry past its age, is not found and does not count. Use `dataId` whenever the name must not depend on what others add. |
 | `pageNumber` | Page of a folder listing; default 1. |
 | `pageSize` | 1 to 100, default 100. |
 

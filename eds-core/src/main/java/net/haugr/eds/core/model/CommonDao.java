@@ -104,6 +104,11 @@ public class CommonDao {
     private static final class StorageChange {
         private long bytes = 0;
         private long objects = 0;
+
+        private void add(final long moreBytes, final long moreObjects) {
+            bytes += moreBytes;
+            objects += moreObjects;
+        }
     }
 
     /**
@@ -839,8 +844,7 @@ public class CommonDao {
     private void change(final long circleId, final long bytes, final long objects) {
         if ((bytes != 0) || (objects != 0)) {
             final StorageChange change = storedBytesChanges.computeIfAbsent(circleId, _ -> new StorageChange());
-            change.bytes += bytes;
-            change.objects += objects;
+            change.add(bytes, objects);
             if (!storedBytesHeld) {
                 writeStoredBytes();
             }

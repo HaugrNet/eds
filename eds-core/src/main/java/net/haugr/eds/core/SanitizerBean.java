@@ -143,7 +143,7 @@ public class SanitizerBean {
                     break;
                 }
                 check(id, timeout, counts);
-                counts.last = id;
+                counts.passed(id);
             }
             // The limit is tried before the next batch is asked for: a run which stopped for it must not meet a failing database there.
             ids = reachedLimit(counts) ? List.of() : nextBatch(timeout, counts.last);
@@ -191,6 +191,11 @@ public class SanitizerBean {
         private long unresolved = 0;
         private long last = 0;
         private int failuresInARow = 0;
+
+        /** The last Data Object which was tried: the next batch goes on after it. */
+        private void passed(final long id) {
+            last = id;
+        }
 
         private void addTransactionFailure() {
             unresolved++;

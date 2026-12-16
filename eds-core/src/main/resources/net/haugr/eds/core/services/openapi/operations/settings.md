@@ -8,14 +8,15 @@ permission: SETTING
 
 | Field | Required | Notes |
 |---|---|---|
-| `settings` | yes | Key-value pairs to add or change; `{}` only reads the settings. |
+| `settings` | yes | Key-value pairs to write; `{}` only reads the settings. |
 
 Every administrator reads the settings with `{}`; only the Stone Administrator
 changes them, with its passphrase in the request: a Session reads, and is not enough to change.
 A request which carries settings is a change, even if the values equal the stored ones, and
 is refused before any value is looked at (to an account which is not the Stone Administrator
-at once, to a Session as one without the passphrase).
+at once, to a Session as one without the passphrase). It takes the lock of the settings, so it
+waits for another change, also when every value equals the stored one.
 
-Values are trimmed. An empty value deletes a custom setting; standard settings
-can't be deleted. Unknown keys are stored as custom settings. The response always
+Values are trimmed. An empty value deletes a custom setting (deleting one which is not there is
+no change); standard settings can't be deleted. Unknown keys are stored as custom settings. The response always
 contains all settings, also when a `SETTING_WARNING` is returned.

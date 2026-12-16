@@ -27,10 +27,7 @@ import java.util.Map;
 
 /**
  * <p>This request Object may only be used by the Stone Administrator to alter
- * or add/delete custom settings. Existing settings cannot be deleted, and some
- * may only be altered before Members exist. This is to prevent that changing
- * of values that are used to derive the internal Keys can still be properly
- * extracted.</p>
+ * or add/delete custom settings. Standard settings cannot be deleted.</p>
  *
  * <p>The Settings field is mandatory but can be left empty.</p>
  *
@@ -49,7 +46,9 @@ public final class SettingRequest extends Authentication {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Map of Settings. */
-    @Schema(description = "Settings to add or change, as key-value pairs. An empty value deletes a custom setting; standard settings can't be deleted, and some can't be changed once Members exist.")
+    @Schema(description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "
+            + "not as the stone remembers them. A value equal to the stored one changes nothing; an empty value deletes a custom setting, and one which is not there changes nothing; "
+            + "standard settings can't be deleted.")
     @JsonbProperty(value = Constants.FIELD_SETTINGS)
     @JsonbNillable
     private HashMap<String, String> settings = HashMap.newHashMap(0);

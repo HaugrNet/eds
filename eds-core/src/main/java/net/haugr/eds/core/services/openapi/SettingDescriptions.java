@@ -91,7 +91,8 @@ final class SettingDescriptions {
                 + "a positive value sets it explicitly, at most 1 PiB. Writes beyond it fail with 507. "
                 + "It must not be smaller than eds.data.max.inline.size, which is not checked: content which would take the total beyond it is refused, "
                 + "and setting the ceiling back lifts that.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_MAX_OBJECTS, "Most Data Objects checked by one hourly sanity run, 0 to 10000000; 0 for no limit.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_MAX_OBJECTS, "Most Data Objects checked by one sanity run (the hourly one and the one at startup), 0 to 10000000; 0 for no limit. "
+                + "A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a failed transaction); the next run tries them again.");
         DESCRIPTIONS.put(StandardSetting.STREAM_READ_BATCH_SIZE, "Bytes of a part which content is stored in, and so written or read per query "
                 + "when streaming content; 1 to 16 MiB, kept within 64 KiB and 16 MiB, and used for content written after a change.");
         DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads and uploads the stone streams at once, together, 0 to 1000; 0 for no limit. "

@@ -535,9 +535,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * Removes the source of the MasterKey which a stone before EDS 2.0 stored in the settings, as the database must
      * not tell where the MasterKey is; it is not read any more. Only once the settings are known to be what the stone
-     * sealed, as they are sealed anew without the row.
+     * sealed, as they are sealed anew without the row. It takes the lock of the settings, as every writer of the
+     * settings does, so a change of the settings which has read the rows does not meet a row which is gone, and the
+     * names it seals are not the ones this one replaces.
      */
     public void forgetStoredSource() {
+        if (dao.findSettingByName(STORED_SOURCE) == null) {
+            return;
+        }
+        dao.lockSettings();
+        // Read again under the lock: a second stone may have removed it meanwhile.
         final SettingEntity entity = dao.findSettingByName(STORED_SOURCE);
         if (entity != null) {
             dao.delete(entity);

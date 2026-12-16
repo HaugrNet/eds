@@ -2368,7 +2368,7 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
 
 Standard settings are read and changed with `POST /settings`: every administrator reads
 (`{"settings": {}}`); a change needs the Stone Administrator with the passphrase in the request (a Session is refused). Values are trimmed; an empty value deletes a custom
-setting and is refused for a standard one (`SETTING_WARNING`, "The value for the key '<key>'
+setting (one which is not there is no change: nothing is stored and no seal is renewed) and is refused for a standard one (`SETTING_WARNING`, "The value for the key '<key>'
 is undefined."), except `eds.stone.name` and `eds.cors.value`; unknown keys are stored as
 custom settings; a key or value over 256 characters, a reserved key (`eds.seal.manifest`,
 `eds.masterkey.url`) and `eds.is.ready` (the stone's own) are refused; a value outside its
@@ -2376,7 +2376,7 @@ range is "The value for '<key>' must be from <min> to <max>."; a passphrase floo
 `eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
 for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
 value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
-behind, and `applyChanges` never sets a floor below what the memory has). A request which writes takes the lock of the settings first and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
+behind, and `applyChanges` never sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
@@ -3469,7 +3469,7 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 |---|---|
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
-| `MasterKeyManager.forgetStoredSource` | S delete, then UPDATE of M; the Member writes of the unlock come before |
+| `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
 | `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |

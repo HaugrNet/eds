@@ -40,9 +40,11 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
@@ -202,11 +204,20 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
 
     /** Whether another transaction holds the row of the Member: a lock which is asked for is refused after a few seconds. */
     private static boolean isHeld(final long memberId) throws SQLException {
+        return isHeld("SELECT id FROM eds_members WHERE id = ? FOR UPDATE", memberId);
+    }
+
+    /** Whether another transaction holds the settings row of the name. */
+    private static boolean isSettingHeld(final String name) throws SQLException {
+        return isHeld("SELECT id FROM eds_settings WHERE name = ? FOR UPDATE", name);
+    }
+
+    private static boolean isHeld(final String select, final Object key) throws SQLException {
         try (Connection connection = database.dataSource().getConnection()) {
             connection.setAutoCommit(false);
             database.giveUpOnLocks(connection, LockSql.GIVE_UP_AFTER_3S);
-            try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_members WHERE id = ? FOR UPDATE")) {
-                statement.setLong(1, memberId);
+            try (PreparedStatement statement = connection.prepareStatement(select)) {
+                statement.setObject(1, key);
                 statement.executeQuery().close();
                 return false;
             } catch (SQLException _) {
@@ -215,6 +226,79 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                 connection.rollback();
             }
         }
+    }
+
+    /** A request with a map is a write of every key in it: it takes the lock of the settings, and waits for it, also when every value is the stored one. */
+    @Test
+    void testARequestWithAMapTakesTheSettingsLockWhenNothingChanges() throws Exception {
+        setFloors("15", "64");
+
+        assertTheRequestWaitsForTheSettings(change(LENGTH_KEY, "15"));
+    }
+
+    /** The same for the deletion of a custom setting which is not there: no change, and the lock all the same. */
+    @Test
+    void testTheDeletionOfACustomSettingWhichIsNotThereTakesTheSettingsLock() throws Exception {
+        assertTheRequestWaitsForTheSettings(change("custom.key.not.there", ""));
+    }
+
+    private void assertTheRequestWaitsForTheSettings(final SettingRequest request) throws Exception {
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                new CommonDao(first).lockSettings();
+
+                final Future<SettingResponse> waiting = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(request)));
+                BlockedSessions.await(database, 1, GRACE_MILLIS, waiting);
+                assertFalse(waiting.isDone(), "The request should wait for the settings.");
+                endIfOpen(first);
+
+                final SettingResponse done = waiting.get(60, TimeUnit.SECONDS);
+                assertTrue(done.isOk(), done.getReturnMessage());
+            } finally {
+                endIfOpen(first);
+            }
+        }
+    }
+
+    /**
+     * The removal of the source of the MasterKey which a stone before EDS 2.0 kept in the settings is a write of the
+     * settings, and takes their lock before it changes a row: while a change of the settings holds the lock, the
+     * removal has not touched the row, so that change does not find the row gone between its read and its refresh.
+     */
+    @Test
+    void testTheRemovalOfTheStoredSourceTakesTheSettingsLockBeforeItChangesARow() throws Exception {
+        inTransaction(em -> {
+            final CommonDao writer = new CommonDao(em);
+            final SettingEntity old = new SettingEntity();
+            old.setName(MasterKeyManager.STORED_SOURCE);
+            old.setSetting("https://keys.example.com/masterkey");
+            writer.save(old);
+            SettingsSeal.renew(writer);
+            return old.getName();
+        });
+
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                new CommonDao(first).lockSettings();
+
+                final Future<String> removal = executor.submit(() -> inTransaction(em -> {
+                    new MasterKeyManager(newSettings(), em).forgetStoredSource();
+                    return "removed";
+                }));
+                BlockedSessions.await(database, 1, GRACE_MILLIS, removal);
+                assertFalse(removal.isDone(), "The removal should wait for the settings.");
+                assertFalse(isSettingHeld(MasterKeyManager.STORED_SOURCE), "The removal should not have touched the row while it waits for the settings.");
+                endIfOpen(first);
+
+                assertEquals("removed", removal.get(60, TimeUnit.SECONDS));
+            } finally {
+                endIfOpen(first);
+            }
+        }
+        final boolean removed = inTransaction(em -> new CommonDao(em).findSettingByName(MasterKeyManager.STORED_SOURCE) == null);
+        assertTrue(removed, "The row is removed once the settings are free.");
     }
 
     /** A request which only reads takes no lock: it is answered while another transaction holds the settings. */

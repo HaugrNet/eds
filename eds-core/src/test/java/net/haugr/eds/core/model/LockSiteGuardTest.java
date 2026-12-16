@@ -32,6 +32,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
@@ -148,7 +150,9 @@ final class LockSiteGuardTest extends DatabaseSetup {
     private static final Path MAIN = Path.of("src/main/java/net/haugr/eds/core");
     /** What takes a row lock, in any case. */
     private static final List<String> LOCKING = List.of("for update", "for share", "for no key update", "for key share", "lock table",
-            "pessimistic_", "setlockmode", "lockmodetype", "lock_content_of_circle");
+            "pessimistic_", "setlockmode", "lockmodetype", "lock_content_of_circle", "select_free", "locked_in_order");
+    /** The constants of the model which hold the text of a lock, and are not named by one of the words above: none, so far. */
+    private static final Map<String, String> NAMED_ELSEWHERE = Map.of();
     /** What changes rows at once, and so waits for a row which another holds. */
     private static final List<String> WRITING = List.of("executeupdate", "update eds_", "delete from");
     /** A method of a DAO of the model which locks, and takes no count on purpose: the lock of the first account, the refresh of a row held already. */
@@ -304,7 +308,37 @@ final class LockSiteGuardTest extends DatabaseSetup {
 
         assertEquals(List.of(), holes, "A method locks without asking for the count with its own name");
         // The scan must see the helpers it is about.
-        assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "find", "deleteContentOfCircle")), seen.toString());
+        assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "find", "deleteContentOfCircle", "updateSanityStatusIfFree")), seen.toString());
+        assertTrue(seen.stream().noneMatch(name -> name.equals(name.toUpperCase(Locale.ROOT))), "A constant is read as a method: " + seen);
+    }
+
+    /**
+     * The text of a lock which is kept in a constant is not in the body of the method which takes it, so the scan above does not
+     * see the method by it: every constant of the model whose text locks rows has a name which one of the words of the scan knows,
+     * so the methods which use it are found by the name; a new constant of this kind fails here until it is named there.
+     */
+    @Test
+    void testEveryLockStatementInAConstantIsNamedInTheScan() throws IOException {
+        final Pattern constant = Pattern.compile("static final String (\\w+)\\s*+=\\s*+([^;]*+);");
+        final List<String> unnamed = new ArrayList<>();
+        final List<String> seen = new ArrayList<>();
+
+        for (final Path file : javaFiles(MAIN.resolve("model"))) {
+            final Matcher matcher = constant.matcher(String.join("\n", code(file)));
+            while (matcher.find()) {
+                final String text = matcher.group(2).toLowerCase(Locale.ROOT);
+                final String name = matcher.group(1).toLowerCase(Locale.ROOT);
+                if (LOCKING.stream().anyMatch(text::contains)) {
+                    seen.add(matcher.group(1));
+                    if (LOCKING.stream().noneMatch(name::contains) && !NAMED_ELSEWHERE.containsKey(matcher.group(1))) {
+                        unnamed.add(nameOf(file) + "." + matcher.group(1));
+                    }
+                }
+            }
+        }
+
+        assertEquals(List.of(), unnamed, "A constant holds the text of a lock and its name is not one of the words of the scan");
+        assertTrue(seen.containsAll(List.of("SELECT_FREE", "SELECT_FREE_NOT_FAILED", "LOCKED_IN_ORDER", "LOCK_CONTENT_OF_CIRCLE")), seen.toString());
     }
 
     /**

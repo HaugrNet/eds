@@ -29,7 +29,7 @@ L1 Requirements  why and how it must behave -> gate G1  requirement confirmed
 L2 Solution      what can be done           -> gate G2  solution accepted BEFORE code
 L3 Implementation the smallest change       -> gate G3  built as designed
 L4 Verification  proof + independent review -> gate G4  done
-L5 Close         merge, plans, report       -> (end)
+L5 Close         deep review, merge, plans  -> gate G5  nothing new caused (production code only)
 ```
 
 Roles: **owner** (decides why, priority, policy, schema and model changes, what is
@@ -195,6 +195,18 @@ claims in the commit message and the documents were checked (rule 7).
 
 ### L5: close
 
+**G5 (the deep review, the last gate before a merge).** An iteration which touches
+production code ends with a deep review of everything it changed, before anything is
+merged: a fresh reviewer (never one who took part in the iteration) reads the whole
+diff of the iteration as one change, together with the code around it, for what it
+may have broken or made worse: every caller of a changed method, every rule the
+changed code has to keep, every document and test that states the old behaviour, and
+whether one fix of the iteration undoes another. Its findings are rated like any
+other; a finding which the iteration caused is fixed in the iteration, and the deep
+review is repeated on the fix until it finds nothing the iteration caused. An
+iteration which changes no production code (documents, tests, build files only) needs
+no deep review. The point is that fixing something never leaves a new problem behind.
+
 Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
 (status with the commits, counts computed by script), move decisions into the
 plans, write the report: what was done and where, what was verified with numbers,
@@ -336,7 +348,7 @@ level each rule is checked (table "The existing rules by level").
 | 9 The branches are the user's (exception: iteration merge) | L5 |
 | 10 The design documents say how the system is built | L3 documents in the same commit |
 | 11 The SBOM run is made | L4 verification |
-| 12 Improvements don't create findings | G4 (no open miss), and the earlier gates exist to prevent it |
+| 12 Improvements don't create findings | G4 (no open miss) and G5 (the deep review of production changes), and the earlier gates exist to prevent it |
 
 ## A ticket in one screen (template)
 

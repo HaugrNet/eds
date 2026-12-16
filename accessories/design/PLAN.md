@@ -421,13 +421,13 @@ stored (U+0000).", over REST and in a frame of the socket. In the JSON API these
 200, in the resource and content endpoints they carry the status. A `WebApplicationException`
 keeps its own response.
 
-**Errors before EDS.** What never reaches EDS has the status of the HTTP layer and no EDS
-body: malformed JSON, an invalid enum value or invalid Base64 (400, empty body); a missing
-body (400 with a `ConstraintViolationReport`: `title`, `status`, `violations` of `field` and
-`message`); an unknown path (404); the wrong method (405); the wrong content type (415). These
-are documented once as the shared responses `BadRequest`, `MethodNotAllowed` and
-`UnsupportedMediaType`, referenced from every operation (400 and 415 only from operations with
-a body). Unknown request fields are ignored. Bodies are limited before they are read
+**Errors before EDS.** What the HTTP layer answers before a request reaches an operation
+keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
+page"): malformed JSON, an invalid enum value or invalid Base64, and a missing body (400,
+`VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
+(405) and the wrong content type (415), `WARNING`. These are documented once as the shared
+responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
+operation (400 and 415 only from operations with a body). Unknown request fields are ignored. Bodies are limited before they are read
 (`BodyLimit`, `BodyReceiver`): a body larger than the limit of its class (64 KiB for the login
 and the other requests before the authentication and for what is not an operation with a body,
 1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of

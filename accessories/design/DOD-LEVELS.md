@@ -53,7 +53,7 @@ of the twelve rules, reads it). It has:
   use, or fail a group with no ops person? If it needs a hostile Member or a
   sustained attacker, it is not a blocker: it becomes an accepted limit, written down.
 - **Budget**: the most working time the owner is willing to spend, and how many load
-  tests (see "Defaults in force"). There is no limit of lines (only the trigger of rule 14 of the rules of every fix). Without a budget the
+  tests (see "Defaults in force"). There is no limit of lines (rule 14 of the rules of every fix is a trigger to stop, not a limit). Without a budget the
   ticket is not ready.
 - **Acceptance in the owner's words**: how the owner would see that it is solved.
 
@@ -105,7 +105,7 @@ Written by the coordinator, at most two pages:
   implementation reviewer (R4) approves that each is met.
 - The **size**: the files expected to change and roughly how many lines. It is
   information for the reviewer and the owner (a design which has grown past what
-  was expected is a signal), not a limit; the only trigger is rule 14 of the rules of every fix.
+  was expected is a signal), not a limit; the triggers to stop are the stop rules below and rule 14 of the rules of every fix.
 
 **Review R2, before any code**: a reviewer who did not write the design tries to
 reject it. It reads the code, searches for everyone else the change takes effect
@@ -154,6 +154,10 @@ Written by the implementer, in a branch of its own, from the accepted design.
   same kind): the second time, stop and go back to L2. A third round of corrections
   is never made.
 - The time budget is used up: stop and report the state; the owner decides.
+
+The first two stops send the work back to the design (L2). Rule 14 of the rules of every fix
+(about 300 lines, a second subsystem, or two gate failures for different reasons) goes to the
+owner, who decides with the design.
 
 **G3 (built as designed)**: no deviation, or each deviation went back through R2, and the
 analysis of the static rules (Sonar) of the compiled code lists no new issue. That check needs no
@@ -217,7 +221,7 @@ migration or schema text, each job and test which reads or writes it, so that no
 is left which assumes the old behaviour. The reviewer lists the paths followed, and a
 path not followed is a gap in the review, not a pass. A change which alters no compiled
 behaviour: documents, comments, tests and build files, needs no deep review and no load
-test; it needs a review of the changes by a fresh reader and the quick Sonar analysis. The point is that fixing something never leaves a new problem behind.
+test; it needs what rule 8 of the rules of every fix names. The point is that fixing something never leaves a new problem behind.
 
 **The work happens on a sub-branch.** Every fix or iteration is done on a branch of its
 own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row for
@@ -239,8 +243,8 @@ the merge until it is back in line or the owner has decided otherwise. **New cod
 covered to at least 98 percent** (the Sonar gate on the server still says 95; it is
 raised to 98 once all open issues are resolved, and until then the check script holds
 every branch to 98). A change which alters no compiled behaviour is merged
-without that review, after the review of its changes. Until then nothing of the branch is on
-`feature/refactor`. Pushing, rewriting history on `feature/refactor` and deleting
+without that review, after the review of its changes. Nothing of the branch is on
+`feature/refactor` before its merge. Pushing, rewriting history on `feature/refactor` and deleting
 branches stay with the owner.
 
 Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
@@ -266,8 +270,8 @@ worktree clean-up is the owner's.
   Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
   the whole code base; per branch which changes production code a
   **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
-  (hours) and the full review. A 15 minute run is the owner's choice for the
-  development branches: short runs do not replace the long ones, they
+  (hours) and the full review. The gate of the development branches is 15 minutes (the
+  owner chooses only that length, against the long run of a release candidate): short runs do not replace the long ones, they
   catch what shows early. The load test is not a debugging tool: it runs on a branch whose tests are green.
 - **Build and Sonar after the last edit**: the gates of rule 8 run on the
   tree as it will be committed, after the leftovers of the narrow review (R4)
@@ -404,15 +408,15 @@ one is not done.
 **The gates before a merge**
 
 8. **Tests and load, and the order of the gates:** the quick Sonar analysis (rule 7),
-   the narrow tests, the narrow review of the diff (R4, its leftovers fixed), the full
+   the narrow tests, the review R4 of the changed code and of what it affects, not the diff alone (its leftovers fixed), the full
    run with the integration tests (H2 and PostgreSQL), the Sonar gate and the baseline
    check (rule 9), the 15 minute load test in both profiles (16 users with the pool
    matched to the load, and the realistic profile of about 10 users), the deep review
    (rule 11) of the final tree, the merge. Every branch which changes production code
    runs the load test before it is merged, whatever it changes. A change which alters
    no compiled behaviour: documents, comments, tests and build files, needs no load test
-   and no deep review; it needs a review of the changes by a fresh reader and the quick
-   Sonar analysis. A fix made after the deep review repeats the full run, the Sonar
+   and no deep review; it needs a review of the changes by a fresh reader, the build and
+   the tests of the modules it touches, and the quick Sonar analysis, and nothing else. A fix made after the deep review repeats the full run, the Sonar
    gate, the baseline check and the load test on the fixed tree, then the deep review
    (rule 12).
 9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
@@ -434,7 +438,7 @@ one is not done.
     grows past about 300 lines or into a second subsystem, work stops and the design
     is made again with the owner. The 300 lines are a trigger to stop, not a limit of size.
 15. **The regression count of every review round is recorded:** how many findings the
-    change caused. One Medium or more stops the line.
+    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told.
 
 ## The existing rules by level
 

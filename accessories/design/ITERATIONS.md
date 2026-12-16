@@ -1,5 +1,10 @@
 # How work is iterated until it is done
 
+Where this file and `DOD-LEVELS.md` differ, `DOD-LEVELS.md` rules for the work on a fix:
+the branch, the gates and their order, the load test, the reviews. This file describes the
+streams of agents for work in parallel (documents and tests), and the review rounds over the
+whole code base.
+
 This plan is the basis for every larger piece of work on EDS (a package of fixes,
 a feature, a review round), whoever does it and on whichever computer. It says how
 the work is organised, when it counts as finished and how it reaches
@@ -72,6 +77,11 @@ old ones.
 
 ## 2. The loop of an iteration
 
+The streams and sub-branches of this loop are for work in parallel on documents and tests.
+A fix of production code is one row on one branch, and its gates, their order, the load test
+and the deep review are those of rule 8 and the levels in `DOD-LEVELS.md`, not the order
+below.
+
 ```
 plan  ->  fix streams (sub-branches)  ->  merge into the iteration branch
       ->  full verification  ->  review round  ->  findings?
@@ -127,7 +137,7 @@ Everything is run on the merged iteration branch, from a clean tree, with nothin
 else running on the computer (a build next to a verification gives timeouts that
 are not defects).
 
-- `.claude/scratch/dod.sh` (or its steps): `./eds.sh build --test --no-sonar --sbom`
+- `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
   (which also runs the flow tests of Rune and Tolk against a stone of their own,
   `accessories/test/flow-gate.sh`; `--no-flow` leaves them out, not for a verification),
   then `-Dstone ... install`, `-Pit install` (the integration tests, the FitNesse
@@ -136,7 +146,7 @@ are not defects).
   `.claude/scratch/`.
 - Read from the logs, with numbers: tests run, failed, skipped (with the reason of
   every skip) per module; the quality gate and each condition (new violations 0,
-  new coverage at least 98, overall at least 95, duplications); the open issues of the new code. A gate
+  new coverage at least 98 by the rule and the check script, while the gate of the server says 95 until all issues are resolved; overall at least 95; duplications); the open issues of the new code. A gate
   failing on new violations is fixed with a change that removes the cause, never with
   a suppression or `NOSONAR` without the owner's approval of that case.
 - The Sonar token is read from the environment only, never printed, never searched
@@ -151,11 +161,13 @@ All of them, on the same tree:
 
 1. The twelve rules of `DOD-LEVELS.md` ("The twelve rules": build, all tests, coverage, SonarQube, review,
    tests for fixes and abuse, claims checked, decisions in the plans, branches,
-   design documents, SBOM run).
+   design documents, SBOM run, improvements do not create findings) and the fifteen
+   rules of every fix, with the deep review.
 2. The last review round (section 6) found nothing which the iteration's changes
    caused, and every other finding is fixed or recorded in `FINDINGS.md` as open or
    accepted with its reason.
-3. The load test of section 7 passed on this tree.
+3. The load test of section 7 passed on this tree, for a branch which changes production
+   code (a branch of documents, comments, tests or build files runs no load test).
 4. The final verification of section 3 is green on this tree.
 5. `FINDINGS.md` and the design documents are current: the summary table is
    computed from the rows, fixed findings leave the plan except as the history the
@@ -168,9 +180,12 @@ All of them, on the same tree:
 ## 5. Brief for a fix agent
 
 - Own worktree and sub-branch, started from the head of the iteration branch.
-- Rules of the project (`.claude/scratch/work/RULES.md`: no `mvn install`, no Sonar,
-  no full integration suite, the analysers' lessons, no Optional in logic, no
-  suppressions) and the owner's constraints.
+- Rules of the project (`.claude/scratch/work/RULES.md`, kept in the working copy of the
+  owner, not in the repository: no `mvn install`, no full Sonar analysis (the quick
+  analysis of G3 is run), no full integration suite, the analysers' lessons, no Optional
+  in logic, no suppressions) and the owner's constraints.
+- Parallel agents with sub-branches are for documents and tests; production code is
+  one row per branch (see the top of this file).
 - The findings of the stream with their reports, the streams it must not touch.
 - Root cause, whole-code-base search for the same pattern, tests that fail without
   the fix, documents updated, no edits of `FINDINGS.md` (the coordinator owns it).
@@ -185,7 +200,9 @@ All of them, on the same tree:
 
 ## 6. The review round
 
-- **Whole code base, not only the changes.** Seven areas, one reviewer each, in
+- **Whole code base, not only the changes.** This round is the acceptance check of a
+  release candidate or of a set of closed rows; it does not replace the deep review of
+  each branch. Seven areas, one reviewer each, in
   parallel: authorization (accounts, sessions, roles, Circles, recovery, claim),
   cryptography (keys, seals, replacement of the MasterKey), HTTP and availability,
   data and peers (persistence, locks, races, the channel between stones), Rune,
@@ -212,7 +229,7 @@ again after a fix which follows it, because the formats, the keys and the limits
 the stone does under load. The run is the one of rule 8 in `DOD-LEVELS.md` (15 minutes, both
 profiles); the long run below is for a release candidate.
 
-- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT3H` (the long run;
+- `./mvnw -B -ntp -Pload verify -pl eds-testing -Deds.load.duration=PT4H` (the long run;
   shorter only if the owner agrees), nothing else running, the log kept outside the tree.
 - Passes when the run ends without a failed request that is not an intended refusal,
   without an integrity error, with the stone answering at the end, and the report of

@@ -442,7 +442,7 @@ between stones carry a version; stones on one database upgrade in a rolling way)
 
 ## 10. Definition of done, in one page
 
-The work on any change is governed by three documents; this file does not copy
+The work on any change is governed by two documents; this file does not copy
 them.
 
 - **`DOD-LEVELS.md`, "The twelve rules"**: twelve rules. Build green (1), all tests pass

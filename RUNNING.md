@@ -669,7 +669,7 @@ fresh one: a stone started with a source logs one ERROR line and stays locked, a
 sets no MasterKey up.
 
 **Unlocking a locked stone.** The Stone Administrator sends the secret itself with the MasterKey
-request (`eds.sh masterkey load`, or Tolk), with the passphrase. While EDS is locked the Stone
+request (`eds.sh masterkey load`, `stone masterkey load`, or any client of `POST /masterKey`), with the passphrase. While EDS is locked the Stone
 Administrator's passphrase can't be checked before the MasterKey is known, so:
 
 - a request with a `url` doesn't make a stone with accounts read that URL: the stone reads the source
@@ -749,8 +749,8 @@ source, so destroy the old copies, and the old source after the replacement is d
 
 **Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
 server (a file or a URL read at the start) for the days of the replacement: the lesser mechanism, for a group which does
-not mind. A group which keeps its MasterKey off the server (in the encrypted container of Tolk, which gives it to a
-locked stone over HTTPS) gives the next MasterKey the same way: the MasterKey request (`POST /masterKey`) takes
+not mind. A group which keeps its MasterKey off the server (off the server, held by the operator, who gives it to a
+locked stone over HTTPS with `masterkey load`) gives the next MasterKey the same way: the MasterKey request (`POST /masterKey`) takes
 an optional `nextSecret` (Base64, as `secret`) beside the secret, from a locked or an unlocked stone, and the stone
 keeps it in memory only. Nothing is stored, logged or put on disk; it is gone at a restart and at the take-over.
 

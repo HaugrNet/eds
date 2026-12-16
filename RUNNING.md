@@ -2512,7 +2512,7 @@ enough. Options, as system properties: `eds.runner` (another runner JAR),
 |---|---|---|---|
 | Unit tests and FitNesse | `./mvnw install` | minutes | H2 |
 | The same on PostgreSQL | `./mvnw -Pit verify` | a few minutes more | PostgreSQL in a container |
-| Load test, 15 minutes | the two lines of "The two load profiles" (both profiles) | 35 minutes together | PostgreSQL in a container |
+| Load test, 15 minutes | the two lines of "The two load profiles" (both profiles) | two runs of 15 minutes, plus the start and the checks of each run | PostgreSQL in a container |
 
 The profiles `it` and `load` need Podman, or Docker, and nothing else: they start a
 PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
@@ -2539,7 +2539,7 @@ PostgreSQL (`eds-core`) and the FitNesse suites, with a runner JAR which uses it
 ./mvnw -Pload verify -pl eds-testing -Deds.load.users=10 -Deds.load.think.millis=5000 -Deds.load.duration=PT15M
 ```
 
-The two lines are the gate of rule 8 of the rules of every fix (the profiles are explained under
+The two lines are the gate of rule 8 of the rules of every fix in `accessories/design/DOD-LEVELS.md` (the profiles are explained under
 "The two load profiles"); with no properties, `./mvnw -Pload verify -pl eds-testing` is a 30 minute
 run of 16 users with the default pool.
 
@@ -2590,7 +2590,7 @@ places of that source with the logins of the users.
 
 The gate before the merge of every branch which changes production code, whatever it
 changes. Once before the launch, one run with 40 users and a pool of 60
-(`-Deds.load.users=40 -Deds.load.pool=60`). The stress run is far above the pace of people:
+(`-Deds.load.users=40 -Deds.load.pool=60`), for 30 minutes if no duration is given. The stress run is far above the pace of people:
 a user of the test pauses for at most 20 ms and makes about 15 write attempts a second (249 a
 second over 16 users in the 1 hour run of 2026-12-06, from its log), where a person writes a
 message in seconds, so its writes at once (17 at the most: a counter in a 15 minute run with
@@ -2598,14 +2598,14 @@ message in seconds, so its writes at once (17 at the most: a counter in a 15 min
 large group, not of a family, and a pool of 30 is not what it is run with.
 
 **2. The realistic profile: about 10 users, pauses up to 5 seconds, the default pool of 30,
-15 minutes, 0 FAILED and 0 refusals.**
+15 minutes, 0 FAILED.**
 
 ```bash
 ./mvnw -Pload verify -pl eds-testing -Deds.load.users=10 -Deds.load.think.millis=5000 -Deds.load.duration=PT15M
 ```
 
 The check that a stone of a family's size, with the default pool, never meets the limit of
-the writes: not one request is answered `503` for it, and none fails.
+the writes: no request fails, so every request in the end succeeded within its retries. The report of the run has only ok, expected and failed, and a busy answer (`503`) to a passphrase check or a login is sent again, up to 30 times, and counted as expected, so the refusals on the first try are not counted by the harness. A counter of the retried requests in the report is a possible addition to the test harness.
 
 ### Running FitNesse Interactively
 

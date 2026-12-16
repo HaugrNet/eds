@@ -42,6 +42,7 @@
 4	eds-core/src/test/java/net/haugr/eds/core/peers/PostgresClaimsTest.java	pmd:CloseResource	The test closes the claims when it chooses, and a claim twice on purpose; the close of the pooled connection does nothing, as a pool's.
 3	eds-core/src/test/java/net/haugr/eds/core/setup/fakes/FakeQuery.java	PMD.ReplaceJavaUtilCalendar	FakeQuery overrides methods of Query, which take java.util.Calendar.
 3	eds-core/src/test/java/net/haugr/eds/core/setup/fakes/FakeQuery.java	PMD.ReplaceJavaUtilDate	FakeQuery overrides methods of Query, which take java.util.Date.
+1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/MismatchedInputMapper.java	java:S2325	The method uses no instance state, but it is annotated with the server exception mapper, and Quarkus refuses such a method if it is static (the build fails), so the rule can't be followed. Approved by the owner.
 1	eds-quarkus/src/test/java/net/haugr/eds/quarkus/BodyTestSupport.java	findsecbugs:UNENCRYPTED_SOCKET	A plain socket of a test on the loopback address; it carries only bytes of the test.
 1	eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsBodyClassTest.java	findsecbugs:UNENCRYPTED_SOCKET	A plain socket of a test on the loopback address; it carries only bytes of the test.
 1	eds-quarkus/src/test/java/net/haugr/eds/quarkus/EdsBodyReceiverTest.java	findsecbugs:UNENCRYPTED_SOCKET	A plain socket of a test on the loopback address; it carries only bytes of the test.

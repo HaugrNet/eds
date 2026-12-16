@@ -75,6 +75,8 @@ public final class MismatchedInputMapper {
      * @param failure The failure of Jackson
      * @return The EDS answer, 400
      */
+    // Quarkus refuses a static method with @ServerExceptionMapper: the container calls it on the instance.
+    @SuppressWarnings("java:S2325")
     @ServerExceptionMapper(value = MismatchedInputException.class, priority = 4000)
     public Response toResponse(final MismatchedInputException failure) {
         return refused(MESSAGE);

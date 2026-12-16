@@ -50,7 +50,7 @@ What the stone must be, and when work on it is finished.
 
 ## How work is done
 
-- **`ITERATIONS.md`**: the owner's working method around that: one topic at a time, an
+- **`ITERATIONS.md`**: the owner's working method around that: one topic at a time, a
   branch of the fix with a branch per agent (for documents and tests only; production code has one branch per row, see `DOD-LEVELS.md`), the loop of fix, verification and review
   rounds, the criteria for merging into `feature/refactor`, the load test and the
   report to the owner. It is a process document, not a design of the stone.

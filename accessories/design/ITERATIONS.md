@@ -70,7 +70,7 @@ old ones.
   `-Deds.contract.update=true`).
 - Branches are the owner's (rule 9 of "The twelve rules" of DOD-LEVELS.md): no history is
   rewritten, nothing is pushed, no branch is deleted or made outside this scheme
-  unless the owner asks, and only as asked. The one exception is the merge of an
+  unless the owner asks, and only as asked. The one exception is the merge of a
   branch of the fix into `feature/refactor` when every other criterion of section 4
   is met: the coordinator makes that merge without asking. Agent worktrees and branches of agents stay until the owner agrees to delete
   them.
@@ -142,7 +142,7 @@ are not defects). The exemption of rule 8 of the rules of every fix (a change wh
   `accessories/test/flow-gate.sh`; `--no-flow` leaves them out, not for a verification),
   then `-Dstone ... install`, `-Pit install` (the integration tests, the FitNesse
   suites, the real two-stone MasterKey replacement on PostgreSQL), SonarQube analysis
-  with the quality gate, and the test of the stone image. Logs go to
+  with the quality gate, and the stone test (`EdsStoneTest`, on the stone-only jar). Logs go to
   `.claude/scratch/`.
 - Read from the logs, with numbers: tests run, failed, skipped (with the reason of
   every skip) per module; the quality gate and each condition (new violations 0,

@@ -273,7 +273,7 @@ worktree clean-up is the owner's.
   catch what shows early. The report of the load test counts a request as ok, expected or failed, so "0 FAILED" means that every request in the end succeeded within its retries (a busy answer, 503, of a passphrase check or a login is sent again, up to 30 times). The first-try refusals are not counted by the harness. A counter of the retried requests in the report is a possible addition to the test harness. The load test is not a debugging tool: it runs on a branch whose tests are green.
 - **Build and Sonar after the last edit**: the gates of rule 8 of the rules of every fix run on the
   tree as it will be committed, after the leftovers of the narrow review (R4)
-  are fixed, not before, and again after every later fix. Violations such as a line over 200 characters or a dead store are
+  are fixed, not before, and again as rule 8 says after a fix which follows the deep review. Violations such as a line over 200 characters or a dead store are
   seen only by the Sonar run, not by the implementer's green build. A ticket is not closed
   by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
   missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
@@ -414,7 +414,7 @@ one is not done.
    runs the load test before it is merged, whatever it changes.
    **The full run** is: the build with the tests of all modules (with the flow tests of Rune and Tolk), the integration
    tests (`-Pit`: H2 and PostgreSQL, the FitNesse suites, the real two-stone test), the build of the stone
-   (`-Dstone`), the SBOM run (rule 11 of the twelve rules, read as a hint) and the test of the stone image, as
+   (`-Dstone`) with its test (`EdsStoneTest`, on the stone-only jar), and the SBOM run (rule 11 of the twelve rules, read as a hint), as
    `ITERATIONS.md` section 3 lists them (`REQUIREMENTS.md` section 9 names only the build, `-Pit` and the SBOM run).
    **The exemption.** A change which alters no compiled behaviour (documents, comments, tests; a build file only when it changes no dependency, plugin or version) needs: a review of the changes by a fresh reader, the build and the tests of the modules it touches, and the quick Sonar analysis. It needs no deep review, no load test, no full run of all modules, and no baseline check. A change of a dependency, a plugin or a version in a build file is production behaviour and follows the full rules.
    A fix made after the deep review repeats, on the fixed tree, the full run, the Sonar

@@ -797,9 +797,12 @@ MasterKey (`SECURITY.md`, *What the database holds*). A row which someone change
 MasterKey, fails its check when the stone loads it: the request is answered with `INTEGRITY_ERROR`
 (a login with a passphrase, and an invitation, are answered as a wrong passphrase), the log has one
 `row seal mismatch table=... key=...` line for the row (at most once a minute per row, never a value), and the
-status counts the failures. A request which finds such a row fails as a whole, also a list. Settings which fail
-(also a setting which was deleted) are not used: the stone is not ready at the start, and keeps what it has if it
-reads them again while it runs.
+status counts the failures. A request which finds such a row fails as a whole, also a list. The stone reads the settings
+rows at the start, before it has the MasterKey, so it cannot check their seal then; it checks it as soon as the
+MasterKey is loaded. If the settings fail the check (a row which was changed, or one which was deleted), the stone
+is not ready and locks the MasterKey again, and the log says so. What it read stays in memory as it was read: it is
+not put back to the defaults, and it stays there until the stone is started again. If the settings fail the check when the stone reads them again while it
+runs, it keeps what it has.
 
 A seal has no freshness: it does not say that a row is the newest. Someone who can write to the database can put an older valid row back (a Member who was removed from a Circle, for example), as they can restore a whole older database; the seals do not catch that. Keep the database, its backups and its account out of reach (`SECURITY.md`, *What a database writer can still do*).
 

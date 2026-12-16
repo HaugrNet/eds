@@ -210,8 +210,8 @@ diff of the iteration as one change, together with the code around it, for what 
 may have broken or made worse: every caller of a changed method, every rule the
 changed code has to keep, every document and test that states the old behaviour, and
 whether one fix of the iteration undoes another. Its findings are rated like any
-other; a finding which the iteration caused is fixed in the iteration, the gates of
-rule 8 of the rules of every fix are repeated on the fixed tree, and the deep review is repeated on the fix until it finds nothing the iteration caused. The review does not stop at the diff. It follows every code path which the changed
+other; a finding which the iteration caused is fixed in the iteration, the gates which
+rule 8 of the rules of every fix names for a fix after the deep review are repeated on the fixed tree, and the deep review is repeated on the fix until it finds nothing the iteration caused. The review does not stop at the diff. It follows every code path which the changed
 code can affect: all callers up to the entry points (REST, sockets, jobs, startup),
 everything the changed code calls, and every place which reads or relies on a value,
 a state or a rule the change touches. When the change touches the database layer (an
@@ -408,18 +408,18 @@ one is not done.
 
 **The gates before a merge**
 
-8. **Tests and load, and the order of the gates:** the quick Sonar analysis (rule 7),
+8. **Tests and load, and the order of the gates:** the quick Sonar analysis (rule 7 of the rules of every fix),
    the narrow tests, the review R4 of the changed code and of what it affects, not the diff alone (its leftovers fixed), the full
    run with the integration tests (H2 and PostgreSQL), the Sonar gate and the baseline
-   check (rule 9), the 15 minute load test in both profiles (16 users with the pool
+   check (rule 9 of the rules of every fix), the 15 minute load test in both profiles (16 users with the pool
    matched to the load, and the realistic profile of about 10 users), the deep review
-   (rule 11) of the final tree, the merge. Every branch which changes production code
+   (rule 11 of the rules of every fix) of the final tree, the merge. Every branch which changes production code
    runs the load test before it is merged, whatever it changes. A change which alters
    no compiled behaviour: documents, comments, tests and build files, needs no load test
    and no deep review; it needs a review of the changes by a fresh reader, the build and
-   the tests of the modules it touches, and the quick Sonar analysis, and nothing else. A fix made after the deep review repeats the full run, the Sonar
-   gate, the baseline check and the load test on the fixed tree, then the deep review
-   (rule 12).
+   the tests of the modules it touches, and the quick Sonar analysis, and nothing else. A fix made after the deep review repeats, on the fixed tree, the full run, the Sonar
+   gate, the baseline check and the load test, and then the deep review again
+   (rule 12 of the rules of every fix); no other gate of this rule is repeated.
 9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
    degrades against the baseline.
 10. **A test which fails once is a finding.** No retry makes it pass. A cause which
@@ -430,16 +430,16 @@ one is not done.
 11. **The deep review (G5)** is done by a fresh reader who gets the diff and the area,
     not the conclusions of the author. It follows every path and every use of the data
     and lists the paths followed. A change which alters no compiled behaviour
-    is exempt (rule 8).
+    is exempt (rule 8 of the rules of every fix).
 12. **A loop closes only when a review round finds nothing the change caused.** What
-    it finds is fixed and the review is repeated. A change which alters no compiled behaviour is exempt (rule 8).
+    it finds is fixed and the review is repeated. A change which alters no compiled behaviour is exempt (rule 8 of the rules of every fix).
 13. **A commit message states only what was verified,** with the test counts and what
     was not run.
 14. **The stop rule.** If a gate fails twice for different reasons, or the change
     grows past about 300 lines or into a second subsystem, work stops and the design
     is made again with the owner. The 300 lines are a trigger to stop, not a limit of size.
 15. **The regression count of every review round is recorded:** how many findings the
-    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told.
+    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told. A change which alters no compiled behaviour is exempt (rule 8 of the rules of every fix).
 
 ## The existing rules by level
 

@@ -149,7 +149,8 @@ settings and variables, the database setup and the operation of a stone are in `
    (`afterRollback`). The other changes which the MasterKey calls make inside the transaction
    are not undone: the
    key installed by an unlock, further versions added, the known versions, the next secret which
-   is kept, the setting that the stone is ready set to false, and a lock of the key.
+   is kept, the setting that the stone is ready set to false, a lock of the key, and the removal of the stored source of the MasterKey from the settings in the memory
+   (`MasterKeyManager.forgetStoredSource`; the row in the database goes with the rollback).
 5. Where two requests may change the same rows, the locks are taken in one order for the whole
    stone (*Transactions and locks*).
 

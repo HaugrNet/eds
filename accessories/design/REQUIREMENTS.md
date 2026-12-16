@@ -399,11 +399,12 @@ The stone may go live when every box is checked on the same tree.
       on the tree to be released.
 - [ ] `./eds.sh build --sbom` run; its findings updated or written down.
 - [ ] A neutral review of the whole code base (a reader who did not write it) on this
-      tree found nothing caused by the last changes (rule 12); every other finding is
+      tree found nothing caused by the last changes (rule 12 of the twelve rules); every other finding is
       fixed or recorded as open or accepted with its reason in `FINDINGS.md`.
 - [ ] `FINDINGS.md` holds no row with relevance "Blocks" that is not closed or
       decided by the owner.
 - [ ] The load test of four hours (`-Deds.load.duration=PT4H`) passed on this tree.
+- [ ] The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`) passed on this tree, once before the launch.
 
 **Decisions**
 - [ ] Every "Owner decision" row of `FINDINGS.md` that touches the model or the
@@ -430,7 +431,7 @@ between stones carry a version; stones on one database upgrade in a rolling way)
 - [ ] `openapi.json` is the reviewed final contract.
 
 **Documents and operation**
-- [ ] The design documents describe the system as built (rule 10), `RUNNING.md` and
+- [ ] The design documents describe the system as built (rule 10 of the twelve rules), `RUNNING.md` and
       `README.md` are current, and no document refers to a ticket.
 - [ ] A stone can be set up, started, backed up, restored and its MasterKey replaced
       by the steps of `RUNNING.md` by someone who did not write the code.
@@ -462,7 +463,7 @@ them.
   the criteria for merging into `feature/refactor`, the load test and the report.
 
 A change that does not meet all of them is not done, is not committed as done and is
-not described as done.
+not described as done. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test, as rule 8 of the rules of every fix in `DOD-LEVELS.md` says.
 
 ## 11. Constraints
 

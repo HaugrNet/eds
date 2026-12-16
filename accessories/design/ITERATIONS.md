@@ -39,7 +39,7 @@ old ones.
   wins; if closing it needs a large new mechanism, that mechanism is a topic of its
   own, with its own design and its own iteration.
 - A topic is closed when its fix is verified (section 3), its narrow review has no
-  misses, and it is merged. Only then is the next one picked.
+  misses, it has passed the deep review and the load test where rule 8 of the rules of every fix asks for them, and it is merged. Only then is the next one picked.
 - Reviews of the whole code base (section 6) are the acceptance check of a
   release candidate or of a set of closed topics, not the way to find the next
   topic inside a running iteration.
@@ -135,7 +135,7 @@ deadline; it is reported as running, with where it stands.
 
 Everything is run on the merged iteration branch, from a clean tree, with nothing
 else running on the computer (a build next to a verification gives timeouts that
-are not defects). A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
+are not defects). A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test, as rule 8 of the rules of every fix says; the build, the tests of the modules it touches and the quick Sonar analysis still run.
 
 - `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
   (which also runs the flow tests of Rune and Tolk against a stone of their own,
@@ -157,7 +157,7 @@ are not defects). A change which alters no compiled behaviour (documents, commen
 
 ## 4. Criteria for merging an iteration into `feature/refactor`
 
-All of them, on the same tree. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt, as rule 8 of the rules of every fix says.
+All of them, on the same tree. A change which alters no compiled behaviour (documents, comments, tests, build files) is exempt from the deep review and the load test (criteria 2 and 3), as rule 8 of the rules of every fix says; criteria 1, 4, 5 and 6, with the documents, the tests and the quick Sonar analysis, still hold.
 
 1. The twelve rules of `DOD-LEVELS.md` ("The twelve rules": build, all tests, coverage, SonarQube, review,
    tests for fixes and abuse, claims checked, decisions in the plans, branches,
@@ -182,9 +182,11 @@ All of them, on the same tree. A change which alters no compiled behaviour (docu
 
 - Own worktree and sub-branch, started from the head of the iteration branch.
 - Rules of the project (`.claude/scratch/work/RULES.md`, kept in the working copy of the
-  owner, not in the repository: no `mvn install`, no full Sonar analysis (the quick
+  owner, not in the repository: no full Sonar analysis (the quick
   analysis of G3 is run), no full integration suite, the analysers' lessons, no Optional
-  in logic, no suppressions) and the owner's constraints.
+  in logic, no suppressions) and the owner's constraints. An agent in a worktree does not
+  run `mvn install`, as worktrees overwrite each other's snapshot jars; `mvn install` is
+  allowed for the coordinator in the main tree.
 - Parallel agents with sub-branches are for documents and tests; production code is
   one row per branch (see the top of this file).
 - The findings of the stream with their reports, the streams it must not touch.
@@ -237,7 +239,7 @@ the stone does under load.
   without an integrity error, with the stone answering at the end, and the report of
   the run is read, including the known degradation which is parked and not
   investigated without the owner. A failure caused by the harness is fixed in the
-  harness and the run is repeated.
+  harness and the run is repeated. The run with 40 users and a pool of 60 (`-Deds.load.users=40 -Deds.load.pool=60`, `RUNNING.md`, "The two load profiles") is made once before the launch, with the long run.
 
 ## 8. Report to the owner
 

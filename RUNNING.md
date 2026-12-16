@@ -2512,7 +2512,7 @@ enough. Options, as system properties: `eds.runner` (another runner JAR),
 |---|---|---|---|
 | Unit tests and FitNesse | `./mvnw install` | minutes | H2 |
 | The same on PostgreSQL | `./mvnw -Pit verify` | a few minutes more | PostgreSQL in a container |
-| Load test, 30 minutes | the two lines below (profiles: "The two load profiles") | 35 minutes | PostgreSQL in a container |
+| Load test, 15 minutes | the two lines of "The two load profiles" (both profiles) | 35 minutes together | PostgreSQL in a container |
 
 The profiles `it` and `load` need Podman, or Docker, and nothing else: they start a
 PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
@@ -2531,14 +2531,19 @@ skipped in the other builds.
 Runs every unit test as above, and, against the container, the tests written for
 PostgreSQL (`eds-core`) and the FitNesse suites, with a runner JAR which uses it.
 
-### Load test, 30 minutes
+### Load test
 
 ```bash
 ./mvnw -Dstone -DskipTests -pl eds-quarkus package   # once: builds eds-stone.jar
-./mvnw -Pload verify -pl eds-testing
+./mvnw -Pload verify -pl eds-testing -Deds.load.users=16 -Deds.load.duration=PT15M -Deds.load.pool=40
+./mvnw -Pload verify -pl eds-testing -Deds.load.users=10 -Deds.load.think.millis=5000 -Deds.load.duration=PT15M
 ```
 
-Sixteen users work at once in six rooms for 30 minutes, with the Stone Administrator
+The two lines are the gate of rule 8 of the rules of every fix (the profiles are explained under
+"The two load profiles"); with no properties, `./mvnw -Pload verify -pl eds-testing` is a 30 minute
+run of 16 users with the default pool.
+
+Sixteen users work at once in six rooms (for 30 minutes if no duration is given), with the Stone Administrator
 making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
 every file and compares it with what was uploaded, and fails if any request failed, the
 stone's log has an ERROR, or the stored bytes of a Circle differ from the parts of its

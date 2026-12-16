@@ -9,11 +9,20 @@
 [EDS](https://haugr.net/), Encrypted Data Share, is a "PGP for the Cloud": a small server,
 the **stone**, that stores data **encrypted** so that a group of people can share it.
 The content of a Circle is stored encrypted, so whoever holds a copy of the database sees
-only ciphertext of it. A copy of the database, or the MasterKey alone, does not open the
+only ciphertext of it and wrapped keys. A copy of the database, or the MasterKey alone, does not open the
 content of a Circle. The stone itself sees content in memory while it handles a request of
-a Member; names of rooms, and outside chambers file names, sizes, times and
-who is in which room, are not hidden (`accessories/design/SECURITY.md`, "What the stone
-still sees"). EDS cares only about bytes, so what is shared can be anything from
+a Member (never in a chamber). What is not hidden from the stone, the operator and a database reader: the names of
+rooms, the media types, sizes and times of files, the roles and trust levels, who is in which
+room, and outside chambers the names of files and folders (`accessories/design/SECURITY.md`,
+"What the stone still sees"). Not every row is sealed against change: the rows which grant authority are
+(members, trustees, invitations, settings, key rows, rooms, features, the metadata and entries of
+content); the stored content has its own authentication, and the sessions, the data types, the
+status keys and the MasterKey rows are not sealed ("What the database holds"). A seal does not
+detect a deleted row, an older valid row put back, or an older database restored. The MasterKey is never stored: the stone reads it
+from a source named in its environment (a file or an `https:` URL) at the start and keeps it in
+memory. The stone does not remove that source; a source which the operator takes away after the start
+withholds the key from whoever has only the database and the host, but the stone cannot restart
+without it. EDS cares only about bytes, so what is shared can be anything from
 files to the data objects of an app.
 
 ## The design in brief
@@ -37,7 +46,7 @@ files to the data objects of an app.
   server guards and stores them without knowing what they are.
 - **Four roles**, kept apart. The *System Administrator* is whoever is
   responsible for the host. In a cloud they are the users' main adversary: they have the
-  database, and not the MasterKey if it comes from a source that is gone after the start. The
+  database, and not the MasterKey if the operator keeps its source off the host (the stone never removes its source itself). The
   default setup keeps it in a file on the host; then they have both. A System
   Administrator who reads the memory of the running stone is not defended against. The *Stone Administrator* is the account that claimed a
   fresh stone, and it alone changes the stone as a whole. Other accounts with the ADMIN member

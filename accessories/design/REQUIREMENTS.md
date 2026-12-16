@@ -43,8 +43,10 @@ backend is feature complete.
   Circle's key).
 - The MasterKey alone opens no Circle's data either: a Member's passphrase is needed
   as well (double wrapping).
-- The MasterKey is never stored. Taking its source away leaves everything unreadable
-  (the kill switch).
+- The MasterKey is never stored. The stone reads it from its source at the start and keeps it
+  in memory; it does not remove the source. When the operator takes the source away and the
+  stone is stopped, what is stored stays unreadable until the source is back (the kill switch);
+  a running stone keeps the key in memory.
 - The stone opens a locked box only while it handles a request of a Member of it.
   What a running, compromised stone could read is stated in `SECURITY.md`; a
   **chamber** (below) takes the stone out of the encryption altogether.
@@ -282,7 +284,7 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   request, the pending secret of an invitation), keeps secrets unreadable at rest
   and enforces who may write them, and the rules of the kind and of the shared value (`E2E.md`, "The kind of a Circle").
   It does not check that a chamber is used sensibly or that its content is encrypted.
-- Names in a chamber may be unique by a Name Key which the client sends.
+- In a chamber the stone sees no names: its check for a taken name applies to rooms only, and two files of a chamber can share a name. A Name Key which a client sends would be checked, a possible later addition; no client sends one.
 - What the stone still sees in a chamber is listed in `E2E.md` and `SECURITY.md`.
 
 ### 7.6 MasterKey and rotation

@@ -435,13 +435,14 @@ sealed name with another file's id makes the person see the other content under 
 ("What the stone still sees").
 
 **Names in a chamber are not unique-checked.** In a room the stone keeps a name unique within its folder (ignoring case). In a chamber the stored names are ciphertexts which differ at every encryption, so the stone's
-check never finds two alike and two files of one name can stand in one folder. The stone has a field for a Name Key
+check never finds two alike and two files of one name can stand in one folder: the stone's check of names applies to rooms only, and in a chamber the stone sees no names. A client which wants unique names in a chamber checks them itself (Rune lists the folder and refuses a taken name; two clients which write at the same moment can still make two). The stone has an optional field for a Name Key
 (`nameKey` in the API, Base64url without padding, 1 to 128 characters, `MAX_NAME_KEY_LENGTH`, column
 `eds_metadata.name_key`, returned in `Metadata.nameKey`): a request which carries one is refused with
 `IDENTIFICATION_WARNING` when another Data Object or folder of the same folder has the same Name Key, with a unique
 constraint on `(parent_id, name_key)` behind the check. `ADD` stores the key given or none; `UPDATE` with a Name Key and no new `dataName` adds it to the present name; with a new
 `dataName` it replaces the old key with the one given or drops it; with neither the old key stays; `COPY` and `MOVE` store only the one the request gives. No
-client of this repository sends a Name Key.
+client of this repository sends a Name Key, so the check on it does nothing today. A Name Key is a possible later
+addition, not part of what is built.
 
 **Name Key.** The convention does not define how a client derives a Name Key (the key, the input and the
 normalisation), and `vectors.json` has no vector for it.

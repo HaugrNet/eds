@@ -1156,7 +1156,7 @@ roles:
 - **The System Administrator** is the person, or the people, responsible for the host
   where a stone runs: the machine, the container and the database. If the stone is
   deployed in a cloud, they are the main adversary of its users: they have the database,
-  but not the raw MasterKey if it comes from a temporary URL which is removed after the start.
+  but not the raw MasterKey if the operator keeps its source off the host (the stone never removes its source itself).
 - **The Stone Administrator** administers the stone itself: the account which claimed a
   fresh stone. Any other account with the role `ADMIN` is an administrator: it creates
   and invites users and reads what the stone lists, but does not change the stone.

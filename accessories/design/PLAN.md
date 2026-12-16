@@ -726,8 +726,8 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
   stone. A chamber moves the keys to the clients, which a stone that only reads can't get at
   (`SECURITY.md`, "What a chamber protects against").
 - The MasterKey is never persisted. It is loaded at start from an external high-entropy source
-  (`EDS_MASTERKEY_URL`, never stored in the database) and kept in memory only. Removing that source makes
-  every stored secret unreadable (kill-switch). It can be replaced while the stone runs (*Replacing the
+  (`EDS_MASTERKEY_URL`, never stored in the database) and kept in memory only. The stone does not remove the source; when the operator takes it away and the stone is stopped,
+  every stored secret stays unreadable until the source is back (kill-switch). It can be replaced while the stone runs (*Replacing the
   MasterKey*).
 - DB-only attacker: learns nothing usable and has nothing to run offline passphrase guessing against.
 - Attacker with the MasterKey but no user credentials: can't read Circle data either (double wrapping), except
@@ -2336,7 +2336,8 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
     any other account).
 
   A Data Object may also carry a `nameKey` (a client's keyed hash of the name, at most 128 characters,
-  Base64url) which keeps the name unique without reading it.
+  Base64url) which would keep the name unique without reading it; the stone checks it when a request carries one, and no client sends one,
+  so in a chamber the stone checks no name for being taken (the name check applies to rooms).
 - **Status key labels** are labels (1 to 75 characters, the label rule of `NameRule`) and in addition have no
   part, between `/` and `\`, which is `.` or `..`, as no path can carry it (`StatusManager.pathFlaw`: refused
   with `VERIFICATION_WARNING` when the key is made). `PlainPath` lets a label through in `/status/keys/<label>`
@@ -3195,8 +3196,8 @@ the stone is locked).
   the full case fold of the name (`CaseFolding`/`NameForms.fold`: normal form C, then each code point lower-cased,
   upper-cased and lower-cased alone, so `ß` is `ss` and the form can be longer than the name; a name whose fold does not fit is refused) with `UNIQUE (parent_id, name_lower)`. The setter of
   the entity sets it with the name, so no writer forgets it, and the checks before the write
-  compare the same column. The Name Key of a chamber (`UNIQUE (parent_id, name_key)`) stays
-  beside it: in a chamber the name is ciphertext, so the Name Key is what repeats. Accounts
+  compare the same column. The optional Name Key (`UNIQUE (parent_id, name_key)`) stays
+  beside it: in a chamber the name is ciphertext which never repeats, so only a Name Key could repeat; no client sends one today. Accounts
   and Circles are the same (`eds_members.name_lower`, `eds_circles.name_lower`; the scope of
   a Circle name is the whole stone). A rename which only changes the case of the Circle's own
   name is allowed.

@@ -277,6 +277,9 @@ it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `mem
 `accountName` of the author (null if the account is gone), `added`, `changed`, `closed`,
 `content`.
 
+The kind of an entry is set when it is added and never changes: the body of a change names `name` and `content` only, and a `kind` in it is
+ignored, the answer being a success.
+
 ### The socket
 
 `/api/v1/socket` (`SocketEndpoint`, `SocketHub`, `SocketCodec`), beside the REST API, not

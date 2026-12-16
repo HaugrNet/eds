@@ -21,9 +21,7 @@ import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.managers.SanityManager;
@@ -55,11 +53,12 @@ import org.slf4j.LoggerFactory;
 public class SanitizerBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanitizerBean.class);
-    private static final int BLOCK = 100;
+    private static final int DEFAULT_BATCH_SIZE = 100;
 
     private final SanityManager manager;
     private final Settings settings;
     private final UserTransaction userTransaction;
+    private final int batchSize;
 
     public SanitizerBean() {
         this(null, Settings.getInstance());
@@ -79,9 +78,17 @@ public class SanitizerBean {
     }
 
     public SanitizerBean(final SanityManager manager, final Settings settings, final UserTransaction userTransaction) {
+        this(manager, settings, userTransaction, DEFAULT_BATCH_SIZE);
+    }
+
+    /**
+     * @param batchSize How many Data Objects are looked up at a time
+     */
+    SanitizerBean(final SanityManager manager, final Settings settings, final UserTransaction userTransaction, final int batchSize) {
         this.manager = manager;
         this.settings = settings;
         this.userTransaction = userTransaction;
+        this.batchSize = batchSize;
     }
 
     /**
@@ -100,46 +107,65 @@ public class SanitizerBean {
         });
 
         final boolean enabled = manager.isEnabled();
-        final Counts counts = enabled ? checkAll(timeout) : new Counts(0, 0);
+        final Counts counts = enabled ? checkAll(timeout) : new Counts();
 
         final long failedTotal = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
-        SanityReport.completed(Utilities.newDate(), enabled, counts.checked(), counts.flawed(), failedTotal);
-        LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed.", counts.flawed(), counts.checked(), failedTotal);
+        SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal);
+        LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed; {} could not be resolved and are left for the next run.",
+                counts.flawed, counts.checked, failedTotal, counts.unresolved);
     }
 
     /**
      * Checks the Data Objects, batch by batch, until none are left or the
-     * limit of a run is reached. A batch with nothing new ends the run too.
+     * limit of a run is reached. Each batch goes on after the last id tried,
+     * so an object which can't be resolved now (a failure of the database, a
+     * lock, a replacement meanwhile) is left for the next run and does not
+     * stop the ones behind it. It does not use up the limit of checks, but a
+     * run stops after as many unresolved ones as that limit, so it is bounded
+     * (at most twice the limit are tried).
      *
      * @param timeout Timeout of each transaction, in seconds
-     * @return How many were checked, and how many of them had a flaw
+     * @return How many were checked, how many of them had a flaw, and how many could not be resolved
      */
     private Counts checkAll(final int timeout) {
-        final Set<Long> seen = new HashSet<>();
-        long checked = 0;
-        long flawed = 0;
-        List<Long> ids = StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(BLOCK));
-        while (!ids.isEmpty() && !manager.reachedLimit(checked)) {
-            boolean progress = false;
+        final Counts counts = new Counts();
+        List<Long> ids = nextBatch(timeout, 0L);
+        while (!ids.isEmpty() && !reachedLimit(counts)) {
             for (final Long id : ids) {
-                if (seen.add(id) && !manager.reachedLimit(checked)) {
-                    progress = true;
-                    final SanityStatus status = StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id));
-                    if (status == SanityStatus.FAILED) {
-                        flawed++;
-                    }
-                    checked++;
+                if (reachedLimit(counts)) {
+                    break;
                 }
+                // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
+                counts.add(StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED));
+                counts.last = id;
             }
-            if (!progress) {
-                break;
-            }
-            ids = StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(BLOCK));
+            ids = nextBatch(timeout, counts.last);
         }
 
-        return new Counts(checked, flawed);
+        return counts;
     }
 
-    private record Counts(long checked, long flawed) {
+    private boolean reachedLimit(final Counts counts) {
+        return manager.reachedLimit(counts.checked) || manager.reachedLimit(counts.unresolved);
+    }
+
+    private List<Long> nextBatch(final int timeout, final long afterId) {
+        return StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(batchSize, afterId));
+    }
+
+    private static final class Counts {
+        private long checked = 0;
+        private long flawed = 0;
+        private long unresolved = 0;
+        private long last = 0;
+
+        private void add(final SanityStatus status) {
+            if (status == SanityStatus.BLOCKED) {
+                unresolved++;
+            } else {
+                checked++;
+                flawed += (status == SanityStatus.FAILED) ? 1 : 0;
+            }
+        }
     }
 }

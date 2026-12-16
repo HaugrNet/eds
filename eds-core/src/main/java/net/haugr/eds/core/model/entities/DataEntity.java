@@ -115,7 +115,8 @@ import jakarta.persistence.Table;
         query = "select d.id " +
                 "from DataEntity d " +
                 "where d.sanityStatus = :status" +
-                "  and d.sanityChecked <= :date " +
+                "  and d.sanityChecked <= :date" +
+                "  and d.id > :after " +
                 "order by d.id asc")
 @Table(name = "eds_data")
 public class DataEntity extends EDSEntity {

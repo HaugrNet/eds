@@ -2057,8 +2057,13 @@ Connections are held for as short a time as the work allows:
   never by the stored text, and is not checked again (only `OK` objects are picked). Every object
   is checked in its own transaction with the stream timeout; a run checks at most
   `eds.sanity.check.max.objects` (1000; 0: no limit) and never loops on an object it
-  can't check (status BLOCKED, tried again later). The result is written only for the
-  content which was read first (`where checksum = <the one read first>`), and OK is not
+  can't check (status BLOCKED, tried again by a later run: each batch goes on after the last id
+  tried, and such an object does not count against the limit, but a run stops after as many
+  unresolved objects as that limit, so at most twice the limit are tried). A gap in the stored
+  parts (a part missing with parts after it) is damage like a changed byte: `FAILED`, if the
+  content is still the one which was read; a failure of the database or a lock is no damage and marks nothing.
+  The result is written only for the content which was read first
+  (`where checksum = <the one read first>`), and OK is not
   written over a mark of FAILED which came meanwhile: content which was replaced
   meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never

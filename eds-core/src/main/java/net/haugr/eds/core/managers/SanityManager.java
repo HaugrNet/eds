@@ -117,12 +117,27 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     }
 
     public List<Long> findNextBatch(final int maxResults) {
+        return findNextBatch(maxResults, 0L);
+    }
+
+    /**
+     * The next Data Objects which are due for a check, in the order of their
+     * ids, after the given one. A run goes on from the last id it tried, so an
+     * object which could not be resolved (and keeps its status) does not
+     * stop the ones behind it from being checked.
+     *
+     * @param maxResults Most ids to return
+     * @param afterId    Only the ids above this one
+     * @return The ids
+     */
+    public List<Long> findNextBatch(final int maxResults, final long afterId) {
         final int days = settings.getSanityInterval();
         final LocalDateTime date = Utilities.newDate().minusDays(days);
 
         final Query query = dao.createNamedQuery("data.findIdsForSanityCheck")
                 .setParameter(STATUS, SanityStatus.OK)
                 .setParameter("date", date)
+                .setParameter("after", afterId)
                 .setMaxResults(maxResults);
 
         return CommonDao.findList(query);
@@ -171,7 +186,8 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         } catch (RuntimeException e) {
             // Another EDS instance may be processing the record, or the
             // database failed; the record is checked again later.
-            LOGGER.error("The sanity check of the Data Object with the internal Id {} failed.", id, e);
+            LOGGER.error("The sanity check of the Data Object with the internal Id {} failed: {}", id, e.getMessage());
+            LOGGER.debug("The failure of the sanity check of the Data Object with the internal Id {}.", id, e);
             status = SanityStatus.BLOCKED;
         }
 
@@ -186,6 +202,10 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         }
         final int batchSize = settings.getStreamReadBatchSize();
         final String checksum = new DataDao(dao.getEntityManager()).withConnection(connection -> digest(connection, id, algorithm, batchSize));
+        if (checksum == null) {
+            LOGGER.error("The Data Object with the internal Id {} failed the sanity check; its stored data has a gap.", id);
+            return SanityStatus.FAILED;
+        }
         if (Objects.equals(checksum, stored)) {
             return SanityStatus.OK;
         }
@@ -193,7 +213,10 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         return SanityStatus.FAILED;
     }
 
-    private static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
+    /**
+     * The digest of the stored content, or null if the content has a gap. A failure to read from the database is thrown.
+     */
+    static String digest(final java.sql.Connection connection, final long id, final HashAlgorithm algorithm, final int batchSize) throws java.sql.SQLException {
         try {
             final java.security.MessageDigest digest = java.security.MessageDigest.getInstance(algorithm.getAlgorithm());
             final long length = EncryptedDataStore.length(connection, id);
@@ -206,8 +229,15 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                 }
             }
             return Checksum.format(algorithm, digest.digest());
-        } catch (java.security.NoSuchAlgorithmException | java.io.IOException e) {
+        } catch (java.security.NoSuchAlgorithmException e) {
             throw new net.haugr.eds.core.exceptions.EDSException(net.haugr.eds.api.common.ReturnCode.INTEGRITY_ERROR, e.getMessage(), e);
+        } catch (java.io.IOException e) {
+            LOGGER.debug("The stored data of the Data Object with the internal Id {} could not be read to its end.", id, e);
+            // The stream wraps a failure of the database; only a stream which ended early is a gap.
+            if (e.getCause() instanceof java.sql.SQLException failure) {
+                throw failure;
+            }
+            return null;
         }
     }
 

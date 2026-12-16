@@ -35,6 +35,7 @@ import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.managers.ProcessDataManager;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeEntityManager;
+import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -216,6 +217,24 @@ final class SanitizerBeanTest extends DatabaseSetup {
                 .executeUpdate();
 
         assertEquals(SanityStatus.OK, new SanityManager(settings, entityManager).processEntity(id));
+    }
+
+    /** A check which the database failed marks its transaction rollback-only and answers BLOCKED; the run goes on with the next object. */
+    @Test
+    void testASanityCheckBlockedByAMarkedTransactionDoesNotEndTheRun() {
+        prepareInvalidData();
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.findChecksum", false, () -> {
+            transaction.setRollbackOnly();
+            throw new IllegalStateException("The database failed.");
+        })), settings, transaction);
+
+        bean.sanitize();
+
+        // The one which could not be resolved is not counted as checked; the other five are.
+        assertEquals(5, SanityReport.current().checked());
+        assertEquals(1, transaction.rollbacks());
+        assertTrue(transaction.commits() > 5);
     }
 
     @Test

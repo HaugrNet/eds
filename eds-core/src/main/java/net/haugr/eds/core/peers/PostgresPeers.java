@@ -37,13 +37,14 @@ import org.slf4j.LoggerFactory;
 /**
  * <p>The channel of the stones of one database: a channel of PostgreSQL,
  * {@code LISTEN}/{@code NOTIFY} (PLAN.md, Several stones on one database). A
- * connection of its own listens, kept for as long as the stone runs; another,
- * also its own, sends what the stone has to say, in order, one thread, after
- * the transaction of the change has ended, as the sender is told after the
- * commit.</p>
+ * connection from the pool of the database listens, kept for as long as the
+ * stone runs; another, also kept, sends what the stone has to say, in order,
+ * one thread, after the transaction of the change has ended, as the sender is
+ * told after the commit.</p>
  *
  * <p>A connection which breaks is made again after 1 second, then 2, 4, up to
- * 30. When the listening connection is good again after a break,
+ * 30; one which the database ended is aborted, so the pool doesn't hand it out
+ * again. When the listening connection is good again after a break,
  * {@link Peers#gap()} is told: what was said meanwhile wasn't heard.</p>
  *
  * @author Kim Jensen
@@ -58,6 +59,8 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     /** The attempts to send a text: the second is on a fresh connection. */
     private static final int SEND_ATTEMPTS = 2;
     private static final long LISTEN_MILLIS = 1_000;
+    /** How long the stop waits for the listening thread, which wakes within {@link #LISTEN_MILLIS}. */
+    private static final long JOIN_MILLIS = 3 * LISTEN_MILLIS;
     private static final long RETRY_FIRST_MILLIS = 1_000;
     private static final long RETRY_LAST_MILLIS = 30_000;
     /** The most pieces which wait to be sent: more means the database doesn't take them, and the oldest are of no use. */
@@ -70,6 +73,10 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     private final AtomicBoolean listening = new AtomicBoolean(false);
     private final CountDownLatch firstListening = new CountDownLatch(1);
     private final long retryFirstMillis;
+    /** Of the listening thread alone: the pause before the next try, whether the channel was told of itself, and whether it was cut off. */
+    private long retry;
+    private boolean announced = false;
+    private boolean broken = false;
     private Thread listener = null;
     private Thread sender = null;
     private final AtomicReference<Connection> listenConnection = new AtomicReference<>();
@@ -88,6 +95,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         this.source = source;
         this.peers = peers;
         this.retryFirstMillis = retryFirstMillis;
+        this.retry = retryFirstMillis;
     }
 
     /**
@@ -162,7 +170,14 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         if (sender != null) {
             sender.interrupt();
         }
-        closeQuietly(listenConnection.get());
+        // The listening thread lets go of its own connection: it is the only one which touches it.
+        if (listener != null) {
+            try {
+                listener.join(JOIN_MILLIS);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     // =========================================================================
@@ -170,28 +185,12 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     // =========================================================================
 
     private void listen() {
-        long retry = retryFirstMillis;
-        boolean broken = false;
-        boolean announced = false;
+        retry = retryFirstMillis;
+        announced = false;
+        broken = false;
         while (running.get()) {
-            try (Connection connection = source.open()) {
-                listenConnection.set(connection);
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("LISTEN " + CHANNEL);
-                }
-                final PGConnection postgres = connection.unwrap(PGConnection.class);
-                listening.set(true);
-                retry = retryFirstMillis;
-                if (!announced) {
-                    announced = true;
-                    peers.connect(this);
-                } else if (broken) {
-                    LOGGER.info("The channel of the stones is good again; what was said meanwhile wasn't heard.");
-                    peers.gap();
-                }
-                broken = false;
-                firstListening.countDown();
-                hear(postgres);
+            try (Lease lease = new Lease(source.open())) {
+                listenOn(lease);
             } catch (SQLException | RuntimeException e) {
                 if (running.get()) {
                     logCutOff(broken, e);
@@ -205,6 +204,33 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
                 return;
             }
             retry = Math.min(retry * 2, RETRY_LAST_MILLIS);
+        }
+    }
+
+    /** Listens on the connection until the channel is stopped; a failure of the connection itself ends the lease. */
+    private void listenOn(final Lease lease) throws SQLException {
+        final Connection connection = lease.connection();
+        try {
+            listenConnection.set(connection);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("LISTEN " + CHANNEL);
+            }
+            final PGConnection postgres = connection.unwrap(PGConnection.class);
+            listening.set(true);
+            retry = retryFirstMillis;
+            if (!announced) {
+                announced = true;
+                peers.connect(this);
+            } else if (broken) {
+                LOGGER.info("The channel of the stones is good again; what was said meanwhile wasn't heard.");
+                peers.gap();
+            }
+            broken = false;
+            firstListening.countDown();
+            hear(postgres);
+        } catch (SQLException e) {
+            lease.ends();
+            throw e;
         }
     }
 
@@ -263,10 +289,10 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         }
         if (!transmit(outbound, text)) {
             // What can't be sent is lost.
-            if (!pause(outbound.retry)) {
+            if (!pause(outbound.delay)) {
                 return false;
             }
-            outbound.retry = Math.min(outbound.retry * 2, RETRY_LAST_MILLIS);
+            outbound.delay = Math.min(outbound.delay * 2, RETRY_LAST_MILLIS);
         }
 
         return true;
@@ -277,7 +303,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         for (int attempt = 0; attempt < SEND_ATTEMPTS; attempt++) {
             try {
                 outbound.execute(text);
-                outbound.retry = retryFirstMillis;
+                outbound.delay = retryFirstMillis;
                 return true;
             } catch (SQLException | RuntimeException e) {
                 LOGGER.debug("A message to the other stones couldn't be sent: {}", e.getMessage());
@@ -292,10 +318,10 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     private final class Outbound {
         private Connection connection = null;
         private PreparedStatement statement = null;
-        private long retry;
+        private long delay;
 
-        Outbound(final long retry) {
-            this.retry = retry;
+        Outbound(final long delay) {
+            this.delay = delay;
         }
 
         void execute(final String text) throws SQLException {
@@ -312,6 +338,61 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
             closeQuietly(connection);
             connection = null;
             statement = null;
+        }
+    }
+
+    /**
+     * The listening connection, which comes from the pool of the database and goes back to it. A connection which the database ended is
+     * aborted, and the pool then sees a closed connection and drops it; closed alive it would be handed out again, dead (the pool only
+     * notices the first statement of such a connection as an error of another kind). One which still listens would hand the
+     * notifications to whoever takes it next. So the connection which leaves in peace, a stop of the channel or a failure of a
+     * callback, is told {@code UNLISTEN} and closed, and one which failed itself, or which can't be told, is aborted.
+     * It is used by the listening thread alone, and closed once.
+     */
+    private static final class Lease implements AutoCloseable {
+        private final Connection connection;
+        private boolean ended = false;
+
+        Lease(final Connection connection) {
+            this.connection = connection;
+        }
+
+        Connection connection() {
+            return connection;
+        }
+
+        /** The connection itself failed: it is aborted, not closed. */
+        void ends() {
+            ended = true;
+        }
+
+        @Override
+        public void close() {
+            if (ended || !unlistened(connection)) {
+                abort(connection);
+            } else {
+                closeQuietly(connection);
+            }
+        }
+
+        private static boolean unlistened(final Connection connection) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("UNLISTEN " + CHANNEL);
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                LOGGER.debug("A connection of the channel of the stones couldn't stop listening: {}", e.getMessage());
+                return false;
+            }
+        }
+
+        /** Ends the connection at once; the executor runs in this thread, so the pool finds the connection closed when this returns. */
+        private static void abort(final Connection connection) {
+            try {
+                connection.abort(Runnable::run);
+            } catch (SQLException | RuntimeException e) {
+                LOGGER.debug("A connection of the channel of the stones couldn't be aborted: {}", e.getMessage());
+                closeQuietly(connection);
+            }
         }
     }
 

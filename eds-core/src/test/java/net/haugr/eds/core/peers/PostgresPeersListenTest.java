@@ -31,10 +31,13 @@ import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.locks.LockSupport;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
@@ -55,14 +58,49 @@ final class PostgresPeersListenTest {
 
     private static final long WAIT_MILLIS = 10_000;
     private static final int WAITING = 10_000;
+    private static final String LISTEN = "LISTEN " + PostgresPeers.CHANNEL;
 
     private final SecretEDSKey key = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
     private final List<String> sent = new CopyOnWriteArrayList<>();
     private final Semaphore sentSignal = new Semaphore(0);
     private final AtomicInteger opened = new AtomicInteger();
+    /** What happened to each connection which a test made, in the order they were made. */
+    private final List<Tape> tapes = new CopyOnWriteArrayList<>();
+
+    /** What a fake connection was told, and what the test makes it do: the statements, how it was ended and by which thread. */
+    private static final class Tape {
+        private final List<String> statements = new CopyOnWriteArrayList<>();
+        private final AtomicInteger aborts = new AtomicInteger();
+        private final AtomicInteger closes = new AtomicInteger();
+        private final AtomicReference<Thread> closedOn = new AtomicReference<>();
+        private final AtomicReference<Thread> abortedOn = new AtomicReference<>();
+        private final AtomicReference<Thread> executorRanOn = new AtomicReference<>();
+        private boolean failListen = false;
+        private boolean failUnlisten = false;
+        private boolean failAbort = false;
+
+        Tape failingListen() {
+            failListen = true;
+            return this;
+        }
+
+        Tape failingUnlisten() {
+            failUnlisten = true;
+            return this;
+        }
+
+        Tape failingAbort() {
+            failAbort = true;
+            return this;
+        }
+
+        boolean told(final String statement) {
+            return statements.contains(statement);
+        }
+    }
 
     /** A stone which keeps what is handed to it by the channel, and how often it was told about a gap. */
-    private final class Listening extends Peers {
+    private class Listening extends Peers {
         private final BlockingQueue<String> pieces = new LinkedBlockingQueue<>();
 
         Listening() {
@@ -113,6 +151,11 @@ final class PostgresPeersListenTest {
 
     /** A connection which hands out the notifications one batch at a time and then fails, or goes quiet if there are no more. */
     private Connection connection(final List<List<String>> batches, final boolean breaksAfter) {
+        return connection(batches, breaksAfter, new Tape());
+    }
+
+    private Connection connection(final List<List<String>> batches, final boolean breaksAfter, final Tape tape) {
+        tapes.add(tape);
         final List<List<String>> left = new CopyOnWriteArrayList<>(batches);
         final PGConnection postgres = (PGConnection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{PGConnection.class},
                 (_, method, _) -> {
@@ -128,16 +171,53 @@ final class PostgresPeersListenTest {
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });
-        final InvocationHandler handler = (_, method, _) -> switch (method.getName()) {
-            case "createStatement" -> Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Statement.class},
-                    (_, inner, _) -> "execute".equals(inner.getName()) ? Boolean.TRUE : null);
+        final InvocationHandler handler = (_, method, args) -> switch (method.getName()) {
+            case "createStatement" -> Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Statement.class}, (_, inner, innerArgs) -> {
+                if ("execute".equals(inner.getName())) {
+                    final String sql = (String) innerArgs[0];
+                    tape.statements.add(sql);
+                    if ((tape.failListen && sql.startsWith("LISTEN")) || (tape.failUnlisten && sql.startsWith("UNLISTEN"))) {
+                        throw new SQLException("The statement failed: " + sql);
+                    }
+                    return Boolean.TRUE;
+                }
+                return null;
+            });
             case "unwrap" -> postgres;
             case "prepareStatement" -> sending();
-            case "close" -> null;
+            case "abort" -> {
+                tape.abortedOn.set(Thread.currentThread());
+                tape.aborts.incrementAndGet();
+                // As the driver does: whatever the executor is given runs on the thread which runs it.
+                ((Executor) args[0]).execute(() -> tape.executorRanOn.set(Thread.currentThread()));
+                if (tape.failAbort) {
+                    throw new SQLException("The connection could not be aborted.");
+                }
+                yield null;
+            }
+            case "close" -> {
+                tape.closedOn.set(Thread.currentThread());
+                tape.closes.incrementAndGet();
+                yield null;
+            }
             default -> throw new UnsupportedOperationException(method.getName());
         };
 
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class}, handler);
+    }
+
+    /** The number of the connection which the listening thread asks for (1, 2, ...); 0 for any other thread, the sender. */
+    private int attempt() {
+        return "eds-peers-listen".equals(Thread.currentThread().getName()) ? opened.incrementAndGet() : 0;
+    }
+
+    /** Waits, without sleeping a fixed time, until the condition holds; false if it doesn't within the time. */
+    private static boolean eventually(final BooleanSupplier condition) {
+        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MILLIS);
+        while (!condition.getAsBoolean() && (System.nanoTime() < deadline)) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
+        }
+        return condition.getAsBoolean();
     }
 
     @Test
@@ -221,6 +301,164 @@ final class PostgresPeersListenTest {
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
             }
             assertFalse(channel.isListening());
+        }
+    }
+
+    @Test
+    void testABrokenListeningConnectionIsAbortedAtOnceAndNotClosedIntoThePool() throws Exception {
+        final Listening stone = new Listening();
+        final Tape first = new Tape();
+        final Tape second = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> switch (attempt()) {
+            case 1 -> connection(List.of(List.of("one")), true, first);
+            case 2 -> connection(List.of(), false, second);
+            default -> connection(List.of(), false);
+        }, stone, 10)) {
+            channel.start();
+
+            assertEquals("one", stone.pieces.poll(WAIT_MILLIS, TimeUnit.MILLISECONDS));
+            assertTrue(eventually(() -> second.told(LISTEN) && channel.isListening()), "the channel listens again on another connection");
+            assertEquals(1, first.aborts.get(), "the broken connection is aborted once");
+            assertEquals(0, first.closes.get(), "and never closed, as the pool would take it back and give it out again");
+            assertFalse(first.told("UNLISTEN " + PostgresPeers.CHANNEL), "a broken connection is not told anything");
+            // The executor of the abort runs on the thread which aborts, so the pool finds the connection closed when abort returns.
+            assertNotNull(first.executorRanOn.get());
+            assertEquals(first.abortedOn.get(), first.executorRanOn.get());
+            assertEquals("eds-peers-listen", first.abortedOn.get().getName());
+        }
+    }
+
+    @Test
+    void testAListenWhichFailsAbortsTheConnectionAndTheChannelRecovers() throws Exception {
+        final Listening stone = new Listening();
+        final Tape first = new Tape().failingListen();
+        try (PostgresPeers channel = new PostgresPeers(() -> switch (attempt()) {
+            case 1 -> connection(List.of(), false, first);
+            default -> connection(List.of(), false);
+        }, stone, 10)) {
+            channel.start();
+
+            assertTrue(channel.awaitListening(WAIT_MILLIS));
+            assertEquals(1, first.aborts.get(), "a connection which never listened is aborted");
+            assertEquals(0, first.closes.get());
+            assertTrue(channel.isListening());
+        }
+    }
+
+    @Test
+    void testAnAbortWhichFailsFallsBackToCloseAndTheChannelGoesOn() {
+        final Listening stone = new Listening();
+        final Tape first = new Tape().failingAbort();
+        final Tape second = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> switch (attempt()) {
+            case 1 -> connection(List.of(), true, first);
+            case 2 -> connection(List.of(), false, second);
+            default -> connection(List.of(), false);
+        }, stone, 10)) {
+            channel.start();
+
+            assertTrue(eventually(() -> second.told(LISTEN) && channel.isListening()));
+            assertEquals(1, first.aborts.get());
+            assertEquals(1, first.closes.get(), "the connection which could not be aborted is closed");
+        }
+    }
+
+    @Test
+    void testAFailureOfTheStoneLetsGoOfTheConnectionWithUnlistenAndTheChannelRecovers() throws Exception {
+        // The failure is the stone's, not the connection's: a connection which is good is told to stop listening and closed, not aborted.
+        final AtomicInteger heard = new AtomicInteger();
+        final Listening stone = new Listening() {
+            @Override
+            public void received(final String piece) {
+                if (heard.incrementAndGet() == 1) {
+                    throw new IllegalStateException("The stone could not take it.");
+                }
+                super.received(piece);
+            }
+        };
+        final Tape first = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> switch (attempt()) {
+            case 1 -> connection(List.of(List.of("one")), false, first);
+            default -> connection(List.of(List.of("two")), false);
+        }, stone, 10)) {
+            channel.start();
+
+            assertEquals("two", stone.pieces.poll(WAIT_MILLIS, TimeUnit.MILLISECONDS));
+            assertTrue(first.told("UNLISTEN " + PostgresPeers.CHANNEL), "a good connection stops listening before it goes back to the pool");
+            assertEquals(1, first.closes.get());
+            assertEquals(0, first.aborts.get(), "a good connection is not aborted: a failure of the stone is no reason to end a backend");
+        }
+    }
+
+    @Test
+    void testTheStopTellsTheConnectionToStopListeningAndTheListeningThreadClosesIt() throws Exception {
+        final Listening stone = new Listening();
+        final Tape only = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> attempt() == 1 ? connection(List.of(), false, only) : connection(List.of(), false), stone, 10)) {
+            channel.start();
+            assertTrue(channel.awaitListening(WAIT_MILLIS));
+
+            channel.close();
+
+            assertTrue(only.told("UNLISTEN " + PostgresPeers.CHANNEL));
+            assertEquals(1, only.closes.get());
+            assertEquals(0, only.aborts.get());
+            assertEquals("eds-peers-listen", only.closedOn.get().getName(), "the stop doesn't touch the connection: the listening thread lets go of it");
+            assertFalse(channel.isListening(), "the stop waits for the listening thread");
+        }
+    }
+
+    @Test
+    void testAnUnlistenWhichFailsAbortsTheConnectionSoNoListeningConnectionGoesBack() throws Exception {
+        final Listening stone = new Listening();
+        final Tape only = new Tape().failingUnlisten();
+        try (PostgresPeers channel = new PostgresPeers(() -> attempt() == 1 ? connection(List.of(), false, only) : connection(List.of(), false), stone, 10)) {
+            channel.start();
+            assertTrue(channel.awaitListening(WAIT_MILLIS));
+
+            channel.close();
+
+            assertEquals(1, only.aborts.get());
+            assertEquals(0, only.closes.get());
+        }
+    }
+
+    @Test
+    void testAConnectionWhichIsNotGivenByTheSourceAbortsNothingAndIsTriedAgain() throws Exception {
+        // A guard, which also passes without the change: nothing is aborted when there is no connection to abort.
+        final Listening stone = new Listening();
+        try (PostgresPeers channel = new PostgresPeers(() -> {
+            if ((attempt() > 0) && (opened.get() < 3)) {
+                throw new IllegalStateException("The pool is closed.");
+            }
+            return connection(List.of(), false);
+        }, stone, 5)) {
+            channel.start();
+
+            assertTrue(channel.awaitListening(WAIT_MILLIS));
+            assertTrue(tapes.stream().noneMatch(tape -> tape.aborts.get() > 0), "no connection was aborted");
+        }
+    }
+
+    @Test
+    void testTheAttemptsToConnectWaitLongerEachTimeAndNeverStorm() {
+        // A guard: the pause doubles from the first one, so a database which is down is tried once per pause at most.
+        // Lower bounds only (a loaded machine is slower, never faster); the margin is a fifth.
+        final long first = 40;
+        final List<Long> at = new CopyOnWriteArrayList<>();
+        final Listening stone = new Listening();
+        try (PostgresPeers channel = new PostgresPeers(() -> {
+            at.add(System.nanoTime());
+            throw new SQLException("The database is down.");
+        }, stone, first)) {
+            channel.start();
+
+            assertTrue(eventually(() -> at.size() >= 4));
+            for (int i = 1; i < 4; i++) {
+                final long gapMillis = TimeUnit.NANOSECONDS.toMillis(at.get(i) - at.get(i - 1));
+                final long least = (first << (i - 1)) * 4 / 5;
+                assertTrue(gapMillis >= least, "the pause before try " + (i + 1) + " is at least " + least + " ms, it was " + gapMillis);
+            }
         }
     }
 }

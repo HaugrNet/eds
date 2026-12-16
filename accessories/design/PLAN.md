@@ -2885,7 +2885,7 @@ what is done with it:
 | The status (`/status`) | Of the stone asked: its own connections, requests and memory. The database's figures are the database's |
 
 **The channel.** One PostgreSQL channel, `eds_stones` (`PostgresPeers`). A stone has two
-connections of its own, not from the pool: one which listens (`LISTEN eds_stones`, polled
+connections which it takes from the pool of the database and keeps: one which listens (`LISTEN eds_stones`, polled
 every second, kept for as long as the stone runs) and one which sends (`SELECT
 pg_notify('eds_stones', ?)`, one text at a time, in order, by one thread; a failed send
 is tried once more on a fresh connection, and what still cannot be sent is lost, with a
@@ -2958,6 +2958,15 @@ hole shows in the numbers of a sender, the stone closes the connections of its s
 show again), forgets the presence of the other stones, reads the settings and the
 MasterKeys of the database again, drops its cache of status keys, and says hello, so that
 the others tell their presence. A stone which has just started says hello in the same way.
+A listening connection which fails is ended (aborted, in the thread which listens, so the pool finds it closed) and never given
+back to the pool alive; one which ends in peace, at the stop of the stone, or because the stone's own code failed on a good
+connection, is told `UNLISTEN` first and closed, and if that fails it is aborted, so a connection which still listens is never
+in the pool. The stop of the channel waits for the listening thread (3 s at most), which lets go of its own connection. The pool
+tries a connection which has been idle for half a second before it hands it out and every idle one every 10 seconds, with a limit
+of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
+those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
+text of the sender which meets a connection of the pool which was ended and was not tried yet is lost, as any text which can't
+be sent is.
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the

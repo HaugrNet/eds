@@ -17,16 +17,25 @@
 package net.haugr.eds.core.peers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Clock;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -35,6 +44,7 @@ import javax.sql.DataSource;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import net.haugr.eds.core.peers.Peers.Message;
 import org.junit.jupiter.api.Test;
@@ -109,6 +119,118 @@ final class PostgresPeersTest {
             final Message after = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
             assertNotNull(after);
             assertEquals("after the break", after.body());
+        }
+    }
+
+    /**
+     * A pool as Agroal is for the connections of the channel, without its validation: a connection which is closed is kept for the next
+     * to take, one which is closed itself (by an abort or by the driver) is dropped, as Agroal drops it when it is returned, and a
+     * connection which is taken is counted if its backend has ended.
+     */
+    private static final class PoolLikeSource implements ConnectionSource {
+        private final DataSource database;
+        private final List<Connection> free = new CopyOnWriteArrayList<>();
+        private final AtomicInteger deadHandedOut = new AtomicInteger();
+
+        PoolLikeSource(final DataSource database) {
+            this.database = database;
+        }
+
+        @Override
+        public synchronized Connection open() throws SQLException {
+            final Connection raw = take();
+            try {
+                if (!raw.isValid(2)) {
+                    deadHandedOut.incrementAndGet();
+                }
+            } catch (SQLException e) {
+                raw.close();
+                throw e;
+            }
+            final AtomicBoolean lent = new AtomicBoolean(true);
+
+            return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class}, (_, method, args) -> {
+                try {
+                    if ("close".equals(method.getName()) || "abort".equals(method.getName())) {
+                        if ("abort".equals(method.getName())) {
+                            raw.abort((Executor) args[0]);
+                        }
+                        giveBack(raw, lent);
+                        return null;
+                    }
+
+                    return method.invoke(raw, args);
+                } catch (InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            });
+        }
+
+        private Connection take() throws SQLException {
+            return free.isEmpty() ? database.getConnection() : free.removeFirst();
+        }
+
+        void closeFree() throws SQLException {
+            while (!free.isEmpty()) {
+                free.removeFirst().close();
+            }
+        }
+
+        private void giveBack(final Connection raw, final AtomicBoolean lent) throws SQLException {
+            if (lent.compareAndSet(true, false) && !raw.isClosed()) {
+                free.add(raw);
+            }
+        }
+    }
+
+    @Test
+    void testAListeningConnectionWhichTheDatabaseEndedIsNotGivenBackToThePool() throws Exception {
+        final String url = StoreTestDatabases.postgresqlUrl("eds_peers_pool");
+        assumeTrue(url != null, "No PostgreSQL test database configured");
+        final DataSource database = StoreTestDatabases.postgresql(url);
+
+        final Peers peers = peers();
+        final CountDownLatch gap = new CountDownLatch(1);
+        peers.onGap(gap::countDown);
+        final PoolLikeSource pool = new PoolLikeSource(database);
+        try (PostgresPeers channel = new PostgresPeers(pool, peers, 100)) {
+            channel.start();
+            assertTrue(channel.awaitListening(WAIT_SECONDS * 1000));
+
+            terminate(database, channel.listeningConnection().unwrap(PGConnection.class).getBackendPID());
+
+            assertTrue(gap.await(WAIT_SECONDS, TimeUnit.SECONDS), "the channel is made again");
+            assertEquals(0, pool.deadHandedOut.get(), "the connection which the database ended was not given out again");
+        } finally {
+            pool.closeFree();
+        }
+    }
+
+    @Test
+    void testAConnectionWhichListenedGoesBackToThePoolListeningNoMore() throws Exception {
+        final String url = StoreTestDatabases.postgresqlUrl("eds_peers_pool");
+        assumeTrue(url != null, "No PostgreSQL test database configured");
+        final DataSource database = StoreTestDatabases.postgresql(url);
+
+        final PoolLikeSource pool = new PoolLikeSource(database);
+        try (PostgresPeers channel = new PostgresPeers(pool, peers(), 100)) {
+            channel.start();
+            assertTrue(channel.awaitListening(WAIT_SECONDS * 1000));
+
+            // The stop: the connection which goes back to the pool must not listen, as the next to take it would hear the channel.
+            channel.close();
+
+            assertFalse(pool.free.isEmpty(), "the connection of the listening went back to the pool");
+            for (final Connection connection : pool.free) {
+                assertTrue(connection.isValid(2));
+                try (Statement statement = connection.createStatement(); ResultSet result = statement.executeQuery("SELECT count(*) FROM pg_listening_channels()")) {
+                    final boolean row = result.next();
+                    assertTrue(row);
+                    assertEquals(0, result.getInt(1), "a connection of the pool listens to no channel");
+                }
+            }
+        } finally {
+            pool.closeFree();
         }
     }
 

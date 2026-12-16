@@ -1975,12 +1975,39 @@ What is shared, and how:
 | A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
 | The sanity job | Runs on one stone at a time |
 
-**Connections of the database.** A stone holds two of its own all the time (one which
+**Connections of the database.** A stone holds two from the pool all the time (one which
 listens, one which sends), and one for each claim it holds: one for each rotation it
 runs and one while it runs the sanity job, at most four. Size the pool of the stones
 and `max_connections` of the server for that, on top of the requests. The status of
 a stone (`/status`) tells its own connections, requests and memory; the figures of the
 database are the database's, the same for every stone.
+
+**When PostgreSQL restarts or ends connections.** The stone keeps running and needs no restart. The pool finds the
+connections which the database ended when it takes them: one which has been idle for half a second or more is tried first
+and replaced if it is dead, and every idle one is tried every 10 seconds. A try waits at most 2 seconds, but the tries are
+not part of the 5 seconds of the wait for a free connection: where the database takes packets and does not answer, a
+request can wait up to 2 seconds for each dead connection it meets. A request which was under way when its connection was
+ended, or which takes a connection which was used less than half a second before, is answered once with `DATABASE_ERROR`
+(a WARN line in the log), or with busy (`503`) when the failure only shows when the change is committed, as for any
+conflict. Under a steady load every connection in use fails once after a restart, so as many requests fail
+as were running at the same time, up to the size of the pool; a quiet stone loses at most the requests which were running at that moment. The
+stone does not repeat a request, and neither do Rune and Tolk (they repeat only what was answered `503`). A write which
+was under way when its connection was ended may already have been committed, also when it was answered `503` for a failure at
+the commit, so a client which gets `DATABASE_ERROR` or such a `503` for a request which changed something must read first and
+see whether it was done, and not send it again blindly. The pool writes
+a WARN line for each connection it replaces. When one of the tries of the check every 10 seconds fails (the quick try of a connection which is taken does not do this),
+the pool drops all its connections (the idle ones at once, those in use when they are returned): a proxy or pooler between the stone and PostgreSQL which
+cuts idle connections must therefore leave them idle for more than 10 seconds, or the stone should connect to PostgreSQL
+directly. Not covered is a network which is cut without a reset (a firewall which drops the packets, a host which
+vanishes): the stone notices that only when a request or a try runs into its time limit, so a restart of the database is
+healed and such a cut is not. A text which the stone sends to the other stones and which meets such a connection is lost, as
+any text which can't be sent is (a status key which was withdrawn is then still accepted by the other stones for up to the
+60 seconds they keep it). While the
+database cannot be reached, requests which need it are answered with an error, or with busy (`503`) when the pool has no
+free connection within 5 seconds. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
+on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then
+the stone closes its sockets with 1013, reads its settings and MasterKeys again and says hello, as after any cut. A
+connection of the channel which the database ended is never put back into the pool.
 
 **A claim which stays refused.** A claim is an advisory lock, and an advisory lock is of
 the whole database: any session which can connect, with any role, can hold the lock of
@@ -2016,7 +2043,7 @@ its message of life, and the people it showed as present with it.
 by the stone: it connects again after one second, waiting longer each time up to 30
 seconds. What was said meanwhile it cannot know, so when the connection is back it closes
 its sockets with code 1013, *try again later*; the clients read what they show again and
-reconnect, as after any failure. Requests are not affected.
+reconnect, as after any failure. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
 
 A socket is also closed with code 1013 for two other causes, and Rune reconnects after
 either with its back-off: the Member has 16 sockets open on this stone already (the new

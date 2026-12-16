@@ -155,7 +155,11 @@ Written by the implementer, in a branch of its own, from the accepted design.
   is never made.
 - The time budget is used up: stop and report the state; the owner decides.
 
-**G3 (built as designed)**: no deviation, or each deviation went back through R2.
+**G3 (built as designed)**: no deviation, or each deviation went back through R2, and the
+analysis of the static rules (Sonar) of the compiled code lists no new issue. That check needs no
+tests and no coverage: it is run during the implementation, as often as needed, from the compiled
+code (`.claude/scratch/sonar-quick.sh`, a few minutes), and the issues are fixed before any test
+run which is not narrow. A violation is never learnt from the full verification.
 
 ### L4: verification and the review after
 
@@ -189,7 +193,7 @@ Written by the implementer, in a branch of its own, from the accepted design.
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit; R4 covered the affected code and has no open miss or regression;
+**G4 (done)**: verification green on the final commit (the full test run, then the Sonar quality gate with its coverage condition, which must be green before anything is committed or the next ticket is begun); R4 covered the affected code and has no open miss or regression;
 every acceptance criterion is approved twice, as written by R2 and as met by R4; the
 claims in the commit message and the documents were checked (rule 7).
 

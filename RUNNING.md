@@ -1450,7 +1450,7 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start. It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
+| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read and the first sanity check runs). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
 | `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while any Data Object is marked as failed (damaged), with the counts and the time of the last run. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
@@ -1824,7 +1824,8 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519 (nginx, with the lines above, is fine; a default Caddy or many CDNs offer X25519 first: set P-384 there).
 - **The certificate:** the TLS 1.3 handshake takes the certificate's own key. The baseline is an EC key on P-384 (`openssl ecparam -name secp384r1 -genkey -noout`; certbot: `--key-type ecdsa
   --elliptic-curve secp384r1`; Caddy: `key_type p384`; whether a given authority issues one is for its documentation). The stone does not refuse another key (RSA, P-256: that is what many authorities give):
-  it logs one warning at the start, and `stone check` tells. What signs the certificate is the authority's choice and is not looked at.
+  it logs one warning at the start, and `stone check` tells. At the start the stone also warns once if the certificate is expired, not valid yet or
+  ends within 30 days; nothing watches it later and there is no item of the health checks for it. What signs the certificate is the authority's choice and is not looked at.
   Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
 - **The start-up line and the failure:** the stone logs once at the start (`TlsGroupCheck`) `TLS key exchange groups offered: ...; post-quantum: ... (pqc-enforcement-policy ...)`, as a warning if no
   post-quantum group is offered or a configured group is not (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). Quarkus has a failure of its own, in the
@@ -2001,7 +2002,9 @@ see whether it was done, and not send it again blindly. The pool writes
 a WARN line for each connection it replaces. When one of the tries of the check every 10 seconds fails (the quick try of a connection which is taken does not do this),
 the pool drops all its connections (the idle ones at once, those in use when they are returned): a proxy or pooler between the stone and PostgreSQL which
 cuts idle connections must therefore leave them idle for more than 10 seconds, or the stone should connect to PostgreSQL
-directly. Not covered is a network which is cut without a reset (a firewall which drops the packets, a host which
+directly. A pooler in transaction mode does not work at all: the channel between the stones keeps one connection which
+has done `LISTEN`, and the claims of work which one stone at a time does are advisory locks of a session, and both need
+the connection to stay the same. Not covered is a network which is cut without a reset (a firewall which drops the packets, a host which
 vanishes): the stone notices that only when a request or a try runs into its time limit, so a restart of the database is
 healed and such a cut is not. A text which the stone sends to the other stones and which meets such a connection is lost, as
 any text which can't be sent is (a status key which was withdrawn is then still accepted by the other stones for up to the

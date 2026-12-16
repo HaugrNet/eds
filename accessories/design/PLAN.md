@@ -137,7 +137,11 @@ settings and variables, the database setup and the operation of a stone are in `
    exception: a failed request never leaves a part of its writes. Any other failure reaches
    `CommonService`, which answers `ERROR` with a reference, or `SERVICE_BUSY` where the
    database refused the request because of another one at the same moment, or the pool of the
-   database had no free connection for it.
+   database had no free connection for it. What a request does outside its transaction (a message
+   to the other stones, a setting set in the memory of the stone) is done once the
+   transaction has ended and by how it ended (`SettingsSharing.afterCommit` runs only after a
+   commit, `afterRollback` only after a rollback), so a rolled back request does not tell it and
+   does not set it.
 5. Where two requests may change the same rows, the locks are taken in one order for the whole
    stone (*Transactions and locks*).
 
@@ -1488,6 +1492,9 @@ the locks").
 - Maximum object size: *Streaming*, "Limits".
 - Secrets are not wiped completely from the heap: the `PBEKeySpec` in `Crypto.derivePasswordKey` is not
   cleared, and JSON strings and `SecretKeySpec` copies remain.
+- A lock of the MasterKey and the retirement of one of its versions let go of the key material
+  (`MasterKey.lock`, `MasterKey.retire`) and do not zero its arrays: they stay in the heap until it
+  is collected, as the derived keys of the key classes of the JCE can't be wiped either.
 
 ## Streaming
 

@@ -96,7 +96,7 @@ final class SettingValuesTest extends DatabaseSetup {
         final ManagementBean bean = prepareManagementBean(newSettings());
         final SettingResponse current = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
         assertTrue(current.isOk(), current.getReturnMessage());
-        final Map<String, String> all = new HashMap<>(current.getSettings());
+        final Map<String, String> all = asStored(current.getSettings());
         all.putAll(changes);
         final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         request.setSettings(all);

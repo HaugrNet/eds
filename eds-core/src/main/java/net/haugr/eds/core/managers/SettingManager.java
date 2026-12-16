@@ -137,29 +137,37 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         //   Before making the updates, the keys and values from the request
         // must therefore be inspected. The following method will do this and
         // return a new Map of keys & values for those that need updating.
-        final Map<String, String> changedEntries = findChangedEntries(request);
+        final Map<String, String> requested = checkRequest(request);
 
         // All issues should've been covered, meaning that we can now safely
         // update the settings in the DB & the Settings Object. The Stone
         // Administrator allowed it: its own row is held, and read anew first.
-        // A floor is only raised: under the lock of the settings, which a second change waits for, the floors are
-        // read anew and compared, and nothing is written before a refusal.
-        if (!changedEntries.isEmpty()) {
+        //   A request which writes takes the lock of the settings, which a second change waits for, and decides what
+        // changed under it, against the rows as the database holds them: another stone may have changed a value which
+        // this one has not heard of yet, and writing the value which this one remembers is then a change. A floor is
+        // only raised: the floors are read anew and compared, and nothing is written before a refusal.
+        Map<String, String> stored = null;
+        if (!requested.isEmpty()) {
             confirmAdministratorRole();
             dao.lockSettings();
+            stored = storedSettings();
+            final Map<String, String> changedEntries = changesAgainst(requested, stored);
+            // What is written is valid, also a value which the memory of the stone holds and the rows do not.
+            changedEntries.forEach(SettingManager::checkStandardSetting);
             checkFloorsNotLowered(changedEntries);
-        }
-        processCheckedSettings(changedEntries);
-        if (!changedEntries.isEmpty()) {
-            // A row added or taken away changes the names which are sealed.
-            SettingsSeal.renew(dao);
+            processCheckedSettings(changedEntries);
+            if (!changedEntries.isEmpty()) {
+                // A row added or taken away changes the names which are sealed.
+                SettingsSeal.renew(dao);
+            }
+            noteStoredSettings(requested.keySet(), stored);
         }
 
         // All corrections have been made, now we can destroy the credentials
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final SettingResponse response = new SettingResponse();
-        response.setSettings(shown());
+        response.setSettings(shown(stored));
         response.setAllowedValues(allowedValues());
 
         return response;
@@ -223,9 +231,12 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         return Settings.bounded(floor, value, bounds.lowest(), bounds.highest());
     }
 
-    /** The settings as they are once the request has committed: the answer shows what the client asked for. */
-    private Map<String, String> shown() {
-        final Map<String, String> map = convert(settings);
+    /**
+     * The settings as they are once the request has committed: a request which wrote shows them as they are stored,
+     * with what it wrote and deleted; one which only reads shows the memory of the stone.
+     */
+    private Map<String, String> shown(final Map<String, String> stored) {
+        final Map<String, String> map = (stored == null) ? convert(settings) : new HashMap<>(stored);
         toRemove.forEach(map::remove);
         map.putAll(toSet);
 
@@ -264,7 +275,13 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         }
     }
 
-    private Map<String, String> findChangedEntries(final SettingRequest request) {
+    /**
+     * Checks the keys and values of the request, before anything is locked. A value which differs from the memory of
+     * the stone is checked as a standard setting.
+     *
+     * @return The keys and values as they are stored, trimmed
+     */
+    private Map<String, String> checkRequest(final SettingRequest request) {
         final Map<String, String> map = new ConcurrentHashMap<>();
 
         for (final Map.Entry<String, String> entry : request.getSettings().entrySet()) {
@@ -285,11 +302,65 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
                 // The key and value as they are stored; before, a blank around
                 // the key passed every check of a standard setting.
                 checkStandardSetting(key, value);
-                map.put(key, value);
+            }
+            map.put(key, value);
+        }
+
+        return map;
+    }
+
+    private static Map<String, String> changesAgainst(final Map<String, String> requested, final Map<String, String> stored) {
+        final Map<String, String> map = new ConcurrentHashMap<>();
+        for (final Map.Entry<String, String> entry : requested.entrySet()) {
+            if (changes(entry.getKey(), entry.getValue(), stored)) {
+                map.put(entry.getKey(), entry.getValue());
             }
         }
 
         return map;
+    }
+
+    /** Whether writing the value changes what is stored. */
+    private static boolean changes(final String key, final String value, final Map<String, String> stored) {
+        return !Objects.equals(stored.get(key), value);
+    }
+
+    /**
+     * The settings as the database holds them, read anew from it, also what the persistence context holds of the rows:
+     * a standard setting which is not stored has its default, and whether EDS is ready is the stone's own.
+     */
+    private Map<String, String> storedSettings() {
+        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
+        rows.forEach(dao::refresh);
+        final Map<String, String> map = new HashMap<>();
+        for (final StandardSetting setting : StandardSetting.values()) {
+            map.put(setting.getKey(), (setting == StandardSetting.IS_READY) ? settings.get(setting.getKey()) : setting.getValue());
+        }
+        for (final SettingEntity row : rows) {
+            final String name = row.getName();
+            if (!SettingsSeal.isManifest(name) && !MasterKeyManager.STORED_SOURCE.equals(name) && !StandardSetting.IS_READY.getKey().equals(name)) {
+                map.put(name, row.getSetting());
+            }
+        }
+
+        return map;
+    }
+
+    /**
+     * Notes what is stored for the keys of the request and the stone has otherwise, to be set in its memory when the
+     * transaction commits. What the request wrote or deleted is already noted.
+     */
+    private void noteStoredSettings(final Set<String> keys, final Map<String, String> stored) {
+        for (final String key : keys) {
+            final String value = stored.get(key);
+            if (!toSet.containsKey(key) && !toRemove.contains(key) && !Objects.equals(settings.get(key), value)) {
+                if (value != null) {
+                    toSet.put(key, value);
+                } else {
+                    toRemove.add(key);
+                }
+            }
+        }
     }
 
     private void processCheckedSettings(final Map<String, String> changedEntries) {

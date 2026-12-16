@@ -324,14 +324,16 @@ final class PassphrasePolicyTest extends DatabaseSetup {
     }
 
     @Test
-    void testARequestForTheStaleMemoryValueWritesNothing() {
-        // Another stone raised the row to 40; the memory of this one still says 30, and a request for 30 is no change.
+    void testARequestForTheStaleMemoryValueIsComparedWithTheStoredFloor() {
+        // Another stone raised the row to 40; the memory of this one still says 30, and a request for 30 lowers the stored floor.
         final Settings mine = newSettings();
         mine.set(LENGTH_KEY, "30");
         storeFloor(LENGTH_KEY, "40");
 
-        assertTrue(change(prepareManagementBean(mine), LENGTH_KEY, "30").isOk());
+        final SettingResponse response = change(prepareManagementBean(mine), LENGTH_KEY, "30");
 
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(lowered(LENGTH_KEY, 40), response.getReturnMessage());
         assertEquals("40", stored(LENGTH_KEY));
     }
 

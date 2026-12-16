@@ -18,6 +18,7 @@ package net.haugr.eds.core.setup;
 
 import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
+import java.util.HashMap;
 import java.util.Map;
 import java.sql.DriverManager;
 import java.lang.reflect.Proxy;
@@ -115,6 +116,8 @@ public class DatabaseSetup {
     // The PBE iterations should be at least 600.000, but as this is slow, for testing, we use
     // a lower number. If changed, please re-generate the test data!
     private static final String TEST_PBE_ITERATIONS = "1024";
+    // The iterations which the test data stores for the setting, as the settings of the database are not those of the test stone.
+    private static final String STORED_PBE_ITERATIONS = "210000";
     // Secrets must pass the EntropyVerifier, so the test credentials are
     // derived from the account name and a random suffix, which on its own
     // is strong enough. If changed, please re-generate the test data!
@@ -432,6 +435,21 @@ public class DatabaseSetup {
         mySettings.set(StandardSetting.PBE_ITERATIONS.getKey(), TEST_PBE_ITERATIONS);
 
         return mySettings;
+    }
+
+    /**
+     * The settings as a client echoes them to change one: the test stone applies fewer iterations than the rows of
+     * the database hold, so a copy of what it shows carries the stored number, as a stone whose settings are those
+     * of its database shows them.
+     *
+     * @param shown What the stone showed
+     * @return A copy with the stored number of PBE iterations
+     */
+    protected static Map<String, String> asStored(final Map<String, String> shown) {
+        final Map<String, String> copy = new HashMap<>(shown);
+        copy.put(StandardSetting.PBE_ITERATIONS.getKey(), STORED_PBE_ITERATIONS);
+
+        return copy;
     }
 
     /**

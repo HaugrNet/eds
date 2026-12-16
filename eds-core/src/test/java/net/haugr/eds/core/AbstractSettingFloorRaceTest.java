@@ -217,7 +217,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
         }
     }
 
-    /** A request which changes nothing takes no lock: it is answered while another transaction holds the settings. */
+    /** A request which only reads takes no lock: it is answered while another transaction holds the settings. */
     @Test
     void testAReadOnlyRequestTakesNoSettingsLock() throws Exception {
         try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
@@ -228,11 +228,6 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
                 final Future<SettingResponse> read = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(request(Map.of()))));
                 final SettingResponse shown = read.get(10, TimeUnit.SECONDS);
                 assertTrue(shown.isOk(), shown.getReturnMessage());
-
-                // The value the memory has already: nothing changes, nothing is locked.
-                final Future<SettingResponse> same = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, newSettings()).settings(change(LENGTH_KEY, "15"))));
-                final SettingResponse unchanged = same.get(10, TimeUnit.SECONDS);
-                assertTrue(unchanged.isOk(), unchanged.getReturnMessage());
             } finally {
                 endIfOpen(first);
             }

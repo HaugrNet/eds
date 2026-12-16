@@ -129,4 +129,101 @@ final class SettingsSharingTest extends DatabaseSetup {
         assertEquals(0, told.get());
         assertTrue(response.getSettings().size() > 0);
     }
+
+    private String stored(final String key) {
+        entityManager.flush();
+        entityManager.clear();
+
+        return (String) entityManager.createQuery("select s.setting from SettingEntity s where s.name = :name").setParameter("name", key).getSingleResult();
+    }
+
+    @Test
+    void testAnExplicitWriteOfTheOldValueIsAppliedWhenAnotherStoneHasChangedItAndThisHasNotHeard() {
+        final Settings here = newSettings();
+        final Settings there = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        final String old = there.get(key);
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(here, Map.of(key, "123")).getReturnCode());
+        // The other stone has not been told yet, and is asked to write what it still has.
+        assertEquals(old, there.get(key));
+
+        final SettingResponse response = change(there, Map.of(key, old));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(old, stored(key));
+        assertEquals(old, response.getSettings().get(key));
+        assertEquals(old, there.get(key));
+    }
+
+    @Test
+    void testARequestWithAStaleKeyAndAChangedKeyWritesBoth() {
+        final Settings here = newSettings();
+        final Settings there = newSettings();
+        final String stale = StandardSetting.SESSION_TIMEOUT.getKey();
+        final String fresh = StandardSetting.SESSION_MAX_PER_MEMBER.getKey();
+        final String old = there.get(stale);
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(here, Map.of(stale, "123")).getReturnCode());
+
+        final SettingResponse response = change(there, Map.of(stale, old, fresh, "7", CUSTOM, "custom"));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(old, stored(stale));
+        assertEquals("7", stored(fresh));
+        assertEquals("custom", stored(CUSTOM));
+        assertEquals(old, response.getSettings().get(stale));
+        assertEquals("7", response.getSettings().get(fresh));
+        assertEquals(old, there.get(stale));
+        assertEquals("7", there.get(fresh));
+    }
+
+    @Test
+    void testARequestWhichEqualsWhatIsStoredChangesNothingAndTheAnswerShowsTheStoredState() {
+        final Settings here = newSettings();
+        final Settings there = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        final String other = StandardSetting.SESSION_MAX_PER_MEMBER.getKey();
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(here, Map.of(key, "123", other, "9")).getReturnCode());
+
+        // The other stone has not heard of either value; one is requested as it is stored.
+        final SettingResponse response = change(there, Map.of(key, "123"));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("123", stored(key));
+        assertEquals("9", stored(other));
+        assertEquals("123", response.getSettings().get(key));
+        assertEquals("9", response.getSettings().get(other));
+        assertEquals("123", there.get(key));
+    }
+
+    @Test
+    void testAFloorIsStillRefusedWhenTheStoneHoldsAStaleValueOfIt() {
+        final Settings here = newSettings();
+        final Settings there = newSettings();
+        final String key = StandardSetting.PASSPHRASE_MIN_LENGTH.getKey();
+        final String old = there.get(key);
+        assertEquals(ReturnCode.SUCCESS.getCode(), change(here, Map.of(key, "40")).getReturnCode());
+
+        final SettingResponse refused = change(there, Map.of(key, old, StandardSetting.SESSION_MAX_PER_MEMBER.getKey(), "7"));
+
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("40", stored(key));
+        assertNotEquals("7", stored(StandardSetting.SESSION_MAX_PER_MEMBER.getKey()));
+    }
+
+    @Test
+    void testAValueWhichTheMemoryHoldsAndTheRowsDoNotIsCheckedBeforeItIsWritten() {
+        final Settings there = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        final String other = StandardSetting.SESSION_MAX_PER_MEMBER.getKey();
+        final String stored = stored(key);
+        // The memory holds a value which the setting does not accept, as a stone which has not heard of a change.
+        there.set(key, "1");
+
+        final SettingResponse refused = change(there, Map.of(key, "1", other, "7"));
+
+        assertEquals(ReturnCode.SETTING_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertTrue(refused.getReturnMessage().startsWith("The value for '" + key + "' must be from 5 to "), refused.getReturnMessage());
+        assertEquals(stored, stored(key));
+        assertNotEquals("7", stored(other));
+    }
 }

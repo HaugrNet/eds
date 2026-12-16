@@ -219,7 +219,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         // The internal collection used is unmodifiable. So we simply copy the
         // list from the response and update one of the existing values
-        final Map<String, String> mySettings = new HashMap<>(response.getSettings());
+        final Map<String, String> mySettings = asStored(response.getSettings());
         mySettings.put(StandardSetting.EDS_LOCALE.getKey(), "DA");
         request.setSettings(mySettings);
         request.setCredential(credentialOf(Constants.ADMIN_ACCOUNT));
@@ -356,7 +356,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse response1 = bean.settings(request1);
         assertTrue(response1.isOk());
 
-        final Map<String, String> mySettings = response1.getSettings();
+        final Map<String, String> mySettings = asStored(response1.getSettings());
         mySettings.put(StandardSetting.SYMMETRIC_ALGORITHM.getKey(), KeyAlgorithm.MLKEM1024_P384.name());
 
         final SettingRequest request2 = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
@@ -374,7 +374,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse response1 = bean.settings(request1);
         assertTrue(response1.isOk());
 
-        final Map<String, String> mySettings = response1.getSettings();
+        final Map<String, String> mySettings = asStored(response1.getSettings());
         mySettings.put(StandardSetting.HASH_ALGORITHM.getKey(), "SHA_256");
 
         final SettingRequest request2 = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
@@ -436,7 +436,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse response1 = bean.settings(request1);
         assertTrue(response1.isOk());
 
-        final Map<String, String> mySettings = response1.getSettings();
+        final Map<String, String> mySettings = asStored(response1.getSettings());
         mySettings.put(StandardSetting.SANITY_INTERVAL.getKey(), "7");
         mySettings.put(StandardSetting.SANITY_STARTUP.getKey(), "nope");
 
@@ -657,7 +657,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
     }
 
     private static Map<String, String> prepareSettingsMap(final SettingResponse response) {
-        final Map<String, String> mySettings = response.getSettings();
+        final Map<String, String> mySettings = asStored(response.getSettings());
         mySettings.put(StandardSetting.SYMMETRIC_ALGORITHM.getKey(), KeyAlgorithm.AES_GCM_256.name());
         mySettings.put(StandardSetting.ASYMMETRIC_ALGORITHM.getKey(), KeyAlgorithm.MLKEM1024_P384.name());
         mySettings.put(StandardSetting.PBE_ALGORITHM.getKey(), KeyAlgorithm.PBE_GCM_256.name());

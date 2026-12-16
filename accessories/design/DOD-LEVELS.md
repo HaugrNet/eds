@@ -372,6 +372,58 @@ level each rule is checked (table "The existing rules by level").
     sub-branch per agent, and reaches `feature/refactor` only when every criterion
     is met. How this is done is in `ITERATIONS.md`.
 
+## The rules of every fix (approved by the owner, 2026-12-16)
+
+These apply to every fix of a finding, on top of the levels above. A fix which breaks
+one is not done.
+
+**Before the code**
+
+1. **One finding, one branch, one loop.** The files are named up front. What else is
+   found on the way becomes a finding of its own, never a drive-by change.
+2. **Fail first.** A test which fails on the current code for the right reason comes
+   before the fix, and its failing output is kept. After the fix the production
+   change is reverted once, and the test must fail again: it pins the fix.
+3. **Find the siblings.** The whole stone is searched for the same pattern of fault
+   before the one place is fixed. Each place found is fixed or gets a finding.
+4. **The impact map.** Every caller of the changed code, every use of the changed
+   data, the lock order, the behaviour on H2 and on PostgreSQL, and what changes with
+   several stones are listed. For Medium and above a second reader reviews the design
+   before the code is written.
+
+**While coding**
+
+5. **Code, tests and documents change in the same commit.** The documents must
+   rebuild the stone.
+6. **Hard bans:** no swallowed or catch-all exception, no `Optional` in logic, no new
+   suppression without the owner's approval, no ticket id in code or documents.
+7. **The quick Sonar analysis first.** The compiled code lists no issue before any
+   broad test run.
+
+**The gates before a merge**
+
+8. **Tests:** the narrow tests, then the full run with the integration tests (H2 and
+   PostgreSQL). The load gate applies to a change of sockets, streams, HTTP or limits.
+9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
+   degrades against the baseline.
+10. **A test which fails once is a finding.** No retry makes it pass. A cause which
+    cannot be found stays an open finding, marked unproven.
+
+**Review and close**
+
+11. **The deep review (G5)** is done by a fresh reader who gets the diff and the area,
+    not the conclusions of the author. It follows every path and every use of the data
+    and lists the paths followed.
+12. **A loop closes only when a review round finds nothing the change caused.** What
+    it finds is fixed and the review is repeated.
+13. **A commit message states only what was verified,** with the test counts and what
+    was not run.
+14. **The stop rule.** If a gate fails twice for different reasons, or the change
+    grows past about 300 lines or into a second subsystem, work stops and the design
+    is made again with the owner.
+15. **The regression count of every review round is recorded:** how many findings the
+    change caused. One Medium or more stops the line.
+
 ## The existing rules by level
 
 | Rule ("The twelve rules") | Level where it is checked |

@@ -23,6 +23,7 @@ import jakarta.transaction.RollbackException;
 import jakarta.transaction.Status;
 import jakarta.transaction.SystemException;
 import jakarta.transaction.UserTransaction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -49,7 +50,24 @@ final class StreamTransaction {
         // Utility class.
     }
 
+    /**
+     * Runs the work; a transaction which the work marked rollback-only (or
+     * which the transaction manager did) is rolled back and the run fails,
+     * as the result would otherwise be taken for a success which was not stored.
+     */
     static <T> T run(final UserTransaction transaction, final int timeoutSeconds, final Supplier<T> work) {
+        return run(transaction, timeoutSeconds, work, result -> false);
+    }
+
+    /**
+     * Runs the work as above, but a transaction which is marked rollback-only
+     * and whose result is a refusal is rolled back and the result returned as it
+     * is: the work marks it for an application error and tells the error in
+     * its result. Only a result which is not a refusal makes the run fail.
+     *
+     * @param refusal Tells if a result is an intentional refusal
+     */
+    static <T> T run(final UserTransaction transaction, final int timeoutSeconds, final Supplier<T> work, final Predicate<T> refusal) {
         if (transaction == null) {
             return work.get();
         }
@@ -58,17 +76,20 @@ final class StreamTransaction {
             transaction.setTransactionTimeout(timeoutSeconds);
             transaction.begin();
         } catch (NotSupportedException | SystemException e) {
+            resetTimeout(transaction);
             throw new EDSException(ReturnCode.DATABASE_ERROR, "Cannot start the transaction.", e);
         }
 
+        final T result;
+        boolean failed = false;
         try {
-            final T result = work.get();
+            result = work.get();
             if (transaction.getStatus() == Status.STATUS_MARKED_ROLLBACK) {
                 transaction.rollback();
+                failed = !refusal.test(result);
             } else {
                 transaction.commit();
             }
-            return result;
         } catch (RuntimeException e) {
             rollbackQuietly(transaction);
             throw e;
@@ -76,12 +97,22 @@ final class StreamTransaction {
             rollbackQuietly(transaction);
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.", e);
         } finally {
-            try {
-                transaction.setTransactionTimeout(0);
-            } catch (SystemException e) {
-                // Resetting to the default timeout is best effort.
-                LOGGER.debug("The transaction timeout could not be reset.", e);
-            }
+            resetTimeout(transaction);
+        }
+
+        if (failed) {
+            throw new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.");
+        }
+
+        return result;
+    }
+
+    private static void resetTimeout(final UserTransaction transaction) {
+        try {
+            transaction.setTransactionTimeout(0);
+        } catch (SystemException e) {
+            // Resetting to the default timeout is best effort.
+            LOGGER.debug("The transaction timeout could not be reset.", e);
         }
     }
 

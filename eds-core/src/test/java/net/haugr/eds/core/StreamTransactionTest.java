@@ -63,16 +63,46 @@ final class StreamTransactionTest {
     }
 
     @Test
-    void testWorkMarkedRollbackOnlyIsRolledBack() {
+    void testWorkMarkedRollbackOnlyFailsInsteadOfReturningItsResult() {
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+
+        final EDSException thrown = assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> {
+            transaction.setRollbackOnly();
+            return "undone";
+        }));
+
+        assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
+        assertEquals("The transaction failed.", thrown.getMessage());
+        assertEquals(0, transaction.commits());
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.timeout());
+    }
+
+    @Test
+    void testARefusalMarkedRollbackOnlyIsRolledBackAndReturned() {
         final FakeUserTransaction transaction = new FakeUserTransaction();
 
         final String result = StreamTransaction.run(transaction, TIMEOUT, () -> {
             transaction.setRollbackOnly();
-            return "undone";
-        });
+            return "refused";
+        }, "refused"::equals);
 
-        assertEquals("undone", result);
+        assertEquals("refused", result);
         assertEquals(0, transaction.commits());
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.timeout());
+    }
+
+    @Test
+    void testAResultWhichIsNoRefusalFailsWhenMarkedRollbackOnly() {
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+
+        final EDSException thrown = assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> {
+            transaction.setRollbackOnly();
+            return "stored";
+        }, "refused"::equals));
+
+        assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
         assertEquals(1, transaction.rollbacks());
     }
 
@@ -113,6 +143,15 @@ final class StreamTransactionTest {
         assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
         assertEquals("Cannot start the transaction.", thrown.getMessage());
         assertFalse(ran.get());
+    }
+
+    @Test
+    void testATransactionWhichCannotStartResetsTheTimeout() {
+        final FakeUserTransaction transaction = new FakeUserTransaction().failingBegin();
+
+        assertThrows(EDSException.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> "done"));
+
+        assertEquals(0, transaction.timeout());
     }
 
     @Test

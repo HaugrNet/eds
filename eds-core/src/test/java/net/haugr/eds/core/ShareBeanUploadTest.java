@@ -18,9 +18,11 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -31,6 +33,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -43,11 +46,13 @@ import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.socket.DataChange;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
@@ -564,6 +569,39 @@ final class ShareBeanUploadTest extends DatabaseSetup {
         assertTrue(bean.uploadContent(login(MEMBER_1), dataId, new ByteArrayInputStream(generateData(10)), 10, null).isOk());
 
         assertEquals(List.of(new DataChange(CIRCLE_1_ID, dataId)), announced);
+    }
+
+    @Test
+    void testAChangeOfATransactionMarkedRollbackOnlyIsNotTold() {
+        final List<DataChange> announced = new ArrayList<>();
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final ShareBean bean = new ShareBean(acting("", false, transaction::setRollbackOnly), null, transaction, null, new RecordingEvent(announced),
+                new AuthLimitBean(entityManager, settings));
+
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "marked", 0);
+
+        final EDSException thrown = assertThrows(EDSException.class, () -> bean.processData(request));
+
+        assertEquals(ReturnCode.DATABASE_ERROR, thrown.getReturnCode());
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+        assertEquals(List.of(), announced);
+    }
+
+    @Test
+    void testARefusalOfATransactionMarkedRollbackOnlyIsAnsweredAsItIs() {
+        final List<DataChange> announced = new ArrayList<>();
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final ShareBean bean = new ShareBean(acting("", false, transaction::setRollbackOnly), null, transaction, null, new RecordingEvent(announced),
+                new AuthLimitBean(entityManager, settings));
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_1, UUID.randomUUID().toString(), "refused", 0);
+
+        final ProcessDataResponse response = bean.processData(request);
+
+        assertFalse(response.isOk());
+        assertNotEquals(ReturnCode.DATABASE_ERROR.getCode(), response.getReturnCode());
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(List.of(), announced);
     }
 
     /** The path id of an upload is not lower-cased; the Data Object is found all the same, and its Circle is told. */

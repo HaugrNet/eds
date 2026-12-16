@@ -1756,6 +1756,8 @@ parts are not the chunks of the format (*Crypto* §4).
   early) marks it rollback-only, so readers keep seeing the previous content
   (PostgreSQL MVCC). No half-written object may commit: every manager which
   catches an `EDSException` marks the transaction rollback-only.
+  A transaction which the work left marked rollback-only, with a result which is not a
+  refusal, is rolled back and answered `DATABASE_ERROR`, and no change event is sent.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only

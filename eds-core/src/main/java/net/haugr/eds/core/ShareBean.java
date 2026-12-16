@@ -319,7 +319,9 @@ public class ShareBean {
         final DataDao dao = new DataDao(entityManager);
         try {
             StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
-                    () -> dao.withConnection(connection -> stream(connection, download, output, place)));
+                    () -> dao.withConnection(connection -> stream(connection, download, output, place)),
+                    // A read has nothing to lose: what was streamed is not undone by a mark.
+                    result -> true);
         } catch (UncheckedIOException e) {
             if ((e.getCause() instanceof ContentStreamer.ContentException content) && content.isDamaged()) {
                 LOGGER.error("The content of the Data Object {} failed its check while streaming: {}", download.objectId(), content.getMessage());
@@ -396,7 +398,7 @@ public class ShareBean {
             }
 
             return response;
-        });
+        }, response -> !response.isOk());
         dataChanged(result, circles, dataId);
 
         return result;
@@ -474,7 +476,7 @@ public class ShareBean {
             }
 
             return response;
-        });
+        }, response -> !response.isOk());
         dataChanged(result, circles, (result.getDataId() != null) ? result.getDataId() : request.getDataId());
 
         return result;

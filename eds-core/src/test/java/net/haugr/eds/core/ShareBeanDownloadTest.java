@@ -68,6 +68,7 @@ import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -83,6 +84,35 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
 
     private static final int CHUNK = DataFormat.DEFAULT_CHUNK_SIZE;
     private static final int SIZE = 3 * CHUNK + 1000;
+
+    @Test
+    void testAStreamWhoseTransactionIsMarkedRollbackOnlyAfterTheStreamIsStillDelivered() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final byte[] content = generateData(SIZE);
+        final ContentDownload download = bean.prepareContent(token, upload(bean, token, "marked", null, content), null, null);
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final ShareBean streaming = new ShareBean(entityManager, settings, null, transaction);
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        streaming.streamContent(download, new OutputStream() {
+            @Override
+            public void write(final int b) {
+                output.write(b);
+                transaction.setRollbackOnly();
+            }
+
+            @Override
+            public void write(final byte[] b, final int off, final int len) {
+                output.write(b, off, len);
+                transaction.setRollbackOnly();
+            }
+        });
+
+        assertArrayEquals(content, output.toByteArray());
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+    }
 
     @Test
     void testFullAndRanges() throws IOException {

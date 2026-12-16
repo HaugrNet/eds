@@ -442,11 +442,11 @@ and decide every text, time and date of Rune.
   Stone Administrator, and alone makes, unmakes and deletes administrators, deletes users, changes the
   settings and offers features (`RUNNING.md`, "The Stone Administrator"). Its "New user" dialog has the choice
   "User" or "Administrator"; for other administrators it makes users. A user's details have "Make administrator"
-  or "Make user" for the first, never for itself; "Delete user" is shown to the first only, and for users only,
+  or "Make user" for the Stone Administrator, never for itself; "Delete user" is shown to the Stone Administrator only, and for users only,
   so an administrator is made a user first. The server window is opened by every administrator, who reads the
-  settings and the features there; for one who is not the first it is read-only (no Save, Offer, Update or
+  settings and the features there; for one who is not the Stone Administrator it is read-only (no Save, Offer, Update or
   Withdraw of a feature, no new or withdrawn status key, the list of keys stays readable, and a note says why).
-  The chat is offered at the start by the first only. The management of a room (the members, the removal of a
+  The chat is offered at the start by the Stone Administrator only. The management of a room (the members, the removal of a
   user from a room) is shown to the administrators of the room and to the Stone Administrator
   (`access-rules.ts`). The list marks "first admin" and "admin", from `Member.firstAdministrator`. Invitations
   never carry a role, and the stone refuses one that does. The flow test checks these rules as a second

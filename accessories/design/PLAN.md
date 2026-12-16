@@ -139,9 +139,13 @@ settings and variables, the database setup and the operation of a stone are in `
    database refused the request because of another one at the same moment, or the pool of the
    database had no free connection for it. What a request does outside its transaction (a message
    to the other stones, a setting set in the memory of the stone) is done once the
-   transaction has ended and by how it ended (`SettingsSharing.afterCommit` runs only after a
-   commit, `afterRollback` only after a rollback), so a rolled back request does not tell it and
-   does not set it.
+   transaction has ended and by how it ended. `SettingsSharing.afterCommit` runs once the
+   transaction has committed, or at once when there is none, and never when it rolls back or can
+   not commit any more. `SettingsSharing.afterRollback` runs once the transaction has ended
+   without a commit, or at once when it can not commit any more, and never after a commit. So a
+   rolled back request does not tell the other stones and does not leave a setting in the
+   memory. The one thing put in the memory inside the transaction is the MasterKey of a first
+   setup, which `afterRollback` takes out again.
 5. Where two requests may change the same rows, the locks are taken in one order for the whole
    stone (*Transactions and locks*).
 

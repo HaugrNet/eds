@@ -1245,7 +1245,7 @@ settings, the users and the rooms, but can't do any of that, nor run a room in w
 are not a room administrator. They can't delete the users they made either: a user made
 by mistake, or an invitation with a mistyped name (an invitation is an account until it is
 accepted or expires), is removed by the Stone Administrator. Every Member
-who is not the first, an administrator too, may delete their own account.
+who is not the Stone Administrator, an administrator too, may delete their own account.
 
 **The passphrase for the acts which last.** A stolen Session must not be enough to make
 somebody else a user, an administrator, a Trustee or the holder of an invitation, to change

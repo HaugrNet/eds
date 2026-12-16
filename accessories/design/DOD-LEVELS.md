@@ -158,7 +158,7 @@ Written by the implementer, in a branch of its own, from the accepted design.
 **G3 (built as designed)**: no deviation, or each deviation went back through R2, and the
 analysis of the static rules (Sonar) of the compiled code lists no new issue. That check needs no
 tests and no coverage: it is run during the implementation, as often as needed, from the compiled
-code (`.claude/scratch/sonar-quick.sh`, a few minutes), and the issues are fixed before any test
+code (`.claude/scratch/sonar-quick.sh`, a few minutes; the scripts of the process are kept in the working copy of the owner and are not part of the repository), and the issues are fixed before any test
 run which is not narrow. A violation is never learnt from the full verification.
 
 ### L4: verification and the review after
@@ -226,8 +226,8 @@ production code, never a set of rows; rows of documents, comments or tests only 
 share a branch or a commit). It may hold as many commits as the work needs, and a
 step which turns out wrong is rolled back or corrected there, without touching the
 integration branch. The branch is merged into `feature/refactor` only when all of
-these hold: every step of the levels is complete (tests, Sonar gate, the load gate
-where it applies), the documents are changed in the same branch, and the deep review
+these hold: every step of the levels is complete (tests, Sonar gate, and the load test
+for every change of production code), the documents are changed in the same branch, and the deep review
 (G5) of the whole branch, read as one change against `feature/refactor`, has found
 nothing the branch caused. **Before any merge, and without exception, there are no new
 issues and no degradation of coverage or quality**: after the full gate of the
@@ -267,9 +267,9 @@ worktree clean-up is the owner's.
   them as well, as they are part of the build with tests. They do not cover the pages of
   Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
   the whole code base; per iteration (a set of closed tickets which is merged) a
-  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the commit for a change to the limits, the streams, the HTTP layer or the transactions; per release candidate the long load test
+  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED and 0 refusals; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
   (hours) and the full review. A 15 minute run is the owner's choice for the
-  development iterations: short runs do not replace the long ones, they
+  development branches: short runs do not replace the long ones, they
   catch what shows early. The load test is an acceptance check of a clean branch, not a debugging
   tool per ticket.
 - **Build and Sonar after the last edit**: the full build with tests and the
@@ -326,7 +326,7 @@ level each rule is checked (table "The existing rules by level").
    included. A skipped test is skipped for a stated reason only: the tests of
    PostgreSQL without a PostgreSQL database, and those which read Rune's sources in
    a tree without Rune.
-3. **Coverage is at least 95 %**, overall and of the new code, as JaCoCo measures
+3. **Coverage is at least 95 % overall and 98 % for new code**, as JaCoCo measures
    it for all modules together (`eds-quarkus/target/jacoco-aggregate`, which
    SonarQube reads). Testing is where bugs are caught; a change brings its tests.
    The rule is the backend's: Rune's and Tolk's coverage starts with their real work.
@@ -439,7 +439,7 @@ one is not done.
 |---|---|
 | 1 The build is green | L4 verification |
 | 2 All tests pass (with the flow tests of Rune and Tolk) | L4 verification |
-| 3 Coverage at least 95 % | L4 verification |
+| 3 Coverage at least 95 % overall, 98 % for new code | L4 verification |
 | 4 SonarQube finds nothing new | L4 verification |
 | 5 The review is thorough | R2 before, R4 after, whole-code review per set |
 | 6 A bug gets a test which fails without its fix | L2 proof plan and acceptance criteria, L3 tests first, R4 per criterion |

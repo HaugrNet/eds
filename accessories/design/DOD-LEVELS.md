@@ -236,7 +236,10 @@ line and branch coverage, and the number of tests. Not allowed to rise: violatio
 bugs, vulnerabilities, code smells, security hotspots, duplication, the three
 ratings, and failing tests. The comparison is a script (`sonar-baseline.sh save` at
 the start of a branch, `check` before the merge), and one measure out of line stops
-the merge until it is back in line or the owner has decided otherwise. A change which touches only documents or tests is merged
+the merge until it is back in line or the owner has decided otherwise. **New code is
+covered to at least 98 percent** (the Sonar gate on the server still says 95; it is
+raised to 98 once all open issues are resolved, and until then the check script holds
+every branch to 98). A change which touches only documents or tests is merged
 without that review, as before. Until then nothing of the branch is on
 `feature/refactor`. Pushing, rewriting history on `feature/refactor` and deleting
 branches stay with the owner.

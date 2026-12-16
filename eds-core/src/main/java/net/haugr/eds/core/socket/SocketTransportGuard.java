@@ -29,10 +29,47 @@ import jakarta.websocket.Session;
  */
 public interface SocketTransportGuard {
 
+    /** What became of a ping, see {@link #ping(Session)}. */
+    enum Ping {
+        /** The ping was written. */
+        SENT,
+        /** The connection holds too much unwritten, or is not active: it is not pinged, and not closed for it. */
+        UNWRITABLE,
+        /** The ping failed for a reason which may pass: it counts as not sent and is tried again at the next step. */
+        FAILED,
+        /** The transport cannot be pinged without a bound, or by this guard: a connection is then never closed for being quiet. */
+        UNSUPPORTED
+    }
+
     /**
      * Called when a connection opens, before any frame of it is handled. It must not throw.
      *
      * @param session The session of the connection
      */
     void protect(Session session);
+
+    /**
+     * Sends a ping to the peer of the connection, but only while the channel is active and takes more
+     * (the library's own ping is written to the channel without a look at that, so a peer which does not read would make
+     * the pings pile up). It does not block and does not throw.
+     *
+     * @param session The session of the connection
+     * @return What became of it; the default, for a guard which does not ping, is {@link Ping#UNSUPPORTED}
+     */
+    default Ping ping(final Session session) {
+        return Ping.UNSUPPORTED;
+    }
+
+    /**
+     * When a frame of any kind last came from the peer of the connection, in the nanoseconds of
+     * {@link System#nanoTime()}. The runtime keeps it where the frames arrive, in front of the endpoint, which runs on
+     * the event loop of the connection (the property {@code quarkus.websocket.dispatch-to-worker} is false, its
+     * default): a stamp does not wait for a worker.
+     *
+     * @param session The session of the connection
+     * @return The nanoseconds, or {@link SocketConnection#HEARD_UNSUPPORTED} if this guard does not keep them
+     */
+    default long lastHeard(final Session session) {
+        return SocketConnection.HEARD_UNSUPPORTED;
+    }
 }

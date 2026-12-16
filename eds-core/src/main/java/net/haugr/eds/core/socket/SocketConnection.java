@@ -31,6 +31,12 @@ public interface SocketConnection {
     /** Close code: the connection broke a rule, e.g. it isn't authenticated. */
     int POLICY_VIOLATION = 1008;
 
+    /** Close code: the connection is no longer alive, it did not answer the stone's ping. Rune ends the Session only on 1008, so it reconnects. */
+    int GOING_AWAY = 1001;
+
+    /** What {@link #lastHeard()} says of a connection which does not keep the time of its frames. */
+    long HEARD_UNSUPPORTED = Long.MIN_VALUE;
+
     /** Close code: a message is too big. */
     int MESSAGE_TOO_BIG = 1009;
 
@@ -77,4 +83,26 @@ public interface SocketConnection {
      * throw.
      */
     void abort();
+
+    /**
+     * When a frame last came from the peer, of any kind (text, pong, binary, ping), in the nanoseconds of
+     * {@link System#nanoTime()}: they are compared by their difference. A connection which does not know says
+     * {@link #HEARD_UNSUPPORTED}, and the heartbeat never closes it for being quiet.
+     *
+     * @return The nanoseconds, or {@link #HEARD_UNSUPPORTED}
+     */
+    default long lastHeard() {
+        return HEARD_UNSUPPORTED;
+    }
+
+    /**
+     * Sends a ping to the peer, if the transport takes it without a queue which grows: see
+     * {@link SocketTransportGuard.Ping}. It does not block and does not throw. A connection which cannot say reports
+     * {@link SocketTransportGuard.Ping#UNSUPPORTED}, and is not pinged.
+     *
+     * @return What became of the ping
+     */
+    default SocketTransportGuard.Ping ping() {
+        return SocketTransportGuard.Ping.UNSUPPORTED;
+    }
 }

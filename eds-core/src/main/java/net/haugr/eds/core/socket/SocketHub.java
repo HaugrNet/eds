@@ -214,6 +214,8 @@ public class SocketHub {
     private final long closeTimeoutMillis;
     private final Clock clock;
     private final long authTimeoutMillis;
+    /** The time of the heartbeat and what it counts, see {@link Heartbeat}. */
+    private final Heartbeat heartbeat;
     /** What all connections hold unsent, and what each Member's hold. */
     private final UnsentBudget unsent;
     /** The Members which have connections after AUTH, and how many: nothing is kept for a Member without one. */
@@ -236,6 +238,7 @@ public class SocketHub {
         this.ownWork = null;
         this.peers = null;
         this.unsent = null;
+        this.heartbeat = null;
     }
 
     @Inject
@@ -269,7 +272,17 @@ public class SocketHub {
     /** For the tests of the limits: the budget of unsent characters of the stone and the share of one Member. */
     SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
               final long authTimeoutMillis, final Executor work, final Peers peers, final UnsentBudget unsent) {
-        this.unsent = unsent;
+        this(features, closeTimeoutMillis, clock, authTimeoutMillis, work, peers, new Tuning(unsent, Heartbeat.standard()));
+    }
+
+    /** What a test of the limits or of the heartbeat sets: the unsent budget, and the times and the nanoseconds of the heartbeat. */
+    record Tuning(UnsentBudget unsent, Heartbeat heartbeat) {
+    }
+
+    SocketHub(final FeatureBean features, final long closeTimeoutMillis, final Clock clock,
+              final long authTimeoutMillis, final Executor work, final Peers peers, final Tuning tuning) {
+        this.heartbeat = tuning.heartbeat();
+        this.unsent = tuning.unsent();
         this.peers = peers;
         this.features = features;
         this.closeTimeoutMillis = closeTimeoutMillis;
@@ -280,6 +293,8 @@ public class SocketHub {
         this.timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("eds-socket-timer").daemon().factory());
         this.checker = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("eds-socket-check").factory());
         timer.scheduleAtFixedRate(this::closeExpiredOnTime, 1, 1, TimeUnit.MINUTES);
+        // A fixed delay, not a fixed rate: a step which stalls is not followed by steps which catch up at once.
+        timer.scheduleWithFixedDelay(this::heartbeatOnTime, heartbeat.stepMillis(), heartbeat.stepMillis(), TimeUnit.MILLISECONDS);
         listen();
     }
 
@@ -411,6 +426,7 @@ public class SocketHub {
     public void receive(final String connectionId, final String text) {
         final Client client = clients.get(connectionId);
         if (client != null) {
+            client.heard();
             client.receive(text, () -> handle(client, text));
         }
     }
@@ -1406,6 +1422,110 @@ public class SocketHub {
         }
     }
 
+    /** A run of the heartbeat: a failure is logged, as a task of a scheduled executor which throws is never run again. */
+    private void heartbeatOnTime() {
+        try {
+            heartbeat();
+        } catch (RuntimeException e) {
+            LOGGER.warn("The heartbeat of the socket connections failed: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * One step of the heartbeat, every 15 seconds (the timer calls it with a fixed delay). Each authenticated
+     * connection is looked at alone, and one which throws does not stop the step for the others. The time is the
+     * monotonic one of {@link Heartbeat}, never the wall clock.
+     */
+    void heartbeat() {
+        final long now = heartbeat.now();
+        final boolean late = heartbeat.late(now);
+        for (final Client client : clients.values()) {
+            try {
+                beat(client, now, late);
+            } catch (RuntimeException e) {
+                LOGGER.warn("The heartbeat of the socket connection {} failed: {}", client.connection.id(), e.getMessage());
+            }
+        }
+        if (heartbeat.warnNow(now)) {
+            LOGGER.warn("The stone has sent pings, and not one connection has ever answered one, since the first one {} minutes ago: "
+                    + "a proxy in front of the stone may swallow the pings, which closes and reopens the sockets every 90 to 105 seconds.",
+                    heartbeat.minutesSinceFirst(now));
+        }
+    }
+
+    /**
+     * The rule for one connection after its AUTH: one which has been quiet for the quiet time, and has no ping
+     * outstanding, is sent one (when the transport takes it: a connection which does not read is not pinged); one whose ping was sent, and which has said nothing since, is closed
+     * when the deadline has passed since the ping was sent, unless the stone holds frames for it which are not yet sent
+     * (it is then busy reading them, and is judged at the next step after they are), or the step is late (the stone
+     * was stopped, and the answers wait to be read: see {@link Heartbeat#late(long)}). Any connection which has sent no frame at all for ten minutes
+     * is closed, one which does not read, or is not read from, included ({@link Heartbeat#STUCK_MILLIS}). A transport
+     * which reports no time of its own, or cannot be pinged, is never closed for being quiet.
+     */
+    private void beat(final Client client, final long now, final boolean late) {
+        if (client.identity() == null) {
+            return;
+        }
+        final long transport = client.connection.lastHeard();
+        if (transport == SocketConnection.HEARD_UNSUPPORTED) {
+            return;
+        }
+        final long own = client.heard;
+        final long heard = ((transport - own) > 0) ? transport : own;
+        final long sent = client.pingSent;
+        final boolean pending = (sent != 0) && ((sent - heard) > 0);
+        if ((sent != 0) && !pending && !client.answered) {
+            client.answered = true;
+            heartbeat.answered();
+        }
+        if (pending) {
+            judge(client, now, late, sent, heard);
+        } else if (heartbeat.quiet(now, heard)) {
+            pingOrClose(client, now, late, heard);
+        }
+    }
+
+    /**
+     * A ping is outstanding. A connection which is being sent frames (a large page to a slow reader) cannot answer before
+     * it has read them, unless it has said nothing for the stuck time: frames which it does not take are then no excuse.
+     */
+    private void judge(final Client client, final long now, final boolean late, final long sent, final long heard) {
+        final boolean overdue = heartbeat.overdue(now, sent) && (client.sentCharacters() == 0);
+        if (!late && (overdue || Heartbeat.stuck(now, heard))) {
+            silent(client);
+        }
+    }
+
+    /**
+     * The connection is quiet and has no ping outstanding: it is pinged, and if the ping could not be sent (it takes
+     * nothing more, or the transport failed) and it has said nothing for the stuck time, it is closed: a peer which has
+     * gone away, or does not read. A transport which cannot be pinged is never closed for being quiet.
+     */
+    private void pingOrClose(final Client client, final long now, final boolean late, final long heard) {
+        final SocketTransportGuard.Ping ping = client.connection.ping();
+        if (ping == SocketTransportGuard.Ping.SENT) {
+            client.pinged(Heartbeat.stamp(now));
+            heartbeat.pinged(now);
+        } else if ((ping != SocketTransportGuard.Ping.UNSUPPORTED) && !late && Heartbeat.stuck(now, heard)) {
+            silent(client);
+        }
+    }
+
+    /** The connection did not answer the ping: closed as any other, with 1001, so that Rune reconnects (it ends the Session only on 1008). */
+    private void silent(final Client client) {
+        refuse(client, SocketConnection.GOING_AWAY, "No answer to the ping", "No answer from", false);
+    }
+
+    /** Pings sent so far, for the tests. */
+    long pingsSent() {
+        return heartbeat.sent();
+    }
+
+    /** Connections which said something after a ping, counted once each, for the tests. */
+    long pingsAnswered() {
+        return heartbeat.answers();
+    }
+
     /** A run of the timer: a failure is logged, as a task of a scheduled executor which throws is never run again. */
     private void closeExpiredOnTime() {
         try {
@@ -1723,10 +1843,21 @@ public class SocketHub {
         private final Budget entries;
         private final AtomicReference<byte[]> token = new AtomicReference<>();
         private final AtomicReference<FeatureManager.Identity> identity = new AtomicReference<>();
+        /** When a frame last came on the connection, in the nanoseconds of the {@link Heartbeat}; set when it opens. */
+        private volatile long heard;
+        /** When the last ping was actually sent, in the same nanoseconds, or 0 if none was. */
+        private volatile long pingSent;
+
+        private void pinged(final long stamp) {
+            this.pingSent = stamp;
+        }
+        /** Whether the connection has said something since a ping: counted once, see {@link Heartbeat#answered()}. */
+        private boolean answered = false;
 
         private Client(final SocketHub hub, final SocketConnection connection, final Consumer<Client> overloaded,
                        final Executor work, final Clock clock) {
             this.hub = hub;
+            this.heard = hub.heartbeat.now();
             this.connection = connection;
             this.overloaded = overloaded;
             this.signals = new Budget(SIGNAL_BURST, SIGNAL_RATE, clock);
@@ -1735,6 +1866,10 @@ public class SocketHub {
             this.handler = new SerialExecutor(work);
             this.sender = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, queue,
                     Thread.ofVirtual().name("eds-socket-send-" + connection.id()).factory());
+        }
+
+        private void heard() {
+            heard = hub.heartbeat.now();
         }
 
         /** A copy of the Session token, as each request clears the one it is given. */

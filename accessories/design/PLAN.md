@@ -169,7 +169,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
   `X25519MLKEM768` (the hybrid which browsers offer) and `secp384r1`; the post-quantum groups are
   offered, never required (`client-negotiated`); no other
   origin is allowed until `eds.cors.value` names it; every answer under `/api` carries
-  `Cache-Control: no-store` and `nosniff`; HTTP connections have an idle timeout (a socket has none and ends with its Session), and the sockets
+  `Cache-Control: no-store` and `nosniff`; HTTP connections have an idle timeout (a socket is pinged by the stone after 30 seconds of quiet following its AUTH and closed with 1001 when 60 seconds after the ping nothing has come; it otherwise ends with its Session), and the sockets
   which wait for their AUTH a cap; credentials and the list of secrets are bounded; every
   numeric setting has a range (the ranges are in the contract); unexpected errors tell the client
   a reference, not the cause. The reasons and what is not used are in `SECURITY.md`, "Safe defaults

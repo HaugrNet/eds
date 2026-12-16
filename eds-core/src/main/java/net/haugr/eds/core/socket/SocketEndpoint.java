@@ -32,6 +32,7 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.socket.SocketTransportGuard.Ping;
 import net.haugr.eds.core.source.RequestSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +56,11 @@ import org.slf4j.LoggerFactory;
  * fragments arrive and counts their characters. It runs on the event loop of
  * its connection, one fragment after the other, and one endpoint object
  * serves one connection.</p>
+ *
+ * <p>That the methods run on the event loop is a fact of the setting
+ * {@code quarkus.websocket.dispatch-to-worker}, which is false by default and which the stone does not change: with
+ * it true they would run on a worker. The heartbeat does not depend on it, as the time of the last frame of a
+ * connection is stamped by the transport guard in front of the endpoint, and no pong is handled here.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -208,6 +214,29 @@ public class SocketEndpoint {
             } catch (IOException e) {
                 LOGGER.debug("Closing socket connection {} failed: {}", session.getId(), e.getMessage());
             }
+        }
+
+        /** The first guard which can say (a guard which cannot says UNSUPPORTED); none can, e.g. for a session of the tests. */
+        @Override
+        public Ping ping() {
+            for (final SocketTransportGuard guard : GUARDS) {
+                final Ping result = guard.ping(session);
+                if (result != Ping.UNSUPPORTED) {
+                    return result;
+                }
+            }
+            return Ping.UNSUPPORTED;
+        }
+
+        @Override
+        public long lastHeard() {
+            for (final SocketTransportGuard guard : GUARDS) {
+                final long heard = guard.lastHeard(session);
+                if (heard != HEARD_UNSUPPORTED) {
+                    return heard;
+                }
+            }
+            return HEARD_UNSUPPORTED;
         }
 
         /**

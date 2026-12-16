@@ -1,0 +1,134 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.quarkus;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.WriteBufferWaterMark;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.PongWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.util.ReferenceCountUtil;
+import java.util.ArrayList;
+import java.util.List;
+import net.haugr.eds.core.socket.SocketConnection;
+import net.haugr.eds.core.socket.SocketTransportGuard.Ping;
+import org.junit.jupiter.api.Test;
+
+/**
+ * <p>The ping of the stone and the stamp of the frames of the peer, on an embedded channel: a ping is written only to
+ * a channel which is active and below its high water mark, and every frame which comes sets the time it was heard.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class PongGuardTest {
+
+    /** Stands for the handler of the library: the guard is put in front of the handler of this class. */
+    private static final class FrameHandler extends ChannelDuplexHandler {
+
+        private final List<Object> read = new ArrayList<>();
+
+        @Override
+        public void channelRead(final ChannelHandlerContext context, final Object message) {
+            read.add(message);
+            ReferenceCountUtil.release(message);
+        }
+    }
+
+    private static EmbeddedChannel channel(final FrameHandler handler) {
+        final EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast("frames", handler);
+        return channel;
+    }
+
+    @Test
+    void testAPingIsWrittenToAnActiveWritableChannel() {
+        final EmbeddedChannel channel = channel(new FrameHandler());
+        assertEquals(Ping.SENT, PongGuard.ping(channel));
+        assertTrue(channel.readOutbound() instanceof PingWebSocketFrame);
+        assertNull(channel.readOutbound());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void testAPingIsNotWrittenWhileTheChannelIsNotWritable() {
+        final EmbeddedChannel channel = channel(new FrameHandler());
+        channel.config().setWriteBufferWaterMark(new WriteBufferWaterMark(4, 8));
+        channel.unsafe().outboundBuffer().addMessage(Unpooled.wrappedBuffer(new byte[64]), 64, channel.newPromise());
+        assertFalse(channel.isWritable());
+        assertEquals(Ping.UNWRITABLE, PongGuard.ping(channel));
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void testAPingIsNotWrittenToAClosedChannel() {
+        final EmbeddedChannel channel = channel(new FrameHandler());
+        channel.finishAndReleaseAll();
+        assertEquals(Ping.UNWRITABLE, PongGuard.ping(channel));
+    }
+
+    @Test
+    void testNothingIsHeardOfAChannelWithoutTheGuard() {
+        assertEquals(SocketConnection.HEARD_UNSUPPORTED, PongGuard.lastHeard(new EmbeddedChannel()));
+    }
+
+    @Test
+    void testEachKindOfFrameStampsTheTimeAndAPongIsNotPassedOn() {
+        final FrameHandler handler = new FrameHandler();
+        final EmbeddedChannel channel = channel(handler);
+        PongGuard.install(channel, FrameHandler.class.getName());
+        assertNotEquals(SocketConnection.HEARD_UNSUPPORTED, PongGuard.lastHeard(channel));
+        PongGuard.backdate(channel, 1_000_000_000L);
+        final long installed = PongGuard.lastHeard(channel);
+        channel.writeInbound(new PongWebSocketFrame());
+        final long afterPong = PongGuard.lastHeard(channel);
+        assertTrue((afterPong - installed) > 0, "a pong is a frame which was heard");
+        assertEquals(0, handler.read.size(), "and nothing behind the guard has a use for it");
+        PongGuard.backdate(channel, 1_000_000_000L);
+        final long moved = PongGuard.lastHeard(channel);
+        channel.writeInbound(new TextWebSocketFrame("x"));
+        assertTrue((PongGuard.lastHeard(channel) - moved) > 0);
+        assertEquals(1, handler.read.size());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void testAPingOfThePeerIsHeardEvenWhenTheDropOfTheGuardTakesIt() {
+        final FrameHandler handler = new FrameHandler();
+        final EmbeddedChannel channel = channel(handler);
+        PongGuard.install(channel, FrameHandler.class.getName());
+        // The channel holds more than it takes: the guard drops the ping which would be answered.
+        channel.config().setWriteBufferWaterMark(new WriteBufferWaterMark(4, 8));
+        channel.unsafe().outboundBuffer().addMessage(Unpooled.wrappedBuffer(new byte[64]), 64, channel.newPromise());
+        assertFalse(channel.isWritable());
+        PongGuard.backdate(channel, 1_000_000_000L);
+        final long installed = PongGuard.lastHeard(channel);
+        channel.writeInbound(new PingWebSocketFrame());
+        assertTrue((PongGuard.lastHeard(channel) - installed) > 0, "a ping from the peer counts as a sign of life, dropped or not");
+        assertEquals(0, handler.read.size(), "and the library does not get the ping");
+        channel.finishAndReleaseAll();
+    }
+}

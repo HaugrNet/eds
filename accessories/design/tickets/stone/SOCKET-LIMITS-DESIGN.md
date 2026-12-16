@@ -42,7 +42,7 @@ For each: is the claim still true, who can trigger it, the smallest fix, the cos
   16, and shows the Member as present, until the Session has expired (`eds.session.timeout.minutes`, 480 by default) or the peer
   ends it. A Member who reconnects often over a flaky link can reach the cap and be refused with 1013 until the ghosts expire. No
   memory growth worth the name.
-- **Smallest fix.** A heartbeat owned by the hub: a timer step (every 30 s) pings each authenticated connection and closes (graceful,
+- **Smallest fix** (as designed; `HEARTBEAT-DESIGN.md`, "As built", says what was built). A heartbeat owned by the hub: a timer step (every 30 s) pings each authenticated connection and closes (graceful,
   then forced as today) one that has not answered the one before; a `PongMessage` handler in the endpoint; a `lastPong` stamp in
   `Client`. A browser answers a ping by itself, so no client changes. It would also be the only bound for a half-open socket besides
   the expiry of the Session, and keeps a proxy's own read timeout from cutting a quiet healthy socket.
@@ -309,7 +309,7 @@ the handler of item 2, not the heartbeat. Left: A, B, and C (the heartbeat) afte
 
 | Item | Row | Recommendation |
 |---|---|---|
-| 1 Heartbeat for half-open connections | R10-HTTP-1 | BUILD-LATER (batch C) |
+| 1 Heartbeat for half-open connections | R10-HTTP-1 | BUILT (`HEARTBEAT-DESIGN.md`) |
 | 2 Pongs not counted | R10-HTTP-1 | BUILD-LATER (proof of concept first; correct the text now) |
 | 3 Frame built before the budget is asked | R10-HTTP-1 | ACCEPT |
 | 4 Honest page larger than the connection may hold | R10-HTTP-1 | BUILD (batch A) |

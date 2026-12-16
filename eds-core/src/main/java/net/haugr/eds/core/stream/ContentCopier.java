@@ -62,6 +62,9 @@ import net.haugr.eds.core.services.ConflictFailures;
  */
 public final class ContentCopier {
 
+    /** How many causes of a failure are looked at for the database's. */
+    private static final int MAX_CAUSES = 12;
+
     /** The answer to a copy which the database failed while the source was read, without the database's own text. */
     static final String COPY_DATABASE_FAILED = "The content could not be copied, as the database failed while it was read; the stone's log has the cause.";
 
@@ -189,10 +192,22 @@ public final class ContentCopier {
         if (busy != null) {
             return new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
         }
-        if (e.getCause() instanceof SQLException) {
+        if (isDatabaseFailure(e)) {
             return new EDSException(ReturnCode.DATABASE_ERROR, COPY_DATABASE_FAILED, e);
         }
         return new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: " + e.getMessage(), e);
+    }
+
+    /** The failure or one of its causes is the database's, however deep the readers of the source wrapped it; the walk is bounded, so a cycle ends it. */
+    private static boolean isDatabaseFailure(final Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if (cause instanceof SQLException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /**

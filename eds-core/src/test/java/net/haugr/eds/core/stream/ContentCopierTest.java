@@ -85,6 +85,36 @@ final class ContentCopierTest {
         assertEquals(ReturnCode.INTEGRITY_ERROR, damaged.getReturnCode());
     }
 
+    /**
+     * The database fails under the reader of a source over the inline limit: the failure is wrapped twice, as the store wraps it and then the
+     * chunks of the copy. The answer is the database's, without the driver's text.
+     */
+    @Test
+    void testAFailureOfTheDatabaseWrappedTwiceIsTheDatabasesAndWithoutItsText() {
+        final String driver = "ERROR: could not read block 17 of relation base/16384/27496 (host 10.0.0.5)";
+        final IOException store = new IOException(driver, new SQLException(driver, "58030"));
+        final IOException chunks = new IOException("The source could not be read: " + driver, store);
+
+        final EDSException failed = ContentCopier.copyFailed(chunks);
+
+        assertEquals(ReturnCode.DATABASE_ERROR, failed.getReturnCode());
+        assertEquals(ContentCopier.COPY_DATABASE_FAILED, failed.getMessage());
+        assertFalse(failed.getMessage().contains("10.0.0.5"));
+    }
+
+    /** A conflict under the same nesting is still busy, and a failure without any database in its causes stays an integrity failure. */
+    @Test
+    void testAConflictWrappedTwiceIsBusyAndOtherFailuresAreIntegrityFailures() {
+        final IOException store = new IOException("deadlock", new SQLException("ERROR: deadlock detected", "40P01"));
+        final EDSException conflict = ContentCopier.copyFailed(new IOException("The source could not be read: deadlock", store));
+        assertEquals(ReturnCode.SERVICE_BUSY, conflict.getReturnCode());
+
+        final IOException inner = new IOException("The checksum of the content does not match.", new IllegalStateException("No database here."));
+        final EDSException damaged = ContentCopier.copyFailed(new IOException("The source could not be read: damaged", inner));
+        assertEquals(ReturnCode.INTEGRITY_ERROR, damaged.getReturnCode());
+        assertTrue(damaged.getMessage().startsWith("The content could not be copied: "));
+    }
+
     /** The pool had no connection for the reader of the source: the stone is busy, not the database in error. */
     @Test
     void testAStarvedPoolWhileTheSourceIsReadIsBusy() {

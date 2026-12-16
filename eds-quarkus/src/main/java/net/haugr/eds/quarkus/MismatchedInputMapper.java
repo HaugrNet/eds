@@ -38,7 +38,7 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
  * isn't known, a value of the wrong type) is answered as the other bodies
  * which cannot be read: 400 with the EDS answer, {@code VERIFICATION_WARNING},
  * and a fixed text. A property which the request does not have is not an
- * error: unknown properties are ignored, as the contract says.</p>
+ * error: unknown properties are ignored, as the overview of the contract says.</p>
  *
  * <p>The answer which Quarkus has for such a body, a JSON of its own, names
  * the property and returns the value which the client sent, and isn't the

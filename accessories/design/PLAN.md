@@ -533,7 +533,7 @@ secret alone and answers 406 for a trust level (`alterTrustee`).
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /data/addData`, `updateData`, `copyData`, `moveData`, `deleteData` | `WRITE` | `dataName` up to 512 characters, unique in its folder ignoring case; `data` up to `eds.data.max.inline.size` (default 10 MiB) as Base64; `typeName` (`data` default, `folder`); `mediaType`; a thumbnail, an entry or a folder can't be copied or moved; in a chamber content is sealed by its client and the stone refuses `data` inline, a copy or a move with a chamber on either side, and content, thumbnails and entries without the `EDSE` header or under 70 bytes |
-| `POST /data/fetchData` | `READ` | a folder (default: the root) or one object with metadata; `pageNumber`, `pageSize` (at most 100); names starting with a dot are hidden unless `includeHidden` |
+| `POST /data/fetchData` | `READ` | a folder (default: the root) or one object with metadata; `pageNumber`, `pageSize` (at most 100); names starting with a dot are hidden unless `includeHidden`; by `dataName` (case ignored) in the Circle of `circleId` only, else in the Circles of the requester: a name which matches more than one object is `VERIFICATION_WARNING`, never the newest |
 | `PUT /data/{dataId}/content` | `WRITE` | raw stream, `Content-Type: application/octet-stream`; `Content-Length` optional; `If-Match`; `If-None-Match: *` (create-only); one transaction with its own timeout, rolled back on failure; answers the new `ETag` |
 | `GET`, `HEAD /data/{dataId}/content` | `READ` | `200` or `206`; one `Range`, `If-Range`; only the media types `image/jpeg`, `image/png`, `image/webp`, `video/mp4`, `video/webm` are served inline, everything else as an attachment of `application/octet-stream`; the headers are in *Streaming* |
 | `POST /data/{dataId}/token` | `READ` | a download token for one content (`eds.download.token.lifetime.minutes`, default 60, at most the session) |
@@ -2324,6 +2324,7 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
 | "The access to the Circle has ended." | the `LEFT` frame |
 | "Another record with the same name already exists." / "The name '<name>' provided is already being used in the given folder." | adding, updating, copying data |
 | "The Data Object could not be found." | data, content, token, thumbnail |
+| "The name matches more than one Data Object in the Circle; give the dataId of the one you want." / "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle." | fetching data by name |
 | "The content cannot be stored, the storage limit of EDS is reached." | `507` |
 | "The content is larger than the allowed N bytes." | `413` of an upload |
 | "The Credential is too weak. Use at least N characters and an estimated entropy of M bits; longer is better, and several random words work well." | a weak passphrase (N and M are the settings) |
@@ -2558,9 +2559,22 @@ in both Circles, name the target Circle and folder and optionally a new name, re
 refuse a taken name (`IDENTIFICATION_WARNING`, "Another record with the same name already
 exists."); a move gets a **new ID**, copies and moves drop the thumbnail; `deleteData` deletes
 an object or an empty folder. `fetchData` of a folder returns a page of metadata newest first
-with `records` the total; of any other object its metadata and decrypted `data`. The
+with `records` the total; of any other object its metadata and decrypted `data`. A name is
+unique only within a folder, so `fetchData` by `dataName` never chooses between objects: with a
+`circleId` only that Circle is searched, its subfolders included (a `circleId` of a Circle the
+requester is no Trustee of is answered as a missing Trustee, whatever the name; the Stone
+Administrator has no Trustee row and gets the answer for an unknown Id, which is the same for a
+Circle that exists and one that does not), without one the
+Circles of the requester; the name is matched ignoring case, what belongs to a feature which is
+switched off or is past its age neither is found nor counts, and a name which matches more than
+one object is refused with `VERIFICATION_WARNING` and a fixed text which names nothing. A name
+finds what is there now: if the object meant is gone or not visible (deleted, moved, which gives
+a new ID, not added yet, expired or switched off) and only one other readable object has the
+name, that one is returned. Only the `dataId` names one object. The root folder of every Circle
+is named `/`, so that name needs a `circleId` for a Member of two or more Circles; in a chamber
+the stored names are ciphertext, so a fetch by name finds nothing meaningful there. The
 folder names of declared features, a dot and the name of the feature, are no name which a data
-request can give (the stone refuses every name starting with a dot, `VERIFICATION_WARNING`), and their
+request can add or rename to (`addData`, `updateData`, `copyData` and `moveData` refuse every name starting with a dot, `VERIFICATION_WARNING`; a fetch by name does not, so `.board` finds the folder), and their
 entries are written through the feature only (`ILLEGAL_ACTION`); the data requests may read
 them while the feature is on. The inventory counts entries apart from files and leaves out
 thumbnails; the storage ceiling and the sanity checks include entries and thumbnails.

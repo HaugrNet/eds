@@ -53,7 +53,9 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** CircleId. */
-    @Schema(description = "ID of the Circle to list, when fetching a page of metadata.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "ID of the Circle to list, when fetching a page of metadata. "
+            + "With a dataName, the name is looked for in this Circle only.",
+            pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;
@@ -77,7 +79,18 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
     private Integer pageSize = Constants.MAX_PAGE_SIZE;
 
     /** DataName. */
-    @Schema(description = "Name of the Data Object to fetch, if no dataId is given.", maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
+    @Schema(description = "Name of the Data Object or folder to fetch, if no dataId is given. A name is unique only within a folder, so it can "
+            + "repeat in other folders and in other Circles. With a circleId as well, only that Circle is searched, its subfolders "
+            + "included; without one, the Circles the requester is a Trustee of. If the name matches more than one object, nothing is "
+            + "chosen: the answer is VERIFICATION_WARNING, and the request is repeated with the dataId of the one wanted, or with the "
+            + "circleId. The match ignores case, as the uniqueness of names does (Plan.pdf finds plan.pdf); spaces inside the name are "
+            + "made plain and single first. What belongs to a feature which is switched off, and an entry past its age, is not found "
+            + "and does not count. A name finds what is there now: if the object meant is gone or not visible (deleted, moved, which "
+            + "gives a new ID, not added yet, expired or switched off) and only one other readable object has the name, that one is "
+            + "returned. Only the dataId names one object, so use it whenever the name must not depend on what others add. Every Circle "
+            + "has a root folder named /, so give the circleId with it. In a chamber the stored names are ciphertext, so a name finds "
+            + "nothing meaningful there: use the dataId.",
+            maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
     @JsonbProperty(value = Constants.FIELD_DATA_NAME)
     @JsonbNillable
     private String dataName = null;

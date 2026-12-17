@@ -39,6 +39,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -51,7 +52,13 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
  */
 public final class FetchDataManager extends AbstractManager<DataDao, FetchDataResponse, FetchDataRequest> {
 
+    /** The rows of a name which are read at a time; the second visible match ends the reading. */
+    private static final int NAME_SCAN_PAGE = 8;
+    private static final String AMBIGUOUS_IN_CIRCLE = "The name matches more than one Data Object in the Circle; give the dataId of the one you want.";
+    private static final String AMBIGUOUS = "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle.";
+
     private final boolean metadataOnly;
+    private final int nameScanPage;
 
     public FetchDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, false);
@@ -67,8 +74,31 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      *                      folders are listed as usual
      */
     public FetchDataManager(final Settings settings, final EntityManager entityManager, final boolean metadataOnly) {
+        this(settings, entityManager, metadataOnly, NAME_SCAN_PAGE);
+    }
+
+    /**
+     * Creates the manager with its own page size for the rows of a name, so a
+     * test can reach the end of a page with a few rows.
+     *
+     * @param settings      EDS Settings
+     * @param entityManager Entity Manager
+     * @param metadataOnly  True to return only the metadata of a Data Object
+     * @param nameScanPage  The rows of a name which are read at a time, at least 1
+     * @throws IllegalArgumentException if the page is smaller than 1
+     */
+    FetchDataManager(final Settings settings, final EntityManager entityManager, final boolean metadataOnly, final int nameScanPage) {
         super(settings, new DataDao(entityManager));
         this.metadataOnly = metadataOnly;
+        this.nameScanPage = atLeastOne(nameScanPage);
+    }
+
+    private static int atLeastOne(final int nameScanPage) {
+        if (nameScanPage < 1) {
+            throw new IllegalArgumentException("A page of the rows of a name holds at least one row.");
+        }
+
+        return nameScanPage;
     }
 
     /**
@@ -134,6 +164,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * Circle is given) folder, a folder, or a Data record (if DataId is
      * given).</p>
      *
+     * <p>A name is only unique within a folder, so a name never chooses
+     * between objects: see {@link #findByName}.</p>
+     *
      * <p>If no record is found, then a null value is returned.</p>
      *
      * @param request Request Object with Circle & Data ID's
@@ -143,19 +176,55 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         final String circleId = request.getCircleId();
         final String dataId = request.getDataId();
         final String dataName = (request.getDataName() != null) ? labelOf(request.getDataName()) : null;
-        final MetadataEntity found;
 
-        if (dataId != null) {
-            found = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
-        } else if (dataName != null) {
-            found = dao.findMetadataByMemberAndName(member.getId(), dataName);
-        } else {
-            found = dao.findRootByMemberCircle(member.getId(), circleId);
+        if ((dataId == null) && (dataName != null)) {
+            return findByName(circleId, CaseFolding.of(dataName));
         }
+
+        final MetadataEntity found = (dataId != null)
+                ? dao.findMetadataByMemberAndExternalId(member.getId(), dataId)
+                : dao.findRootByMemberCircle(member.getId(), circleId);
 
         // What belongs to a feature which is switched off in its Circle, and an entry past its age, isn't
         // read (FEATURES.md): it is as if it weren't there.
         return FeatureFolder.isHidden(dao, found) ? null : found;
+    }
+
+    /**
+     * <p>The object or folder with the name, in the Circle if one is given,
+     * else in the Circles of the Member. What belongs to a feature which is
+     * switched off, and an entry past its age, is as if it weren't there, so
+     * it neither is found nor makes the name ambiguous.</p>
+     *
+     * <p>The rows are read in pages by their ids, and the reading ends at the
+     * second visible row: a name which matches more than one object is
+     * refused, as nothing tells which one is meant. The Trustee row of every
+     * row read is checked before it is counted.</p>
+     *
+     * @param circleId  External ID of the Circle, or null
+     * @param nameLower The name, folded
+     * @return The one object, or null if there is none
+     * @throws EDSException VERIFICATION_WARNING, if the name matches more than one object
+     */
+    private MetadataEntity findByName(final String circleId, final String nameLower) {
+        MetadataEntity first = null;
+        long after = 0L;
+        int read;
+        do {
+            final List<MetadataEntity> page = dao.findMetadataByMemberAndName(member.getId(), circleId, nameLower, after, nameScanPage);
+            for (final MetadataEntity row : page) {
+                after = row.getId();
+                if (!FeatureFolder.isHidden(dao, row)) {
+                    if (first != null) {
+                        throw new EDSException(ReturnCode.VERIFICATION_WARNING, (circleId != null) ? AMBIGUOUS_IN_CIRCLE : AMBIGUOUS);
+                    }
+                    first = row;
+                }
+            }
+            read = page.size();
+        } while (read == nameScanPage);
+
+        return first;
     }
 
     private FetchDataResponse readMetadata(final MetadataEntity metadata) {

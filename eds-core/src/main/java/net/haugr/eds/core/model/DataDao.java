@@ -331,13 +331,39 @@ public class DataDao extends CommonDao {
         return membershipChecked(memberId, findSingleRecord(query));
     }
 
-    public MetadataEntity findMetadataByMemberAndName(final Long memberId, final String name) {
+    /**
+     * A page of the objects and folders with the name, in the Circles the
+     * Member is a Trustee of, or in one of them, in the order of their ids.
+     * The name is matched in its folded form, as the names are made unique.
+     * Nothing is chosen here: the caller reads the pages until it has what it
+     * needs. The Trustee row of the Circle of every row returned is checked,
+     * before the caller counts them.
+     *
+     * @param memberId   Internal ID of the Member
+     * @param circleId   External ID of the Circle to search, or null for all
+     *                   the Circles of the Member
+     * @param nameLower  The name, folded with {@link CaseFolding#of}
+     * @param afterId    Only rows with a higher internal ID, 0 for the first page
+     * @param maxResults The size of the page
+     * @return The rows, an empty list if there are none
+     */
+    public List<MetadataEntity> findMetadataByMemberAndName(final Long memberId, final String circleId, final String nameLower, final long afterId,
+            final int maxResults) {
         final Query query = entityManager
-                .createNamedQuery("metadata.findByMemberAndName")
+                .createNamedQuery((circleId != null) ? "metadata.findByMemberCircleAndNameLower" : "metadata.findByMemberAndNameLower")
                 .setParameter("mid", memberId)
-                .setParameter("name", name);
+                .setParameter("nameLower", nameLower)
+                .setParameter("after", afterId)
+                .setMaxResults(maxResults);
+        if (circleId != null) {
+            query.setParameter("cid", circleId);
+        }
+        final List<MetadataEntity> found = findList(query);
+        for (final MetadataEntity row : found) {
+            verifyMembership(memberId, row.getCircle().getId());
+        }
 
-        return membershipChecked(memberId, findSingleRecord(query));
+        return found;
     }
 
     public MetadataEntity findRootByMemberCircle(final Long memberId, final String circleId) {

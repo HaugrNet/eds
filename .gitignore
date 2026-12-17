@@ -21,6 +21,7 @@ wgetrc
 *.iml
 target
 dependency-reduced-pom.xml
+AGENTS.md
 
 # FitNesse settings
 *.zip

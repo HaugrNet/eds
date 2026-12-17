@@ -2544,14 +2544,19 @@ refuse a taken name (`IDENTIFICATION_WARNING`, "Another record with the same nam
 exists."); a move gets a **new ID**, copies and moves drop the thumbnail; `deleteData` deletes
 an object or an empty folder. `fetchData` of a folder returns a page of metadata newest first
 with `records` the total; of any other object its metadata and decrypted `data`. A name is
-unique only within a folder, so `fetchData` by `dataName` never chooses: with a `circleId` only
-that Circle is searched (a `circleId` of a Circle the requester is no Trustee of is answered as
-a missing Trustee, whatever the name), the name is matched ignoring case, what belongs to a
-feature which is switched off or is past its age neither is found nor counts, and a name
-which matches more than one object is refused with `VERIFICATION_WARNING` and a fixed text which
-names nothing; the `dataId` is the way to the one wanted. The
+unique only within a folder, so `fetchData` by `dataName` never chooses between objects: with a
+`circleId` only that Circle is searched, its subfolders included (a `circleId` of a Circle the
+requester is no Trustee of is answered as a missing Trustee, whatever the name), without one the
+Circles of the requester; the name is matched ignoring case, what belongs to a feature which is
+switched off or is past its age neither is found nor counts, and a name which matches more than
+one object is refused with `VERIFICATION_WARNING` and a fixed text which names nothing. A name
+finds what is there now: if the object meant is gone or not visible (deleted, moved, which gives
+a new ID, not added yet, expired or switched off) and only one other readable object has the
+name, that one is returned. Only the `dataId` names one object. The root folder of every Circle
+is named `/`, so that name needs a `circleId` for a Member of two or more Circles; in a chamber
+the stored names are ciphertext, so a fetch by name finds nothing meaningful there. The
 folder names of declared features, a dot and the name of the feature, are no name which a data
-request can give (the stone refuses every name starting with a dot, `VERIFICATION_WARNING`), and their
+request can add or rename to (`addData`, `updateData`, `copyData` and `moveData` refuse every name starting with a dot, `VERIFICATION_WARNING`; a fetch by name does not, so `.board` finds the folder), and their
 entries are written through the feature only (`ILLEGAL_ACTION`); the data requests may read
 them while the feature is on. The inventory counts entries apart from files and leaves out
 thumbnails; the storage ceiling and the sanity checks include entries and thumbnails.

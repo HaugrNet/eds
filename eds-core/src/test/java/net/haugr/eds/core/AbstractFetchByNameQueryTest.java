@@ -31,7 +31,9 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.entities.CaseFolding;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -131,26 +133,78 @@ abstract class AbstractFetchByNameQueryTest extends DatabaseSetup {
         assertEquals(CIRCLE_2_ID, found.getMetadata().getFirst().getCircleId());
     }
 
+    @Test
+    void testAMemberWithTwoTrusteeRowsInACircleSeesEachObjectOnce() {
+        add(CIRCLE_1_ID, "single");
+        add(CIRCLE_1_ID, "twin");
+        final String folder = add(CIRCLE_1_ID, null, "sub", Constants.FOLDER_TYPENAME, null);
+        add(CIRCLE_1_ID, folder, "twin", Constants.DATA_TYPENAME, generateData(10));
+        addSecondTrusteeRow(MEMBER_1, CIRCLE_1_ID);
+        final long member = memberId(MEMBER_1);
+        final DataDao dao = new DataDao(em);
+
+        assertEquals(1, dao.findMetadataByMemberAndName(member, null, "single", 0L, 8).size());
+        assertEquals(1, dao.findMetadataByMemberAndName(member, CIRCLE_1_ID, "single", 0L, 8).size());
+        // A page of two is two objects, not one object twice.
+        assertEquals(2, dao.findMetadataByMemberAndName(member, null, "twin", 0L, 2).size());
+        assertEquals(2, dao.findMetadataByMemberAndName(member, CIRCLE_1_ID, "twin", 0L, 2).size());
+        final FetchDataResponse found = bean.fetchData(request(null, "single"), true);
+        assertTrue(found.isOk(), found.getReturnMessage());
+        assertEquals(CIRCLE_1_ID, found.getMetadata().getFirst().getCircleId());
+        final FetchDataResponse twin = bean.fetchData(request(CIRCLE_1_ID, "twin"), true);
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), twin.getReturnCode(), twin.getReturnMessage());
+    }
+
+    /** Gives the Member a second, properly sealed Trustee row in the Circle, which the schema allows when the key differs. */
+    private void addSecondTrusteeRow(final String account, final String circleId) {
+        final TrusteeEntity first = em.createQuery("select t from TrusteeEntity t where t.member.name = :name and t.circle.externalId = :cid", TrusteeEntity.class)
+                .setParameter("name", account).setParameter("cid", circleId).getSingleResult();
+        final KeyEntity other = em.createQuery("select k from KeyEntity k where k.id <> :id order by k.id", KeyEntity.class)
+                .setParameter("id", first.getKey().getId()).setMaxResults(1).getSingleResult();
+        final TrusteeEntity second = new TrusteeEntity();
+        second.setMember(first.getMember());
+        second.setCircle(first.getCircle());
+        second.setKey(other);
+        second.setTrustLevel(first.getTrustLevel());
+        second.setCircleKey(first.getCircleKey());
+        second.setAdded(first.getAdded());
+        second.setAltered(first.getAltered());
+        em.persist(second);
+        em.flush();
+        em.clear();
+    }
+
     private long memberId(final String name) {
         return em.createQuery("select m.id from MemberEntity m where m.name = :name", Long.class).setParameter("name", name).getSingleResult();
     }
 
     private void add(final String circleId, final String name) {
+        add(circleId, null, name, Constants.DATA_TYPENAME, generateData(10));
+    }
+
+    private String add(final String circleId, final String folderId, final String name, final String typeName, final byte[] content) {
         final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         request.setAction(Action.ADD);
         request.setCircleId(circleId);
+        request.setFolderId(folderId);
         request.setDataName(name);
-        request.setTypeName(Constants.DATA_TYPENAME);
-        request.setData(generateData(10));
+        request.setTypeName(typeName);
+        request.setData(content);
         final ProcessDataResponse response = bean.processData(request);
         assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getDataId();
     }
 
-    private FetchDataResponse fetch(final String circleId, final String name) {
+    private FetchDataRequest request(final String circleId, final String name) {
         final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
         request.setCircleId(circleId);
         request.setDataName(name);
 
-        return bean.fetchData(request);
+        return request;
+    }
+
+    private FetchDataResponse fetch(final String circleId, final String name) {
+        return bean.fetchData(request(circleId, name));
     }
 }

@@ -35,10 +35,12 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EntryResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -385,6 +387,128 @@ final class FetchByNameTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // What the answer tells
+    // =========================================================================
+
+    @Test
+    void testAnObjectOnlyInACircleTheRequesterCannotReadIsAnsweredAsAMissingName() {
+        final ShareBean bean = prepareShareBean();
+        raiseMalloryInB();
+        put(bean, MEMBER_5, CIRCLE_3_ID, "Hidden Plan", Kind.SMALL, 'M');
+        put(bean, MEMBER_5, CIRCLE_3_ID, "Hidden Twin", Kind.SMALL, 'M');
+        final String sub = add(bean, MEMBER_4, CIRCLE_3_ID, null, "sub", Constants.FOLDER_TYPENAME, null).getDataId();
+        add(bean, MEMBER_4, CIRCLE_3_ID, sub, "Hidden Twin", Constants.DATA_TYPENAME, generateData(10));
+
+        // Member1 is no Trustee of B: what is there is neither found nor counted, and the answer is the one of a name which exists nowhere.
+        final FetchDataResponse nowhere = fetch(bean, MEMBER_1, null, "No Such Name");
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), nowhere.getReturnCode());
+        for (final String name : List.of("Hidden Plan", "Hidden Twin")) {
+            final FetchDataResponse hidden = fetch(bean, MEMBER_1, null, name);
+            assertEquals(nowhere.getReturnCode(), hidden.getReturnCode(), name);
+            assertEquals(nowhere.getReturnMessage(), hidden.getReturnMessage(), name);
+            assertTrue(hidden.getMetadata().isEmpty(), name);
+            assertNull(hidden.getData(), name);
+        }
+    }
+
+    @Test
+    void testAForeignAndANonExistentCircleAreAnsweredAlike() {
+        final ShareBean bean = prepareShareBean();
+        raiseMalloryInB();
+        put(bean, MEMBER_5, CIRCLE_3_ID, "Plan", Kind.SMALL, 'M');
+        put(bean, MEMBER_1, CIRCLE_1_ID, "Mine", Kind.SMALL, 'A');
+        final String nonExistent = "11111111-2222-4333-8444-555555555555";
+
+        final FetchDataResponse reference = fetch(bean, MEMBER_1, nonExistent, "No Such Name");
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), reference.getReturnCode());
+        // The text names the Circle which was given, which the requester knows; nothing else differs.
+        final String expected = reference.getReturnMessage().replace(nonExistent, "<circle>");
+        assertTrue(expected.contains("<circle>"), expected);
+        for (final String name : List.of("Plan", "Mine", "No Such Name")) {
+            final FetchDataResponse foreign = fetch(bean, MEMBER_1, CIRCLE_3_ID, name);
+            final FetchDataResponse unknown = fetch(bean, MEMBER_1, nonExistent, name);
+            assertEquals(reference.getReturnCode(), foreign.getReturnCode(), name);
+            assertEquals(reference.getReturnCode(), unknown.getReturnCode(), name);
+            assertEquals(expected, foreign.getReturnMessage().replace(CIRCLE_3_ID, "<circle>"), name);
+            assertEquals(expected, unknown.getReturnMessage().replace(nonExistent, "<circle>"), name);
+            assertTrue(foreign.getMetadata().isEmpty(), name);
+            assertTrue(unknown.getMetadata().isEmpty(), name);
+        }
+    }
+
+    @Test
+    void testARequesterWithTheAdminLevelIsAnsweredAsOneWithRead() {
+        final ShareBean bean = prepareShareBean();
+        raiseMalloryInB();
+        put(bean, MEMBER_1, CIRCLE_1_ID, "Plan", Kind.SMALL, 'A');
+        put(bean, MEMBER_5, CIRCLE_3_ID, "Plan", Kind.SMALL, 'M');
+        put(bean, MEMBER_1, CIRCLE_1_ID, "Single", Kind.SMALL, 'A');
+
+        final List<FetchDataResponse> read = answersOfMember3(bean);
+        assertEquals(TrustLevel.READ, levelOf(MEMBER_3_ID, CIRCLE_1_ID));
+        setLevel(MEMBER_1, CIRCLE_1_ID, MEMBER_3_ID, TrustLevel.ADMIN);
+        setLevel(MEMBER_4, CIRCLE_3_ID, MEMBER_3_ID, TrustLevel.ADMIN);
+        final List<FetchDataResponse> admin = answersOfMember3(bean);
+
+        assertEquals(read.size(), admin.size());
+        for (int i = 0; i < read.size(); i++) {
+            assertEquals(read.get(i).getReturnCode(), admin.get(i).getReturnCode(), "answer " + i);
+            assertEquals(read.get(i).getReturnMessage(), admin.get(i).getReturnMessage(), "answer " + i);
+        }
+        assertRefused(admin.get(0), WITHOUT_CIRCLE);
+        assertTrue(admin.get(1).isOk(), admin.get(1).getReturnMessage());
+        assertEquals(CIRCLE_1_ID, admin.get(1).getMetadata().getFirst().getCircleId());
+        assertTrue(admin.get(2).isOk(), admin.get(2).getReturnMessage());
+    }
+
+    @Test
+    void testANameInAChamberIsMatchedAsStoredTextAndNotAsAPlainName() {
+        final ShareBean bean = prepareShareBean();
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        create.setAction(Action.CREATE);
+        create.setCircleName("a chamber");
+        create.setChamber(true);
+        create.setCircleKey("{\"e2e\":1,\"version\":1}");
+        final ProcessCircleResponse created = prepareManagementBean().processCircle(create);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        final String chamber = created.getCircleId();
+        // What a client of a chamber sends as the name: text which the stone cannot read.
+        final String sealed = "EDSE-sealed-name-1";
+        final String stored = add(bean, MEMBER_1, chamber, null, sealed, Constants.DATA_TYPENAME, null).getDataId();
+
+        // Found only by the text which is stored, so the plain name the client meant finds nothing; the dataId is the way.
+        final FetchDataResponse byStored = fetch(bean, MEMBER_1, chamber, sealed);
+        assertTrue(byStored.isOk(), byStored.getReturnMessage());
+        assertEquals(stored, byStored.getMetadata().getFirst().getDataId());
+        final FetchDataResponse byPlain = fetch(bean, MEMBER_1, chamber, "report.pdf");
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), byPlain.getReturnCode());
+        assertEquals(NOT_FOUND, byPlain.getReturnMessage());
+    }
+
+    @Test
+    void testTheRootNameIsAmbiguousWithoutACircleForAMemberOfTwoCircles() {
+        final ShareBean bean = prepareShareBean();
+
+        assertRefused(fetch(bean, MEMBER_1, null, "/"), WITHOUT_CIRCLE);
+        assertTrue(fetch(bean, MEMBER_1, CIRCLE_1_ID, "/").isOk());
+    }
+
+    @Test
+    void testTheFolderOfAFeatureIsFoundByItsDotName() {
+        final ShareBean bean = prepareShareBean();
+        final FeatureBean features = new FeatureBean(entityManager, settings);
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.ON).isOk());
+        assertTrue(entry(features, MEMBER_2, "note", "memo").isOk());
+
+        // A fetch does not refuse a name which starts with a dot, as an add does: the folder of a feature, which is on, is found by it.
+        final FetchDataResponse folder = fetch(bean, MEMBER_1, CIRCLE_1_ID, ".board");
+        assertTrue(folder.isOk(), folder.getReturnMessage());
+        assertEquals(1L, folder.getRecords());
+        assertEquals("memo", folder.getMetadata().getFirst().getDataName());
+    }
+
+    // =========================================================================
     // Helpers
     // =========================================================================
 
@@ -396,6 +520,27 @@ final class FetchByNameTest extends DatabaseSetup {
         alter.setMemberId(MEMBER_5_ID);
         alter.setTrustLevel(TrustLevel.WRITE);
         assertTrue(prepareManagementBean().processTrustee(alter).isOk());
+    }
+
+    /** The answers of member3 to four fetches: a name in two Circles, in one of them, a name found once, and the root without a Circle. */
+    private List<FetchDataResponse> answersOfMember3(final ShareBean bean) {
+        return List.of(fetch(bean, MEMBER_3, null, "Plan"), fetch(bean, MEMBER_3, CIRCLE_1_ID, "Plan"), fetch(bean, MEMBER_3, null, "Single"),
+                fetch(bean, MEMBER_3, null, "/"));
+    }
+
+    private void setLevel(final String administrator, final String circleId, final String memberId, final TrustLevel level) {
+        final ProcessTrusteeRequest alter = prepareRequest(ProcessTrusteeRequest.class, administrator);
+        alter.setAction(Action.ALTER);
+        alter.setCircleId(circleId);
+        alter.setMemberId(memberId);
+        alter.setTrustLevel(level);
+        final var response = prepareManagementBean().processTrustee(alter);
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    private TrustLevel levelOf(final String memberId, final String circleId) {
+        return entityManager.createQuery("select t.trustLevel from TrusteeEntity t where t.member.externalId = :m and t.circle.externalId = :c", TrustLevel.class)
+                .setParameter("m", memberId).setParameter("c", circleId).getSingleResult();
     }
 
     private FetchDataRequest request(final String account, final String circleId, final String name) {

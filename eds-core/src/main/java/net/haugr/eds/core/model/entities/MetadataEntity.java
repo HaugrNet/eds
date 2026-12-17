@@ -64,19 +64,15 @@ import jakarta.persistence.Table;
                 "order by m.id desc")
 @NamedQuery(name = "metadata.findByMemberAndNameLower",
         query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member.id = :mid" +
+                "from MetadataEntity m " +
+                "where exists (select t.id from TrusteeEntity t where t.circle.id = m.circle.id and t.member.id = :mid)" +
                 "  and m.nameLower = :nameLower" +
                 "  and m.id > :after " +
                 "order by m.id")
 @NamedQuery(name = "metadata.findByMemberCircleAndNameLower",
         query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member.id = :mid" +
+                "from MetadataEntity m " +
+                "where exists (select t.id from TrusteeEntity t where t.circle.id = m.circle.id and t.member.id = :mid)" +
                 "  and m.circle.externalId = :cid" +
                 "  and m.nameLower = :nameLower" +
                 "  and m.id > :after " +
@@ -99,10 +95,8 @@ import jakarta.persistence.Table;
                 "  and not exists (select f.id from CircleFeatureEntity f where f.folderId = m.id and f.state = 'OFF')")
 @NamedQuery(name = "metadata.findRootByMemberAndCircle",
         query = "select m " +
-                "from MetadataEntity m," +
-                "     TrusteeEntity t " +
-                "where m.circle.id = t.circle.id" +
-                "  and t.member.id = :mid" +
+                "from MetadataEntity m " +
+                "where exists (select t.id from TrusteeEntity t where t.circle.id = m.circle.id and t.member.id = :mid)" +
                 "  and m.circle.externalId = :cid" +
                 "  and m.type.name = 'folder'" +
                 "  and m.name = '/'" +

@@ -85,11 +85,20 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * @param entityManager Entity Manager
      * @param metadataOnly  True to return only the metadata of a Data Object
      * @param nameScanPage  The rows of a name which are read at a time, at least 1
+     * @throws IllegalArgumentException if the page is smaller than 1
      */
     FetchDataManager(final Settings settings, final EntityManager entityManager, final boolean metadataOnly, final int nameScanPage) {
         super(settings, new DataDao(entityManager));
         this.metadataOnly = metadataOnly;
-        this.nameScanPage = nameScanPage;
+        this.nameScanPage = atLeastOne(nameScanPage);
+    }
+
+    private static int atLeastOne(final int nameScanPage) {
+        if (nameScanPage < 1) {
+            throw new IllegalArgumentException("A page of the rows of a name holds at least one row.");
+        }
+
+        return nameScanPage;
     }
 
     /**

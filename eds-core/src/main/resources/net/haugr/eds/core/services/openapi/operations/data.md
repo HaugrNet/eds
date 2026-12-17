@@ -109,7 +109,7 @@ permission: FETCH_DATA
 |---|---|
 | `circleId` | List the Circle's root folder. With a `dataName`, the name is looked for in this Circle only. |
 | `dataId` | Fetch this Data Object (or list this folder). |
-| `dataName` | Fetch the Data Object or folder with this name, if no `dataId` is given. A name is unique only within a folder, so it can repeat in other folders and in other Circles. With a `circleId` as well, only that Circle is searched; without one, the Circles the requester is a Trustee of. If the name matches more than one object, nothing is chosen: the answer is VERIFICATION_WARNING, and the request is repeated with the `dataId` of the one wanted, or with the `circleId`. The match ignores case, as the uniqueness of names does (`Plan.pdf` finds `plan.pdf`); spaces inside the name are made plain and single first. What belongs to a feature which is switched off, and an entry past its age, is not found and does not count. Use `dataId` whenever the name must not depend on what others add. |
+| `dataName` | Fetch the Data Object or folder with this name, if no `dataId` is given. A name is unique only within a folder, so it can repeat in other folders and in other Circles. With a `circleId` as well, only that Circle is searched, its subfolders included; without one, the Circles the requester is a Trustee of. If the name matches more than one object, nothing is chosen: the answer is VERIFICATION_WARNING, and the request is repeated with the `dataId` of the one wanted, or with the `circleId`. The match ignores case, as the uniqueness of names does (`Plan.pdf` finds `plan.pdf`); spaces inside the name are made plain and single first. What belongs to a feature which is switched off, and an entry past its age, is not found and does not count. A name finds what is there now: if the object meant is gone or not visible (deleted, moved, which gives a new ID, not added yet, expired or switched off) and only one other readable object has the name, that one is returned. Only the `dataId` names one object, so use it whenever the name must not depend on what others add. Every Circle has a root folder named `/`, so give the `circleId` with it. In a chamber the stored names are ciphertext, so a name finds nothing meaningful there: use the `dataId`. |
 | `pageNumber` | Page of a folder listing; default 1. |
 | `pageSize` | 1 to 100, default 100. |
 
@@ -272,6 +272,7 @@ Object is moved to another Circle; copies don't keep it. Requires the trust leve
 
 ## GET /data
 same-as: POST /data/fetchData
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields).
 
 Lists the root folder of the Circle given by the query parameter `circleId`, a page at a time (`pageNumber`, `pageSize`). Each entry has the `size` of its content.
 

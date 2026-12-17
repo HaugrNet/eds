@@ -38,6 +38,8 @@ import net.haugr.eds.core.AuthLimitBean;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.ShareBean;
 import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.entities.KeyEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -114,6 +116,28 @@ final class FetchByNameScanTest extends DatabaseSetup {
         assertEquals(ReturnCode.IDENTIFICATION_WARNING, assertThrows(EDSException.class, () -> found(1, "none")).getReturnCode());
     }
 
+    @Test
+    void testAPageSizeBelowOneIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new FetchDataManager(settings, entityManager, true, 0));
+        assertThrows(IllegalArgumentException.class, () -> new FetchDataManager(settings, entityManager, true, -1));
+    }
+
+    @Test
+    void testASecondTrusteeRowDoesNotShortenAPageOrHideASecondMatch() {
+        final String folder = folder(CIRCLE_1_ID, "sub");
+        object(CIRCLE_1_ID, "twin");
+        object(CIRCLE_1_ID, folder, "twin");
+        object(CIRCLE_2_ID, "alone");
+        secondTrusteeRow(CIRCLE_1_ID);
+        secondTrusteeRow(CIRCLE_2_ID);
+
+        for (final int page : new int[] { 1, 2, 3, 8 }) {
+            final EDSException refused = assertThrows(EDSException.class, () -> found(page, "twin"), "page " + page);
+            assertEquals(ReturnCode.VERIFICATION_WARNING, refused.getReturnCode());
+            assertNotNull(found(page, "alone"), "page " + page);
+        }
+    }
+
     // =========================================================================
     // Helper methods
     // =========================================================================
@@ -136,9 +160,44 @@ final class FetchByNameScanTest extends DatabaseSetup {
     }
 
     private String object(final String circleId, final String name) {
+        return object(circleId, null, name);
+    }
+
+    private String folder(final String circleId, final String name) {
         final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         request.setAction(Action.ADD);
         request.setCircleId(circleId);
+        request.setDataName(name);
+        request.setTypeName(Constants.FOLDER_TYPENAME);
+        final ProcessDataResponse response = share.processData(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getDataId();
+    }
+
+    /** Gives member1 a second, properly sealed Trustee row in the Circle, which the schema allows when the key differs. */
+    private void secondTrusteeRow(final String circleId) {
+        final TrusteeEntity first = entityManager.createQuery("select t from TrusteeEntity t where t.member.name = :name and t.circle.externalId = :cid", TrusteeEntity.class)
+                .setParameter("name", MEMBER_1).setParameter("cid", circleId).getSingleResult();
+        final KeyEntity other = entityManager.createQuery("select k from KeyEntity k where k.id <> :id order by k.id", KeyEntity.class)
+                .setParameter("id", first.getKey().getId()).setMaxResults(1).getSingleResult();
+        final TrusteeEntity second = new TrusteeEntity();
+        second.setMember(first.getMember());
+        second.setCircle(first.getCircle());
+        second.setKey(other);
+        second.setTrustLevel(first.getTrustLevel());
+        second.setCircleKey(first.getCircleKey());
+        second.setAdded(first.getAdded());
+        second.setAltered(first.getAltered());
+        entityManager.persist(second);
+        entityManager.flush();
+    }
+
+    private String object(final String circleId, final String folderId, final String name) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(circleId);
+        request.setFolderId(folderId);
         request.setDataName(name);
         request.setTypeName(Constants.DATA_TYPENAME);
         request.setData(generateData(10));

@@ -2546,7 +2546,9 @@ an object or an empty folder. `fetchData` of a folder returns a page of metadata
 with `records` the total; of any other object its metadata and decrypted `data`. A name is
 unique only within a folder, so `fetchData` by `dataName` never chooses between objects: with a
 `circleId` only that Circle is searched, its subfolders included (a `circleId` of a Circle the
-requester is no Trustee of is answered as a missing Trustee, whatever the name), without one the
+requester is no Trustee of is answered as a missing Trustee, whatever the name; the Stone
+Administrator has no Trustee row and gets the answer for an unknown Id, which is the same for a
+Circle that exists and one that does not), without one the
 Circles of the requester; the name is matched ignoring case, what belongs to a feature which is
 switched off or is past its age neither is found nor counts, and a name which matches more than
 one object is refused with `VERIFICATION_WARNING` and a fixed text which names nothing. A name

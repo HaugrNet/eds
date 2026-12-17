@@ -221,7 +221,7 @@ final class FetchByNameTest extends DatabaseSetup {
     // =========================================================================
 
     @Test
-    void testTwoFoldersOfOneCircleAreAmbiguousAndEachIdStillWorks() {
+    void testObjectInRootAndObjectInSubfolderAreAmbiguousAndEachIdStillWorks() {
         final ShareBean bean = prepareShareBean();
         final String folder = add(bean, MEMBER_1, CIRCLE_1_ID, null, "sub", Constants.FOLDER_TYPENAME, null).getDataId();
         final String inRoot = add(bean, MEMBER_1, CIRCLE_1_ID, null, "plan.pdf", Constants.DATA_TYPENAME, generateData(10)).getDataId();

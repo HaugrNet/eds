@@ -8,9 +8,9 @@ until it is done is in `DOD-LEVELS.md`, `ITERATIONS.md` and the rules of `PLAN.m
 Rune (`RUNE.md`) and Tolk (`TOLK.md`) are the clients and are out of scope here;
 where the stone serves them, only the stone's side is a requirement.
 
-Where this file and a design document disagree about what the stone must do, this
+Where this file and a product document disagree about what the stone must do, this
 file is the question to put to the owner; where they disagree about how the stone
-does it, the code is the truth and the design document follows it.
+does it, the code is the truth and the product document follows it.
 
 ## 1. Why EDS exists
 
@@ -108,7 +108,7 @@ L0):
   normal use, a lockout that a family cannot repair.
 - It goes down if it needs a hostile Member or a sustained attacker. Existence oracles
   and open account creation inside a family are policy, not defects. Such a finding
-  becomes an accepted limit, written down in `FINDINGS.md` or the design document
+  becomes an accepted limit, written down in `FINDINGS.md` or the product document
   with its reason.
 - The claim of a fresh stone is by design: whoever claims a stone without accounts
   becomes its Stone Administrator, and the claim needs the one-time claim code of that
@@ -431,7 +431,7 @@ between stones carry a version; stones on one database upgrade in a rolling way)
 - [ ] `openapi.json` is the reviewed final contract.
 
 **Documents and operation**
-- [ ] The design documents describe the system as built (rule 10 of the twelve rules), `RUNNING.md` and
+- [ ] The product documentation describes the system as built (rule 10 of the twelve rules), `RUNNING.md` and
       `README.md` are current, and no document refers to a ticket.
 - [ ] A stone can be set up, started, backed up, restored and its MasterKey replaced
       by the steps of `RUNNING.md` by someone who did not write the code.
@@ -451,18 +451,18 @@ them.
   consequences by someone who did not write the change (5), a test that fails without
   the fix and tests of abuse (6), what is claimed was checked (7), decisions are
   written into the plans in the same commit (8), the branches are the owner's (9),
-  the design documents say how the system is built, with no tickets (10), the SBOM
-  run is made and read as a hint (11), improvements do not create findings (12); and the fifteen rules of every fix (one branch per row of production code, the load
+  the product documentation says how the system is built, with no tickets (10), the SBOM
+  run is made and read as a hint (11), improvements do not create findings (12); and the sixteen rules of every fix (one branch per row of production code, the load
   test in both profiles before every merge, the deep review).
-- **`DOD-LEVELS.md`**: the order in which a ticket is worked, L0 ticket (why, scope,
-  relevance by the lens above, budget), L1 requirements, L2 solution reviewed before
-  any code, L3 implementation, L4 verification with an independent review, L5 close;
+- **`DOD-LEVELS.md`**: the order in which a ticket is worked, L0 baseline, L1 requirement (the ticket: why, scope,
+  relevance by the lens above, budget, and the discussion), L2 design reviewed before
+  any code, L3 implementation, L4 verification with a deep review, L5 closing;
   with stop rules and budgets.
 - **`ITERATIONS.md`**: the process around the levels: one topic at a time, a branch of the fix (one row of production code per branch, branches of agents only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
   the criteria for merging into `feature/refactor`, the load test and the report.
 
 A change that does not meet all of them is not done, is not committed as done and is
-not described as done. A change which alters no compiled behaviour is under the exemption of rule 8 of the rules of every fix in `DOD-LEVELS.md`.
+not described as done. No change is exempt from the gates of rules 8 and 16 of the rules of every fix in `DOD-LEVELS.md`, whatever its kind.
 
 ## 11. Constraints
 

@@ -41,11 +41,11 @@ What the stone must be, and when work on it is finished.
 - **`DOD-LEVELS.md`, "The twelve rules"**: the rules every change meets (build,
   tests, coverage, SonarQube, review, tests for fixes, claims checked, decisions
   written down, branches, documents, SBOM, no new findings from improvements).
-  "The rules of every fix" in the same file are the fifteen rules which each fix
+  "The rules of every fix" in the same file are the sixteen rules which each fix
   of a finding also meets (a test which fails first, the siblings searched, a
   deep review, new code covered to 98 percent).
-- **`DOD-LEVELS.md`** also holds the order in which a ticket is worked (ticket, requirements,
-  solution reviewed before any code, implementation, verification, close), with the
+- **`DOD-LEVELS.md`** also holds the order in which a ticket is worked (baseline, requirement,
+  design reviewed before any code, implementation, verification, closing), with the
   gates, stop rules and budgets.
 
 ## How work is done

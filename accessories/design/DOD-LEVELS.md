@@ -2,7 +2,7 @@
 
 Status: in force (adopted by the owner). This is the process
 for every ticket, of the backend, Rune or Tolk, whoever works on it. It sits on top
-of the twelve rules below (which all stay), of the fifteen rules of every fix and of the
+of the twelve rules below (which all stay), of the sixteen rules of every fix and of the
 branch scheme and review rounds in `ITERATIONS.md`: it puts them into levels and
 adds what was missing, a review of the requirement and of the solution BEFORE
 anything is built. Where this file and an older text disagree, this file rules.
@@ -18,28 +18,63 @@ multiply that cost, because nobody stops a wrong direction.
 
 The principle: **a solution which will not work is rejected at the earliest level at
 which that can be seen, by someone who did not make it.** Every level has an entry
-gate (ready) and an exit gate (done); a level does not start before the gate of the
-level before it is passed, and every gate is checked by a second pair of eyes.
+gate (ready) and an exit gate (done); L2 does not start before G1, L3 not before G2 and a clean baseline (G0), L4 not before G3 and L5 not before G4; and every gate is checked by a second pair of eyes.
 
 ## The levels
 
 ```
-L0 Ticket        why (owner)               -> gate G0  ready for analysis
-L1 Requirements  why and how it must behave -> gate G1  requirement confirmed
-L2 Solution      what can be done           -> gate G2  solution accepted BEFORE code
-L3 Implementation the smallest change       -> gate G3  built as designed
-L4 Verification  proof + independent review -> gate G4  done
-L5 Close         deep review, merge, plans  -> gate G5  nothing new caused (production code only)
+L0 Baseline        standing reference, at infrequent intervals  -> gate G0  baseline established
+L1 Requirement     ticket, acceptance criteria, discussion      -> gate G1  ready for analysis
+L2 Design          design + separate review R2                  -> gate G2  design confirmed
+L3 Implementation  branch, tests first, shallow review R3       -> gate G3  implementation completed
+L4 Verification    full build and tests, load, deep review R4  -> gate G4  verification green
+L5 Closing         close the task, merge with parent            -> gate G5  done
 ```
+
+**The gate to pass, level by level** (this is slide 12 of the presentation; it is what is enforced, and every item is a pass or a fail, never a judgement). Failing an item of G1 or G2 sends the task back as its row says. Failing an item of G3 means L3 is not complete: work continues in L3 under its stop rules, and a second failed round sends the work back to L2. Failing an item of G4 or G5 is a **do-over** (see "The fail gates of L4 and L5").
+
+| Level | What is done | Gate to pass |
+|---|---|---|
+| L0 Baseline | Needed at infrequent intervals. The complete build, all tests with the integration tests and the 15 minute load test, the SonarQube gate, and a deep code review by the same AI (model) which implements, in another agent, run against the last commit. | **G0 Establish baseline.** Any iteration must not worsen this. L3 cannot start without a clean baseline. |
+| L1 Requirement | The owner prepares the task with requirements, including acceptance criteria. Discussion with AI until all questions are answered. | **G1 Ready for analysis.** Small enough for one change. |
+| L2 Design | A designer prepares how it can be implemented. A separate review of the design verifies that the design matches. The task is marked ready for work. | **G2 Design confirmed.** Back to G1 if no agreement. |
+| L3 Implementation | The branch is prepared from the parent. The tests are prepared and fail first (test-driven design). Implementation until the tests work. Shallow code review of the diff. Sonar issue checks. | **G3 Implementation completed.** Acceptance tests are met. Build and tests are green. No new Sonar issues. |
+| L4 Verification | Complete build and test, including integration and load testing. Deep code review: all code paths are verified. The Sonar gate must be met. | **G4 Verification green.** No new issues. All builds green. Sonar gate green. |
+| L5 Closing | Close the task in the documentation. Check that the product documentation in the branch includes every change from the design. Merge with the parent. | **G5 Done.** No new issues. The product documentation has every change from the design. |
 
 Roles: **owner** (decides why, priority, policy, schema and model changes, what is
 accepted as a limit), **coordinator** (Claude: runs the process, writes the notes,
 decides nothing that belongs to the owner), **implementer** (writes the change),
 **reviewer** (a fresh context which did not take part in the level it reviews; reads,
 runs proofs of concept, never fixes). The implementer and the reviewer of a level are
-never the same agent.
+never the same agent. **Three agents of one model:** the model (name and version) which implements is the model which made the baseline review and which makes R4, and the baseline reviewer, the implementer and the R4 reviewer are three different agents. The model and the agent identity of each are written into the ticket; a review whose agent is not different, or whose model is not the implementing model, is not made.
 
-### L0: the ticket (the why)
+### L0: the baseline
+
+**A clean baseline must be present before L3 can start. Without one, L3 does not start.** L0 is where a baseline is made when there is none; it is not made in every loop, and an existing one is reused as long as it holds. The design (L2) has no baseline to meet; the baseline is met by the implementation, from L3 on.
+
+**A baseline is: all tests, and a deep code review, which ran against the last commit.**
+1. **All tests** are green on that commit, **and the SonarQube gate is met on it**: the complete build and every test which exists, including the integration tests and the 15 minute load test of rule 8. The number of tests is recorded.
+2. **A deep code review** of the area, with a written brief, ran against that same commit. Its findings are the **before list** (B). **The baseline review is made by the same AI (the same model and version) which implements the change, but not by the same agent.** If Fable 5.2 makes the baseline, a different Fable 5.2 agent implements, and a third Fable 5.2 agent makes the review R4. So three agents of one model are involved: the baseline reviewer, the implementer and the R4 reviewer, and no two of them are the same agent. The previous iteration's R4 is such a baseline review, and its reviewer is then the baseline reviewer of the next iteration. A baseline made with **more than one AI** is made at the owner's discretion, as a fresh baseline; its findings together are the before list, and the implementing model is one of the models which made it. The primary goal is that the AI at work can resolve its issues alone. If another AI discovers an issue which can be verified (a failing test or a reproduction), that other AI may be tasked to resolve it, as a ticket of its own.
+3. **Recorded with them**, so that "no new Sonar issue" has something to be compared with: the Sonar measures (violations, overall, line and branch coverage, the quality gate result), and the figures of the load test, which are only information for the owner.
+
+**The baseline is clean** only if all of these hold, each of which is a pass or a fail: the tests are green; the deep review ended with a green light for a merge (nothing open which a change under review caused, no failed gate); it read the area of the ticket (the files and everything which uses them); and **it ran against the last commit**, which is checked with
+
+`git log --first-parent --no-merges <commit of the baseline>..feature/refactor -- ':/' ':(top,exclude)accessories/design/tickets' ':(top,exclude)accessories/design/FINDINGS.md'`
+
+and must list nothing. Every kind of change in the repository voids a baseline: production code, a test, a comment, product documentation, a changed comma. A merge commit does not, because it brings in a branch which had its own deep review, so merges of iteration branches are real merge commits (`git merge --no-ff`). The name and the commit of the baseline are written into the ticket. **The deep review R4 at the end of L4 of an iteration, with its green tests, is the baseline of the next one** while this holds. A review which was not a merge review (a round over the whole code base, for instance) is only a pointer to what to check.
+
+**L0, L1 and L2 touch no production code, no test and no product documentation.** **`FINDINGS.md` is not under these rules.** It is the input for L1, the list from which tickets are taken: it may be changed at any time, no gate applies to it, and a commit which touches only it voids neither a baseline nor a deep review. L0, L1 and L2 may leave design material only: the ticket, the requirement note and the design note, kept under `accessories/design/tickets/`. The ticket's **design note** (the output of L2) is design, not product documentation, and it does not void a baseline. **Tickets are working papers, the foundation of the discussion and the design.** They need not be committed; if they are, they are kept under `accessories/design/tickets/` and are exempt from every other rule of this file: no gate applies to them, and a commit which touches only that folder (or only `FINDINGS.md`) voids neither a baseline nor a deep review. They are removed once the task is complete (at L5). Later, when everything here is settled, tickets become regular tickets in the GitHub project and are tracked there; that is the intention, and it is not in force yet. Everything else in the repository does (the product documentation, which is the same set as the design documentation, is `SECURITY.md`, `RUNNING.md`, `PLAN.md`, `E2E.md`, `FEATURES.md`, `RUNE.md`, `TOLK.md`, `REQUIREMENTS.md`, the website, and every document of the stone, Rune or Tolk).
+
+**A baseline comes from one of two sources only:** the L4 of the previous iteration (its green tests and its deep review R4, on the tree which was merged), or a **fresh baseline made by the owner** (the owner orders the full run and the deep review on the current last commit and accepts the result). There is no other way, and a red baseline is never "repaired" inside an iteration: the owner makes a fresh one.
+
+**The working tree must be clean** when a baseline is taken and when L3 starts: `git status --porcelain -- ':/' ':(top,exclude)accessories/design/tickets' ':(top,exclude)accessories/design/FINDINGS.md'` lists nothing (both commands give the same answer from any directory, and the exempt paths are not counted). **The baseline commit is recorded in the project memory** (the commit hash, the date and its source), and in the ticket. **Before L3 can start, the check command is run against the recorded commit:** if any non-merge commit exists since the last baseline (the command lists anything), L3 does not start and a new baseline is required first. If no baseline is recorded, none exists.
+
+**G0 (baseline established)**: the tests are green and the deep review ran against the same, last commit; the name of the commit is written down.
+
+### L1: the requirement (the ticket and the discussion)
+
+Levels 0 and 1 are before any work is done and are not part of the implementation. The owner prepares the task with its requirements, including the acceptance criteria, and discusses it with an AI until every question is answered. The priorities of design, implementation, verification and merge are set here.
 
 Written by the owner or taken from `FINDINGS.md`. One ticket is one thing the owner
 can name. A ticket comes from a bug or from a feature request, and from nothing else. A new build of a release because a dependency or a container has a
@@ -55,14 +90,8 @@ of the twelve rules, reads it). A ticket has:
 - **Budget**: the most working time the owner is willing to spend, and how many load
   tests (see "Defaults in force"). There is no limit of lines (rule 14 of the rules of every fix is a trigger to stop, not a limit). Without a budget the
   ticket is not ready.
+- **The issue to remove**: exactly one issue, named by the id of its row in `FINDINGS.md` or, for an issue which the owner states, by the owner's sentence copied into the ticket with its date; and the test or the check which fails on the baseline commit and passes on the branch. A ticket which names none, or more than one, is not ready.
 - **Acceptance in the owner's words**: how the owner would see that it is solved.
-
-**G0 (ready for analysis)**: why, scope, relevance and budget are written, and the
-ticket is small enough for one change. If it is two things, it is two tickets.
-Reviewer: the coordinator checks the ticket against the lens; the owner confirms
-anything that is accepted as a limit.
-
-### L1: requirements (why and how it must behave)
 
 The coordinator clarifies, in at most one page:
 
@@ -75,14 +104,11 @@ The coordinator clarifies, in at most one page:
 - **open questions for the owner**, asked now, before any design. A question that
   comes up during implementation is a failure of this level.
 
-**G1 (requirement confirmed)**: the requirement note exists and the owner has
-answered the open questions or said which default stands. Reviewer: the owner.
-If the answer is "accept as a limit", the ticket ends here with the limit written
-into `FINDINGS.md` and the documents.
+**G1 (ready for analysis)**: why, scope, relevance and budget are written, the requirement note exists and the owner has answered the open questions or said which default stands, and the ticket is small enough for one change (if it is two things, it is two tickets). Reviewer: the owner; the coordinator checks the ticket against the lens. If the answer is "accept as a limit", the ticket ends here; writing the limit into the documents is a ticket of its own.
 
 ### L2: the solution (what can be done)
 
-Written by the coordinator, at most two pages:
+Written by a designer whom the coordinator assigns, at most two pages. An independent reviewer (R2, below) then makes sure that the proposal applies to what was agreed in L1:
 
 - **Options**, at least two, always including "accept and document" and "the
   simplest change". For each: what it changes, what it costs, **what new surface it
@@ -94,7 +120,7 @@ Written by the coordinator, at most two pages:
   failing case on the unchanged code (a test or a proof of concept that fails now
   and must pass after), the cases that must stay green, and what cannot be tested.
 - The **acceptance criteria**: a numbered list of what must be true when the ticket
-  is done, taken from the owner's acceptance (L0) and the requirement (L1). Each
+  is done, taken from the owner's acceptance and the requirement (L1). Each
   criterion is one statement which can be checked, at best one which can be written
   as a test: it names the behaviour, the case and the expected outcome (and the test
   class, where one is foreseen), so that a reader can say "met" or "not met" without
@@ -130,11 +156,13 @@ criteria, and none of these is true:
 - its working time is expected to be longer than the budget (then the owner is asked first);
 - the proof would also pass without the change.
 
-Implementation does not start before G2.
+If there is no agreement between the design and the requirement, the task goes **back to G1**. Implementation does not start before G2.
 
 ### L3: implementation
 
 Written by the implementer, in a branch of its own, from the accepted design.
+
+- **L3 cannot start without a clean baseline** (L0). If there is none, L0 is run first. Then the branch is made from the parent branch, and the work is done in it.
 
 - Tests first: the failing case fails before and passes after. Every acceptance
   criterion which can be a test is one, and the test says which criterion it
@@ -145,6 +173,7 @@ Written by the implementer, in a branch of its own, from the accepted design.
   the same commit, regenerated and never merged as text.
 - The implementer compares its diff with the design note and reports every
   deviation.
+- **The shallow review (R3) is the last step of L3.** A reviewer who wrote neither the design nor the code reads **only the changes and their immediate impact**: what each changed line does, its direct callers and callees, and whether each acceptance criterion has its test. Its findings are fixed before L4. It is not the deep review: the deep review is the last step of L4.
 
 **Stop rules** (they replace "keep going until it works"):
 
@@ -153,13 +182,13 @@ Written by the implementer, in a branch of its own, from the accepted design.
 - A round of fixes of the change itself fails (a flaky test, a new finding of the
   same kind): the second time, stop and go back to L2. A third round of corrections
   is never made.
-- The time budget is used up: stop and report the state; the owner decides.
+- The time budget (12 hours) or the number of attempts (5) is used up: stop and return the ticket to the owner with the state.
 
 The first two stops send the work back to the design (L2). Rule 14 of the rules of every fix
-(about 300 lines, a second subsystem, or two gate failures for different reasons) goes to the
+(about 300 lines or a second subsystem) goes to the
 owner, who decides with the design.
 
-**G3 (built as designed)**: no deviation, or each deviation went back through R2, and the
+**G3 (implementation completed)**: the acceptance tests are met, the build and the tests are green, there is no deviation (or each deviation went back through R2), the shallow review R3 has no open finding, and the
 analysis of the static rules (Sonar) of the compiled code lists no new issue. That check needs no
 tests and no coverage: it is run during the implementation, as often as needed, from the compiled
 code (`.claude/scratch/sonar-quick.sh`, a few minutes; the scripts of the process, `sonar-baseline.sh` too, are kept in the working copy of the owner and are not part of the repository), and the issues are fixed before any test
@@ -167,51 +196,36 @@ run which is not narrow. A violation is never learnt from the full verification.
 
 ### L4: verification and the review after
 
-1. **Verification of the tree**, once the leftovers of R4 are fixed (rule 8 of the rules of every fix holds the order of all gates; this list says what is checked), as in `ITERATIONS.md` section 3 and rules 1 to 4
+1. **Verification of the tree**, once the leftovers of R3 are fixed (rule 8 of the rules of every fix holds the order of all gates; this list says what is checked), as in `ITERATIONS.md` section 3 and rules 1 to 4
    and 11 of the twelve rules: the full run (rule 8 of the rules of every fix defines it: the build, all tests, the unit tests, the FitNesse suites,
    and the flow tests of Rune and Tolk against a stone, `accessories/test/flow-gate.sh`, which
    `./eds.sh build --test` runs, the integration tests, the SBOM run), coverage, Sonar gate.
-   A flaky test is a defect to be understood, not rerun. The exemption of rule 8 of the rules of every fix lifts what it names.
-2. **Review R4, after**: a reviewer who wrote neither the design nor the code
-   attacks the implemented change **and the code it affects**, not the diff alone.
+   A flaky test is a defect to be understood, not rerun.
+2. **The 15 minute load test** in both profiles of rule 8 is green: **every request works correctly** ("0 FAILED", rule 8). The load test does not measure how many requests a second can be performed. The response level is reported to the owner with the figures of the baseline, and the owner judges whether it is a problem; it is **never** a reason to reject the branch.
+3. **Review R4, the deep review (the last step of L4)**: it mimics the kind of review which was the baseline before the change, and is made by a fresh reviewer who wrote neither the design nor the code and took part in no earlier round of this branch. It attacks the implemented change **and the code it affects**, not the diff alone.
    The affected code is everything which calls the changed code, is called by it,
    shares its state, locks, formats, settings, contract or documents, or relies on
    the same rule somewhere else (the other stone, the clients, scripts, tests,
    generated files). The reviewer works through it: the proof against the change
    and against the base, other ways into the same logic, locks and their order on
    the real database, and what each affected place did before and does now.
-   A fault found in code which the change did not touch is **not** assumed to be
-   independent: if the change altered what that code receives, relies on, waits for
-   or is allowed to do, it is a **regression** of the change (a **miss**). Misses
-   are fixed in the same ticket, at once, whether the code was touched or not. Only
-   a finding the reviewer shows to be independent of the change (it behaves the same
-   on the base and nothing the change altered reaches it) becomes a ticket of its
-   own and is not fixed on the way. The burden of showing independence is on the
-   reviewer and the coordinator, not on the change.
+   A fault found in code which the change did not touch is a **regression** of the change (a **miss**), and is never assumed to be independent of it. There is no exception and no judgement: any finding which is not in the before list is new.
    The reviewer also goes through the **acceptance criteria** which R2 approved,
    one by one: it reads the test of each and sees it fail on the base and pass on
    the change (or makes the check the criterion names), and answers "met" or "not
    met" for each with its evidence. A test which does not check what its
    criterion says is "not met".
-3. A miss is also a signal about L2: the coordinator writes in one line which
+4. A miss is also a signal about L2: the coordinator writes in one line which
    question of the solution review would have caught it, and the pattern list gets
    it (see the second look below).
 
-**G4 (done)**: verification green on the final commit (the full run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun; the load test and the deep review of rule 8 of the rules of every fix follow at L5); R4 covered the affected code and has no open miss or regression;
-every acceptance criterion is approved twice, as written by R2 and as met by R4; the
-claims in the commit message and the documents were checked (rule 7 of the twelve rules).
-
-### L5: close
-
-**G5 (the deep review, the last gate before a merge).** An iteration which touches
-production code ends with a deep review of everything it changed, before anything is
+**What the deep review R4 does.** An iteration ends L4 with a deep review of everything it changed, before anything is
 merged: a fresh reviewer (never one who took part in the iteration) reads the whole
 diff of the iteration as one change, together with the code around it, for what it
 may have broken or made worse: every caller of a changed method, every rule the
 changed code has to keep, every document and test that states the old behaviour, and
 whether one fix of the iteration undoes another. Its findings are rated like any
-other; a finding which the iteration caused is fixed in the iteration, the gates which
-rule 8 of the rules of every fix names for a fix after the deep review are repeated on the fixed tree, and the deep review is repeated on the fix until it finds nothing the iteration caused. The review does not stop at the diff. It follows every code path which the changed
+other. **A deep review which finds anything new FAILS the iteration, whatever the severity: it is a do-over** (defined once, under "The fail gates of L4"). Only a round which finds nothing new lets the branch be merged. This repeats until a round passes. The review does not stop at the diff. It follows every code path which the changed
 code can affect: all callers up to the entry points (REST, sockets, jobs, startup),
 everything the changed code calls, and every place which reads or relies on a value,
 a state or a rule the change touches. When the change touches the database layer (an
@@ -219,63 +233,79 @@ entity, a column, a named query, a DAO method, a transaction or lock rule, a sea
 checksum), every use of that data is verified too: each query, each write path, each
 migration or schema text, each job and test which reads or writes it, so that no use
 is left which assumes the old behaviour. The reviewer lists the paths followed, and a
-path not followed is a gap in the review, not a pass. The exemption of rule 8 of the rules of every fix lifts the deep review for a change which alters no compiled
-behaviour. The point is that fixing something never leaves a new problem behind.
+path not followed is a gap in the review, not a pass. There is no exemption from the deep review. The point is that fixing something never leaves a new problem behind.
+
+**G4 (done)**: R4 was made by an agent which is neither the baseline reviewer nor the implementer, of the implementing model, as the ticket records; verification green on the final commit (the full run, then the Sonar quality gate with its coverage condition and the baseline check, in the order of rule 8 of the rules of every fix; the gate is green before the next ticket is begun; the load test of rule 8 of the rules of every fix is green); the deep review R4 covered the affected code and found no finding which is not in the before list, with no open miss or regression, so the gate is passed only on a round without such findings;
+every acceptance criterion is approved twice, as written by R2 and as met by R4; the
+claims in the commit message and the documents were checked (rule 7 of the twelve rules).
+
+**The fail gates of L4 and L5.** Each of these is a **do-over**. **A do-over has one meaning, and no other:** the branch is discarded (it is kept only as a record and is never merged), the coordinator writes down what the failure taught (the cause, and the question of the design review which would have caught it), and the work starts again at **L2**, the design, with a new branch made at L3 from a clean baseline (named `iteration/<name>-2`, then `-3`, counting the attempts). A branch is never patched and merged, there is no repeat on the same branch, and neither the coordinator nor the owner's silence can waive a gate:
+
+1. **The Sonar quality gate is not met** (the gate with its coverage condition, and the baseline check of rule 9).
+2. **A test is not green**: any failure or error in any test which exists (unit, integration, FitNesse, flow tests, the PostgreSQL tests, the stone test). A test which fails once is a finding (rule 10); no retry makes it pass.
+3. **The 15 minute load test is not green**: any request failed ("0 FAILED" is the pass). A slower response level alone is not a fail gate; it is reported to the owner.
+4. **The deep review R4 shows a NEW issue**: anything the branch caused, of any severity, or any finding at all which is not in the before list. There is no exception for a finding which seems to be old or independent: the before list was incomplete, and that is repaired by a new baseline (L0), after which the iteration starts over.
+5. **The issue the round aimed at is not removed.** If the focus of the round was to remove an issue, it is expected that the issue is removed: it must be closed by a test which fails on the base and passes on the branch, and R4 must not find it again. An issue which is still there is a do-over, however green everything else is.
+6. **The product documentation lacks a change from the design**: a line of the design's list "Documents which must say this" is not in the branch (L5).
+7. **A gate result does not name the final commit.** The **final commit** is the tip of the branch which is merged. The full run, the Sonar gate, the load test and R4 each record, in the ticket, the hash of the commit they ran on. G4 holds only if every one of them names the final commit. A commit may be made on the branch at any time, but a gate result made on an earlier commit is then stale and is made again on the new tip. After the merge, `git rev-parse <merge commit>^2` must equal the final commit. A result which names another commit, or none, is not a result.
+
+
+### L5: closing
+
+**The goal of L5:** once L5 is complete, the current state is an improvement over the baseline (rule 16), and the product documentation states how the system is built **with this last improvement**, so that the stone can be rebuilt from the documents (`REQUIREMENTS.md`, section 9). The documents describe what was built, not only what was designed.
+
+If L4 was green and the deep review R4 found no finding which is not in the before list, the task is closed and the branch is merged. **Before the merge, L5 ensures that the product documentation includes the changes from the design:** the design note ends with a list "Documents which must say this", one line per change which the design decided (a behaviour, a limit, a setting, an answer, a format, an operating step), naming the product document, and each line is checked in two ways: against the diff of the branch (present, or not), and by the deep review R4 against the code (the document says what the code does, or not). A line which is not present, or which states something the code does not do, is a do-over; so is a deviation of the implementation from the design which the documents do not state as built. L5 only checks: the documents were changed in the branch (rule 5 of the rules of every fix) before the gates ran, so that the full run, the Sonar gate, the load test and R4 saw them.
+
+**Cleanup of the ticket.** When the ticket is resolved it is cleaned up: its intentions (the why, the requirement, the acceptance criteria and the decisions of the design note) are moved into the design documentation (the product documentation: one and the same set), into the documents which the list "Documents which must say this" names, and then the ticket is removed. A ticket is never left behind as the only place which says what the system is meant to do. The task is closed in the documentation and the issue is marked as resolved in the branch; the merge commit message carries the verified numbers (its row leaves `FINDINGS.md`; what the fix did is in the commit message). The merge is a real merge commit. L5 is at a stage where it can act as the baseline of a new iteration: the tree after the merge is the baseline of the next L3, with its green full run and its measures, and the deep review of L4 is its before list as long as no other commit than a merge commit is made on the parent branch.
+
+**G5 (done)**: L4 was green, no new issue was detected, the product documentation includes every change from the design (every line of the list is present in the branch), the task is closed in the documentation, the issue is marked resolved, and the branch is merged by a merge commit.
 
 **The work happens on the branch of the fix.** Every fix or iteration is done on a branch of its
-own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row for
-production code, never a set of rows; rows of a change under the exemption of rule 8 of the rules of every fix may share a branch or a commit). It may hold as many commits as the work needs, and a
-step which turns out wrong is rolled back or corrected there, without touching the
+own, `iteration/<name>` as in `ITERATIONS.md`, made from `feature/refactor` when the work starts (one branch per row, never a set of rows). It may hold as many commits as L3 needs, and a
+step which turns out wrong during L3 is rolled back or corrected there, without touching the
 integration branch. The branch is merged into `feature/refactor` only when all of
 these hold: every step of the levels is complete (the gates of rule 8 of the rules of every fix, in its order), the documents are changed in the same branch, and the deep review
-(G5) of the whole branch, read as one change against `feature/refactor`, has found
-nothing the branch caused. **Before any merge, and without exception for a change which alters compiled behaviour, there are no new
+(R4) of the whole branch, read as one change against `feature/refactor`, has found
+no finding which is not in the before list. **Before any merge, and without exception for a change which alters compiled behaviour, there are no new
 issues and no degradation of coverage or quality**: after the full gate of the
 branch, the overall measures of the Sonar analysis are compared with the baseline
 taken on `feature/refactor` before the branch was made (the baseline is taken again from `feature/refactor` when a branch is made, and a branch which was made before another merged takes it again before its own check). Not allowed to fall: overall,
 line and branch coverage, and the number of tests. Not allowed to rise: violations,
 bugs, vulnerabilities, code smells, security hotspots, duplication, the three
 ratings, and failing tests. The comparison is a script (`sonar-baseline.sh save` at
-the start of a branch, `check` before the merge; kept in the working copy like `sonar-quick.sh`, not in the repository), and one measure out of line stops
-the merge until it is back in line or the owner has decided otherwise. **New code is
+the start of a branch, `check` before the merge; kept in the working copy like `sonar-quick.sh`, not in the repository), and one measure out of line is a do-over. **New code is
 covered to at least 98 percent** (the Sonar gate on the server still says 95; it is
 raised to 98 once all open issues are resolved, and until then the check script holds
-every branch to 98). A change under the exemption of rule 8 of the rules of every fix is merged
-without that review, after the review of its changes. Nothing of the branch is on
+every branch to 98). No change is merged without that review. Nothing of the branch is on
 `feature/refactor` before its merge. Pushing, rewriting history on `feature/refactor` and deleting
 branches stay with the owner.
 
-Merge into the integration branch (`feature/refactor`), update `FINDINGS.md`
-(status with the commits, counts computed by script), move decisions into the
-plans, write the report: what was done and where, what was verified with numbers,
-what is open, the questions for the owner with a recommendation. The branch and
-worktree clean-up is the owner's.
+After the merge **no commit is made on `feature/refactor`**: the plans and every document were changed in the branch before the gates ran (`FINDINGS.md` is exempt and may be changed at any time). The coordinator records the new baseline in the project memory (hash, date, source) and writes the report outside the repository: what was done and where, what was verified with numbers, what is open, the questions for the owner with a recommendation. The branch and worktree clean-up is the owner's.
 
 ## Rules across the levels
 
 - **One ticket at a time.** Work in parallel only on tickets which change disjoint
   files and no shared format; the coordinator merges one by one.
 - **Unattended runs** run only tickets which have passed G2, are small, and have a
-  budget; at most a few per run; the run ends with a report, never with a new
+  budget; at most 3 per run; the run ends with a report, never with a new
   topic. No ticket is started because a review found something: it is written down
   and waits for the owner.
-- **What runs when** (cost control): per ticket the verification and the narrow
-  review (about 30 minutes plus the review). The verification includes the flow tests of
+- **What runs when** (cost control): per ticket the verification, the shallow review R3 and the deep review R4 (about 30 minutes plus the review). The verification includes the flow tests of
   Rune and Tolk (about 3 minutes more, a step of `./eds.sh build --test`): a ticket which
   changes Rune's modules, Tolk, the API contract or the answers a client reads must have
   them green, and a ticket which cannot reach them (a change inside the stone only) runs
   them as well, as they are part of the build with tests. They do not cover the pages of
   Rune in a browser, PostgreSQL, load, or a second stone; per set of closed tickets one review of
-  the whole code base; per branch which changes production code a
-  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch which changes production code, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
-  (hours) and the full review. The exemption of rule 8 of the rules of every fix lifts the load test. The gate of the development branches is 15 minutes (the
+  the whole code base; per branch, whatever it changes, a
+  **15 minute load test** (16 users, with the pool matched to the load, `-Deds.load.pool=40`, and 0 FAILED; and the realistic profile, about 10 users with pauses up to 5 seconds and the default pool, 0 FAILED; one run with 40 users and a pool of 60 once before the launch; `RUNNING.md`, "The two load profiles"). The load test is a gate before the merge of every branch, whatever it changes, whatever it changes (rule 8 of the rules of every fix); per release candidate the long load test
+  (hours) and the full review. The gate of the development branches is 15 minutes (the
   long run of a release candidate is longer, and the owner chooses its length): short runs do not replace the long ones, they
   catch what shows early. The report of the load test counts a request as ok, expected or failed, so "0 FAILED" means that every request in the end succeeded within its retries (a busy answer, 503, of a passphrase check or a login is sent again, up to 30 times). The first-try refusals are not counted by the harness. A counter of the retried requests in the report is a possible addition to the test harness. The load test is not a debugging tool: it runs on a branch whose tests are green.
 - **Build and Sonar after the last edit**: the gates of rule 8 of the rules of every fix run on the
-  tree as it will be committed, after the leftovers of the narrow review (R4)
-  are fixed, not before, and again as rule 8 says after a fix which follows the deep review. Violations such as a line over 200 characters or a dead store are
+  tree as it will be committed, after the leftovers of the shallow review (R3)
+  are fixed, not before,. Violations such as a line over 200 characters or a dead store are
   seen only by the Sonar run, not by the implementer's green build. A ticket is not closed
-  by an implementer's build; the coordinator's run decides. The leftovers of the review (dead code, a
+  by an implementer's build; the coordinator's run decides. The leftovers of the shallow review R3 (dead code, a
   missing Javadoc, a text which claims more than the code does) are fixed in the same ticket, not
   written down as new rows.
 - **Honest reporting** (rule 7 of the twelve rules): a step that was not run is called not run; what was
@@ -288,7 +318,7 @@ worktree clean-up is the owner's.
 
 ## The second look and the pattern list
 
-The reviewers of R2 and R4 work from a short pattern list of the mistakes this
+The reviewers of R2, R3 and R4 work from a short pattern list of the mistakes this
 project has made, each with a check question. It grows only with new classes of
 mistake (never single cases), proposed by a reviewer and added by the coordinator
 after review. The first entries come from our own rounds, for example:
@@ -312,8 +342,7 @@ Whether to set up a standing reviewer with a larger list is a decision of its ow
 
 The user's rules for every change, of the backend, Rune or Tolk, whoever makes
 it and on whichever computer. A change which doesn't meet all of them isn't done,
-isn't committed as done, and isn't described as done (except under the exemption of rule 8 of the rules of
-every fix). The levels below say at which
+isn't committed as done, and isn't described as done. The levels above say at which
 level each rule is checked (table "The existing rules by level").
 
 1. **The build is green.** `mvn clean install` of every module passes from a clean
@@ -332,16 +361,15 @@ level each rule is checked (table "The existing rules by level").
    The rule is the backend's: Rune's and Tolk's coverage starts with their real work.
 4. **SonarQube finds nothing new.** Every build is analysed by the user's own
    SonarQube (`https://dawn.dk/sonar`, which checks more than SonarQube Cloud), and
-   its quality gate passes. Known issues in code a change touches are fixed with
-   it. An issue which seems a false positive is put to the user, not marked so.
+   its quality gate passes. A known issue in code a change touches is a ticket of its own. An issue which seems a false positive is put to the user, not marked so.
 5. **The review is thorough.** Before a commit, a review of the consequences, not
    only of the diff: a change in one place can break another. It follows every
    caller and every other way into the same logic (all endpoints which check a
    passphrase, not only the one changed), the transactions and what runs at the
    same moment, the data model, the contract, and what Rune and Tolk rely on. It
-   is made by a reviewer who did not write the change. Each finding is fixed, or
+   is made by a reviewer who did not write the change. At R2 and R3 each finding is fixed, or
    written down as open with the reason in `FINDINGS.md`, whatever its kind,
-   security included. `FINDINGS.md` is temporary: at the end it is empty, or holds
+   security included; a finding of R4 which is not in the before list is a do-over. `FINDINGS.md` is temporary: at the end it is empty, or holds
    only actual issues which are considered non-blocking for the release. It is not
    a record of what was fixed; a fixed finding leaves it.
 6. **A bug gets a test which fails without its fix**, and a security rule gets
@@ -356,10 +384,9 @@ level each rule is checked (table "The existing rules by level").
    2026-12-16): every fix or iteration is done on a branch of its own (the branch of the fix), made from
    `feature/refactor`, and merged into it without asking once all steps are complete
    and the deep review of the whole branch has found nothing the branch caused
-   (L5, `ITERATIONS.md`; a change under the exemption of rule 8 of the rules of every fix has the review of
-   its changes instead); pushing, rewriting history on `feature/refactor` and
+   (L5, `ITERATIONS.md`); pushing, rewriting history on `feature/refactor` and
    deleting branches stay with the user.
-10. **The design documents say how the system is built.** They don't describe
+10. **The product documentation says how the system is built.** They don't describe
     commits or refer to bug tickets; what was found and is still open lives in
     `FINDINGS.md` (rule 5), and nowhere else.
 11. **The SBOM run is made, and read as a hint.** The SBOMs are generated and
@@ -368,9 +395,7 @@ level each rule is checked (table "The existing rules by level").
     and that is looked into and either updated or written down in `FINDINGS.md`
     (rule 5).
 12. **Improvements don't create findings.** A change is reviewed as a whole
-    against the whole code base, and a fresh review of the result finds nothing the
-    change caused; findings caused by a change are misses, and the review is
-    repeated until a round has none. Work is made on a branch of the fix (a branch of an agent only for work in parallel on documents and tests), and reaches `feature/refactor` only when every criterion
+    against the whole code base, and a fresh review of the result finds no finding which is not in the before list; a finding which is not in the before list is a miss and a do-over (rule 16), not a thing to patch on the branch. Work is made on a branch of the fix (a branch of an agent only for work in parallel on documents and tests), and reaches `feature/refactor` only when every criterion
     is met. How this is done is in `ITERATIONS.md`.
 
 ## The rules of every fix (approved by the owner, 2026-12-16)
@@ -383,7 +408,7 @@ one is not done.
 1. **One finding, one branch, one loop.** The files are named up front. What else is
    found on the way becomes a finding of its own, never a drive-by change. Production
    code is never batched: each row has its branch, its gates and its review. Broad
-   strokes are only for a change under the exemption of rule 8.
+   strokes: no change of any kind is batched.
 2. **Fail first.** A test which fails on the current code for the right reason comes
    before the fix, and its failing output is kept. After the fix the production
    change is reverted once, and the test must fail again: it pins the fix.
@@ -406,20 +431,17 @@ one is not done.
 **The gates before a merge**
 
 8. **Tests and load, and the order of the gates:** the quick Sonar analysis (rule 7 of the rules of every fix),
-   the narrow tests, the review R4 of the changed code and of what it affects, not the diff alone (its leftovers fixed; R4 comes first, and L4
+   the narrow tests, the shallow review R3 of the changes and their immediate impact, the product documentation and the issue marked resolved, all in the branch (its leftovers fixed; the baseline of rule 16 is taken before L3 and the branch is made after it; L4
    lists what is verified while this rule holds the order), the full run, the Sonar gate and the baseline
    check (rule 9 of the rules of every fix), the 15 minute load test in both profiles (16 users with the pool
-   matched to the load, and the realistic profile of about 10 users), the deep review
-   (rule 11 of the rules of every fix) of the final tree, the merge. Every branch which changes production code
-   runs the load test before it is merged, whatever it changes.
+   matched to the load, and the realistic profile of about 10 users), the deep review R4
+   (rule 11 of the rules of every fix) of the final tree, the merge. Every branch runs the load test before it is merged, whatever it changes.
    **The full run** is: the build with the tests of all modules (with the flow tests of Rune and Tolk), the integration
    tests (`-Pit`: H2 and PostgreSQL, the FitNesse suites, the real two-stone test), the build of the stone
    (`-Dstone`) with its test (`EdsStoneTest`, on the stone-only jar), and the SBOM run (rule 11 of the twelve rules, read as a hint), as
    `ITERATIONS.md` section 3 lists them (`REQUIREMENTS.md` section 9 names only the build, `-Pit` and the SBOM run).
-   **The exemption.** A change which alters no compiled behaviour (documents, comments, tests; a build file only when it changes no dependency, plugin or version) needs: a review of the changes by a fresh reader, the build and the tests of the modules it touches, and the quick Sonar analysis. It needs no deep review, no load test, no full run of all modules, and no baseline check. A change of a dependency, a plugin or a version in a build file is production behaviour and follows the full rules.
-   A fix made after the deep review repeats, on the fixed tree, the full run, the Sonar
-   gate, the baseline check and the load test, and then the deep review again
-   (rule 12 of the rules of every fix); no other gate of this rule is repeated.
+   **No exemption (owner, 2026-12-17; the former exemption of this rule is rescinded).** There is no exemption: a change of any kind (documents, comments, tests, a build file) goes through every gate of this rule. Documents, comments and tests are held to the same rule as production code, because only the same rule gives a guarantee that no new issue is introduced.
+   A deep review which finds anything new, a Sonar gate which is not met, or a test which is not green is a **do-over** (the fail gates of L4): the branch is discarded and the work starts again at L2.
 9. **The Sonar gate is green**, new code is covered to 98 percent, and nothing
    degrades against the baseline.
 10. **A test which fails once is a finding.** No retry makes it pass. A cause which
@@ -427,18 +449,18 @@ one is not done.
 
 **Review and close**
 
-11. **The deep review (G5)** is done by a fresh reader who gets the diff and the area,
+11. **The deep review (R4)** is done by a fresh reader who gets the diff and the area,
     not the conclusions of the author. It follows every path and every use of the data
-    and lists the paths followed. The exemption of rule 8 lifts it.
-12. **A loop closes only when a review round finds nothing the change caused.** What
-    it finds is fixed and the review is repeated. The exemption of rule 8 lifts it.
+    and lists the paths followed.
+12. **A loop closes only when a deep review round finds no finding which is not in the before list.** **A deep review which finds anything new FAILS the iteration, whatever the severity: it is a do-over** (defined once, under "The fail gates of L4"). Only a round which finds nothing new lets the branch be merged.
 13. **A commit message states only what was verified,** with the test counts and what
     was not run.
-14. **The stop rule.** If a gate fails twice for different reasons, or the change
-    grows past about 300 lines or into a second subsystem, work stops and the design
+14. **The stop rule.** If the change grows past about 300 changed lines or into a second subsystem, work stops, the branch is discarded and the design
     is made again with the owner. The 300 lines are a trigger to stop, not a limit of size.
 15. **The regression count of every review round is recorded:** how many findings the
-    change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told. The exemption of rule 8 lifts it.
+    change caused. Any new finding fails the round (rule 12) and is a do-over; every do-over is reported to the owner at once.
+
+16. **No baseline, no branch; no improvement, no merge.** A change is merged only if it is shown to be an improvement, and it is shown by numbers which were taken before it began. (a) **The baseline comes first (L0).** Before the branch is made, a baseline which holds exists on `feature/refactor` (the design, L2, has no baseline to meet), with these parts: the full run of all modules is green (no failed, no skipped-by-accident test, the number of tests recorded), the Sonar analysis is taken (violations, overall, line and branch coverage), the load test where rule 8 asks for it is run, and a deep code review of the area (by more than one AI when the owner orders it), whose list is the **before list** (B), as L0 says. If the baseline is not completely green, no branch is made: L0 gives a new baseline first, from one of its two sources. (b) **The same measures are taken after.** On the finished branch the same full run, the same Sonar measures and the same load test are taken, and a different fresh reader runs the deep review of rule 11 on the whole branch with the same brief; its list is the **after list** (A). (c) **Any degradation of a measure named here is an automatic rejection (a do-over); the response level of the load test is not one of them.** The branch is rejected, with no discussion and no exception granted by the coordinator, if any of these holds: the Sonar quality gate is not met; a test fails; the number of tests is lower; coverage, overall, line or branch, is lower; violations are more; a request of the load test failed; A holds a finding which is not in B; or the named issue (L1) is not closed, with a test or a check which fails on the base and passes on the branch. **A change is an improvement only if it closes the one named issue of its ticket and introduces nothing new. Equal is rejected:** a change after which the named issue is still there, or which closes no named issue, is rejected even if every measure is unchanged. A change which names no issue to close is not an improvement and is rejected, whatever its kind (a document or a refactoring needs a finding of its own which says what it improves). Each of the seven fail gates of L4 and L5 rejects. (d) **No exception, no interpretation.** Every finding in A which is not in B is new, and a new finding is a do-over. Whether a finding is the same as one in B is decided mechanically: the lists are written as entries of file, method, one cause line and severity, a finding of A is in B only if an entry of B has the same file and method and the same cause line, and a doubt counts as new. A finding which was already there but which the baseline missed makes the baseline incomplete: the iteration is a do-over, the finding is added to the baseline by a new baseline (L0), and the iteration starts again from it. (e) A rejected branch is a **do-over**, as defined under "The fail gates of L4": it is discarded and the work starts again at L2. There is no exemption from this rule.
 
 **How the gates are run** (owner, 2026-12-17; these apply to every run of rule 8):
 
@@ -465,27 +487,28 @@ one is not done.
 | 2 All tests pass (with the flow tests of Rune and Tolk) | L4 verification |
 | 3 Coverage at least 95 % overall, 98 % for new code | L4 verification |
 | 4 SonarQube finds nothing new | L4 verification |
-| 5 The review is thorough | R2 before, R4 after, whole-code review per set |
+| 5 The review is thorough | R2 before, R3 shallow and R4 deep after, whole-code review per set |
 | 6 A bug gets a test which fails without its fix | L2 proof plan and acceptance criteria, L3 tests first, R4 per criterion |
 | 7 What is claimed was checked | every gate, L5 report |
-| 8 Decisions are written into the plans | L5, with the change |
+| 8 Decisions are written into the plans | L3, in the branch |
 | 9 The branches are the user's (exception: iteration merge) | L5 |
-| 10 The design documents say how the system is built | L3 documents in the same commit |
+| 10 The product documentation says how the system is built | L3 documents in the same commit |
 | 11 The SBOM run is made | L4 verification |
-| 12 Improvements don't create findings | G4 (no open miss) and G5 (the deep review of production changes), and the earlier gates exist to prevent it |
+| 12 Improvements don't create findings | G3 (R3), G4 (the deep review R4: no open miss), and the earlier gates exist to prevent it |
 
 | Rule of every fix | Level where it is checked |
 |---|---|
-| 1 One finding, one branch, one loop | L0 ticket, L3 branch |
+| 1 One finding, one branch, one loop | L1 ticket, L3 branch |
 | 2 Fail first | L2 proof plan, L3 tests first |
 | 3 Find the siblings, 4 The impact map | L2 solution, R2 |
-| 5 Same commit, 6 Hard bans | L3, R4 |
+| 5 Same commit, 6 Hard bans | L3, R3 and R4 |
 | 7 The quick Sonar analysis first | G3 |
-| 8 Tests and load, 9 The Sonar gate, 10 A test which fails once | L4 verification and, for rule 8, L5 (the load test, the deep review, the merge), in the order of rule 8 |
-| 11 The deep review, 12 A loop closes on a clean round | L5, G5 |
+| 8 Tests and load, 9 The Sonar gate, 10 A test which fails once | L4 verification (the full run, the Sonar gate, the load test, the deep review R4) and the merge at L5, in the order of rule 8 |
+| 11 The deep review, 12 A loop closes on a clean round | L4, R4 |
 | 13 The commit message states what was verified | G4 |
 | 14 The stop rule | L3 stop rules |
 | 15 The regression count | L5 report |
+| 16 No baseline, no branch; no improvement, no merge | L0 and G0 before L3; G4; G5 |
 
 ## A ticket in one screen (template)
 
@@ -493,14 +516,15 @@ one is not done.
 Ticket:        <name, one thing>
 Why:           <one paragraph, for the users>
 Scope:         stone | Rune | Tolk | ops      Relevance: blocks | fix if cheap | accept
-Budget:        <hours of working time; load tests (default: the passes of rule 8 of the rules of every fix, up to 2)>
+Budget:        <hours of working time; load tests (default: one pass of both profiles per attempt)>
 Acceptance:    <in the owner's words>
 
+L0 Baseline:    <commit hash, source, date; model and agent id of the baseline reviewer>              G0
 L1 Requirement: <invariants, tolerated failures, affected parties, questions + answers>   G1: <owner, date>
 L2 Solution:    <options, chosen, rejected, proof plan, size>                             R2: <reviewer, result>  G2: <date>
    Criteria:    <1. ... (test) 2. ... (test) 3. ... (how it is checked)>                  R2: <approved, date>
-L3 Change:      <branch, commits, deviations>                                             G3
-L4 Verified:    <numbers>   R4: <reviewer, misses; criteria 1..n met>                     G4
+L3 Change:      <model and agent id of the implementer; baseline, branch, commits, deviations>                                   R3: <reviewer, result>  G3
+L4 Verified:    <numbers>   R4: <model and agent id of the reviewer, misses; criteria 1..n met>                     G4
 L5 Closed:      <merge commit, FINDINGS rows, report>
 ```
 
@@ -509,13 +533,11 @@ L5 Closed:      <merge commit, FINDINGS rows, report>
 The parameters which the draft left open have these values until the owner sets
 others. Each ticket may carry its own budget; where it does not, these apply.
 
-1. **Budget of a ticket**: at most 4 hours of working time of the agents, unless the
-   ticket says otherwise. There is no limit of changed lines (about 300 is the trigger of rule 14 of the rules of every fix to stop and
+1. **Budget of a ticket**: at most **12 hours** of working time of the agents and at most **5 attempts** (an attempt is one pass from L2 to a merge or to a do-over), unless the
+   ticket says otherwise. **If either limit is reached without a merge, the ticket is returned to the owner:** no further attempt starts, nothing is merged, and the coordinator reports the result of every attempt. There is no limit of changed lines (about 300 is the trigger of rule 14 of the rules of every fix to stop and
    design again with the owner). The time of a load
    test (and of the waiting for it) does not count; the time of the other
-   verification (the full suite, Sonar) does. A branch runs the load test of rule 8 of the rules of every fix in both profiles (both profiles are one pass; up to two passes, the second after a fix which follows the deep review); the gates are
-   repeated after every such fix and then the deep review is repeated. Before a
-   further repeat the coordinator stops and asks the owner what to do, with the results. Past the time budget, the stop rules
+   verification (the full suite, Sonar) does. A branch runs the load test of rule 8 of the rules of every fix in both profiles (both profiles are one pass per attempt). A failure of any gate of L4 is a do-over. Past the time budget, the stop rules
    of L3 apply: stop, report, ask; over budget is a question to the owner, never a
    rejection by itself. An unattended run takes at most 3 tickets, all of which
    have passed G2.
@@ -527,12 +549,12 @@ others. Each ticket may carry its own budget; where it does not, these apply.
 3. **Whole-code review per set of closed tickets**: stays; one review of the whole
    code base per set of closed tickets, and a full one with the load test at a
    release candidate.
-4. **This file sits on top of `ITERATIONS.md`**: all twelve rules and the fifteen rules of every fix stay,
+4. **This file sits on top of `ITERATIONS.md`**: all twelve rules and the sixteen rules of every fix stay,
    and the levels decide when each is checked (table above).
 
 ## Not decided yet
 
 - Whether a standing read-only reviewer agent and a pattern list are set up. Until the
-  owner decides, the coordinator briefs a fresh reviewer for R2 and R4 as described
+  owner decides, the coordinator briefs a fresh reviewer for R2, R3 and R4 as described
   above and keeps the list of recurring mistakes in "The second look and the
   pattern list".

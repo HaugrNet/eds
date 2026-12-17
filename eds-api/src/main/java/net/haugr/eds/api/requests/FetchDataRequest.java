@@ -53,7 +53,9 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** CircleId. */
-    @Schema(description = "ID of the Circle to list, when fetching a page of metadata. With a dataName, the name is looked for in this Circle only.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "ID of the Circle to list, when fetching a page of metadata. "
+            + "With a dataName, the name is looked for in this Circle only.",
+            pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;
@@ -77,7 +79,10 @@ public final class FetchDataRequest extends Authentication implements CircleIdRe
     private Integer pageSize = Constants.MAX_PAGE_SIZE;
 
     /** DataName. */
-    @Schema(description = "Name of the Data Object or folder to fetch, if no dataId is given; the case is ignored. With a circleId only that Circle is searched. A name which matches more than one object is refused: give the circleId or the dataId.", maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
+    @Schema(description = "Name of the Data Object or folder to fetch, if no dataId is given; the case is ignored. "
+            + "With a circleId only that Circle is searched. A name which matches more than one object is refused: "
+            + "give the circleId or the dataId.",
+            maxLength = Constants.MAX_DATA_NAME_LENGTH, examples = { "report.pdf" })
     @JsonbProperty(value = Constants.FIELD_DATA_NAME)
     @JsonbNillable
     private String dataName = null;

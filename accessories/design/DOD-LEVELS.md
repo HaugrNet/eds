@@ -440,6 +440,23 @@ one is not done.
 15. **The regression count of every review round is recorded:** how many findings the
     change caused. One Medium or more stops the line: the cause is fixed in the same branch, the deep review is repeated on the fix as a new round, and the owner is told. The exemption of rule 8 lifts it.
 
+**How the gates are run** (owner, 2026-12-17; these apply to every run of rule 8):
+
+- **A long run is watched.** Every run which takes more than a few minutes (the full
+  run, the Sonar gate, the load test) is started with a monitor on its end marker and
+  with a scheduled wake-up a little after the time it should end. A wait is never open
+  ended: when the wake-up comes, the clock is read against the expected end, and the
+  status says how long ago the last real activity was. A run which ended while nobody
+  was looking is a loss of working time, and it is reported as one.
+- **An analysis is judged by its quality gate.** The quick Sonar analysis and the Sonar
+  gate are judged by the exit status of the analysis and by the conditions of its
+  quality gate, not by a list of issues alone: a failed gate with an empty list is a
+  failure, and the conditions which failed are printed.
+- **One analysis at a time, and only ours.** An analysis replaces the state of the
+  project on the server, so two at once, or one from another checkout, make the
+  numbers wrong. If an analysis from elsewhere appears in the history, the numbers read
+  after it are not trusted and the Sonar step is run again.
+
 ## The existing rules by level
 
 | Rule ("The twelve rules") | Level where it is checked |

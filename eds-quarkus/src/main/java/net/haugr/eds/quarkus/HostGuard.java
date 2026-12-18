@@ -54,8 +54,8 @@ public class HostGuard {
     static void check(final RoutingContext context) {
         if (context.request().authority() == null) {
             context.fail(BAD_REQUEST);
-            return;
+        } else {
+            context.next();
         }
-        context.next();
     }
 }

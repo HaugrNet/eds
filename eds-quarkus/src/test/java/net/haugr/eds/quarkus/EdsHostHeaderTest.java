@@ -46,6 +46,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.config.ConfigProvider;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -71,6 +72,12 @@ final class EdsHostHeaderTest {
 
     @Inject
     Vertx vertx;
+
+    @BeforeEach
+    void apiRoot() {
+        RestAssured.basePath = API;
+        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
+    }
 
     /** What the stone logs at SEVERE or above under its own names or those of the HTTP layer's error handler. */
     private static final class Errors extends Handler {
@@ -218,8 +225,6 @@ final class EdsHostHeaderTest {
 
     @Test
     void testTheIdInCapitalsIsReadInLowerCaseWithAHost() throws Exception {
-        RestAssured.basePath = API;
-        MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
         final String member = "host-member";
         final String memberId = given().contentType(ContentType.JSON)
                 .body("""

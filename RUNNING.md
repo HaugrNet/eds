@@ -2004,11 +2004,16 @@ the pool drops all its connections (the idle ones at once, those in use when the
 cuts idle connections must therefore leave them idle for more than 10 seconds, or the stone should connect to PostgreSQL
 directly. A pooler in transaction mode does not work at all: the channel between the stones keeps one connection which
 has done `LISTEN`, and the claims of work which one stone at a time does are advisory locks of a session, and both need
-the connection to stay the same. Not covered is a network which is cut without a reset (a firewall which drops the packets, a host which
-vanishes): the stone notices that only when a request or a try runs into its time limit, so a restart of the database is
-healed and such a cut is not. A text which the stone sends to the other stones and which meets such a connection is lost, as
-any text which can't be sent is (a status key which was withdrawn is then still accepted by the other stones for up to the
-60 seconds they keep it). While the
+the connection to stay the same. A network which is cut without a reset (a firewall which drops the packets, a host which vanishes) is found by the channel between the stones
+within 16 seconds: the channel asks its listening connection something every 10 seconds, and every statement of the channel waits at most 5
+seconds for the database; a database which does not answer an empty query within 5 seconds counts as cut. Until it is found, the stone hears
+nothing from the others, and a status key which was withdrawn on another stone is accepted for at most 60 seconds after the stone last
+checked it in the database. A text which the stone says over such a connection waits 5 seconds and is then sent once more on a fresh
+connection; it is lost if that fails too, as any text which can't be sent is, and the other stones then usually find a number missing at the
+next message of this stone and read what they hold again within 5 to 10 seconds, but not when the cut lasted over 15 seconds. The first text
+after an idle period which a NAT dropped costs 5 seconds plus the retry (it used to wait for the kernel to give up). For Ops: a database
+which stalls for more than 5 seconds (a synchronous standby which is lost, a long checkpoint, a paused container) looks like a cut to every
+stone at the same moment, and each then tells a gap, as after any cut. While the
 database cannot be reached, requests which need it are answered with an error, or with busy (`503`) when the pool has no
 free connection within 5 seconds. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
 on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then

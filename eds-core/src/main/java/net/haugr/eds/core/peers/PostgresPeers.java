@@ -45,7 +45,11 @@ import org.slf4j.LoggerFactory;
  * <p>A connection which breaks is made again after 1 second, then 2, 4, up to
  * 30; one which the database ended is aborted, so the pool doesn't hand it out
  * again. When the listening connection is good again after a break,
- * {@link Peers#gap()} is told: what was said meanwhile wasn't heard.</p>
+ * {@link Peers#gap()} is told: what was said meanwhile wasn't heard. A
+ * connection which breaks without a reset, as when the network drops the
+ * packets, is found by a probe on the listening connection every 10 seconds
+ * and a limit of 5 seconds for every statement of the channel, and is then
+ * ended as any which failed.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -59,10 +63,18 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     /** The attempts to send a text: the second is on a fresh connection. */
     private static final int SEND_ATTEMPTS = 2;
     private static final long LISTEN_MILLIS = 1_000;
-    /** How long the stop waits for the listening thread, which wakes within {@link #LISTEN_MILLIS}. */
+    /**
+     * How long the stop waits for the listening thread, which wakes within {@link #LISTEN_MILLIS}; during the probe of a cut
+     * connection it wakes within {@link #LIMIT_MILLIS} (5 s), more than the 3 s which the stop waits, and the stop then goes on
+     * without it; the thread aborts its connection when it wakes.
+     */
     private static final long JOIN_MILLIS = 3 * LISTEN_MILLIS;
     private static final long RETRY_FIRST_MILLIS = 1_000;
     private static final long RETRY_LAST_MILLIS = 30_000;
+    /** How often the listening connection is asked whether it still answers: a cut without a reset breaks nothing which the driver sees. */
+    private static final long PROBE_MILLIS = 10_000;
+    /** The longest wait for the database on one statement of the channel, the probe too: more means the connection is cut. A whole number of seconds. */
+    private static final long LIMIT_MILLIS = 5_000;
     /** The most pieces which wait to be sent: more means the database doesn't take them, and the oldest are of no use. */
     private static final int MAX_WAITING = 10_000;
 
@@ -73,6 +85,9 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     private final AtomicBoolean listening = new AtomicBoolean(false);
     private final CountDownLatch firstListening = new CountDownLatch(1);
     private final long retryFirstMillis;
+    private final long probeMillis;
+    private final long limitMillis;
+    private final int limitSeconds;
     /** Of the listening thread alone: the pause before the next try, whether the channel was told of itself, and whether it was cut off. */
     private long retry;
     private boolean announced = false;
@@ -92,9 +107,17 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     }
 
     PostgresPeers(final ConnectionSource source, final Peers peers, final long retryFirstMillis) {
+        this(source, peers, retryFirstMillis, PROBE_MILLIS, LIMIT_MILLIS);
+    }
+
+    PostgresPeers(final ConnectionSource source, final Peers peers, final long retryFirstMillis, final long probeMillis,
+                  final long limitMillis) {
         this.source = source;
         this.peers = peers;
         this.retryFirstMillis = retryFirstMillis;
+        this.probeMillis = probeMillis;
+        this.limitMillis = limitMillis;
+        this.limitSeconds = (int) Math.max(1, limitMillis / 1000);
         this.retry = retryFirstMillis;
     }
 
@@ -170,7 +193,10 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         if (sender != null) {
             sender.interrupt();
         }
-        // The listening thread lets go of its own connection: it is the only one which touches it.
+        // The listening thread lets go of its own connection: it is the only one which touches it. It wakes within the
+        // time limit of the channel (5 s) at the most when its connection is cut, more than the wait here, and the stop then
+        // goes on without it; it aborts its connection when it wakes, and the UNLISTEN of that connection takes the limit at
+        // the most, where it had none.
         if (listener != null) {
             try {
                 listener.join(JOIN_MILLIS);
@@ -207,11 +233,12 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         }
     }
 
-    /** Listens on the connection until the channel is stopped; a failure of the connection itself ends the lease. */
+    /** Listens on the connection until the channel is stopped; a failure of the connection itself, or a probe which is not answered, ends the lease. */
     private void listenOn(final Lease lease) throws SQLException {
         final Connection connection = lease.connection();
         try {
             listenConnection.set(connection);
+            bound(connection);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("LISTEN " + CHANNEL);
             }
@@ -227,14 +254,20 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
             }
             broken = false;
             firstListening.countDown();
-            hear(postgres);
+            hear(postgres, connection);
         } catch (SQLException e) {
             lease.ends();
             throw e;
         }
     }
 
-    private void hear(final PGConnection postgres) throws SQLException {
+    /**
+     * Polls the connection once a second and hands what it hears to {@link Peers}; every {@code probeMillis} it asks the
+     * connection whether it still answers, and one which doesn't, within the time limit, ends the lease: the caller aborts it and
+     * the channel is made again, with a gap. A connection which is cut without a reset gives no error of its own.
+     */
+    private void hear(final PGConnection postgres, final Connection connection) throws SQLException {
+        long probeAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeMillis);
         while (running.get()) {
             final PGNotification[] notifications = postgres.getNotifications((int) LISTEN_MILLIS);
             if (notifications != null) {
@@ -242,7 +275,18 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
                     peers.received(notification.getParameter());
                 }
             }
+            if (System.nanoTime() - probeAt >= 0) {
+                if (!connection.isValid(limitSeconds)) {
+                    throw new SQLException("The connection of the channel did not answer within " + limitSeconds + " seconds.");
+                }
+                probeAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeMillis);
+            }
         }
+    }
+
+    /** Puts the time limit on every statement of the connection: the driver waits for ever by default. */
+    private void bound(final Connection connection) throws SQLException {
+        connection.setNetworkTimeout(Runnable::run, (int) limitMillis);
     }
 
     private static void logCutOff(final boolean broken, final Exception e) {
@@ -314,7 +358,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         return false;
     }
 
-    /** The connection of the sending, opened when it is needed, and made again after a failure. */
+    /** The connection of the sending, opened when it is needed, with the time limit of the channel, and made again after a failure. */
     private final class Outbound {
         private Connection connection = null;
         private PreparedStatement statement = null;
@@ -327,6 +371,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         void execute(final String text) throws SQLException {
             if (connection == null) {
                 connection = source.open();
+                bound(connection);
                 statement = connection.prepareStatement("SELECT pg_notify(?, ?)");
                 statement.setString(1, CHANNEL);
             }

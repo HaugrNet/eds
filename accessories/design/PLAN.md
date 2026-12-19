@@ -1337,7 +1337,7 @@ rotation is due once that time has passed.
   period applies to a Circle from its next rotation on.
 - A Circle administrator asks for one (`PUT /circles/{circleId}/rotation`, JSON twin `POST
   /circles/rotateCircle`, action `ROTATE`; the Stone Administrator may too, and only sets it due), which sets
-  it to now.
+  it to now. With a RETIRING secret no rotation starts; the date stays set and `end` finds it.
 
 **When it runs.** The time passing makes a rotation due; it doesn't start it. The stone alone can't read a
 Circle Secret (§3); only a Trustee's request unwraps it. So a due rotation **starts in the background at
@@ -1473,6 +1473,7 @@ the database (a deadlock, say) only makes the object wait for the next round. A 
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time): the due date stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` then answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1488,7 +1489,7 @@ can't be swapped between rows.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
 unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
-`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting` and `rotationObjects`
+`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
 

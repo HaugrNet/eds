@@ -75,6 +75,11 @@ Administrator, who needn't be a Trustee, at the next request of a Trustee which 
 the Circle's secret. Pending invitations into the Circle are deleted, as they are
 sealed with the old secret. The rotation is also due by itself: when a Trustee leaves
 or is removed, and `eds.circle.secret.rotation.days` after the last one.
+A Circle whose rotation under way has not ended does not start another: the request is kept
+(the Circle stays due), and the answer says so, with the number of Data Objects left on the
+previous secret and of those which failed their check. An object which failed its check stays
+there until it is deleted or replaced, and keeps the rotation from ending. The next rotation
+starts when the one under way has ended; a rotation which is stuck is tried again at most once an hour.
 
 ## POST /circles/fetchCircles
 permission: FETCH_CIRCLE

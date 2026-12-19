@@ -38,6 +38,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
+import java.util.UUID;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -579,6 +580,147 @@ final class CircleRotationTest extends DatabaseSetup {
         assertArrayEquals(intact.bytes(), read(MEMBER_2, intact.dataId()));
         rotate(room);
         assertEquals(1, keyIds(room).size());
+    }
+
+    @Test
+    void testARotationAskedWhileAnObjectHasFailedIsAnsweredAsNotStarted() {
+        final Failed failed = roomWithAFailedObject("testARotationAskedWhileAnObjectHasFailedIsAnsweredAsNotStarted");
+        final String room = failed.room();
+        try {
+            final ProcessCircleResponse asked = bean().processCircle(rotateRequest(MEMBER_1, room));
+            assertTrue(asked.isOk(), asked.getReturnMessage());
+            assertEquals(ReturnCode.SUCCESS.getCode(), asked.getReturnCode());
+            assertFalse(asked.getReturnMessage().contains("is being rotated"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("has not ended"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("This request is kept"), asked.getReturnMessage());
+            assertEquals(2, keyIds(room).size());
+
+            // The Stone Administrator is told the same.
+            final ProcessCircleResponse byStone = bean().processCircle(rotateRequest(Constants.ADMIN_ACCOUNT, room));
+            assertTrue(byStone.isOk(), byStone.getReturnMessage());
+            assertTrue(byStone.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check"), byStone.getReturnMessage());
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
+    }
+
+    @Test
+    void testTheSameAskAgainAnswersTheSameAndChangesNothing() {
+        final Failed failed = roomWithAFailedObject("testTheSameAskAgainAnswersTheSameAndChangesNothing");
+        final String room = failed.room();
+        try {
+            final String first = bean().processCircle(rotateRequest(MEMBER_1, room)).getReturnMessage();
+            final List<Long> keys = keyIds(room);
+            for (int ask = 0; ask < 2; ask++) {
+                final ProcessCircleResponse again = bean().processCircle(rotateRequest(MEMBER_1, room));
+                assertTrue(again.isOk(), again.getReturnMessage());
+                assertEquals(first, again.getReturnMessage());
+                assertEquals(keys, keyIds(room));
+                assertTrue(circle(room).isRotationDue(Utilities.newDate()));
+                assertFalse(offered(room));
+            }
+            assertTrue(first.contains("left on the previous secret: 1, of which 1 failed their check"), first);
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
+    }
+
+    @Test
+    void testARotationAskedWhileOneRunsIsAnsweredAsNotEnded() {
+        final String room = room("testARotationAskedWhileOneRunsIsAnsweredAsNotEnded");
+        try {
+            add(MEMBER_1, room, "one", 100);
+            add(MEMBER_1, room, "two", 100);
+            begin(room);
+
+            final ProcessCircleResponse asked = bean().processCircle(rotateRequest(MEMBER_1, room));
+            assertTrue(asked.isOk(), asked.getReturnMessage());
+            assertFalse(asked.getReturnMessage().contains("is being rotated"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 2, of which 0 failed their check"), asked.getReturnMessage());
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
+    }
+
+    @Test
+    void testTheRequestKeptAtTheEndStartsTheNextRotation() {
+        final Failed failed = roomWithAFailedObject("testTheRequestKeptAtTheEndStartsTheNextRotation");
+        final String room = failed.room();
+        try {
+            final ProcessCircleResponse asked = bean().processCircle(rotateRequest(MEMBER_1, room));
+            assertTrue(asked.getReturnMessage().contains("This request is kept"), asked.getReturnMessage());
+            final List<Long> keys = keyIds(room);
+            assertEquals(2, keys.size());
+
+            // Once the damaged object is gone, and the wait is over, the rotation ends and the one asked for follows it.
+            final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            delete.setAction(Action.DELETE);
+            delete.setDataId(failed.damaged().dataId());
+            assertTrue(share().processData(delete).isOk());
+            CircleRotations.forget(circle(room).getId());
+            assertArrayEquals(failed.intact().bytes(), read(MEMBER_2, failed.intact().dataId()));
+            rotate(room);
+            assertEquals(1, keyIds(room).size());
+            assertFalse(keys.contains(activeKey(room).getId()));
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
+    }
+
+    @Test
+    void testTheStatusCountsTheFailedObjectsOnARetiringSecret() {
+        final Map<String, Double> before = new StatusManager(mine, entityManager).inventory();
+        assertNotNull(before.get("rotationObjectsFailed"));
+        final Failed failed = roomWithAFailedObject("testTheStatusCountsTheFailedObjectsOnARetiringSecret");
+        final String room = failed.room();
+        try {
+            assertEquals(before.get("rotationObjectsFailed") + 1, new StatusManager(mine, entityManager).inventory().get("rotationObjectsFailed"));
+
+            final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            delete.setAction(Action.DELETE);
+            delete.setDataId(failed.damaged().dataId());
+            assertTrue(share().processData(delete).isOk());
+            CircleRotations.forget(circle(room).getId());
+            assertArrayEquals(failed.intact().bytes(), read(MEMBER_2, failed.intact().dataId()));
+            rotate(room);
+            assertEquals(before.get("rotationObjectsFailed"), new StatusManager(mine, entityManager).inventory().get("rotationObjectsFailed"));
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
+    }
+
+    @Test
+    void testOnlyAnAdministratorOfTheCircleReachesTheCounts() {
+        final Failed failed = roomWithAFailedObject("testOnlyAnAdministratorOfTheCircleReachesTheCounts");
+        final String room = failed.room();
+        try {
+            final String other = createCircle(MEMBER_1, "testOnlyAnAdministratorOfTheCircleReachesTheCounts, the other");
+            final ManagementBean bean = bean();
+            // A Writer and a Reader are refused as Trustees below ADMIN; a caller with no Trustee row for the Circle
+            // (a Member of another Circle only, or an ID which doesn't exist) gets no Trustee information.
+            final ProcessCircleResponse[] refused = {
+                    bean.processCircle(rotateRequest(MEMBER_2, room)),
+                    bean.processCircle(rotateRequest(MEMBER_3, room)),
+                    bean.processCircle(rotateRequest(MEMBER_2, other)),
+                    bean.processCircle(rotateRequest(MEMBER_1, UUID.randomUUID().toString()))
+            };
+            final ReturnCode[] codes = {ReturnCode.AUTHORIZATION_WARNING, ReturnCode.AUTHORIZATION_WARNING,
+                    ReturnCode.IDENTIFICATION_WARNING, ReturnCode.IDENTIFICATION_WARNING};
+            for (int i = 0; i < refused.length; i++) {
+                final ProcessCircleResponse response = refused[i];
+                assertEquals(codes[i].getCode(), response.getReturnCode(), response.getReturnMessage());
+                assertFalse(response.getReturnMessage().contains("left on the previous secret"), response.getReturnMessage());
+                assertFalse(response.getReturnMessage().contains("failed their check"), response.getReturnMessage());
+                assertFalse(response.getReturnMessage().contains("testOnlyAnAdministratorOfTheCircleReachesTheCounts"), response.getReturnMessage());
+            }
+
+            final ProcessCircleResponse missing = bean.processCircle(rotateRequest(Constants.ADMIN_ACCOUNT, UUID.randomUUID().toString()));
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), missing.getReturnCode(), missing.getReturnMessage());
+            assertFalse(missing.getReturnMessage().contains("left on the previous secret"), missing.getReturnMessage());
+        } finally {
+            CircleRotations.forget(circle(room).getId());
+        }
     }
 
     /**
@@ -1130,6 +1272,32 @@ final class CircleRotationTest extends DatabaseSetup {
     // =========================================================================
 
     private record Stored(String dataId, byte[] bytes) {
+    }
+
+    private record Failed(String room, Stored damaged, Stored intact) {
+    }
+
+    /**
+     * A room whose rotation has run once, and stays with its retiring secret for an object which fails its check:
+     * the second secret is ACTIVE, the first RETIRING, and the Circle is held back from another try.
+     */
+    private Failed roomWithAFailedObject(final String name) {
+        final String room = room(name);
+        final Stored damaged = add(MEMBER_1, room, "damaged", 100);
+        final Stored intact = add(MEMBER_1, room, "intact", 100);
+        entityManager.flush();
+        // The last byte of the stored content is changed, so its tag fails.
+        final long damagedRow = dataEntity(damaged.dataId()).getId();
+        final byte[] part = (byte[]) entityManager.createNativeQuery("SELECT part FROM eds_data_parts WHERE data_id = ? ORDER BY part_offset DESC")
+                .setParameter(1, damagedRow).setMaxResults(1).getSingleResult();
+        part[part.length - 1] ^= 1;
+        entityManager.createNativeQuery("UPDATE eds_data_parts SET part = ? WHERE data_id = ?")
+                .setParameter(1, part).setParameter(2, damagedRow).executeUpdate();
+        entityManager.clear();
+
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
+        rotate(room);
+        return new Failed(room, damaged, intact);
     }
 
     private ManagementBean bean() {

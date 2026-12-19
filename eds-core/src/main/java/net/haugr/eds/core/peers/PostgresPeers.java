@@ -234,12 +234,11 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
 
     /** Listens on the connection until the channel is stopped; a failure of the connection itself, or a probe which is not answered, ends the lease. */
     private void listenOn(final Lease lease) throws SQLException {
-        final Connection connection = lease.connection();
         try {
-            listenConnection.set(connection);
-            bound(connection);
-            listen(connection);
-            final PGConnection postgres = connection.unwrap(PGConnection.class);
+            listenConnection.set(lease.connection());
+            bound(lease.connection());
+            listen(lease.connection());
+            final PGConnection postgres = lease.connection().unwrap(PGConnection.class);
             listening.set(true);
             retry = retryFirstMillis;
             if (!announced) {
@@ -251,7 +250,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
             }
             broken = false;
             firstListening.countDown();
-            hear(postgres, connection);
+            hear(postgres, lease.connection());
         } catch (SQLException e) {
             lease.ends();
             throw e;

@@ -26,7 +26,7 @@ Exactly one: `R13-INVITE-1` in `FINDINGS.md` (reproduced again in R15, for a dem
 `processInvitation` (`ProcessMemberManager.java`, about line 1255) checks only that the key of the grant is
 active; `removeTrustee` (`ProcessTrusteeManager.java`, about 330-360) only marks the rotation due, and
 `alterTrustee` (about 149-185) does not rotate at all. `dao.deleteInvitations(circle)`
-(`model/RotationDao.java:148`) is called only at the start of a rotation (`RotationManager.java:195`).
+(`model/RotationDao.java:148`) is called only at the start of a rotation (`RotationManager.start`, about line 195, called from `begin` under the Circle lock).
 
 ## The owner's decision (2026-12-19): variant B+
 Delete the pending invitations into the Circle
@@ -44,8 +44,8 @@ before they were removed, lowered, deleted or invalidated (they keep that accoun
 Tests in `eds-core` (`InvitationTest`, the H2 test stone, no new infrastructure): `member2` is made an Administrator of `circle1` (`makeAdministratorOf`) and
 invites `guest` into `circle1` at ADMIN; then `member1` lowers `member2` to READ (second test: removes `member2`; third: `member2` leaves; further tests:
 `member2` is deleted (own account, and by the Stone Administrator), or invalidates itself). Then `guest` accepts with the token. Asserted: the grant of `guest`
-is gone and, after the acceptance, `guest` is NOT a Trustee of `circle1`. Today `guest` becomes an ADMIN Trustee (these tests fail). The design lists 15 new test
-methods (eleven fail-first, four guards).
+is gone and, after the acceptance, `guest` is NOT a Trustee of `circle1`. Today `guest` becomes an ADMIN Trustee (these tests fail). The design lists 17 new test
+methods in `InvitationTest` (thirteen fail-first, four guards) and two two-thread race tests (each runs on H2 and PostgreSQL through the existing abstract harness).
 
 ## Invariants and tolerated failures
 - The server admin still sees only ciphertext; nothing new is stored, nothing is stored unsealed.
@@ -60,19 +60,21 @@ methods (eleven fail-first, four guards).
 - The invited account of a deleted grant stays pending (an account row which the person can still accept); it
   holds its name until it is accepted or expires. Accepting it gives the account without the room, as after a
   rotation. No new answer, no new return code, no new text.
-- Tolerated: a log line. No new error text. Tolerated: an acceptance which races the delete is answered SERVICE_BUSY (the token is not consumed; by reading).
+- Tolerated: a log line. No new error text. Tolerated: an acceptance which races the delete is answered SERVICE_BUSY (the token is not consumed). This is by reasoning only, and it is **proved by a two-thread test on H2 and PostgreSQL in this ticket** (criteria 18 and 19 of the design); if that test shows otherwise, the design is reopened (STOP point in the checklist).
+- Accepted limit: the invited account of a deleted grant stays pending, counts against `eds.invitation.max.pending` (20) and holds its name until it is accepted or expires (168 h).
 
 ## Affected
 - Code: `ProcessTrusteeManager` (`removeTrustee`, `alterTrustee`), `ProcessMemberManager.lockAndMarkCircles`, `CommonDao`/`RotationDao` (where
   `deleteInvitations` lives; the design moves it so that the Trustee manager can call it). Callers of the
   changed methods: `removeOrLeave` (REST `removeTrustee`, `DELETE /circles/{id}/trustees/{memberId}`), `alterTrustee`
-  (REST `alterTrustee` with a level). `lockAndMarkCircles` is called by `invalidate`, own `deleteMember` and `deleteMember` of another (`rotateAfterLeaving`). Circle deletion is not changed (the invitations go with the Circle by foreign key).
-- Lock order: nothing new is taken; the delete is under the Circle lock these methods hold, as in `RotationManager.begin`.
+  (only the JSON `POST /trustees/alterTrustee` with a level; `PUT /circles/{id}/trustees/{memberId}` with a trust level is refused with 406, as it cannot carry the passphrase: `operations/circles.md` 135-141, `operations/trustees.md` 28). `lockAndMarkCircles` is called by `invalidate`, own `deleteMember` and `deleteMember` of another (`rotateAfterLeaving`). Circle deletion is not changed (the invitations go with the Circle by foreign key).
+- Lock order: nothing new is taken; the delete is under the Circle lock these methods hold, as `RotationManager.start` (called from `begin` under the Circle lock) does.
 - Not affected: the other stone on the same database (no schema, no seal format), Rune and Tolk (no code), scripts, the model. The contract changes only in three operation descriptions (no request, answer or return code).
+- Comment only: `eds-core/src/main/resources/META-INF/eds-schema.sql` (the comment above `eds_invitations`, lines 440-441; no statement changes: `SchemaFingerprintTest` leaves comments out of the canonical form). Tests: `InvitationTest` (17 new methods) and `AbstractInvitationRaceTest` (two new methods, existing ones unchanged).
 - Documents: `PLAN.md`, `SECURITY.md`, `RUNNING.md` (root), `E2E.md`, `RUNE.md`, the operation texts `operations/trustees.md` and `operations/members.md` (exact lines in the design). The contract file `openapi.json` is regenerated, five descriptions change.
 
 ## Open questions for the owner (the defaults stand)
-1. Decided 2026-12-19: B+ (see above). The 300-line trigger overage is accepted (the first estimate was about 310-360; for B+ the design says about 480, **over 450**: almost all of it tests; to be reconfirmed).
+1. Decided 2026-12-19: B+ (see above). The 300-line trigger overage is accepted (the first estimate was about 310-360; with the race test and the R2 corrections the design says about 650 (range 600-700), **far over 450**: almost all of it tests. The owner accepted on 2026-12-19 (quality over speed) that the size may grow; to be reconfirmed at G3).
 2. `removeTrustee` deletes on every removal, not only of an Administrator (the rotation which a removal marks deletes them anyway). **Default: every removal.**
 3. `lockAndMarkCircles` deletes for every Circle of the Member, whatever their level in it. **Default: yes.**
 4. All the Circle's pending invitations go, also those of other Administrators, who issue them again. **Default: yes.**
@@ -81,6 +83,6 @@ methods (eleven fail-first, four guards).
    (`mvn install -Deds.contract.update=true`). **Default: yes.**
 
 ## L2 (2026-12-18)
-Design: R13-INVITE-1-DESIGN.md, option B+ (owner, 2026-12-19), corrected after R2. R2 reviewer: to be asked again for the changed design.   G2: open.
+Design: R13-INVITE-1-DESIGN.md, option B+ (owner, 2026-12-19), corrected after the first R2 and after the second R2 (approved with corrections, all applied: race test, lock table rows, schema comment, helper, wording). R2 reviewer: to be asked once more for the corrected design.   G2: open.
 ## L3
 Baseline 0c442ccf; branch iteration/r13-invite-1. Implementer: not yet assigned.

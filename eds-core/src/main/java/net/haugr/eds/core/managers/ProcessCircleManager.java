@@ -358,7 +358,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         final boolean stillRetiring = (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
         final String answer = stillRetiring
                 ? rotationNotEnded(entity, left, failed)
-                : "The Circle Secret of the " + theCircle(entity).substring(4) + " is being rotated.";
+                : ("The Circle Secret of the " + theCircle(entity).substring(4) + " is being rotated.");
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {
@@ -376,7 +376,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     /**
      * The answer to a rotation asked while another has not ended, with the counts taken for its retiring secret.
      */
-    private String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
+    private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
         return "The Circle Secret of the " + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
                 + ", of which " + failed + " failed their check. Objects which failed their check stay there until "

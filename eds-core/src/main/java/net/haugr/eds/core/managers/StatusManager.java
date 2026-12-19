@@ -41,6 +41,7 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.StatusKeyResponse;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.AuthorizationException;
 import net.haugr.eds.core.exceptions.CryptoException;
@@ -304,7 +305,7 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
                 .setParameter("now", Utilities.newDate())
                 .getSingleResult());
         // The rotation of Circle Secrets (PLAN.md, Crypto C6): those due and
-        // not yet started, those under way, and the objects still to go.
+        // not yet started, those under way, and the objects still to go, and those of them which failed their check.
         values.put("rotationsDue", (double) dao.entityManager()
                 .createQuery("select count(c.id) from CircleEntity c where c.rotateCircleKeyDue <= :now"
                         + " and not exists (select k.id from KeyEntity k where k.circle = c and k.status = :retiring)", Long.class)
@@ -326,6 +327,11 @@ public final class StatusManager extends AbstractManager<DataDao, EDSResponse, A
         values.put("rotationObjects", (double) dao.entityManager()
                 .createQuery("select count(d.id) from DataEntity d where d.key.status = :retiring", Long.class)
                 .setParameter(RETIRING, Status.RETIRING)
+                .getSingleResult());
+        values.put("rotationObjectsFailed", (double) dao.entityManager()
+                .createQuery("select count(d.id) from DataEntity d where d.key.status = :retiring and d.sanityStatus = :failed", Long.class)
+                .setParameter(RETIRING, Status.RETIRING)
+                .setParameter("failed", SanityStatus.FAILED)
                 .getSingleResult());
 
         return values;

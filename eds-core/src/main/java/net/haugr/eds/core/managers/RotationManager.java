@@ -149,6 +149,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
             // The secret was rotated since the request read it.
             return null;
         }
+        // No rotation starts while a RETIRING key exists; rotateCircle says so.
         final KeyEntity retiring = dao.findKey(circle, Status.RETIRING);
         if (retiring != null) {
             dao.refresh(retiring);

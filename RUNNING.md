@@ -2052,11 +2052,12 @@ its sockets with code 1013, *try again later*; the clients read what they show a
 reconnect, as after any failure. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
 
 A socket is also closed with code 1013 for three other causes, and Rune reconnects after
-either with its back-off: the Member has 16 sockets open on this stone already (the new
+each with its back-off: the Member has 16 sockets open on this stone already (the new
 one is refused, the reason is "Too many connections"; a Member who needs more is told to
 use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
 stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
-socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH) within the 5 seconds allowed for it, for instance while no database connection is free; Rune reconnects with its back-off.
+socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH)
+within the 5 seconds allowed for it, for instance while no database connection is free.
 
 The design, and what the channel does and does not protect against, are in
 `accessories/design/PLAN.md` (*Several stones on one database*) and

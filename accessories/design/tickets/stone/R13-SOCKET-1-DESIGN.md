@@ -102,7 +102,7 @@ false before the frame is told. Every wait is `assertTrue(peer.closed.await(WAIT
    (no READY); `hub.connections() == 0`; `hub.placesTaken(MEMBER_3_ID) == 0` (`admit` took the Member place and gave it back, as `clients.get(id) != client`); as a
    sanity check one `authenticated(MEMBER_3)` on the same hub is READY (it needs `work.drain()` as the neighbours do with `ManualWork`).
 3. `testAFrameWhichWaitsWhenItsClientClosesIsNotHandled`: same hub; `tell(AUTH)`, then `hub.closed(peer.id())`, then `work.drain()`;
-   assert no frame, `hub.connections() == 0`, `hub.placesTaken(MEMBER_3_ID) == 0`. (It passes on the baseline too: it pins the discard of a late result, which D does not change.)
+   assert no frame, `hub.connections() == 0`, `hub.placesTaken(MEMBER_3_ID) == 0`. (It passes on the baseline too: it pins that a frame still queued for a client which has closed is not handled, because `handle()` returns before it identifies; the discard of a late identification in `admit` is true but no test exercises it. D changes neither.)
    If an identify-latch form is kept anywhere, it adds `assertTrue(entered.await(WAIT_SECONDS))` and a `finally` release.
 4. Kept, re-run: `testWithoutAuthWithinTheDeadlineTheConnectionIsClosed` (no frame: 1008), `testOnlyConnectionsWithoutAuthAreClosedAtTheDeadline`,
    `testAStarvedPoolAtTheAuthFrameIsAnsweredAsBusyAndTheConnectionIsClosedForALaterTry`, the first-frame-not-AUTH test; `EdsSocketAbortTest`,
@@ -145,7 +145,7 @@ No operation text names the deadline or the codes, so **no openapi.json regenera
 3. `SECURITY.md:455`, last sentence: not changed (the time limit stays 5 seconds; no extension under D).
 4. `accessories/design/FEATURES.md:324`: the value becomes "5 seconds (a first frame which is not answered by then is closed with 1013)".
 5. `FEATURES.md:333`: after "1013 for the stone's (locked, database)" insert "or for an AUTH it did not answer in 5 seconds".
-6. `RUNNING.md:2054`: "A socket is also closed with code 1013 for two other causes" becomes "three other causes"; after the sentence ending "the socket which holds most is the one closed)." add "The third: the stone did not answer the first frame (AUTH) within the 5 seconds allowed for it, for instance while no database connection is free; Rune reconnects with its back-off."
+6. `RUNNING.md:2054`: "A socket is also closed with code 1013 for two other causes" becomes "three other causes"; after the sentence ending "the socket which holds most is the one closed)." add "The third: the stone did not answer the first frame (AUTH) within the 5 seconds allowed for it, for instance while no database connection is free." (and "either" in the sentence before becomes "each")
 7. `RUNNING.md:913` ("AUTH, within 5 seconds"): not changed (still 5 seconds).
 8. `RUNNING.md:356`: not changed; the "about 7 seconds" sentence is about a connection which never sends a frame and stays true under D (no longer hold time).
 9. Justified as not changed: `eds-core/src/main/resources/net/haugr/eds/core/services/openapi/overview.md:174-180` stays true (it says the first frame must be AUTH within 5 s, and 1008 for a wrong session or frame, 1013 when EDS cannot check it now; do NOT edit, do NOT regenerate openapi.json); `RUNE.md:213` (1008 still ends the Session); `TOLK.md` (no socket); `socket.ts` (1013 already reconnects); `SocketHub.java:997-1000` (Javadoc of `handleFirst`: still true) and `:1032-1034` (`closeCode`: still true).

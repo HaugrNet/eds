@@ -267,6 +267,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * sanity check removes expired invitations too, but only when it
      * runs.)</p>
      *
+     * <p>An invitation into a Circle ends with the place of whoever may have
+     * issued it: all the pending invitations into a Circle are deleted when a
+     * Trustee is removed or leaves, an Administrator of the Circle is lowered,
+     * or a Member of the Circle is deleted or invalidated, as a row does not
+     * name its issuer.</p>
+     *
      * <p>Every invitation needs the passphrase of the inviter, not a Session
      * ({@link #requirePassphraseFor}), also one for an existing name.</p>
      */
@@ -1024,12 +1030,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new IllegalActionException("The Stone Administrator Account may not be invalidated.");
         }
         // The account leaves its Circles first, as it does when it is deleted:
-        // the Circle Secret is rotated, so what an intruder may have kept of
-        // the account's keys is of no use, and the last Trustee of a Circle
-        // can't leave (nobody could read it again). Only then does it get a
-        // password nobody knows. An invalidated account that stayed a Trustee
-        // would count as "another Trustee" for the others, and all of them
-        // could invalidate themselves out of a Circle.
+        // the Circle Secret is rotated and the pending invitations into the
+        // Circle are deleted, so what an intruder may have kept of the
+        // account's keys, or of the tokens it issued, is of no use, and the
+        // last Trustee of a Circle can't leave (nobody could read it again).
+        // Only then does it get a password nobody knows. An invalidated
+        // account that stayed a Trustee would count as "another Trustee" for
+        // the others, and all of them could invalidate themselves out of a
+        // Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
         trustees.forEach(dao::delete);
         // The account is locked by now, and read again, so that what another
@@ -1052,7 +1060,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return response;
     }
 
-    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too. */
+    /** Deletes the own account (with the passphrase), or another account: the Stone Administrator only, and with its passphrase too. The pending invitations into each of its Circles are deleted. */
     private ProcessMemberResponse deleteMember(final ProcessMemberRequest request) {
         final ProcessMemberResponse response;
 
@@ -1080,7 +1088,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
 
     /**
      * Deletes a Member, whose Circles rotate their Circle Secret now, as for
-     * a Trustee who leaves (PLAN.md, Crypto C6).
+     * a Trustee who leaves (PLAN.md, Crypto C6), and lose their pending
+     * invitations.
      *
      * @param leaving The Member who is deleted
      */
@@ -1095,7 +1104,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * Locks the Member and the Member's Circles, checks that the Member is
      * not the last Trustee of any of them, and marks each Circle for a
      * rotation of its Circle Secret now, as for a Trustee who leaves (PLAN.md,
-     * Crypto C6). The caller then removes the Trustee rows, or the Member.
+     * Crypto C6), and deletes the pending invitations into it, as the leaving
+     * Member may have issued them and knows their tokens. The caller then
+     * removes the Trustee rows, or the Member.
      *
      * @param leaving The Member who leaves all of its Circles
      * @return The Trustee rows of the Member
@@ -1124,6 +1135,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             dao.refresh(circle);
             circle.setRotateCircleKeyDue(Utilities.newDate());
             dao.save(circle);
+            // A Member who leaves may have issued invitations into the Circle and knows their tokens: they end with the Member.
+            dao.deleteInvitations(circle);
         }
         return trustees;
     }

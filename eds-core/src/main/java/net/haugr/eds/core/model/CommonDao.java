@@ -757,6 +757,22 @@ public class CommonDao {
     }
 
     /**
+     * Pending invitations into the Circle are deleted when its Circle Secret is rotated (they can't be
+     * sealed anew without the invitation's token), and when a Member who may have issued them leaves the
+     * Circle: a Trustee is removed or leaves, an Administrator is lowered, or a Member is deleted or
+     * invalidated (the issuer knows the token, and a row does not name its issuer, so all the Circle's
+     * rows go).
+     *
+     * @param circle The Circle
+     * @return How many were deleted
+     */
+    public int deleteInvitations(final CircleEntity circle) {
+        return entityManager.createQuery("delete from InvitationEntity i where i.circle = :circle")
+                .setParameter("circle", circle)
+                .executeUpdate();
+    }
+
+    /**
      * Reads the entity anew from the database, e.g. after the row of its
      * Circle was locked, so it shows what was committed until then. What
      * this transaction changed is written first, so it isn't lost.

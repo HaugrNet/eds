@@ -35,7 +35,7 @@ permission: PROCESS_TRUSTEE
 | `trustLevel` | without `secret` | The new trust level: `READ`, `WRITE` or `ADMIN`. |
 | `secret` | without `trustLevel` | The Trustee's secret in the Circle, up to 65536 characters. An empty value removes it. |
 
-Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator, and the passphrase of the requester in the request: a Session is not enough. A secret alone is set with a Session.
+Changing the trust level requires the trust level `ADMIN` in the Circle, or being the Stone Administrator, and the passphrase of the requester in the request: a Session is not enough. A secret alone is set with a Session. Lowering an administrator of the Circle to `READ` or `WRITE` deletes the pending invitations into the Circle at once, also those of other administrators, which are then issued again.
 
 The secret is text of a client which EDS stores without looking inside, for example
 a key of the Circle which a client wrapped for this Member, so that EDS itself can't
@@ -87,7 +87,7 @@ leaves the Circle, which every Trustee may. The Member loses access to the Circl
 data at once; their open connections of the socket get `LEFT`. The last administrator of
 the Circle can not leave; another Trustee is made an administrator first.
 Afterwards the Circle Secret is rotated, so what the Member may have kept of it is of
-no use (see `rotateCircle`).
+no use (see `rotateCircle`). The pending invitations into the Circle are deleted at once, whoever is removed or leaves, also those of other administrators, which are then issued again (the stone does not keep who issued one); a person who accepts one afterwards gets the account without the Circle.
 
 The last Trustee of a Circle can neither leave nor be removed, not even by the Stone
 Administrator: nobody could unlock the Circle's data afterwards. The Circle is deleted

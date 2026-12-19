@@ -138,20 +138,6 @@ public final class RotationDao extends DataDao {
     }
 
     /**
-     * Pending invitations into the Circle, sealed with its Circle Secret, are
-     * deleted when the secret is rotated: they can't be sealed anew without
-     * the invitation's token.
-     *
-     * @param circle The Circle
-     * @return How many were deleted
-     */
-    public int deleteInvitations(final CircleEntity circle) {
-        return entityManager.createQuery("delete from InvitationEntity i where i.circle = :circle")
-                .setParameter(CIRCLE, circle)
-                .executeUpdate();
-    }
-
-    /**
      * The next Data Objects on a Circle Secret, by their content row.
      *
      * @param key   The key row of the secret

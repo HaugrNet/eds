@@ -266,7 +266,7 @@ final class PostgresPeersListenTest {
     }
 
     @Test
-    void testAListeningConnectionWhichDoesNotAnswerTheProbeIsAbortedAndTheChannelIsMadeAgainWithAGap() throws Exception {
+    void testAListeningConnectionWhichDoesNotAnswerTheProbeIsAbortedAndTheChannelIsMadeAgainWithAGap() {
         final Listening stone = new Listening();
         final AtomicInteger gaps = new AtomicInteger();
         stone.onGap(gaps::incrementAndGet);

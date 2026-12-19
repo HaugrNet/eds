@@ -24,13 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
-import java.net.ServerSocket;
-import java.net.Socket;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -251,94 +251,99 @@ final class PostgresPeersTest {
      * which are made after it are forwarded, as when the network is back.
      */
     private static final class SilentProxy implements AutoCloseable {
-        private final ServerSocket server;
+        private final ServerSocketChannel server;
         private final String host;
-        private final int port;
-        private final List<Pair> pairs = new CopyOnWriteArrayList<>();
+        private final int upstreamPort;
+        private final int localPort;
+        private final List<Link> links = new CopyOnWriteArrayList<>();
         private final List<Thread> threads = new CopyOnWriteArrayList<>();
         private final AtomicBoolean closed = new AtomicBoolean(false);
 
-        private static final class Pair {
-            private final Socket client;
-            private final Socket upstream;
+        private static final class Link {
+            private final SocketChannel client;
+            private final SocketChannel upstream;
             private volatile boolean dead = false;
 
-            Pair(final Socket client, final Socket upstream) {
+            Link(final SocketChannel client, final String host, final int port) throws IOException {
                 this.client = client;
-                this.upstream = upstream;
+                try {
+                    this.upstream = SocketChannel.open(new InetSocketAddress(host, port));
+                } catch (IOException e) {
+                    client.close();
+                    throw e;
+                }
+            }
+
+            void end() {
+                try (client; upstream) {
+                    dead = true;
+                } catch (IOException _) {
+                    // Ended anyway.
+                }
             }
         }
 
         SilentProxy(final String host, final int port) throws IOException {
             this.host = host;
-            this.port = port;
-            this.server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+            this.upstreamPort = port;
+            this.server = ServerSocketChannel.open().bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 50);
+            this.localPort = ((InetSocketAddress) server.getLocalAddress()).getPort();
             threads.add(Thread.ofPlatform().name("silent-proxy").daemon().start(this::accept));
         }
 
         int port() {
-            return server.getLocalPort();
+            return localPort;
         }
 
         void cut() {
-            pairs.forEach(pair -> pair.dead = true);
+            links.forEach(link -> link.dead = true);
         }
 
         private void accept() {
             while (!closed.get()) {
                 try {
-                    final Socket client = server.accept();
-                    final Pair pair = new Pair(client, new Socket(host, port));
-                    pairs.add(pair);
-                    threads.add(Thread.ofPlatform().name("silent-proxy-up").daemon().start(() -> pump(pair, pair.client, pair.upstream)));
-                    threads.add(Thread.ofPlatform().name("silent-proxy-down").daemon().start(() -> pump(pair, pair.upstream, pair.client)));
+                    final Link link = new Link(server.accept(), host, upstreamPort);
+                    links.add(link);
+                    threads.add(Thread.ofPlatform().name("silent-proxy-up").daemon().start(() -> pump(link, link.client, link.upstream)));
+                    threads.add(Thread.ofPlatform().name("silent-proxy-down").daemon().start(() -> pump(link, link.upstream, link.client)));
                 } catch (IOException _) {
                     // Closed, or the database is not there: the next accept tells.
                 }
             }
         }
 
-        private void pump(final Pair pair, final Socket from, final Socket to) {
-            final byte[] buffer = new byte[8192];
+        private static void pump(final Link link, final SocketChannel from, final SocketChannel to) {
+            final ByteBuffer buffer = ByteBuffer.allocate(8192);
             try {
-                final InputStream in = from.getInputStream();
-                final OutputStream out = to.getOutputStream();
-                int read = in.read(buffer);
+                int read = from.read(buffer);
                 while (read >= 0) {
-                    if (!pair.dead) {
-                        out.write(buffer, 0, read);
-                        out.flush();
+                    buffer.flip();
+                    if (!link.dead) {
+                        while (buffer.hasRemaining()) {
+                            to.write(buffer);
+                        }
                     }
-                    read = in.read(buffer);
+                    buffer.clear();
+                    read = from.read(buffer);
                 }
-                if (!pair.dead) {
+                if (!link.dead) {
                     to.shutdownOutput();
                 }
             } catch (IOException _) {
-                if (!pair.dead) {
-                    endBoth(pair);
+                if (!link.dead) {
+                    link.end();
                 }
-            }
-        }
-
-        private static void endBoth(final Pair pair) {
-            try {
-                pair.client.close();
-                pair.upstream.close();
-            } catch (IOException _) {
-                // Ended anyway.
             }
         }
 
         @Override
         public void close() throws InterruptedException {
             if (closed.compareAndSet(false, true)) {
-                try {
-                    server.close();
+                try (server) {
+                    links.forEach(Link::end);
                 } catch (IOException _) {
                     // Ended anyway.
                 }
-                pairs.forEach(SilentProxy::endBoth);
                 for (final Thread thread : threads) {
                     thread.join(5_000);
                 }

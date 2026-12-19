@@ -99,7 +99,8 @@ CRYPTO_ERROR until it is unlocked.
 
 ## POST /masterKey/rotation
 permission: MASTER_KEY
-- AUTHENTICATION_WARNING: The account isn't the Stone Administrator's (another account with the role of an administrator isn't), the credentials are wrong, or they are a Session: only the passphrase is accepted.
+- AUTHORIZATION_WARNING: The account isn't the Stone Administrator's (another account with the role of an administrator isn't), whichever of passphrase or Session it sends; the role is told after the credentials were checked, so a wrong passphrase of such an account is `AUTHENTICATION_WARNING`.
+- AUTHENTICATION_WARNING: The credentials are wrong, or the Stone Administrator sends a Session: only the passphrase is accepted.
 - ILLEGAL_ACTION: This stone was started without the source of the next MasterKey (`EDS_MASTERKEY_NEXT_URL`) and was not given one (`nextSecret` of `POST /masterKey`), or it was refused (it is the current MasterKey, or has less than the strength of one); another replacement is under way; or the last one is not complete.
 - CRYPTO_ERROR: EDS is locked.
 

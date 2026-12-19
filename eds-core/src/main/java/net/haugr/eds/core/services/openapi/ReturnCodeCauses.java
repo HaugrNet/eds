@@ -37,7 +37,7 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.SUCCESS, "The request was completed.");
         CAUSES.put(ReturnCode.WARNING, "Never raised; the code is kept in the contract, and every problem has a more specific code.");
         CAUSES.put(ReturnCode.AUTHORIZATION_WARNING, "The Member is known, but lacks the required role (an administrator; the Stone Administrator for the settings, " +
-                "the features, the Data Types and the role of an account) or trust " +
+                "the features, the Data Types, the status keys, the role of an account, the deletion of another account and the replacement of the MasterKey) or trust " +
                 "level in the Circle for the operation, e.g. a Member who invites without being an administrator. Authenticating again does not help.");
         CAUSES.put(ReturnCode.AUTHENTICATION_WARNING, "The account is unknown, the credentials are wrong, or the session " +
                 "is unknown or has expired, or an invitation is invalid. Authenticating again may help.");

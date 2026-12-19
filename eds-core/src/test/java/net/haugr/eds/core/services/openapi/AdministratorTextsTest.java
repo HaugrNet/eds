@@ -96,8 +96,7 @@ final class AdministratorTextsTest {
 
         assertFalse(text.contains("required role (Stone Administrator)"));
         assertFalse(text.contains("MasterKey operation"));
-        assertFalse(text.contains("deletion of another account"));
-        assertTrue(text.contains("the Data Types and the role of an account)"));
+        assertTrue(text.contains("the role of an account, the deletion of another account and the replacement of the MasterKey)"));
         assertTrue(text.contains("lacks the required role (an administrator"));
     }
 

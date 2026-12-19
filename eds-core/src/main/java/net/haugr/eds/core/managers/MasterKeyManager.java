@@ -1099,6 +1099,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * Any other account than the Stone Administrator's is answered as a wrong credential, the same as a wrong
      * passphrase of the Stone Administrator, so that the answer doesn't tell whose name it is; it also takes as long:
      * the work of checking a passphrase is done, and the wrong passphrase of the name is delayed as any other.
+     * This stays an AUTHENTICATION_WARNING (401), not an AUTHORIZATION_WARNING: it is answered before anything is
+     * authenticated, and a 403 would tell whose name the Stone Administrator's is.
      */
     private void checkStoneAdministrator(final Authentication authentication) {
         // Compared as a login finds the account: in the folded form of the column name_lower.

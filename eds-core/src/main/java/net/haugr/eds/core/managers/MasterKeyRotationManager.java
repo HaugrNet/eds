@@ -156,11 +156,10 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     public MasterKeyRotationResponse perform(final MasterKeyRotationRequest request) {
         verifyRequest(request, Permission.MASTER_KEY);
         Arrays.fill(request.getCredential(), (byte) 0);
-        // The role of an administrator isn't enough, nor is a Session: only the first account, which proved its passphrase
-        // with this request, as for the MasterKey request.
-        final MemberEntity administrator = stoneAdministrator();
-        if ((request.getCredentialType() != CredentialType.PASSPHRASE) || (administrator == null) || !Objects.equals(administrator.getId(), member.getId())) {
-            throw new AuthenticationException(ONLY_THE_STONE_ADMINISTRATOR);
+        // The role is told first (403), whatever is sent; only then the kind of credential (401): a Session is not accepted.
+        requireStoneAdministrator();
+        if (request.getCredentialType() != CredentialType.PASSPHRASE) {
+            throw new AuthenticationException(PASSPHRASE_ONLY);
         }
 
         final byte[] next = masterKey.getNextSecret();
@@ -231,7 +230,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     }
 
     private static final int MAX_VERSION = 0xFFFF;
-    private static final String ONLY_THE_STONE_ADMINISTRATOR = "Only the Stone Administrator, with the passphrase, may start the replacement of the MasterKey.";
+    private static final String PASSPHRASE_ONLY = "The replacement of the MasterKey is only started with the passphrase of the Stone Administrator, not with a Session.";
 
     // =========================================================================
     // The steps of the job

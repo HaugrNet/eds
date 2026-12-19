@@ -114,12 +114,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
 1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
-   `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
    `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
    the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
    `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
@@ -2195,7 +2195,7 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the HTTP filters (`PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).

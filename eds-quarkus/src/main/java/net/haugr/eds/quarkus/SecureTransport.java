@@ -38,7 +38,7 @@ import org.eclipse.microprofile.config.Config;
 @ApplicationScoped
 public class SecureTransport {
 
-    // Before every other filter, so nothing of a plain request is read.
+    // Before every other route filter of this module except HostGuard, so nothing of a plain request is read.
     private static final int PRIORITY = 2000;
     private static final int PERMANENT_REDIRECT = 308;
     private static final int UPGRADE_REQUIRED = 426;

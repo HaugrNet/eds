@@ -26,6 +26,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -149,6 +150,97 @@ final class PostgresClaimsBoundedTest {
             try (Claims.Claim claim = claims.tryClaim(KIND, 100 + i)) {
                 assertNotNull(claim, "every permit is back");
             }
+        }
+    }
+
+    @Test
+    void testRotationsHoldAtMostThreeOfTheFourPlaces() {
+        final Database database = new Database(false);
+        final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
+        final List<Claims.Claim> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                held.add(claims.tryClaim(KIND, 300 + i));
+                assertNotNull(held.getLast(), "rotation " + i);
+            }
+
+            assertNull(claims.tryClaim(KIND, 310), "a stone holds at most " + PostgresClaims.MAX_ROTATIONS + " rotations");
+            try (Claims.Claim sanity = claims.tryClaim(Claims.SANITY, 1)) {
+                assertNotNull(sanity, "the fourth place is for the others");
+            }
+            try (Claims.Claim masterKey = claims.tryClaim(Claims.MASTERKEY, 1)) {
+                assertNotNull(masterKey);
+            }
+        } finally {
+            held.forEach(Claims.Claim::close);
+        }
+    }
+
+    @Test
+    void testARefusedOrLateRotationGivesBothPlacesBack() {
+        final Database refusing = new Database(true);
+        final PostgresClaims refused = new PostgresClaims(refusing::connection, 5_000, System::currentTimeMillis, Runnable::run);
+        for (int i = 0; i < PostgresClaims.MAX_HELD + 1; i++) {
+            assertNull(refused.tryClaim(KIND, 320 + i));
+        }
+        refusing.lockHeld = false;
+        assertRotationsFree(refused, 330);
+
+        final Database database = new Database(false);
+        final CountDownLatch answer = new CountDownLatch(1);
+        final PostgresClaims late = new PostgresClaims(() -> {
+            try {
+                if (!answer.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new java.sql.SQLException("no answer");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new java.sql.SQLException("interrupted", e);
+            }
+            return database.connection();
+        }, 100, System::currentTimeMillis, Runnable::run);
+        assertNull(late.tryClaim(KIND, 340));
+        answer.countDown();
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (database.statements.stream().noneMatch(sql -> sql.contains("pg_advisory_unlock")) && (System.nanoTime() < deadline)) {
+            Thread.onSpinWait();
+        }
+        assertRotationsFree(late, 350);
+    }
+
+    /** Every rotation place can be taken at once, and then is refused. */
+    private static void assertRotationsFree(final PostgresClaims claims, final long first) {
+        final List<Claims.Claim> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                held.add(claims.tryClaim(KIND, first + i));
+                assertNotNull(held.getLast(), "both places are back, rotation " + i);
+            }
+            assertNull(claims.tryClaim(KIND, first + 9));
+        } finally {
+            held.forEach(Claims.Claim::close);
+        }
+    }
+
+    @Test
+    void testTheMasterKeyAndTheSanityRunAreRefusedOnlyWhenFourAreHeld() {
+        final Database database = new Database(false);
+        final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
+        final List<Claims.Claim> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                held.add(claims.tryClaim(KIND, 360 + i));
+            }
+            final Claims.Claim sanity = claims.tryClaim(Claims.SANITY, 1);
+            assertNotNull(sanity);
+
+            assertNull(claims.tryClaim(Claims.MASTERKEY, 1), "all four places are in use");
+            sanity.close();
+            try (Claims.Claim masterKey = claims.tryClaim(Claims.MASTERKEY, 1)) {
+                assertNotNull(masterKey);
+            }
+        } finally {
+            held.forEach(Claims.Claim::close);
         }
     }
 

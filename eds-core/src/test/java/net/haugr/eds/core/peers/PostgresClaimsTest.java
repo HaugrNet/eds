@@ -146,12 +146,16 @@ final class PostgresClaimsTest {
         final DataSource database = database();
         final PostgresClaims stone = new PostgresClaims(database::getConnection);
         final List<Claims.Claim> held = new ArrayList<>();
-        for (int i = 0; i < PostgresClaims.MAX_HELD; i++) {
+        for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
             held.add(stone.tryClaim(KIND, 110 + i));
             assertNotNull(held.getLast());
         }
+        assertNull(stone.tryClaim(KIND, 119), "a fourth rotation is refused while a place is free");
+        held.add(stone.tryClaim(Claims.SANITY, 1));
+        assertNotNull(held.getLast(), "the fourth place is for the others");
 
         assertNull(stone.tryClaim(KIND, 120), "more would take the connections of the requests");
+        assertNull(stone.tryClaim(Claims.MASTERKEY, 1), "so would any other");
         held.getFirst().close();
         final Claims.Claim again = stone.tryClaim(KIND, 120);
         assertNotNull(again);

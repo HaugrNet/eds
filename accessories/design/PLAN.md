@@ -3023,7 +3023,7 @@ whole. The kinds stay below 0x40 because the keys of the transaction locks below
 `objsubid` 1, the high 32 bits of the key in `classid` and the low 32 bits in `objid`. It holds a connection of its
 own (taken on a thread without a transaction, so a request's connection is not used) as
 long as it is held, and goes with the connection if the stone dies. A stone holds at most
-4 claims at once; the database has 20 s to answer that a claim was taken, and each
+4 claims at once, of which rotations at most 3 (one place is kept for the sanity job and the MasterKey job, so a Member who keeps rotations going can't keep the housekeeping out); the database has 20 s to answer that a claim was taken, and each
 statement of a claim has 10 s, otherwise the work is left to be offered again. A session
 which holds a claim has the application name `eds-claim`. Because anybody who can
 connect to the database can take such a lock, a claim which is refused every time for two

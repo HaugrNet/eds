@@ -3072,7 +3072,9 @@ stored in parts. Every foreign key has an index which starts with its column (th
 key, a unique constraint, or a `CREATE INDEX`): H2 makes one by itself, PostgreSQL does not,
 and without it each row a cascade reaches is looked for by reading the whole table (the
 deletion of a Circle with 19,441 Objects takes about a hundred times as long without the index); `SchemaIndexTest`
-checks the rule. The script is run only against an empty database.
+checks the rule. A column which a query reads alone has an index of its own which starts with it:
+`eds_metadata.name_lower` for the fetch by name (`metadata_name_lower_idx`); `SchemaIndexTest` checks this for every
+table with a `name_lower`. The script is run only against an empty database.
 
 ### The data model
 
@@ -3196,7 +3198,8 @@ VARCHAR(128) (the keyed hash of the name which a chamber's client sends, as the 
 ciphertext there; null otherwise); `media_type` VARCHAR(255) (*Streaming*); `row_mac`
 VARCHAR(64) default `''` (the seal of the id, the external id, the Circle, the folder and the
 type: *Authenticated rows*). `UNIQUE (parent_id, name_lower)` and `UNIQUE (parent_id,
-name_key)` (NULLs repeat). The names and the media type are not sealed (the exposure is in
+name_key)` (NULLs repeat). `CREATE INDEX metadata_name_lower_idx (name_lower, id)` serves the fetch by name,
+which reads by the name alone, in id order, a page at a time (the unique key starts with the folder and cannot). The names and the media type are not sealed (the exposure is in
 `SECURITY.md`, "What the database holds").
 
 **`eds_data`**: what is stored for an object which has content. `metadata_id` (FK

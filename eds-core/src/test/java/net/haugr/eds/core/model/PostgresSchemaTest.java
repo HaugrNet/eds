@@ -18,14 +18,19 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -40,6 +45,7 @@ import org.junit.jupiter.api.Test;
  * <p>What the schema holds on PostgreSQL, the database of the release: the unique
  * names, the foreign key of the parent (with the root as its own parent), the one
  * content row of an object, the delete of a Circle with all of it, and the
+ * index of the fetch by name, and the
  * upgrade of the schema by stones which start at the same moment. It runs only
  * with a PostgreSQL test database ({@link StoreTestDatabases}), as in -Pit; the
  * same constraints are tried on H2 by the unit tests of the managers.</p>
@@ -82,6 +88,28 @@ final class PostgresSchemaTest {
             // Two accounts, or Circles, which differ in the lower case form but look the same.
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_MEMBER_LOOK_ALIKE));
             assertEquals(UNIQUE_VIOLATION, stateOf(connection, Sql.INSERT_CIRCLE_LOOK_ALIKE));
+        }
+    }
+
+    @Test
+    void testTheNameIndexOfAMetadataRowIsInTheDatabase() throws SQLException {
+        final DataSource database = fresh("eds_schema_name_index");
+
+        try (Connection connection = database.getConnection()) {
+            final Map<String, Map<Integer, String>> indexes = new HashMap<>();
+            final DatabaseMetaData metaData = connection.getMetaData();
+            try (ResultSet rows = metaData.getIndexInfo(null, connection.getSchema(), "eds_metadata", false, false)) {
+                while (rows.next()) {
+                    final String index = rows.getString("INDEX_NAME");
+                    if (index != null) {
+                        indexes.computeIfAbsent(index, k -> new TreeMap<>()).put(rows.getInt("ORDINAL_POSITION"), rows.getString("COLUMN_NAME"));
+                    }
+                }
+            }
+
+            assertTrue(indexes.values().stream().anyMatch(index -> List.of("name_lower", "id").equals(List.copyOf(index.values()).subList(0, Math.min(2, index.size())))),
+                    "eds_metadata should have an index on (name_lower, id), found " + indexes);
+            assertEquals(List.of("parent_id", "name_lower"), List.copyOf(indexes.get("metadata_unique_name_lower").values()));
         }
     }
 

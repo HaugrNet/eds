@@ -98,7 +98,8 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     }
 
     @AfterEach
-    void restoreTheFloors() {
+    void cleanUp() {
+        removeTheRaceSetting();
         setFloors("15", "64");
     }
 
@@ -107,8 +108,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
      * manifest sealed anew with the rows which are left, and the floor row is sealed explicitly, as a test which failed
      * may have left it with a wrong seal, which no write of the same value would repair.
      */
-    @AfterEach
-    void removeTheRaceSetting() {
+    private void removeTheRaceSetting() {
         inTransaction(em -> {
             final CommonDao dao = new CommonDao(em);
             dao.lockSettings();

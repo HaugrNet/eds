@@ -172,7 +172,7 @@ and runs in the gate.
 
 1. **A key withdrawn on another stone while the cut has not been found** (up to 16 s) is accepted here until the gap clears the cache or the entry
    ends (60 s). Accepted: it is bounded now; before, the other messages were lost for ever.
-2. **A false alarm** (a database which does not answer an empty query in 5 s) makes a gap: sockets closed once, caches dropped; healed after
+2. **A false alarm** (a database which does not answer a repeated `LISTEN` in 5 s) makes a gap: sockets closed once, caches dropped; healed after
    about 1 s. Accepted; it is the price of a limit (see Risks for the case which makes it happen to all stones at once).
 3. **The login of a new connection which begins during a cut blocks the channel thread itself.** Read in Agroal 3.2.1
    `ConnectionPool.handlerFromSharedCache` (about `:351-366`): `collaborate = !isVirtualThread()`; a PLATFORM thread calls `createAndPoolConnection()` itself, with no

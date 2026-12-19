@@ -880,6 +880,7 @@ for as long as writes which read their Trustee row before the rotation started s
 `eds.stream.transaction.timeout.seconds`, and every attempt which gives up waits an hour, so the end can come up to an
 hour later than that write; each attempt also waits the 5 s again. The retiring secret is kept meanwhile, and everything stays readable.
 Each attempt which gives up is logged as `can't end yet` (PLAN.md, Crypto C6).
+A stop of the stone during a rotation, also while it copies a large object, marks no object as failed; the job ends, and the rotation continues from what is stored after the restart.
 
 | Setting | Default | Description |
 |---------|---------|-------------|

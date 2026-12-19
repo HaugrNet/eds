@@ -129,7 +129,10 @@ public final class SettingsSeal {
     /**
      * Writes the manifest anew from the rows which are there, in the
      * transaction which adds or removes a setting; the row itself is sealed
-     * as the others.
+     * as the others. The caller holds the lock of the settings
+     * ({@code CommonDao.lockSettings}), taken before it read the rows, except
+     * the first setup, which runs under the lock of the setup on a database
+     * without accounts.
      *
      * @param dao The DAO of the transaction
      */

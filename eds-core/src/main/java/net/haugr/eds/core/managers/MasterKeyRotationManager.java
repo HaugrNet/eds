@@ -587,10 +587,19 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * if the settings are what the stones sealed: every row with the version of its seal, and the names with the
      * manifest as it is. A row which was deleted or put in would otherwise be blessed with the new manifest.
      *
+     * <p>Under the lock of the settings, taken before the rows are read, so a change of the settings which commits
+     * meanwhile is not overwritten; a missing manifest takes no lock and gives false.</p>
+     *
      * @param target The version
      * @return True if it was written; false if the settings fail, which the alarm of the seals names
      */
     public boolean renewManifest(final int target) {
+        // The lock of the manifest row, as every writer of the manifest takes it, comes before the rows are read: the
+        // check and the names which are sealed are then what the last change of the settings committed. A missing
+        // manifest cannot be locked; the check below fails for it, as it does without the lock.
+        if (dao.findSettingByName(SettingsSeal.MANIFEST) != null) {
+            dao.lockSettings();
+        }
         final boolean holds = SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
         if (holds) {
             masterKey.sealingWith(target, () -> {

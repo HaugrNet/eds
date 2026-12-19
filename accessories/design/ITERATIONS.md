@@ -14,14 +14,14 @@ ticket is worked and reviewed (the requirement and the solution before any code)
 this plan adds the process around them and one rule on top:
 
 > **An improvement must not result in new findings.** A fresh review of the result
-> finds nothing which is not in the before list. A new finding is a do-over of that
+> finds nothing which is not in the before list. A new finding is a retry of that
 > change (the change was not good enough), not a normal finding, and it is reported
 > as one.
 
 The reason is that a change can have consequences elsewhere: callers, other
 managers, the other stone on the same database, Rune, Tolk, the documents. A fix
 is a change too, so fixes are reviewed the same way as everything else, and a round
-with a finding which is not in the before list is a do-over.
+with a finding which is not in the before list is a retry.
 
 ## 0. One topic at a time
 
@@ -30,7 +30,7 @@ old ones.
 
 - A **topic** is one thing the owner can name ("the login delay", "request
   bodies", "names and look-alikes"). Every topic has one branch of the fix, one row per branch, whatever it changes; streams of agents work in parallel only inside that branch during L3. A topic has a shallow review (R3): the topic itself and what its change touches directly.
-- **A new finding is a do-over; new topics are not fixed in passing.** A finding which is not in the before list, of any severity, found by the deep review before the merge, fails the iteration: it is a **do-over** (`DOD-LEVELS.md`, the fail gates of L4): the branch is discarded, the cause is written down, and the work starts again at L2 from a clean baseline. Nothing is merged after a round with a miss. 
+- **A new finding is a retry; new topics are not fixed in passing.** A finding which is not in the before list, of any severity, found by the deep review before the merge, fails the iteration: it is a **retry** (`DOD-LEVELS.md`, the fail gates of L4): the branch is abandoned (not deleted while the ticket is open), the cause is written down, and the work starts again at L2 from a clean baseline. Nothing is merged after a round with a miss. 
 - **No new mechanism to close a topic.** The simplest change that closes the topic
   wins; if closing it needs a large new mechanism, that mechanism is a topic of its
   own, with its own design and its own iteration.
@@ -82,16 +82,16 @@ below.
 plan -> L3: streams of agents (branches of agents), merged into the branch of the fix
       -> shallow review R3, quick Sonar, product documentation, issue marked resolved
       -> L4 on the final commit: full run, Sonar gate, load test, deep review R4
-      -> anything red, or anything not in the before list: DO-OVER, the branch is discarded, restart at L2
+      -> anything red, or anything not in the before list: RETRY, the branch is abandoned and kept as a record, restart at L2
       -> nothing: L5, the merge commit
 ```
 
 1. **Plan the iteration.** The findings to fix (from `FINDINGS.md`, from a review round or from the owner), grouped into streams so that two streams do not change the same code or the same formats. Questions that belong to the owner (policy, defaults, naming, the data model after go-live) are not decided by an agent: the safest minimal variant is built and the question is listed in the report.
 2. **Fix streams (during L3).** One agent per stream, in its worktree (brief: section 5). A fix is the root cause, not the proof of concept; it searches the whole code base for the same pattern and other ways into the same logic; it brings tests that fail without it (rule 6 of "The twelve rules" of `DOD-LEVELS.md`) and updates the documents it makes untrue. **Independent review of each stream before it is merged:** a reviewer who did not write the stream attacks its branch (the new or changed mechanisms first, with proofs of concept against a stone built from the branch); the author fixes what the reviewer finds; only then is the stream merged. Prefer, in every fix, the simplest design that closes the whole class of the finding; a mechanism which was bypassed twice (a heuristic, a fairness rule keyed by a source) is replaced by a more robust one or promises less, with the limit written down.
 3. **Merge** the branches of the agents into the branch of the fix, then the shallow review R3, the quick Sonar analysis, the product documentation and the marking of the issue as resolved. The tip of the branch is the **final commit**; every gate result of the next steps names it, and a commit made later makes the earlier results stale.
-4. **Full verification** (section 3) of the final commit, and the load test (section 7). A red result is a **do-over** (`DOD-LEVELS.md`, the fail gates of L4 and L5): the branch is discarded and the work starts again at L2.
+4. **Full verification** (section 3) of the final commit, and the load test (section 7). A red result is a **retry** (`DOD-LEVELS.md`, the fail gates of L4 and L5): the branch is abandoned (not deleted while the ticket is open) and the work starts again at L2 on a new branch.
 5. **Deep review R4** of the final commit (the whole diff and everything it touches), by a third agent of the implementing model. The whole-code review round of section 6 is not this step: it is the check of a release candidate or of a set of closed rows.
-6. **Decide.** If R4 found anything which is not in the before list, the iteration is a **do-over**: the branch is discarded, the findings are written into `FINDINGS.md` as findings of their own, and the work starts again at L2 from a clean baseline. There is no loop of repeated fixes on the same branch.
+6. **Decide.** If R4 found anything which is not in the before list, the iteration is a **retry**: the branch is abandoned (not deleted while the ticket is open), the findings are written into `FINDINGS.md` as findings of their own, and the work starts again at L2 from a clean baseline. There is no loop of repeated fixes on the same branch.
 7. **Report and merge** (section 8). Every result of steps 4 and 5 names the final commit; the merge is a merge commit whose second parent is that commit.
 
 No gate is shortened to meet a deadline. The only limits are those of the budget of the ticket (12 hours of working time and 5 attempts, `DOD-LEVELS.md`, "Defaults in force"): past either one the ticket is returned to the owner.

@@ -120,8 +120,9 @@ import org.slf4j.LoggerFactory;
  * so anonymous connections cannot keep a real user out; its first frame must
  * be a valid AUTH within {@link #AUTH_TIMEOUT_SECONDS} seconds, or it is
  * closed (with 1008 if no whole frame has come by then, with 1013 if one has
- * come and is not answered), and less may wait to be handled. After AUTH, its signals have a
- * budget of characters, and its changes of entries a budget of frames.</p>
+ * come and is not answered), and less may wait to be handled. After AUTH, its
+ * signals have a budget of characters, and its changes of entries a budget of
+ * frames.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -151,7 +152,10 @@ public class SocketHub {
      * thread.
      */
     public static final String WORK = "eds-socket-work";
-    /** The first frame, AUTH, must come within this time. A first frame which has come and is not answered by then closes with 1013. */
+    /**
+     * The first frame, AUTH, must come within this time. A first frame which has come and is not
+     * answered by then closes with 1013.
+     */
     static final long AUTH_TIMEOUT_SECONDS = 5;
     /** The most connections which may wait for their AUTH at once; one more is closed at once, unless it takes the place of one of a source which holds many. */
     static final int MAX_WAITING_FOR_AUTH = 256;

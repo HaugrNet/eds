@@ -229,14 +229,14 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheLateResultOfAnAuthWhichWasDroppedIsDiscarded() throws InterruptedException {
+    void testAFrameWhichWaitsWhenItsClientWasDroppedAtTheDeadlineIsNotHandled() throws InterruptedException {
         final ManualWork work = slowAuthHub();
         final Peer peer = open();
         peer.token = session(MEMBER_3);
         peer.tell(authFrame(peer));
         assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
 
-        // The identification runs only now, on this thread, and finds the connection gone.
+        // The frame is taken from the queue only now, on this thread, and finds the connection gone: it is not identified.
         work.drain();
 
         assertEquals(ReturnCode.SERVICE_BUSY.getCode(), peer.expect("ERROR").getInt("returnCode"));
@@ -252,7 +252,7 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnAuthWhichIsStillHandledWhenTheClientClosesIsNotAnswered() {
+    void testAFrameWhichWaitsWhenItsClientClosesIsNotHandled() {
         final ManualWork work = slowAuthHub();
         final Peer peer = open();
         peer.token = session(MEMBER_3);

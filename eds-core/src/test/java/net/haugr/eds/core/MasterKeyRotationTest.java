@@ -70,6 +70,7 @@ import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.MediaManager;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -946,6 +947,31 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.crypto.pbe.iterations' AND row_mac LIKE '1.1.%'"));
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting LIKE '1.1.%'"), "the manifest is not made anew");
         assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
+    }
+
+    /** A manifest which is gone cannot be locked: the step takes no lock, answers false, and the alarm names the check. */
+    @Test
+    void testRenewManifestWithoutAManifestAnswersFalseAndRaisesTheAlarm() {
+        assertEquals(1, entityManager.createQuery("delete from SettingEntity s where s.name = :name").setParameter("name", SettingsSeal.MANIFEST).executeUpdate());
+        entityManager.clear();
+        final long failures = RowSealAlarm.failures();
+
+        assertFalse(new MasterKeyRotationManager(settings, entityManager).renewManifest(MasterKey.getInstance().getVersion()));
+
+        assertEquals(failures + 1, RowSealAlarm.failures());
+    }
+
+    /** A manifest which was changed is not blessed anew: the step answers false, the alarm is raised and nothing is written. */
+    @Test
+    void testRenewManifestWithATamperedManifestAnswersFalse() {
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_settings SET setting = 'x' WHERE name = 'eds.seal.manifest'").executeUpdate());
+        entityManager.clear();
+        final long failures = RowSealAlarm.failures();
+
+        assertFalse(new MasterKeyRotationManager(settings, entityManager).renewManifest(MasterKey.getInstance().getVersion()));
+
+        assertTrue(RowSealAlarm.failures() > failures, "the alarm names the manifest");
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting = 'x'"), "a failed check writes nothing");
     }
 
     @Test

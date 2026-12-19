@@ -750,6 +750,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             final MasterKey.Material material = newMasterKey(rawSecret);
             recoveryCode = masterKey.unlockIf(material, 1, () -> {
                 // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
+                // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
+                // exists (PLAN.md, The order of the locks).
                 SettingsSeal.renew(dao);
                 return authenticateAdministrator(request);
             });
@@ -1017,6 +1019,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         masterKey.install(material, 1);
         registerUndo(material.kcv());
         // The first rows of the settings are sealed, and the names with them: from now on a row which is missing is seen.
+        // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
+        // exists (PLAN.md, The order of the locks).
         SettingsSeal.renew(dao);
     }
 

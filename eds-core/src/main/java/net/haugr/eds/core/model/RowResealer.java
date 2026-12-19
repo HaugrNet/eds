@@ -120,9 +120,18 @@ public final class RowResealer {
         return counts;
     }
 
-    /** The settings are few: each is sealed, and the manifest of their names is written anew from the rows which are there. */
+    /**
+     * The settings are few: each is sealed, and the manifest of their names is written anew from the rows which are there.
+     * The lock of the settings is taken first, as every writer of the manifest takes it, before any settings row is read
+     * or written (a holder of the lock waits for those rows). The persistence context holds no settings row but the
+     * manifest here: nothing in the start reads the others earlier, and the lock refreshes the manifest. A missing
+     * manifest (the repair case) cannot be locked and is written anew.
+     */
     private static Count settings(final EntityManager entityManager) {
         final CommonDao dao = new CommonDao(entityManager);
+        if (dao.findSettingByName(SettingsSeal.MANIFEST) != null) {
+            dao.lockSettings();
+        }
         final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
         int wrong = 0;
         for (final SettingEntity row : rows) {

@@ -3481,7 +3481,12 @@ so nothing is held on the stored bytes while a body streams.
 
 **The settings manifest.** A change of the settings takes the manifest row of the settings (exclusive,
 `CommonDao.lockSettings`) after the Stone Administrator's own Member row: it is a leaf, and that transaction takes no
-Circle, content, Data Object, Trustee or stored-bytes lock after it. The row is chosen because every stone which
+Circle, content, Data Object, Trustee or stored-bytes lock after it. The same holds for the manifest step of the MasterKey
+replacement (no Member row, no other row before it) and for the start mode (it has written Member, Circle and other rows
+before it takes the manifest, and takes nothing but settings rows after it). Every writer of the manifest which can run
+beside a request or a second stone takes the row first, before it reads the rows it seals: the change of the settings, the
+removal of a stored source, the manifest step of the MasterKey replacement (`renewManifest`) and the start mode
+(`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
 manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
@@ -3492,7 +3497,8 @@ transaction of whoever holds the row, a few statements; `lockSettings` asks `gua
 does, which is a no-op for a manager without the limit.
 
 The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
-Trustee or stored-bytes row; every transaction which takes both takes the Member row first. The writers of the
+Trustee or stored-bytes row; every transaction which takes both takes the Member row first (the start mode, which has written
+those rows before it takes the manifest, takes nothing but settings rows after it). The writers of the
 manifest row (M) and of the settings rows (S), with the Member row (m):
 
 | Writer | Takes, in order |
@@ -3500,10 +3506,10 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
-| `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
+| `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
 | `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
-| `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
+| `RowResealer.reseal` (startup mode) | Members, ..., entries, then M (explicit, before any settings row is written), the settings last, then an UPDATE of M; a missing manifest takes no lock |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
 
 So two writers which take the same two rows in opposite orders do not exist, on H2 or on PostgreSQL. A queued
@@ -3804,8 +3810,9 @@ an author, so a damaged entry does not hide the others.
 
 **The settings** are sealed as a whole: every row, and a row `eds.seal.manifest` which holds
 the seal of the sorted names (table label `eds_settings/names`), rewritten in the transaction
-which adds or removes a setting (`SettingsSeal.renew`, called by `SettingManager` and by the
-MasterKey request), so a deleted row cannot make a setting fall back to its default
+which adds or removes a setting (`SettingsSeal.renew`, called by `SettingManager`, the removal of a
+stored source, the first setup, the manifest step of the replacement and the start mode; all but the first setup
+under the lock of the manifest row), so a deleted row cannot make a setting fall back to its default
 unseen. The settings are read before the MasterKey is loaded, so `SettingEntity` is not
 checked at its load: `SettingsSeal.holds` checks all rows and the names together right after
 the key is loaded (start, and the unlock by request, which locks again on a failure), before
@@ -4037,7 +4044,7 @@ operator still makes). During the replacement a seal of the old version and one 
 verify with the key of the version they name; a forger who has the leaked old source can make a
 seal of the old version, which the job seals anew until the old key is let go of, which is the leak
 the replacement is for, and is stated. An exception in a step is logged, the run ends, and the next
-minute takes it up (what was sealed is stored).
+minute takes it up (what was sealed is stored). The manifest step takes the lock of the settings first, as a change of the settings does.
 
 If the row of the version the job seals with is neither `NEXT` nor the current one any more
 (retired or removed in the database, which no replacement does), the job ends with `LOST` and an

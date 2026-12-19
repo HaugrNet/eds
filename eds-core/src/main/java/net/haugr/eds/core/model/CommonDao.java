@@ -498,8 +498,10 @@ public class CommonDao {
      * explicitly, not by a write: a change of the value of a setting leaves the names, which the manifest seals,
      * as they were. What this transaction has to write is written first; the row is read anew under the lock.
      *
-     * <p>It comes after the own Member row, which a change of the settings holds first, and is a leaf: the
-     * transaction takes no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
+     * <p>The removal of a stored source, the manifest step of the MasterKey replacement and the start mode take it
+     * too. It comes after the own Member row, which a change of the settings holds first (the manifest step holds
+     * no Member row; the start mode takes it after the Member rows it wrote), and is a leaf: the transaction takes
+     * no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
      *
      * @throws RecordIntegrityException if the manifest is gone, which the seal check refuses before
      */

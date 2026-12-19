@@ -3303,13 +3303,13 @@ the stone is locked).
 
 **The answer of a request which loses a race.** The check before the write is the answer to
 nearly every request; the constraint is the backstop for the one which was beside it. The
-write is made at once (`CommonDao.saveChecked`, `flushChecked`), and a unique constraint or
+write is made at once (`CommonDao.saveChecked`, `saveCheckedByConstraint`, `flushChecked`), and a unique constraint or
 foreign key which the database refuses is the answer the check gives: a name taken is
 `IDENTIFICATION_WARNING` ("Another record with the same name already exists." for add, copy
 and move; the rename's own text for a rename; the feature folder's `ILLEGAL_ACTION`; for a
 Circle "A Circle with the requested name exists already, or has a name which looks like it."), an account name the same code
 each path answers (create: `IDENTIFICATION_WARNING`; invite and rename: `CONSTRAINT_ERROR`),
-a folder which was deleted meanwhile `IDENTIFICATION_WARNING`, and a folder with something
+a folder, a Data Type or a Circle which was deleted meanwhile `IDENTIFICATION_WARNING` (the text says which: the database's constraint is read from the text of its failure, `CommonDao.saveCheckedByConstraint`), and a folder with something
 added meanwhile `INTEGRITY_WARNING` (not empty). A second content row, or a second
 thumbnail, is `PRECONDITION_FAILED`. A copy or move into a folder where the name is taken is
 refused as an add is.

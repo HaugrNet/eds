@@ -64,6 +64,16 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     /** The answer for a folder which is gone, when something is made in it. */
     private static final String NO_FOLDER = "The folder is gone, it was deleted meanwhile.";
 
+    /** The answer for a Data Type which is gone, when a Data Object of it is made. */
+    private static final String NO_TYPE = "The Data Type was deleted meanwhile.";
+
+    /** The answer for a Circle which is gone, when something is made in it. */
+    private static final String NO_CIRCLE = "The Circle was deleted meanwhile.";
+
+    /** The foreign keys of the metadata table, in lower case: the text of the database's failure is lower cased before it is searched. */
+    private static final String DATATYPE_KEY = "metadata_datatype_fk";
+    private static final String CIRCLE_KEY = "metadata_circle_fk";
+
     /** The answer for the root folder of a Circle, which can't be renamed or deleted. */
     private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
 
@@ -556,12 +566,34 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         entity.setParentId(parentId);
         entity.setType(dataType);
         // Written at once, so a name which another request took at the same
-        // moment, or a folder which was deleted meanwhile, is answered as the
-        // checks before answer it, and not as an error of the database.
-        dao.saveChecked(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
-                () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
+        // moment, or a folder, a Data Type or a Circle which was deleted
+        // meanwhile, is answered as the checks before answer it, and not as an
+        // error of the database.
+        dao.saveCheckedByConstraint(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
+                violated -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, gone(violated)));
 
         return entity;
+    }
+
+    /**
+     * What is gone, by the foreign key which the database says was violated.
+     * The row has no other key than these three, so what names neither the
+     * Data Type nor the Circle is the folder.
+     *
+     * @param violated The lower case text of the database's failure
+     * @return The answer
+     */
+    static String gone(final String violated) {
+        final String text;
+        if (violated.contains(DATATYPE_KEY)) {
+            text = NO_TYPE;
+        } else if (violated.contains(CIRCLE_KEY)) {
+            text = NO_CIRCLE;
+        } else {
+            text = NO_FOLDER;
+        }
+
+        return text;
     }
 
     /**

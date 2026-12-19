@@ -44,6 +44,9 @@ import jakarta.persistence.Query;
 import java.lang.reflect.Proxy;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * @author Kim Jensen
@@ -219,6 +222,29 @@ final class CommonDaoTest extends DatabaseSetup {
         assertSame(stale, CommonDao.refusal(stale, () -> new IllegalStateException("taken"), () -> new IllegalArgumentException("referenced")));
         assertSame(stateless, CommonDao.refusal(stateless, () -> new IllegalStateException("taken"), () -> new IllegalArgumentException("referenced")));
         assertEquals("referenced", CommonDao.refusal(reference, null, () -> new IllegalArgumentException("referenced")).getMessage());
+    }
+
+    @Test
+    void testARefusalByConstraintReadsTheNameFromBothDatabasesTexts() {
+        final String postgres = "ERROR: insert or update on table \"eds_metadata\" violates foreign key constraint \"metadata_datatype_fk\"";
+        final String h2 = "Referential integrity constraint violation: \"METADATA_CIRCLE_FK: PUBLIC.EDS_METADATA FOREIGN KEY(CIRCLE_ID) REFERENCES PUBLIC.EDS_CIRCLES(ID) (7)\"";
+        final PersistenceException fromPostgres = new PersistenceException("Postgres.", new SQLException(postgres, "23503"));
+        final PersistenceException fromH2 = new PersistenceException("H2.", new SQLException(h2, "23506"));
+        final PersistenceException parent = new PersistenceException("Parent.", new SQLException("violates foreign key constraint \"metadata_parent_fk\"", "23503"));
+        final PersistenceException unique = new PersistenceException("Unique.", new SQLException("duplicate key", "23505"));
+        final PersistenceException stateless = new PersistenceException("No state.", new SQLException("Without a state."));
+        final PersistenceException stale = new PersistenceException("A row changed meanwhile.");
+        final Function<String, RuntimeException> echo = text -> new IllegalArgumentException(text);
+        final Supplier<RuntimeException> taken = () -> new IllegalStateException("taken");
+
+        assertEquals(postgres.toLowerCase(Locale.ROOT), CommonDao.refusalByConstraint(fromPostgres, taken, echo).getMessage());
+        assertTrue(CommonDao.refusalByConstraint(fromH2, taken, echo).getMessage().contains("metadata_circle_fk"));
+        assertTrue(CommonDao.refusalByConstraint(parent, taken, echo).getMessage().contains("metadata_parent_fk"));
+        assertEquals("taken", CommonDao.refusalByConstraint(unique, taken, echo).getMessage());
+        assertSame(stateless, CommonDao.refusalByConstraint(stateless, taken, echo));
+        assertSame(stale, CommonDao.refusalByConstraint(stale, taken, echo));
+        assertSame(fromPostgres, CommonDao.refusalByConstraint(fromPostgres, taken, null));
+        assertSame(unique, CommonDao.refusalByConstraint(unique, null, echo));
     }
 
     @Test

@@ -356,51 +356,53 @@ final class PostgresPeersTest {
         final String url = StoreTestDatabases.postgresqlUrl("eds_peers_cut");
         assumeTrue(url != null, "No PostgreSQL test database configured");
         final PGSimpleDataSource direct = StoreTestDatabases.postgresql(url);
-        final SilentProxy proxy = new SilentProxy(direct.getServerNames()[0], direct.getPortNumbers()[0]);
-        final PGSimpleDataSource viaProxy = StoreTestDatabases.postgresql(url);
-        viaProxy.setServerNames(new String[]{"127.0.0.1"});
-        viaProxy.setPortNumbers(new int[]{proxy.port()});
-
         final Peers one = peers();
         final Peers two = peers();
         final BlockingQueue<Message> heard = new LinkedBlockingQueue<>();
         one.on(NOTE, heard::add);
         final AtomicInteger gaps = new AtomicInteger();
         two.onGap(gaps::incrementAndGet);
-        try (PostgresPeers first = new PostgresPeers(direct::getConnection, one, 100, 500, 2_000);
-             PostgresPeers second = new PostgresPeers(viaProxy::getConnection, two, 100, 500, 2_000)) {
-            try {
-                first.start();
-                second.start();
-                assertTrue(first.awaitListening(WAIT_SECONDS * 1000));
-                assertTrue(second.awaitListening(WAIT_SECONDS * 1000));
-                // The sending connection of the second stone exists before the cut.
-                assertTrue(two.publish(NOTE, "before"));
-                final Message before = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
-                assertNotNull(before, "the text before the cut is heard");
-                assertEquals("before", before.body());
-                final int backend = second.listeningConnection().unwrap(PGConnection.class).getBackendPID();
-                final int gapsBefore = gaps.get();
+        try (SilentProxy proxy = new SilentProxy(direct.getServerNames()[0], direct.getPortNumbers()[0]);
+             PostgresPeers first = new PostgresPeers(direct::getConnection, one, 100, 500, 2_000);
+             PostgresPeers second = new PostgresPeers(through(url, proxy)::getConnection, two, 100, 500, 2_000)) {
+            first.start();
+            second.start();
+            assertTrue(first.awaitListening(WAIT_SECONDS * 1000));
+            assertTrue(second.awaitListening(WAIT_SECONDS * 1000));
+            // The sending connection of the second stone exists before the cut.
+            assertTrue(two.publish(NOTE, "before"));
+            final Message before = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertNotNull(before, "the text before the cut is heard");
+            assertEquals("before", before.body());
+            final int backend = second.listeningConnection().unwrap(PGConnection.class).getBackendPID();
+            final int gapsBefore = gaps.get();
 
-                proxy.cut();
-                assertTrue(two.publish(NOTE, "during the cut"));
+            proxy.cut();
+            assertTrue(two.publish(NOTE, "during the cut"));
 
-                // The text waits for the limit and goes once more, on a fresh connection.
-                final Message during = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
-                assertNotNull(during, "the text said during the cut is heard");
-                assertEquals("during the cut", during.body());
-                // The listening connection did not answer the probe: it is made again, and the gap is told.
-                final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-                while ((gaps.get() == gapsBefore) && (System.nanoTime() < deadline)) {
-                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
-                }
-                assertTrue(gaps.get() > gapsBefore, "the gap of the cut is told");
-                assertTrue(second.isListening());
-                assertNotEquals(backend, second.listeningConnection().unwrap(PGConnection.class).getBackendPID(), "a new connection");
-            } finally {
-                proxy.close();
+            // The text waits for the limit and goes once more, on a fresh connection.
+            final Message during = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertNotNull(during, "the text said during the cut is heard");
+            assertEquals("during the cut", during.body());
+            // The listening connection did not answer the probe: it is made again, and the gap is told.
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while ((gaps.get() == gapsBefore) && (System.nanoTime() < deadline)) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
             }
+            assertTrue(gaps.get() > gapsBefore, "the gap of the cut is told");
+            assertTrue(second.isListening());
+            assertNotEquals(backend, second.listeningConnection().unwrap(PGConnection.class).getBackendPID(), "a new connection");
+            // The proxy ends before the two channels do, as the connections through it are dead.
+            proxy.close();
         }
+    }
+
+    private static PGSimpleDataSource through(final String url, final SilentProxy proxy) {
+        final PGSimpleDataSource viaProxy = StoreTestDatabases.postgresql(url);
+        viaProxy.setServerNames(new String[]{"127.0.0.1"});
+        viaProxy.setPortNumbers(new int[]{proxy.port()});
+
+        return viaProxy;
     }
 
     private static void terminate(final DataSource database, final int backend) throws SQLException {

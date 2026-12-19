@@ -57,12 +57,12 @@ made again with a gap; one which answers is kept.
 
 ## Invariants and tolerated failures
 - A connection which answers keeps listening and sending exactly as today: no gap, no new connection, no message lost or doubled by the probe
-  (the probe is one empty query on the thread which listens; a notification which arrives during it is kept by the driver and handed over by
+  (the probe is a second `LISTEN` on the thread which listens; a notification which arrives during it is kept by the driver and handed over by
   the next `getNotifications`).
 - A failure found by the probe takes the path of any lost connection: `Lease.ends()` (abort, never back into the pool alive), a WARN line
   ("The channel of the stones is cut off: ..."), a pause of 1 s doubling to 30 s, a new connection, `LISTEN`, then `Peers.gap()`. Nothing new.
 - No lock is taken, no setting, no change to the schema, the API, the messages or their format. H2 stones have no channel and are untouched.
-- Tolerated: a database which does not answer an empty query within 5 seconds counts as cut (the stone then closes its sockets with 1013 and
+- Tolerated: a database which does not answer a `LISTEN` within 5 seconds counts as cut (the stone then closes its sockets with 1013 and
   drops its status key cache once, as for any gap; it heals itself after about a second). A text which meets a cut connection waits up to 5 s,
   is tried once more on a fresh connection, and is lost if that fails too (as any text which can't be sent is).
 - Tolerated, not removed (accepted limits, see the design): a login which stalls because the cut begins during the handshake blocks the channel
@@ -73,7 +73,7 @@ made again with a gap; one which answers is kept.
 ## Affected
 `eds-core/.../peers/PostgresPeers.java` only (production). Tests: `PostgresPeersListenTest`, `PostgresPeersSendTest` (fakes learn two
 methods), `PostgresPeersTest` (the proxy, PostgreSQL). Documents: `RUNNING.md`, `PLAN.md`, `SECURITY.md`. Not affected: `Peers`, `StatusBean`,
-`SocketHub`, `PeerStartup`, the pool settings, the contract, Rune, Tolk, scripts, schema, model. The change adds one empty query every 10 s
+`SocketHub`, `PeerStartup`, the pool settings, the contract, Rune, Tolk, scripts, schema, model. The change adds one `LISTEN` every 10 s
 to each stone on PostgreSQL and nothing to any request.
 
 ## Open questions for the owner (asked now)

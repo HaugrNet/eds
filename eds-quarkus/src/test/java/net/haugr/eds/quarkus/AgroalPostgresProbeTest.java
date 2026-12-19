@@ -17,20 +17,20 @@
 package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.agroal.api.AgroalDataSource;
 import io.agroal.api.configuration.supplier.AgroalDataSourceConfigurationSupplier;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 
 /**
  * <p>Pins what the channel between the stones relies on in a real pool, Agroal, on the real driver of PostgreSQL: the wrapped connection
- * answers the probe ({@code isValid}) and takes the network timeout, and the pool puts its own value back when the connection is
+ * answers the probe (a second {@code LISTEN}) and takes the network timeout, and the pool puts its own value back when the connection is
  * returned, so the limit of the channel doesn't stay on a connection which a request takes next. It runs only with a PostgreSQL test
  * database, given as the system property {@code eds.test.postgresql.url} or the environment variable {@code EDS_TEST_POSTGRESQL_URL}.</p>
  *
@@ -56,7 +56,11 @@ final class AgroalPostgresProbeTest {
                 .maxSize(1).acquisitionTimeout(Duration.ofSeconds(5))
                 .connectionFactoryConfiguration(factory -> factory.jdbcUrl(url).connectionProviderClass(Driver.class))))) {
             try (Connection connection = pool.getConnection()) {
-                assertTrue(connection.isValid(5), "the wrapped connection answers the probe");
+                try (Statement statement = connection.createStatement()) {
+                    // The probe is a second LISTEN on a connection which listens already.
+                    statement.execute("LISTEN eds_stones");
+                    statement.execute("LISTEN eds_stones");
+                }
                 connection.setNetworkTimeout(Runnable::run, LIMIT_MILLIS);
                 assertEquals(LIMIT_MILLIS, connection.getNetworkTimeout());
             }

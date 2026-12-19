@@ -123,7 +123,6 @@ final class PostgresPeersSendTest {
                 told.add("networkTimeout " + args[1]);
                 yield null;
             }
-            case "isValid" -> true;
             case "prepareStatement" -> {
                 told.add("prepare");
                 yield statement(failures);

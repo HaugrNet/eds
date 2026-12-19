@@ -348,3 +348,13 @@ Not changed, and why
 8. Part two of the row is true for a cut under 15 s; the remainder (a cut over 15 s) is a Low row.
 9. Documents: `RUNNING.md`, `PLAN.md` (three places), `SECURITY.md:734`; no contract change. Accepted limits: a cut inside one notification, the login stall (a row), 16 s of blindness.
 10. Size about 330, over 300: stated, with the cuts made and the fallback.
+
+## Amendment after the first gate
+
+The probe is a second `LISTEN eds_stones` on the listening connection, not `Connection.isValid(5)` as written above. `isValid` sends an
+empty query, which becomes the last query of the backend in `pg_stat_activity` after the first probe; `TwoStonesIT` (and the count in
+`PoolRecoveryIT`) find the listening connection by `query LIKE 'LISTEN eds_stones%'` and found none after 10 s, so the test did not end the
+listening connections and timed out. A repeated `LISTEN` is the same round trip, takes the same network timeout, changes nothing on a
+connection which listens already, and keeps the statement which names the connection of the channel for anyone who looks at the database.
+`limitSeconds` is gone; the fakes of `PostgresPeersListenTest` count a `LISTEN` after the first as a probe (a silent connection fails it),
+and `PostgresPeersSendTest` has no `isValid`. Where this document says `isValid`, read a second `LISTEN`.

@@ -59,6 +59,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     /** The name of the channel. */
     public static final String CHANNEL = "eds_stones";
 
+    private static final String LISTEN = "LISTEN " + CHANNEL;
     private static final Logger LOGGER = LoggerFactory.getLogger(PostgresPeers.class);
     /** The attempts to send a text: the second is on a fresh connection. */
     private static final int SEND_ATTEMPTS = 2;
@@ -73,7 +74,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     private static final long RETRY_LAST_MILLIS = 30_000;
     /** How often the listening connection is asked whether it still answers: a cut without a reset breaks nothing which the driver sees. */
     private static final long PROBE_MILLIS = 10_000;
-    /** The longest wait for the database on one statement of the channel, the probe too: more means the connection is cut. A whole number of seconds. */
+    /** The longest wait for the database on one statement of the channel, the probe too: more means the connection is cut. */
     private static final long LIMIT_MILLIS = 5_000;
     /** The most pieces which wait to be sent: more means the database doesn't take them, and the oldest are of no use. */
     private static final int MAX_WAITING = 10_000;
@@ -87,7 +88,6 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     private final long retryFirstMillis;
     private final long probeMillis;
     private final long limitMillis;
-    private final int limitSeconds;
     /** Of the listening thread alone: the pause before the next try, whether the channel was told of itself, and whether it was cut off. */
     private long retry;
     private boolean announced = false;
@@ -117,7 +117,6 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         this.retryFirstMillis = retryFirstMillis;
         this.probeMillis = probeMillis;
         this.limitMillis = limitMillis;
-        this.limitSeconds = (int) Math.max(1, limitMillis / 1000);
         this.retry = retryFirstMillis;
     }
 
@@ -239,9 +238,7 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
         try {
             listenConnection.set(connection);
             bound(connection);
-            try (Statement statement = connection.createStatement()) {
-                statement.execute("LISTEN " + CHANNEL);
-            }
+            listen(connection);
             final PGConnection postgres = connection.unwrap(PGConnection.class);
             listening.set(true);
             retry = retryFirstMillis;
@@ -262,9 +259,11 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
     }
 
     /**
-     * Polls the connection once a second and hands what it hears to {@link Peers}; every {@code probeMillis} it asks the
-     * connection whether it still answers, and one which doesn't, within the time limit, ends the lease: the caller aborts it and
-     * the channel is made again, with a gap. A connection which is cut without a reset gives no error of its own.
+     * Polls the connection once a second and hands what it hears to {@link Peers}; every {@code probeMillis} it listens
+     * again, which the database answers and which changes nothing on a connection which listens already; a connection which
+     * doesn't answer within the time limit fails with it, and ends the lease: the caller aborts it and the channel is made again,
+     * with a gap. A connection which is cut without a reset gives no error of its own. The probe leaves {@code LISTEN} as
+     * the last statement of the connection, so the database shows it as the connection of the channel at all times.
      */
     private void hear(final PGConnection postgres, final Connection connection) throws SQLException {
         long probeAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeMillis);
@@ -276,11 +275,16 @@ public final class PostgresPeers implements Consumer<List<String>>, AutoCloseabl
                 }
             }
             if (System.nanoTime() - probeAt >= 0) {
-                if (!connection.isValid(limitSeconds)) {
-                    throw new SQLException("The connection of the channel did not answer within " + limitSeconds + " seconds.");
-                }
+                listen(connection);
                 probeAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(probeMillis);
             }
+        }
+    }
+
+    /** Tells the database to send what is said on the channel to this connection; a second time, it is the probe. */
+    private static void listen(final Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(LISTEN);
         }
     }
 

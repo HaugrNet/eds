@@ -74,6 +74,7 @@ final class PostgresPeersListenTest {
         private final List<String> statements = new CopyOnWriteArrayList<>();
         private final AtomicInteger aborts = new AtomicInteger();
         private final AtomicInteger closes = new AtomicInteger();
+        private final AtomicInteger listens = new AtomicInteger();
         private final AtomicInteger probes = new AtomicInteger();
         private final AtomicReference<Thread> closedOn = new AtomicReference<>();
         private final AtomicReference<Thread> abortedOn = new AtomicReference<>();
@@ -186,6 +187,13 @@ final class PostgresPeersListenTest {
                 if ("execute".equals(inner.getName())) {
                     final String sql = (String) innerArgs[0];
                     tape.statements.add(sql);
+                    // The first LISTEN makes the channel, each after it is the probe, which a cut connection does not answer.
+                    if (LISTEN.equals(sql) && (tape.listens.incrementAndGet() > 1)) {
+                        tape.probes.incrementAndGet();
+                        if (tape.silent) {
+                            throw new SQLException("The connection did not answer within the limit.");
+                        }
+                    }
                     if ((tape.failListen && sql.startsWith("LISTEN")) || (tape.failUnlisten && sql.startsWith("UNLISTEN"))) {
                         throw new SQLException("The statement failed: " + sql);
                     }
@@ -197,10 +205,6 @@ final class PostgresPeersListenTest {
             case "setNetworkTimeout" -> {
                 tape.statements.add("networkTimeout " + args[1]);
                 yield null;
-            }
-            case "isValid" -> {
-                tape.probes.incrementAndGet();
-                yield !tape.silent;
             }
             case "prepareStatement" -> sending();
             case "abort" -> {

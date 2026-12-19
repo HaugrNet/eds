@@ -72,6 +72,7 @@ import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.StatusManager;
+import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -1125,6 +1126,63 @@ final class CircleRotationTest extends DatabaseSetup {
         assertEquals(2, keyIds(room).size(), "The next job continues from what is stored.");
     }
 
+    @Test
+    void testAnInterruptedCopyIsNotDamageAndTheObjectIsNotMarked() {
+        final String room = room("testAnInterruptedCopyIsNotDamageAndTheObjectIsNotMarked");
+        final Stored large = add(MEMBER_1, room, "large", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            final CircleRotations.Handoff handoff = interruptedRotation(room);
+
+            // Not damage, and not an error: the stone stops, and the rotation goes on later.
+            assertEquals(List.of(), log.errors());
+            assertEquals(1, log.warnings().size());
+            assertTrue(log.warnings().getFirst().contains("was interrupted"), log.warnings().getFirst());
+            assertNotEquals(SanityStatus.FAILED, dataEntity(large.dataId()).getSanityStatus());
+            assertFalse(CircleRotations.isRunning(handoff.circleId()));
+            assertEquals(2, keyIds(room).size(), "The next job continues from what is stored.");
+        }
+    }
+
+    @Test
+    void testAnInterruptedRotationIsFinishedByTheNextJob() {
+        final String room = room("testAnInterruptedRotationIsFinishedByTheNextJob");
+        final Stored large = add(MEMBER_1, room, "large", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        interruptedRotation(room);
+        assertFalse(offered(room), "Nobody has read since.");
+
+        // The next request of a Trustee offers the secrets again: the Circle was not held back. The object is
+        // copied in memory this time: the rows of the test are not committed, so a reader on a Connection of its
+        // own can't see them.
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), StandardSetting.DATA_MAX_INLINE_SIZE.getValue());
+        assertArrayEquals(large.bytes(), read(MEMBER_2, large.dataId()));
+        assertTrue(offered(room));
+        rotate(room);
+
+        assertEquals(List.of(activeKey(room).getId()), keyIds(room), "The rotation ended.");
+        assertEquals(activeKey(room).getId(), dataEntity(large.dataId()).getKey().getId());
+        assertEquals(SanityStatus.OK, dataEntity(large.dataId()).getSanityStatus());
+        assertArrayEquals(large.bytes(), read(MEMBER_2, large.dataId()));
+    }
+
+    @Test
+    void testStoppingIsTheFlagOrAnInterruptInTheCauses() {
+        final EDSException damaged = new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: x");
+        final EDSException database = new EDSException(ReturnCode.DATABASE_ERROR, "x");
+        assertFalse(RotationBean.stopping(damaged));
+        assertFalse(RotationBean.stopping(database));
+        assertTrue(RotationBean.stopping(new EDSException(ReturnCode.SERVICE_BUSY, "x", new InterruptedException())));
+
+        Thread.currentThread().interrupt();
+        try {
+            assertTrue(RotationBean.stopping(damaged), "A thread which is stopping takes no verdict.");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================
@@ -1282,6 +1340,28 @@ final class CircleRotationTest extends DatabaseSetup {
             throw new IllegalStateException("The offer is of another Circle under the same ID.");
         }
         return handoff != null;
+    }
+
+    /**
+     * Rotates the Circle on a job thread which is interrupted as soon as the reader of the large object asks for its connection,
+     * as the stop of the stone does; returns the handoff, and leaves the flag of the thread cleared.
+     */
+    private CircleRotations.Handoff interruptedRotation(final String circleId) {
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, circleId)).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
+        assertNotNull(handoff);
+        final Thread jobThread = Thread.currentThread();
+        final ConnectionSource readers = () -> {
+            jobThread.interrupt();
+            return dataSource.getConnection();
+        };
+
+        new RotationBean(entityManager, new FakeUserTransaction(), readers, mine, null).rotate(handoff);
+        // The flag stays set after the rotation; it must be cleared before the entity manager is used again.
+        assertTrue(Thread.interrupted(), "The interruption is kept for the caller.");
+        entityManager.flush();
+        entityManager.clear();
+        return handoff;
     }
 
     /** Runs the rotation the last read handed the secrets to. */

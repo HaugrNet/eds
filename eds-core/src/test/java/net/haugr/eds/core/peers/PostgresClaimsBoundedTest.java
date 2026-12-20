@@ -29,6 +29,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -214,14 +215,11 @@ final class PostgresClaimsBoundedTest {
         final List<Claims.Claim> held = new ArrayList<>();
         try {
             for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
-                final Claims.Claim claim = claims.tryClaim(KIND, first - i);
-                if (claim != null) {
-                    held.add(claim);
-                }
+                held.add(claims.tryClaim(KIND, first - i));
             }
-            return held.size() == PostgresClaims.MAX_ROTATIONS;
+            return held.stream().allMatch(Objects::nonNull);
         } finally {
-            held.forEach(Claims.Claim::close);
+            held.stream().filter(Objects::nonNull).forEach(Claims.Claim::close);
         }
     }
 

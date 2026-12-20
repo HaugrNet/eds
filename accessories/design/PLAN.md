@@ -1667,7 +1667,7 @@ Non-goals:
   check, or stored bytes which are not what the header says, mark the object
   `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
   the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
-  if it was marked (an error is logged); a client which goes away, a write timeout, a lost place or
+  if it was marked (an error is logged; a fetch of inline content and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.
@@ -2104,9 +2104,10 @@ Connections are held for as short a time as the work allows:
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also updated when a download finds a damaged object and marks it: a download whose mark was
-  skipped, because the row was held or the content replaced, or failed, or the object is marked FAILED already,
-  does not raise it) and the health group
+  also raised, once for each change into FAILED, when a download, a fetch of inline content or a rotation marks
+  a damaged object: a mark which was skipped, because the row was held or the content replaced, or failed, or
+  the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of sound content
+  takes back is taken off at the next run) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't

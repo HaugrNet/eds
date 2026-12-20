@@ -501,8 +501,8 @@ and other chapters rely on. "Needs" is the base permission and the checks of the
 | `inviteMember` | administrator; into a Circle: its administrator; with the passphrase | returns the one-time `invitation` token (stored only as a keyed hash; expires after `eds.invitation.timeout.hours`, default 168); with `circleId` the invited Member joins the Circle when accepting, an existing account is added at once; always makes a user |
 | `updateMember` | the Member | own account: passphrase, name, display name, avatar, settings, `publicKey`, `vault`; also accepts an invitation (`INVITATION`) and recovers an account (`RECOVERY`); a new passphrase ends all sessions and renews the recovery code |
 | `alterMember` | the Stone Administrator, with the passphrase | changes a role; not the Stone Administrator, not oneself |
-| `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle |
-| `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret |
+| `deleteMember` | the Stone Administrator (another account), or the Member for the own account; always with the passphrase | not the Stone Administrator account; not a last Trustee or last Administrator of a Circle; the pending invitations into each of its Circles are deleted |
+| `invalidate` | the passphrase | acts on the requester only and ignores `memberId`: replaces the passphrase by a random one, ends the session, leaves all Circles with a rotation of each secret; the pending invitations into each of its Circles are deleted |
 | `recovery` | the passphrase | `ISSUE` (default) or `REMOVE` the account recovery code of the requester |
 | `rotateKeys` | the passphrase | a new key pair for the requester, rewrapped Circle access, a new recovery code, all sessions end |
 | `fetchMembers` | any Member | all Members sorted by name (no paging), or one with its Circles; the requester's own record has `settings` and `vault` |
@@ -518,8 +518,8 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
 | `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
 | `POST /circles/fetchCircles` | any Member | the Member's Circles; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
-| `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`) |
-| `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated |
+| `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`); lowering an Administrator's level deletes the pending invitations into the Circle |
+| `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated and the pending invitations into the Circle are deleted at once |
 | `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only to the Trustee and to the Circle's administrators |
 
 Resource: `GET/POST /circles`, `GET/PUT /circles/{circleId}`, `PUT /circles/{circleId}/rotation`,
@@ -1240,7 +1240,13 @@ does that work) and no fixed-IV MasterKey encryption.
   keep. On acceptance the Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
   it goes with the invited Member or the Circle (foreign keys); the start of a rotation deletes the pending
   invitations into the Circle (they can't be sealed anew without the token), and a grant whose secret is no
-  longer the Circle's active one is dropped at acceptance. A replacement of the MasterKey sets the expiry of the
+  longer the Circle's active one is dropped at acceptance. The removal of a Trustee from a Circle
+  (`removeTrustee`, also a Trustee who leaves), the lowering of an Administrator's level (`alterTrustee`) and
+  the deletion or invalidation of a Member (for each Circle of the Member, in `lockAndMarkCircles`) delete all
+  pending invitations into the Circle at once, under the lock of the Circle, as the grants do not name their
+  issuer; the invitations of the other Administrators go with them and are issued again. A removal or a
+  leaving sets the rotation due, whose start deletes them anyway; the delete at once closes the time until it
+  starts. A replacement of the MasterKey sets the expiry of the
   pending invitations to its take-over. After the expiry (`eds.invitation.timeout.hours`) the stone refuses the
   invitation, but the invited account and its grants stay until the hourly sanity job deletes them
   (`member.removeExpiredInvitations`) or the name is invited again; a copy of the database which holds them
@@ -1327,7 +1333,8 @@ Secret protects over the years.
 rotation is due once that time has passed.
 - A new Circle sets it to now + `eds.circle.secret.rotation.days` (default 365, 0 to 36,500).
 - A Trustee who leaves or is removed, or a Member whose account is deleted, sets it to now, whoever removes
-  them (also the Stone Administrator, who needn't be a Trustee).
+  them (also the Stone Administrator, who needn't be a Trustee). Each of these also deletes the pending
+  invitations into the Circle at once; it does not wait for the rotation to start.
 - The start of a rotation sets it to now + the period: it uses up the request which asked for it, so a
   rotation asked for runs once.
 - The end of a rotation sets it to now + the period, as the last step, unless a request set it after this
@@ -1660,7 +1667,7 @@ Non-goals:
   check, or stored bytes which are not what the header says, mark the object
   `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
   the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
-  if it was marked (an error is logged); a client which goes away, a write timeout, a lost place or
+  if it was marked (an error is logged; a fetch of inline content and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.
@@ -1779,6 +1786,7 @@ parts are not the chunks of the format (*Crypto* §4).
   The REST layer does not map that code: the client is answered `ERROR` with a reference to
   the log; a commit which the transaction manager rolled back (a conflict, a timeout) is
   answered `SERVICE_BUSY`.
+  A transaction whose work throws an Error is rolled back too, and the Error is thrown on unchanged.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only
@@ -2096,9 +2104,10 @@ Connections are held for as short a time as the work allows:
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also updated when a download finds a damaged object and marks it: a download whose mark was
-  skipped, because the row was held or the content replaced, or failed, or the object is marked FAILED already,
-  does not raise it) and the health group
+  also raised, once for each change into FAILED, when a download, a fetch of inline content or a rotation marks
+  a damaged object: a mark which was skipped, because the row was held or the content replaced, or failed, or
+  the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of sound content
+  takes back is taken off at the next run) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't
@@ -2506,7 +2515,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   (`RECOVERY`); a changed passphrase keeps the keys (the first passphrase of an account an administrator made gives a new key pair), ends all sessions, and returns a new
   `recoveryKey` once), `recovery` (`ISSUE` or `REMOVE` the own recovery code), `rotateKeys`
   (a new key pair, a new recovery code, all sessions end), `invalidate` (the own
-  credentials become random; the account leaves its Circles), `deleteMember` (the Stone
+  credentials become random; the account leaves its Circles, with a rotation of each secret and the deletion of the pending invitations into them), `deleteMember` (the Stone
   Administrator others; the own account with the passphrase; never the Stone Administrator,
   nor the last Trustee or last administrator of a Circle), `alterMember` (role; the Stone
   Administrator only, never the own or the Stone Administrator's), `fetchMembers` (all by
@@ -2529,7 +2538,8 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   `ADMIN` or the Stone Administrator, of the own `memberId` only membership (every Trustee
   may leave, but not the last administrator); the last Trustee, and the last administrator
   where the level would drop, can't leave, be removed or lowered; the Circle Secret is
-  rotated after a removal. `secret` is a text of a client (at most 65536 characters) sealed
+  rotated after a removal. A removal, and the lowering of an Administrator's level, delete the pending
+  invitations into the Circle. `secret` is a text of a client (at most 65536 characters) sealed
   by the stone with a key derived from the Circle's key; it is returned with the requester's
   own records and with all records of a Circle they administer, to nobody else.
   `setSecrets` sets up to 500 Trustees' secrets and the Circle's `circleKey` in one step,
@@ -2630,7 +2640,10 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
    no token."), an AUTH which fails, or no AUTH in time ("No AUTH frame within 5 seconds.") is answered
    with `ERROR` (carrying the `ref`, `returnCode` and `returnMessage`) and the connection is closed:
    **1008** (`NOT_AUTHENTICATED`) for a warning, **1013** for a failure of the stone (a locked stone,
-   the database, busy). Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
+   the database, busy). A whole first frame which the stone has not answered at the end of the 5 seconds
+   is a failure of the stone, not a missing AUTH: `SERVICE_BUSY` and **1013**, so the client tries again
+   and does not take it for an ended session; only a connection which has sent no whole frame by then
+   gets the warning and 1008. Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
    unknown client could fill the log. A second AUTH on an authenticated connection is `ILLEGAL_ACTION`
    ("The connection is already authenticated.") and the connection stays.
 3. After AUTH every frame is authenticated like a request (the stone holds a copy of the token, zeroed
@@ -2930,7 +2943,7 @@ connections which it takes from the pool of the database and keeps: one which li
 every second, kept for as long as the stone runs) and one which sends (`SELECT
 pg_notify('eds_stones', ?)`, one text at a time, in order, by one thread; a failed send
 is tried once more on a fresh connection, and what still cannot be sent is lost, with a
-pause that doubles from 1 s to 30 s; at most 10,000 texts wait). Everything is sent after
+pause that doubles from 1 s to 30 s; at most 10,000 texts wait). A probe asks the listening connection something every 10 seconds, and every statement of both connections waits for the database at most 5 seconds, so a cut without a reset is found (below, "A gap"). Everything is sent after
 the transaction which made the change has committed (the observers of
 `TransactionPhase.AFTER_SUCCESS` which tell the connections of the socket do this, and
 `SettingsSharing.afterCommit` for the rest), so nothing is told which was not committed.
@@ -2991,7 +3004,7 @@ A MasterKey which a first setup installs is taken out again if its transaction d
 | `rotation-wait`, `rotation-stop` | internal id of a Circle | Starts or ends the one-hour wait before the next rotation of the Circle is tried here |
 | `status-key-withdrawn` | SHA-512 hash of the key | Drops the key from the cache of valid status keys |
 
-**A gap.** The listening connection can break (a restart of the database, the network). It
+**A gap.** The listening connection can break (a restart of the database, the network, a cut which sends no reset). It
 is made again after 1 s, doubling to 30 s. What was sent meanwhile is not there for this
 stone: it cannot know what it missed. So when the connection is good again, and when a
 hole shows in the numbers of a sender, the stone closes the connections of its socket with
@@ -3006,8 +3019,8 @@ in the pool. The stop of the channel waits for the listening thread (3 s at most
 tries a connection which has been idle for half a second before it hands it out and every idle one every 10 seconds, with a limit
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
-text of the sender which meets a connection of the pool which was ended and was not tried yet is lost, as any text which can't
-be sent is.
+text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the
@@ -3072,7 +3085,9 @@ stored in parts. Every foreign key has an index which starts with its column (th
 key, a unique constraint, or a `CREATE INDEX`): H2 makes one by itself, PostgreSQL does not,
 and without it each row a cascade reaches is looked for by reading the whole table (the
 deletion of a Circle with 19,441 Objects takes about a hundred times as long without the index); `SchemaIndexTest`
-checks the rule. The script is run only against an empty database.
+checks the rule. A column which a query reads alone has an index of its own which starts with it:
+`eds_metadata.name_lower` for the fetch by name (`metadata_name_lower_idx`); `SchemaIndexTest` checks this for every
+table with a `name_lower`. The script is run only against an empty database.
 
 ### The data model
 
@@ -3181,7 +3196,7 @@ key_id)`.
 `invitation_circle_idx`, `invitation_key_idx`), `trust_level`, `circle_key` VARCHAR(8192)
 not null (the Circle Secret sealed with a key from the invitation token, and outside with
 the MasterKey, so neither the database nor the MasterKey alone opens it), `external_key`
-BYTEA, `row_mac`. Accepting the invitation creates the Trustee and deletes the row.
+BYTEA, `row_mac`. Accepting the invitation creates the Trustee and deletes the row. The rows of a Circle are also deleted by the start of a rotation, when a Trustee is removed or leaves, when an Administrator is lowered, and when a Member of the Circle is deleted or invalidated.
 
 **`eds_datatypes`**: `datatype_name` VARCHAR(75) `UNIQUE`; `datatype_value` VARCHAR(256).
 The script inserts `folder`, `data`, `thumbnail` and `entry` (the entries of features).
@@ -3196,7 +3211,8 @@ VARCHAR(128) (the keyed hash of the name which a chamber's client sends, as the 
 ciphertext there; null otherwise); `media_type` VARCHAR(255) (*Streaming*); `row_mac`
 VARCHAR(64) default `''` (the seal of the id, the external id, the Circle, the folder and the
 type: *Authenticated rows*). `UNIQUE (parent_id, name_lower)` and `UNIQUE (parent_id,
-name_key)` (NULLs repeat). The names and the media type are not sealed (the exposure is in
+name_key)` (NULLs repeat). `CREATE INDEX metadata_name_lower_idx (name_lower, id)` serves the fetch by name,
+which reads by the name alone, in id order, a page at a time (the unique key starts with the folder and cannot). The names and the media type are not sealed (the exposure is in
 `SECURITY.md`, "What the database holds").
 
 **`eds_data`**: what is stored for an object which has content. `metadata_id` (FK
@@ -3597,15 +3613,15 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
 | `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
 | `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (shared); the named Trustee rows are not held first, their writes lock them after the Circle | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read after the Circle lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
-| `ProcessTrusteeManager` leave | Circle, own Trustee row | the last Trustee and the last Administrator counted anew |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`), then the invitation rows of the Circle (deleted, last; for alter only on a demotion) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` leave | Circle, own Trustee row, then the invitation rows of the Circle (deleted, last) | the last Trustee and the last Administrator counted anew |
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
+| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
 | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty) | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
@@ -3973,9 +3989,9 @@ would sit in the database, which is what the MasterKey is meant to be kept away 
 ### The request
 
 `POST /masterKey/rotation` (`MasterKeyRotationManager`, `/masterKey/rotation`) with the Stone
-Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session or another
-administrator is refused: "Only the Stone Administrator, with the passphrase, may start the
-replacement of the MasterKey."). It is refused unless this stone has the next source ("This
+Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session of the Stone Administrator is refused with 401
+("The replacement of the MasterKey is only started with the passphrase of the Stone Administrator, not with a Session."),
+another administrator with 403 (AUTHORIZATION_WARNING, "Cannot complete this request, as it is only allowed for the Stone Administrator.")). It is refused unless this stone has the next source ("This
 stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL)…"), no
 other replacement is under way (a row in state `NEXT`; "A replacement of the MasterKey is
 already under way."), and the last is complete (no second `ACTIVE` row; "The last replacement

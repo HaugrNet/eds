@@ -130,7 +130,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   neither reads nor sets secrets without being a Trustee of the Circle: sealing takes the Circle
   Secret.
 - A secret goes with its Trustee; a pending one with its invitation (expiry, use, deletion of the
-  Circle).
+  Circle, a rotation of the Circle Secret, the removal or leaving of a Trustee, the lowering of an Administrator, the deletion or invalidation of a Member of the Circle).
 - One request sets the shared value of a Circle and the secrets of several Trustees, all or nothing,
   so a change of key cannot end half done: everything is checked before anything is changed and the
   Circle is locked meanwhile. At most 500 secrets (`MAX_SECRETS_PER_REQUEST`), a `memberId` that is

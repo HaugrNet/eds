@@ -48,8 +48,14 @@ public final class SanityReport {
         CURRENT.set(new Snapshot(lastRun, enabled, checked, flawed, failedTotal));
     }
 
-    /** A download found a damaged Data Object, and marked it as failed. */
-    static void contentFailed() {
+    /**
+     * A read or a rotation found a damaged Data Object, and marked it as
+     * failed, outside a sanity run. Called once for each change into FAILED,
+     * by the one which made it, so the health check does not wait for the
+     * next run to count it. A mark which is taken back (an inline fetch which
+     * finds sound content) is not taken off here; the next run counts anew.
+     */
+    public static void contentFailed() {
         CURRENT.updateAndGet(snapshot -> new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1));
     }
 }

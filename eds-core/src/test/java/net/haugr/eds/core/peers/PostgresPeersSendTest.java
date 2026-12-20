@@ -43,7 +43,8 @@ import org.postgresql.PGConnection;
  * The sending of {@link PostgresPeers} against a connection which fails, without
  * a database: the connections are fakes, which fail the first executions of a
  * statement. A text which fails is sent once more on a fresh connection, and
- * one which fails again is lost, as the channel tells and doesn't keep.
+ * one which fails again is lost, as the channel tells and doesn't keep. Every connection of the sending has the time limit of the channel
+ * before its first statement, so a cut without a reset ends a text as one which failed, and doesn't wait for ever.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -62,6 +63,8 @@ final class PostgresPeersSendTest {
     private final CountDownLatch quiet = new CountDownLatch(1);
     private final AtomicInteger executed = new AtomicInteger();
     private final AtomicInteger opened = new AtomicInteger();
+    /** What the fake connections were told, in order: the time limits and the statements which were prepared. */
+    private final List<String> told = new CopyOnWriteArrayList<>();
 
     private Peers peers() {
         return new Peers(Clock.systemUTC(), new Peers.Sealer() {
@@ -116,7 +119,14 @@ final class PostgresPeersSendTest {
         final InvocationHandler handler = (_, method, args) -> switch (method.getName()) {
             case "createStatement" -> listenStatement();
             case "unwrap" -> postgres;
-            case "prepareStatement" -> statement(failures);
+            case "setNetworkTimeout" -> {
+                told.add("networkTimeout " + args[1]);
+                yield null;
+            }
+            case "prepareStatement" -> {
+                told.add("prepare");
+                yield statement(failures);
+            }
             case "close" -> null;
             default -> throw new UnsupportedOperationException(method.getName());
         };
@@ -151,6 +161,19 @@ final class PostgresPeersSendTest {
             assertTrue(sent.getFirst().startsWith("2." + peers.stone() + ".1."), "it is the hello");
             // One connection for the listening, one which failed, one which sent.
             assertEquals(3, opened.get());
+        }
+    }
+
+    @Test
+    void testTheSendingConnectionHasTheTimeLimit() throws Exception {
+        final Peers peers = peers();
+        try (PostgresPeers channel = new PostgresPeers(() -> connection(0), peers, 10, 10_000, 1_000)) {
+            channel.start();
+            assertTrue(channel.awaitListening(WAIT_MILLIS));
+
+            assertTrue(awaitSent(), "the hello is sent");
+            assertTrue(told.contains("prepare"), "the sending connection was used");
+            assertEquals("networkTimeout 1000", told.get(told.indexOf("prepare") - 1), "the limit is set right before the statement is prepared");
         }
     }
 

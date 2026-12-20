@@ -28,6 +28,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.core.SanityReport;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
@@ -326,7 +327,11 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // saving the read Entity would fail. A row which an upload
             // holds, or which was replaced after it was read, is left alone:
             // the upload writes the status itself.
-            dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum());
+            if (dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum()) && (status == SanityStatus.FAILED)) {
+                // The change into FAILED is counted here, once, so the health check of the sanity checks does not wait for the next run;
+                // if the transaction is rolled back after this, the count is one too high until the next run.
+                SanityReport.contentFailed();
+            }
         } else {
             response.setMetadata(metadataList);
         }

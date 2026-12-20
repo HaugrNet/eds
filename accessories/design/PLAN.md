@@ -2930,7 +2930,7 @@ connections which it takes from the pool of the database and keeps: one which li
 every second, kept for as long as the stone runs) and one which sends (`SELECT
 pg_notify('eds_stones', ?)`, one text at a time, in order, by one thread; a failed send
 is tried once more on a fresh connection, and what still cannot be sent is lost, with a
-pause that doubles from 1 s to 30 s; at most 10,000 texts wait). Everything is sent after
+pause that doubles from 1 s to 30 s; at most 10,000 texts wait). A probe asks the listening connection something every 10 seconds, and every statement of both connections waits for the database at most 5 seconds, so a cut without a reset is found (below, "A gap"). Everything is sent after
 the transaction which made the change has committed (the observers of
 `TransactionPhase.AFTER_SUCCESS` which tell the connections of the socket do this, and
 `SettingsSharing.afterCommit` for the rest), so nothing is told which was not committed.
@@ -2991,7 +2991,7 @@ A MasterKey which a first setup installs is taken out again if its transaction d
 | `rotation-wait`, `rotation-stop` | internal id of a Circle | Starts or ends the one-hour wait before the next rotation of the Circle is tried here |
 | `status-key-withdrawn` | SHA-512 hash of the key | Drops the key from the cache of valid status keys |
 
-**A gap.** The listening connection can break (a restart of the database, the network). It
+**A gap.** The listening connection can break (a restart of the database, the network, a cut which sends no reset). It
 is made again after 1 s, doubling to 30 s. What was sent meanwhile is not there for this
 stone: it cannot know what it missed. So when the connection is good again, and when a
 hole shows in the numbers of a sender, the stone closes the connections of its socket with
@@ -3006,8 +3006,8 @@ in the pool. The stop of the channel waits for the listening thread (3 s at most
 tries a connection which has been idle for half a second before it hands it out and every idle one every 10 seconds, with a limit
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
-text of the sender which meets a connection of the pool which was ended and was not tried yet is lost, as any text which can't
-be sent is.
+text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the

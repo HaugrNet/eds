@@ -234,7 +234,7 @@ final class CommonDaoTest extends DatabaseSetup {
         final PersistenceException unique = new PersistenceException("Unique.", new SQLException("duplicate key", "23505"));
         final PersistenceException stateless = new PersistenceException("No state.", new SQLException("Without a state."));
         final PersistenceException stale = new PersistenceException("A row changed meanwhile.");
-        final Function<String, RuntimeException> echo = text -> new IllegalArgumentException(text);
+        final Function<String, RuntimeException> echo = IllegalArgumentException::new;
         final Supplier<RuntimeException> taken = () -> new IllegalStateException("taken");
 
         assertEquals(postgres.toLowerCase(Locale.ROOT), CommonDao.refusalByConstraint(fromPostgres, taken, echo).getMessage());

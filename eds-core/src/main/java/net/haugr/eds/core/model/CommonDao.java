@@ -20,17 +20,18 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.FlushMode;
@@ -738,7 +739,7 @@ public class CommonDao {
     public void lockCircles(final Collection<CircleEntity> circles) {
         guarded("lockCircles");
         circles.stream()
-                .collect(java.util.stream.Collectors.toMap(CircleEntity::getId, java.util.function.Function.identity(), (a, b) -> a, TreeMap::new))
+                .collect(Collectors.toMap(CircleEntity::getId, Function.identity(), (a, b) -> a, TreeMap::new))
                 .values()
                 .forEach(circle -> {
                     entityManager.flush();

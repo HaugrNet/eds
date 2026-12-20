@@ -161,6 +161,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
     private static final Map<String, String> UNGUARDED_WRITES = Map.ofEntries(
             Map.entry("save", "a persist or update of one entity by the counted managers, and the session row of a login, which is timed"),
             Map.entry("deleteCircle", "called by the delete of a Circle, which took the rows of the Circle (guarded) first"),
+            Map.entry("deleteInvitations", "called under the lock of the Circle (guarded) by the counted removal, demotion, deletion and invalidation, and by the start of a rotation"),
             Map.entry("writeStoredBytes", "called after lockStoredBytes (guarded) by the counted writes and the upload, which is timed"),
             Map.entry("removeOldSessions", "called by a login, which is exempt from the count, after it saved its own Session"),
             Map.entry("removeSessions", "called by the rekey, the recovery and the delete of an account, which are counted"),

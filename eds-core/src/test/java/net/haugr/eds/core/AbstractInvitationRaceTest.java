@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
@@ -53,9 +54,12 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,6 +87,7 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
     }
 
     private ProcessMemberResponse accepted;
+    private byte[] invitation;
 
     @BeforeEach
     void bigLimits() {
@@ -364,6 +369,104 @@ abstract class AbstractInvitationRaceTest extends DatabaseSetup {
         assertTrue(renewal.getReturnMessage().contains("looks like it"), renewal.getReturnMessage());
         assertTrue(loginWith(name, PASS).isOk(), "the row keeps its name and keys");
         assertFalse(loginWith(alike, PASS).isOk(), "the row was not renamed");
+    }
+
+    /**
+     * A Trustee is removed, and the removal commits, while an acceptance has read its grant and
+     * has not committed: the acceptance can't commit a Trustee on a grant which the removal
+     * deleted. It fails as a conflict (the answer of the stone to that is SERVICE_BUSY), the
+     * token is not consumed, and a second acceptance gives the account without the room.
+     */
+    @Test
+    void testARemovalWhichCommitsAfterTheAcceptanceReadTheGrantMakesItBusy() throws Exception {
+        final String name = "race-r-" + UUID.randomUUID();
+        final Throwable failure = acceptanceMeetsChange(name, em -> manager(em).processTrustee(trusteeRequest(Action.REMOVE, MEMBER_3_ID, null)));
+
+        assertFailedAsAConflict(name, failure);
+    }
+
+    /** The same, when the change is the demotion of an Administrator who may have issued the invitation. */
+    @Test
+    void testADemotionWhichCommitsAfterTheAcceptanceReadTheGrantMakesItBusy() throws Exception {
+        final ProcessTrusteeResponse promoted = inOwnTransaction(em -> manager(em).processTrustee(trusteeRequest(Action.ALTER, MEMBER_2_ID, TrustLevel.ADMIN)));
+        assertTrue(promoted.isOk(), promoted.getReturnMessage());
+        final String name = "race-a-" + UUID.randomUUID();
+        final Throwable failure = acceptanceMeetsChange(name, em -> manager(em).processTrustee(trusteeRequest(Action.ALTER, MEMBER_2_ID, TrustLevel.READ)));
+
+        assertFailedAsAConflict(name, failure);
+    }
+
+    /**
+     * Invites a name, holds its acceptance uncommitted after it has read the grant, makes the change in
+     * another transaction, which must not wait for the acceptance and commits, and then commits the
+     * acceptance.
+     *
+     * @return What the commit of the acceptance failed with, or null if it did not fail
+     */
+    private Throwable acceptanceMeetsChange(final String name, final Function<EntityManager, ProcessTrusteeResponse> change) throws Exception {
+        final ProcessMemberResponse invited = inOwnTransaction(em -> manager(em).processMember(invite(MEMBER_1, name, CIRCLE_1_ID)));
+        assertTrue(invited.isOk(), invited.getReturnMessage());
+        invitation = invited.getInvitation();
+        assertEquals(1, grantsOf(name), "the grant exists before the change");
+        Throwable failure = null;
+        try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
+            try (EntityManager em = own.createEntityManager()) {
+                try {
+                    em.getTransaction().begin();
+                    final ProcessMemberResponse held = manager(em).processMember(accept(name, invitation, PASS));
+                    assertTrue(held.isOk(), held.getReturnMessage());
+                    final Future<ProcessTrusteeResponse> changing = executor.submit(() -> inOwnTransaction(change));
+                    assertFalse(BlockedSessions.await(database, 1, 0, changing), "the change waited for the acceptance");
+                    final ProcessTrusteeResponse changed = changing.get(60, TimeUnit.SECONDS);
+                    assertTrue(changed.isOk(), changed.getReturnMessage());
+                    assertEquals(0, grantsOf(name), "the change deleted the grant");
+                    try {
+                        em.getTransaction().commit();
+                    } catch (RuntimeException e) {
+                        failure = e;
+                    }
+                } finally {
+                    if (em.getTransaction().isActive()) {
+                        em.getTransaction().rollback();
+                    }
+                }
+            }
+        }
+        return failure;
+    }
+
+    private void assertFailedAsAConflict(final String name, final Throwable failure) throws Exception {
+        assertNotNull(failure, "the acceptance committed a Trustee on a grant which was deleted");
+        assertTrue(ConflictFailures.isConflict(failure), "not a conflict of the kind which the stone answers as busy: " + failure);
+        assertEquals(0, trustees(name), "no Trustee row of the invited account");
+
+        // The token is not consumed: the account is still pending, and the second acceptance gives it without the room.
+        final ProcessMemberResponse again = inOwnTransaction(em -> manager(em).processMember(accept(name, invitation, PASS)));
+        assertTrue(again.isOk(), again.getReturnMessage());
+        assertEquals(0, trustees(name));
+        assertTrue(loginWith(name, PASS).isOk(), "login after the second acceptance");
+    }
+
+    private static ProcessTrusteeRequest trusteeRequest(final Action action, final String memberId, final TrustLevel level) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setMemberId(memberId);
+        request.setTrustLevel(level);
+        return request;
+    }
+
+    private long grantsOf(final String name) throws SQLException {
+        try (Connection c = database.dataSource().getConnection(); PreparedStatement s = c.prepareStatement(
+                "SELECT COUNT(*) FROM eds_invitations i JOIN eds_members m ON i.member_id = m.id WHERE m.name = ?")) {
+            s.setString(1, name);
+            try (ResultSet r = s.executeQuery()) {
+                if (!r.next()) {
+                    throw new SQLException("no row for the count");
+                }
+                return r.getLong(1);
+            }
+        }
     }
 
     private static ProcessMemberResponse atTheSameTime(final CyclicBarrier together, final Function<EntityManager, ProcessMemberResponse> work) throws Exception {

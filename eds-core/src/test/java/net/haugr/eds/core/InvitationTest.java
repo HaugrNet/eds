@@ -620,12 +620,10 @@ final class InvitationTest extends DatabaseSetup {
         request.setCircleId(CIRCLE_1_ID);
         final FetchTrusteeResponse response = prepareManagementBean().fetchTrustees(request);
         assertTrue(response.isOk(), response.getReturnMessage());
-        String secret = null;
-        for (final Trustee trustee : response.getTrustees()) {
-            if (memberId.equals(trustee.getMemberId())) {
-                secret = trustee.getSecret();
-            }
-        }
-        return secret;
+
+        return response.getTrustees().stream()
+                .filter(trustee -> memberId.equals(trustee.getMemberId()))
+                .map(Trustee::getSecret)
+                .findFirst().orElse(null);
     }
 }

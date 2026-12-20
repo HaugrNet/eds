@@ -26,9 +26,10 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -122,11 +123,11 @@ final class PostgresClaimsBoundedTest {
         final PostgresClaims claims = new PostgresClaims(() -> {
             try {
                 if (!answer.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
-                    throw new java.sql.SQLException("no answer");
+                    throw new SQLException("no answer");
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new java.sql.SQLException("interrupted", e);
+                throw new SQLException("interrupted", e);
             }
             return database.connection();
         }, 100, System::currentTimeMillis, Runnable::run);
@@ -191,21 +192,37 @@ final class PostgresClaimsBoundedTest {
         final PostgresClaims late = new PostgresClaims(() -> {
             try {
                 if (!answer.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
-                    throw new java.sql.SQLException("no answer");
+                    throw new SQLException("no answer");
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new java.sql.SQLException("interrupted", e);
+                throw new SQLException("interrupted", e);
             }
             return database.connection();
         }, 100, System::currentTimeMillis, Runnable::run);
         assertNull(late.tryClaim(KIND, 340));
         answer.countDown();
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (database.statements.stream().noneMatch(sql -> sql.contains("pg_advisory_unlock")) && (System.nanoTime() < deadline)) {
+        while (!rotationsFree(late, 349) && (System.nanoTime() < deadline)) {
             Thread.onSpinWait();
         }
         assertRotationsFree(late, 350);
+    }
+
+    /** Whether every rotation place can be taken at once, which is so when the late claim has been given back. */
+    private static boolean rotationsFree(final PostgresClaims claims, final long first) {
+        final List<Claims.Claim> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                final Claims.Claim claim = claims.tryClaim(KIND, first - i);
+                if (claim != null) {
+                    held.add(claim);
+                }
+            }
+            return held.size() == PostgresClaims.MAX_ROTATIONS;
+        } finally {
+            held.forEach(Claims.Claim::close);
+        }
     }
 
     /** Every rotation place can be taken at once, and then is refused. */

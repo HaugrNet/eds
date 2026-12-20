@@ -2111,6 +2111,7 @@ What happens at the start:
   and let the stone fill it. A database made before the identities of all rows were 64 bit
   (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
   (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
+- **A development database made before the index `metadata_name_lower_idx` has no such index** (the schema version is not raised while 2.0 is developed). The stone does not check indexes and works on it, but a fetch by name reads the table; make the database anew, or run `CREATE INDEX metadata_name_lower_idx ON eds_metadata (name_lower, id);`.
 - **Account and Circle names are stored in two forms.** `eds_members` and `eds_circles` have the column `name_skeleton`
   (what the name looks like, unique, sealed), and `name_lower` is now the full case fold (`ß` is `ss`), which is
   also the key a login finds the account by. A database made before has no column and old keys: the stone fails at its

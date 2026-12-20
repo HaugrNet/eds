@@ -44,11 +44,11 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>What the schema holds on PostgreSQL, the database of the release: the unique
  * names, the foreign key of the parent (with the root as its own parent), the one
- * content row of an object, the delete of a Circle with all of it, and the
- * index of the fetch by name, and the
- * upgrade of the schema by stones which start at the same moment. It runs only
- * with a PostgreSQL test database ({@link StoreTestDatabases}), as in -Pit; the
- * same constraints are tried on H2 by the unit tests of the managers.</p>
+ * content row of an object, the delete of a Circle with all of it, the index of
+ * the fetch by name, and the upgrade of the schema by stones which start at the
+ * same moment. It runs only with a PostgreSQL test database
+ * ({@link StoreTestDatabases}), as in -Pit; the same constraints are tried on H2
+ * by the unit tests of the managers.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

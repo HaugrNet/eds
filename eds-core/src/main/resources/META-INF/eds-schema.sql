@@ -545,7 +545,7 @@ CREATE TABLE eds_metadata (
   circle_id        BIGINT  NOT NULL,
   datatype_id      BIGINT  NOT NULL,
   name             VARCHAR(512) NOT NULL,
-  name_lower       VARCHAR(512) NOT NULL, -- The full case fold of the name, for the unique check which ignores case
+  name_lower       VARCHAR(512) NOT NULL, -- The full case fold of the name, for the unique check which ignores case and the fetch by name
   name_key         VARCHAR(128),   -- Keyed hash of the name from a client of a chamber, as the name is ciphertext, see E2E.md
   media_type       VARCHAR(255),   -- Media type for serving the content, see PLAN.md, Streaming
   row_mac          VARCHAR(64) DEFAULT '' NOT NULL, -- Seal of the id, the external ID, the Circle, the folder and the type, made with a key of the MasterKey

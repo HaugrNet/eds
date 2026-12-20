@@ -231,11 +231,10 @@ final class PostgresClaimsBoundedTest {
             for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
                 held.add(claims.tryClaim(KIND, 360 + i));
             }
-            final Claims.Claim sanity = claims.tryClaim(Claims.SANITY, 1);
-            assertNotNull(sanity);
-
-            assertNull(claims.tryClaim(Claims.MASTERKEY, 1), "all four places are in use");
-            sanity.close();
+            try (Claims.Claim sanity = claims.tryClaim(Claims.SANITY, 1)) {
+                assertNotNull(sanity);
+                assertNull(claims.tryClaim(Claims.MASTERKEY, 1), "all four places are in use");
+            }
             try (Claims.Claim masterKey = claims.tryClaim(Claims.MASTERKEY, 1)) {
                 assertNotNull(masterKey);
             }

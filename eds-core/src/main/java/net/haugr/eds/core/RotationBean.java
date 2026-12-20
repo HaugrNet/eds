@@ -45,6 +45,7 @@ import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.socket.RotationChange;
+import net.haugr.eds.core.stream.ContentCopier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,8 +63,10 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An object which can't be re-encrypted, as its content failed its check,
  * is marked for the sanity check; the rotation then can't end, and keeps
- * the retiring secret, until it is deleted or replaced. A job which ends
- * early leaves everything in a state the next one continues from.</p>
+ * the retiring secret, until it is deleted or replaced. An interrupted copy
+ * is not a failed check: the job ends and the next one continues. A job
+ * which ends early leaves everything in a state the next one continues
+ * from.</p>
  *
  * <p>Without a UserTransaction (the unit tests, with a resource-local
  * transaction), the steps run in the caller's transaction, one object after
@@ -355,25 +358,37 @@ public class RotationBean {
         try {
             step(manager -> manager.reencrypt(rotation, id));
         } catch (RuntimeException e) {
-            failures.add(id);
-            if (damaged(e)) {
-                failed.incrementAndGet();
-                LOGGER.error("The Data Object with the content row {} failed its check, and couldn't be re-encrypted for the rotation of the Circle {}: {}",
-                        id, rotation.externalId(), e.getMessage());
-                step(manager -> {
-                    manager.markFailed(rotation, id);
-                    return null;
-                });
+            if (stopping(e)) {
+                // The stone stops: not damage, and not for later in this round.
+                // The job ends, and the next one continues from what is stored.
+                throw new Interrupted(e);
             } else {
-                // E.g. a deadlock with a request which changed the object
-                // meanwhile: it is tried again in the next round.
-                LOGGER.info("The Data Object with the content row {} is re-encrypted later for the rotation of the Circle {}: {}",
-                        id, rotation.externalId(), e.getMessage());
+                failures.add(id);
+                if (damaged(e)) {
+                    failed.incrementAndGet();
+                    LOGGER.error("The Data Object with the content row {} failed its check, and couldn't be re-encrypted for the rotation of the Circle {}: {}",
+                            id, rotation.externalId(), e.getMessage());
+                    // Counted when the mark has committed, so the health check of the sanity checks does not wait for the next run.
+                    final boolean marked = step(manager -> manager.markFailed(rotation, id));
+                    if (marked) {
+                        SanityReport.contentFailed();
+                    }
+                } else {
+                    // E.g. a deadlock with a request which changed the object
+                    // meanwhile: it is tried again in the next round.
+                    LOGGER.info("The Data Object with the content row {} is re-encrypted later for the rotation of the Circle {}: {}",
+                            id, rotation.externalId(), e.getMessage());
+                }
             }
         }
     }
 
-    /** Whether the content itself failed, not the database. */
+    /** Whether the thread is stopping, as the stone does: its flag is set, or the failure is the interrupt of the copy. */
+    static boolean stopping(final RuntimeException e) {
+        return Thread.currentThread().isInterrupted() || ContentCopier.isInterrupt(e);
+    }
+
+    /** Whether the content itself failed, not the database, nor the stop. */
     private static boolean damaged(final RuntimeException e) {
         return (e instanceof CryptoException)
                 || ((e instanceof EDSException failure) && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR));
@@ -413,7 +428,7 @@ public class RotationBean {
     private static final class Interrupted extends IllegalStateException {
         private static final long serialVersionUID = 1L;
 
-        Interrupted(final InterruptedException cause) {
+        Interrupted(final Throwable cause) {
             super("The rotation was interrupted.", cause);
         }
     }

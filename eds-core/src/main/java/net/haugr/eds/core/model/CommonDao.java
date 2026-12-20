@@ -555,8 +555,10 @@ public class CommonDao {
      * explicitly, not by a write: a change of the value of a setting leaves the names, which the manifest seals,
      * as they were. What this transaction has to write is written first; the row is read anew under the lock.
      *
-     * <p>It comes after the own Member row, which a change of the settings holds first, and is a leaf: the
-     * transaction takes no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
+     * <p>The removal of a stored source, the manifest step of the MasterKey replacement and the start mode take it
+     * too. It comes after the own Member row, which a change of the settings holds first (the manifest step holds
+     * no Member row; the start mode takes it after the Member rows it wrote), and is a leaf: the transaction takes
+     * no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
      *
      * @throws RecordIntegrityException if the manifest is gone, which the seal check refuses before
      */
@@ -810,6 +812,22 @@ public class CommonDao {
         entityManager.detach(circle);
         entityManager.createQuery("delete from CircleEntity c where c.id = :id")
                 .setParameter("id", circle.getId())
+                .executeUpdate();
+    }
+
+    /**
+     * Pending invitations into the Circle are deleted when its Circle Secret is rotated (they can't be
+     * sealed anew without the invitation's token), and when a Member who may have issued them leaves the
+     * Circle: a Trustee is removed or leaves, an Administrator is lowered, or a Member is deleted or
+     * invalidated (the issuer knows the token, and a row does not name its issuer, so all the Circle's
+     * rows go).
+     *
+     * @param circle The Circle
+     * @return How many were deleted
+     */
+    public int deleteInvitations(final CircleEntity circle) {
+        return entityManager.createQuery("delete from InvitationEntity i where i.circle = :circle")
+                .setParameter("circle", circle)
                 .executeUpdate();
     }
 

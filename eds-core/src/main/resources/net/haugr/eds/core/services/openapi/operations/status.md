@@ -64,6 +64,7 @@ default 60), and the last 720 are kept.
 | `masterKeyVersion`, `masterKeyRotationRemaining` | The version of the MasterKey this stone seals with (0 while it is locked), and the rows which the job which replaces the MasterKey still had to seal anew at the end of its last pass (-1: no replacement under way, or another stone runs the job). |
 | `rotationsDue`, `rotationsRunning`, `rotationObjects` | Circles whose Circle Secret is due to be rotated and waits for a Trustee's request, those being rotated, and the Data Objects they still have to re-encrypt. |
 | `rotationsWaiting` | Circles whose next rotation try this stone holds back, as the last one could not end or ended in an exception. |
+| `rotationObjectsFailed` | Of the Data Objects on a retiring secret, those which failed their check. They stay until they are deleted or replaced, and the rotation of their Circle does not end before; no further rotation of that Circle starts meanwhile. It should always be 0. |
 
 All series are kept in memory and start anew with the stone.
 

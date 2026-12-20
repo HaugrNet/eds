@@ -25,9 +25,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.net.SocketTimeoutException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -113,6 +115,28 @@ final class ContentCopierTest {
         final EDSException damaged = ContentCopier.copyFailed(new IOException("The source could not be read: damaged", inner));
         assertEquals(ReturnCode.INTEGRITY_ERROR, damaged.getReturnCode());
         assertTrue(damaged.getMessage().startsWith("The content could not be copied: "));
+    }
+
+    /** The stop of the stone is not a fault of the content: an interrupt is busy (try again), and only the thread's own interrupt counts as one. */
+    @Test
+    void testAnInterruptedCopyIsBusyNotDamage() {
+        final EDSException written = ContentCopier.copyFailed(new InterruptedIOException("x"));
+        assertEquals(ReturnCode.SERVICE_BUSY, written.getReturnCode());
+        assertEquals(ContentCopier.COPY_INTERRUPTED, written.getMessage());
+
+        final EDSException wrapped = ContentCopier.copyFailed(new IOException("The source could not be read: x", new InterruptedException()));
+        assertEquals(ReturnCode.SERVICE_BUSY, wrapped.getReturnCode());
+        assertEquals(ContentCopier.COPY_INTERRUPTED, wrapped.getMessage());
+
+        final EDSException database = ContentCopier.copyFailed(new IOException("The source could not be read: x", new SQLException("x", new InterruptedIOException("x"))));
+        assertEquals(ReturnCode.SERVICE_BUSY, database.getReturnCode());
+        assertEquals(ContentCopier.COPY_INTERRUPTED, database.getMessage());
+
+        assertEquals(ReturnCode.INTEGRITY_ERROR, ContentCopier.copyFailed(new IOException("The checksum of the content does not match.")).getReturnCode());
+        // A timeout of the socket is an InterruptedIOException too, but a failure of the source.
+        assertEquals(ReturnCode.INTEGRITY_ERROR, ContentCopier.copyFailed(new IOException(new SocketTimeoutException())).getReturnCode());
+        assertEquals(ReturnCode.DATABASE_ERROR,
+                ContentCopier.copyFailed(new IOException(new SQLException(new SocketTimeoutException()))).getReturnCode());
     }
 
     /** The pool had no connection for the reader of the source: the stone is busy, not the database in error. */
@@ -300,7 +324,8 @@ final class ContentCopierTest {
             final ContentCopier.Source source = fixture.source();
             final EDSException e = assertThrows(EDSException.class, () -> ContentCopier.copy(connection, readers, source, target, BATCH, HashAlgorithm.SHA_512, THRESHOLD));
             assertTrue(Thread.interrupted(), "The interrupt is kept.");
-            assertTrue(e.getMessage().contains("Interrupted while reading the source."), e.getMessage());
+            assertEquals(ReturnCode.SERVICE_BUSY, e.getReturnCode());
+            assertEquals(ContentCopier.COPY_INTERRUPTED, e.getMessage());
             assertTrue(reader.get().join(Duration.ofSeconds(10)), "The reader stops.");
             connection.rollback();
             assertEquals(0, EncryptedDataStore.length(connection, targetId));

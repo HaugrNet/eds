@@ -149,6 +149,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
             // The secret was rotated since the request read it.
             return null;
         }
+        // No rotation starts while a RETIRING key exists; rotateCircle says so.
         final KeyEntity retiring = dao.findKey(circle, Status.RETIRING);
         if (retiring != null) {
             dao.refresh(retiring);
@@ -379,9 +380,10 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
      *
      * @param rotation The rotation
      * @param dataId   Internal ID of the content row
+     * @return True if the row was marked now, false if it was not on the retiring secret, or was marked FAILED already
      */
-    public void markFailed(final Rotation rotation, final long dataId) {
-        dao.markFailedOnKey(dataId, dao.getReference(KeyEntity.class, rotation.previousKeyId()));
+    public boolean markFailed(final Rotation rotation, final long dataId) {
+        return dao.markFailedOnKey(dataId, dao.getReference(KeyEntity.class, rotation.previousKeyId()));
     }
 
     /**

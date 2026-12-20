@@ -57,6 +57,9 @@ import net.haugr.eds.core.services.ConflictFailures;
  * memory on the request's Connection instead, so it also sees content written
  * earlier in the same transaction.</p>
  *
+ * <p>A copy which is interrupted, as the stop of the stone does, is reported as the interrupt (busy, try again), not as a fault of the
+ * content.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -64,6 +67,9 @@ public final class ContentCopier {
 
     /** How many causes of a failure are looked at for the database's. */
     private static final int MAX_CAUSES = 12;
+
+    /** The answer to a copy which was interrupted, as the stone stops: not a fault of the content, so the copy is tried again. */
+    static final String COPY_INTERRUPTED = "The copy was interrupted; try again.";
 
     /** The answer to a copy which the database failed while the source was read, without the database's own text. */
     static final String COPY_DATABASE_FAILED = "The content could not be copied, as the database failed while it was read; the stone's log has the cause.";
@@ -186,16 +192,39 @@ public final class ContentCopier {
 
     static EDSException copyFailed(final Exception e) {
         // A database failure while reading the source, told without the
-        // database's text (a conflict or a starved pool as busy, try again), or else the source
-        // failed its check.
+        // database's text (a conflict or a starved pool as busy, try again),
+        // the interrupt of the stone's stop (busy too: it is no fault of the
+        // content), or else the source failed its check.
         final String busy = ConflictFailures.busyMessage(e);
+        final EDSException result;
         if (busy != null) {
-            return new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
+            result = new EDSException(ReturnCode.SERVICE_BUSY, busy, e);
+        } else if (isInterrupt(e)) {
+            result = new EDSException(ReturnCode.SERVICE_BUSY, COPY_INTERRUPTED, e);
+        } else if (isDatabaseFailure(e)) {
+            result = new EDSException(ReturnCode.DATABASE_ERROR, COPY_DATABASE_FAILED, e);
+        } else {
+            result = new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: " + e.getMessage(), e);
         }
-        if (isDatabaseFailure(e)) {
-            return new EDSException(ReturnCode.DATABASE_ERROR, COPY_DATABASE_FAILED, e);
+        return result;
+    }
+
+    /**
+     * The failure or one of its causes is the interrupt of the thread which copies, as the stop of the stone is: not a fault of the content.
+     * Only an {@code InterruptedException} and exactly an {@code InterruptedIOException} count; a timeout of a socket is a subclass of the
+     * latter, and a failure of the source. The walk is bounded, so a cycle ends it.
+     *
+     * @param failure The failure of the copy
+     * @return True if the copy was interrupted
+     */
+    public static boolean isInterrupt(final Throwable failure) {
+        boolean interrupt = false;
+        Throwable cause = failure;
+        for (int depth = 0; !interrupt && (cause != null) && (depth < MAX_CAUSES); depth++) {
+            interrupt = (cause instanceof InterruptedException) || (cause.getClass() == InterruptedIOException.class);
+            cause = cause.getCause();
         }
-        return new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: " + e.getMessage(), e);
+        return interrupt;
     }
 
     /** The failure or one of its causes is the database's, however deep the readers of the source wrapped it; the walk is bounded, so a cycle ends it. */
@@ -342,7 +371,10 @@ public final class ContentCopier {
                 position = 0;
             }
 
-            /** The next chunk, as soon as the reader has it. */
+            /**
+             * The next chunk, as soon as the reader has it. An interrupt is thrown as an {@code InterruptedIOException}, which
+             * {@code copyFailed} takes for the stop, not for damage.
+             */
             private byte[] take() throws IOException {
                 try {
                     byte[] chunk = queue.poll(1, TimeUnit.SECONDS);

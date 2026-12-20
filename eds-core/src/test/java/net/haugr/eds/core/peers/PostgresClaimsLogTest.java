@@ -152,12 +152,12 @@ final class PostgresClaimsLogTest {
         final PostgresClaims claims = new PostgresClaims(database::connection, 5_000, System::currentTimeMillis, Runnable::run);
         final List<Claims.Claim> held = new ArrayList<>();
         try {
-            for (int i = 0; i < PostgresClaims.MAX_HELD; i++) {
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
                 held.add(claims.tryClaim(KIND, 100 + i));
                 assertNotNull(held.getLast(), "claim " + i);
             }
 
-            assertNull(claims.tryClaim(KIND, 200), "a stone holds at most " + PostgresClaims.MAX_HELD);
+            assertNull(claims.tryClaim(KIND, 200), "a stone holds at most " + PostgresClaims.MAX_ROTATIONS + " rotations");
             held.getFirst().close();
             // Closed twice, it gives back one place only.
             held.getFirst().close();

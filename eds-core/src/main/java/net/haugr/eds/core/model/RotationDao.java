@@ -42,6 +42,7 @@ public final class RotationDao extends DataDao {
 
     private static final String CIRCLE = "circle";
     private static final String KEY = "key";
+    private static final String FAILED = "failed";
 
     public RotationDao(final EntityManager entityManager) {
         super(entityManager);
@@ -138,20 +139,6 @@ public final class RotationDao extends DataDao {
     }
 
     /**
-     * Pending invitations into the Circle, sealed with its Circle Secret, are
-     * deleted when the secret is rotated: they can't be sealed anew without
-     * the invitation's token.
-     *
-     * @param circle The Circle
-     * @return How many were deleted
-     */
-    public int deleteInvitations(final CircleEntity circle) {
-        return entityManager.createQuery("delete from InvitationEntity i where i.circle = :circle")
-                .setParameter(CIRCLE, circle)
-                .executeUpdate();
-    }
-
-    /**
      * The next Data Objects on a Circle Secret, by their content row.
      *
      * @param key   The key row of the secret
@@ -162,7 +149,7 @@ public final class RotationDao extends DataDao {
         // Content which failed its check can't be re-encrypted, so it isn't tried again.
         return entityManager.createQuery("select d.id from DataEntity d where d.key = :key and d.sanityStatus <> :failed order by d.id asc", Long.class)
                 .setParameter(KEY, key)
-                .setParameter("failed", SanityStatus.FAILED)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .setMaxResults(limit)
                 .getResultList();
     }
@@ -173,22 +160,41 @@ public final class RotationDao extends DataDao {
      * content which an upload moved to the current secret meanwhile is
      * another one. (An upload which began before the rotation did and wrote
      * the retiring secret after it is not told from the object which failed.)
+     * A row which is marked FAILED already is not marked again, so the first
+     * mark and its date stay, and the change into FAILED is told once.
      *
      * @param dataId Internal ID of the content row
      * @param key    The key row of the retiring secret
+     * @return True if the row was marked, false if it was on another secret, gone, or FAILED already
      */
-    public void markFailedOnKey(final long dataId, final KeyEntity key) {
-        entityManager.createNamedQuery("data.updateSanityStatusIfKey")
+    public boolean markFailedOnKey(final long dataId, final KeyEntity key) {
+        final int updated = entityManager.createNamedQuery("data.updateSanityStatusIfKey")
                 .setParameter("id", dataId)
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter("checked", Utilities.newDate())
                 .setParameter(KEY, key)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .executeUpdate();
+
+        return updated > 0;
     }
 
     public long countDataOnKey(final KeyEntity key) {
         return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key", Long.class)
                 .setParameter(KEY, key)
+                .getSingleResult();
+    }
+
+    /**
+     * The objects on the secret which failed their check.
+     *
+     * @param key The secret
+     * @return The number of objects
+     */
+    public long countFailedOnKey(final KeyEntity key) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key and d.sanityStatus = :failed", Long.class)
+                .setParameter(KEY, key)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .getSingleResult();
     }
 

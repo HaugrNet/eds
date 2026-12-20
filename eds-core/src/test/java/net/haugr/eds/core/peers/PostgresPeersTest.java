@@ -23,8 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -40,6 +46,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.jce.Crypto;
@@ -49,12 +56,16 @@ import net.haugr.eds.core.model.StoreTestDatabases;
 import net.haugr.eds.core.peers.Peers.Message;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
+import org.postgresql.ds.PGSimpleDataSource;
 
 /**
  * Two stones on one PostgreSQL database (PLAN.md, Several stones on one
  * database): what one says reaches the other over {@code NOTIFY}, a long
  * message too, and a listening connection which the database ends is made
- * again, with the gap told, and the channel works afterwards. It runs only
+ * again, with the gap told, and the channel works afterwards. A network which
+ * is cut without a reset, with a proxy which keeps the sockets and drops what
+ * comes, is found within the time limit: the channel is made again with a gap,
+ * and a text said during the cut is sent on a fresh connection. It runs only
  * with a PostgreSQL test database ({@link StoreTestDatabases}).
  *
  * @author Kim Jensen
@@ -232,6 +243,166 @@ final class PostgresPeersTest {
         } finally {
             pool.closeFree();
         }
+    }
+
+    /**
+     * A network between a stone and the database which is cut without a reset: {@link #cut()} makes every pair of sockets which exists
+     * read and drop what comes, and neither forwards it nor ends anything, not even an end of stream; the sockets stay open. Connections
+     * which are made after it are forwarded, as when the network is back.
+     */
+    private static final class SilentProxy implements AutoCloseable {
+        private final ServerSocketChannel server;
+        private final String host;
+        private final int upstreamPort;
+        private final int localPort;
+        private final List<Link> links = new CopyOnWriteArrayList<>();
+        private final List<Thread> threads = new CopyOnWriteArrayList<>();
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+
+        private static final class Link {
+            private final SocketChannel client;
+            private final SocketChannel upstream;
+            private volatile boolean dead = false;
+
+            Link(final SocketChannel client, final String host, final int port) throws IOException {
+                this.client = client;
+                try {
+                    this.upstream = SocketChannel.open(new InetSocketAddress(host, port));
+                } catch (IOException e) {
+                    client.close();
+                    throw e;
+                }
+            }
+
+            void end() {
+                try (client; upstream) {
+                    dead = true;
+                } catch (IOException _) {
+                    // Ended anyway.
+                }
+            }
+        }
+
+        SilentProxy(final String host, final int port) throws IOException {
+            this.host = host;
+            this.upstreamPort = port;
+            this.server = ServerSocketChannel.open().bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 50);
+            this.localPort = ((InetSocketAddress) server.getLocalAddress()).getPort();
+            threads.add(Thread.ofPlatform().name("silent-proxy").daemon().start(this::accept));
+        }
+
+        int port() {
+            return localPort;
+        }
+
+        void cut() {
+            links.forEach(link -> link.dead = true);
+        }
+
+        private void accept() {
+            while (!closed.get()) {
+                try {
+                    final Link link = new Link(server.accept(), host, upstreamPort);
+                    links.add(link);
+                    threads.add(Thread.ofPlatform().name("silent-proxy-up").daemon().start(() -> pump(link, link.client, link.upstream)));
+                    threads.add(Thread.ofPlatform().name("silent-proxy-down").daemon().start(() -> pump(link, link.upstream, link.client)));
+                } catch (IOException _) {
+                    // Closed, or the database is not there: the next accept tells.
+                }
+            }
+        }
+
+        private static void pump(final Link link, final SocketChannel from, final SocketChannel to) {
+            final ByteBuffer buffer = ByteBuffer.allocate(8192);
+            try {
+                int read = from.read(buffer);
+                while (read >= 0) {
+                    buffer.flip();
+                    if (!link.dead) {
+                        while (buffer.hasRemaining()) {
+                            to.write(buffer);
+                        }
+                    }
+                    buffer.clear();
+                    read = from.read(buffer);
+                }
+                if (!link.dead) {
+                    to.shutdownOutput();
+                }
+            } catch (IOException _) {
+                if (!link.dead) {
+                    link.end();
+                }
+            }
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            if (closed.compareAndSet(false, true)) {
+                try (server) {
+                    links.forEach(Link::end);
+                } catch (IOException _) {
+                    // Ended anyway.
+                }
+                for (final Thread thread : threads) {
+                    thread.join(5_000);
+                }
+            }
+        }
+    }
+
+    @Test
+    void testASilentCutOfTheNetworkIsFoundAndTheChannelIsMadeAgain() throws Exception {
+        final String url = StoreTestDatabases.postgresqlUrl("eds_peers_cut");
+        assumeTrue(url != null, "No PostgreSQL test database configured");
+        final PGSimpleDataSource direct = StoreTestDatabases.postgresql(url);
+        final Peers one = peers();
+        final Peers two = peers();
+        final BlockingQueue<Message> heard = new LinkedBlockingQueue<>();
+        one.on(NOTE, heard::add);
+        final AtomicInteger gaps = new AtomicInteger();
+        two.onGap(gaps::incrementAndGet);
+        try (SilentProxy proxy = new SilentProxy(direct.getServerNames()[0], direct.getPortNumbers()[0]);
+             PostgresPeers first = new PostgresPeers(direct::getConnection, one, 100, 500, 2_000);
+             PostgresPeers second = new PostgresPeers(through(url, proxy)::getConnection, two, 100, 500, 2_000)) {
+            first.start();
+            second.start();
+            assertTrue(first.awaitListening(WAIT_SECONDS * 1000));
+            assertTrue(second.awaitListening(WAIT_SECONDS * 1000));
+            // The sending connection of the second stone exists before the cut.
+            assertTrue(two.publish(NOTE, "before"));
+            final Message before = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertNotNull(before, "the text before the cut is heard");
+            assertEquals("before", before.body());
+            final int backend = second.listeningConnection().unwrap(PGConnection.class).getBackendPID();
+            final int gapsBefore = gaps.get();
+
+            proxy.cut();
+            assertTrue(two.publish(NOTE, "during the cut"));
+
+            // The text waits for the limit and goes once more, on a fresh connection.
+            final Message during = heard.poll(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertNotNull(during, "the text said during the cut is heard");
+            assertEquals("during the cut", during.body());
+            // The listening connection did not answer the probe: it is made again, and the gap is told.
+            final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while ((gaps.get() == gapsBefore) && (System.nanoTime() < deadline)) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            }
+            assertTrue(gaps.get() > gapsBefore, "the gap of the cut is told");
+            assertTrue(second.isListening());
+            assertNotEquals(backend, second.listeningConnection().unwrap(PGConnection.class).getBackendPID(), "a new connection");
+            // The proxy ends before the two channels do, as the connections through it are dead.
+            proxy.close();
+        }
+    }
+
+    private static PGSimpleDataSource through(final String url, final SilentProxy proxy) {
+        final PGSimpleDataSource viaProxy = StoreTestDatabases.postgresql(url);
+        viaProxy.setServerNames(new String[]{"127.0.0.1"});
+        viaProxy.setPortNumbers(new int[]{proxy.port()});
+
+        return viaProxy;
     }
 
     private static void terminate(final DataSource database, final int backend) throws SQLException {

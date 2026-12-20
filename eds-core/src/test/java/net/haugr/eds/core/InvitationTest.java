@@ -31,9 +31,14 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.model.entities.InvitationEntity;
@@ -256,6 +261,251 @@ final class InvitationTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The invitations end with the place of whoever may have issued them
+    // =========================================================================
+
+    /**
+     * An Administrator who is lowered to READ keeps the token of an invitation
+     * they issued: the invitation is deleted with the demotion, and the person
+     * who accepts it later gets the account without the Circle.
+     */
+    @Test
+    void testInvitationOfADemotedAdministratorGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("demoted guest");
+
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_2_ID, TrustLevel.READ));
+        assertTrue(grants("demoted guest").isEmpty());
+
+        acceptedWithoutTheRoom("demoted guest", token);
+    }
+
+    /** As for a demotion, when the Administrator is removed from the Circle. */
+    @Test
+    void testInvitationOfARemovedAdministratorGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("removed guest");
+
+        assertSuccess(removeTrustee(MEMBER_1, MEMBER_2_ID));
+        assertTrue(grants("removed guest").isEmpty());
+
+        acceptedWithoutTheRoom("removed guest", token);
+    }
+
+    /** As for a removal, when the Administrator leaves the Circle. */
+    @Test
+    void testInvitationOfAnAdministratorWhoLeavesGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("leaving guest");
+
+        assertSuccess(removeTrustee(MEMBER_2, MEMBER_2_ID));
+        assertTrue(grants("leaving guest").isEmpty());
+
+        acceptedWithoutTheRoom("leaving guest", token);
+    }
+
+    /**
+     * The invitations of the other Administrators go too, as a grant does not
+     * name its issuer. The invitee of the one who stays is not refused: the
+     * account arrives without the Circle, and an Administrator adds it.
+     */
+    @Test
+    void testInvitationsOfOtherAdministratorsGoToo() {
+        final byte[] own = invited(MEMBER_1, "own guest", CIRCLE_1_ID);
+        final byte[] token = invitedByAnAdministrator("other guest");
+
+        assertSuccess(removeTrustee(MEMBER_1, MEMBER_2_ID));
+        assertTrue(grants("own guest").isEmpty());
+        assertTrue(grants("other guest").isEmpty());
+
+        final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("own guest", own, PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'own guest'.", accepted.getReturnMessage());
+        assertTrue(trusteesOf("own guest").isEmpty());
+        acceptedWithoutTheRoom("other guest", token);
+
+        // The Administrator then adds the account to the Circle.
+        final ProcessMemberResponse added = prepareManagementBean().processMember(invite(MEMBER_1, "own guest", CIRCLE_1_ID, null));
+        assertEquals(ReturnCode.SUCCESS.getCode(), added.getReturnCode(), added.getReturnMessage());
+        assertEquals(1, trusteesOf("own guest").size());
+    }
+
+    /** A Writer who is removed deletes the pending invitations as well: a rotation, which the removal marks, would. */
+    @Test
+    void testRemovingAWritingTrusteeDeletesThePendingInvitationsToo() {
+        final byte[] token = invited(MEMBER_1, "writer guest", CIRCLE_1_ID);
+
+        assertSuccess(removeTrustee(MEMBER_1, MEMBER_2_ID));
+        assertTrue(grants("writer guest").isEmpty());
+
+        acceptedWithoutTheRoom("writer guest", token);
+    }
+
+    /** Changes of a level which take no Administrator's rights away leave the pending invitations. */
+    @Test
+    void testChangesWhichAreNotDemotionsKeepPendingInvitations() {
+        final byte[] token = invited(MEMBER_1, "kept guest", CIRCLE_1_ID);
+
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_2_ID, TrustLevel.READ));
+        assertEquals(1, grants("kept guest").size());
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_2_ID, TrustLevel.WRITE));
+        assertEquals(1, grants("kept guest").size());
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_3_ID, TrustLevel.ADMIN));
+        assertEquals(1, grants("kept guest").size());
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_3_ID, TrustLevel.ADMIN));
+        assertEquals(1, grants("kept guest").size());
+
+        final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("kept guest", token, PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        final List<TrusteeEntity> trustees = trusteesOf("kept guest");
+        assertEquals(1, trustees.size());
+        assertEquals(TrustLevel.ADMIN, trustees.getFirst().getTrustLevel());
+    }
+
+    /** The invitations into another Circle stay, whoever is removed or lowered in this one. */
+    @Test
+    void testInvitationsIntoOtherCirclesStayWhenATrusteeIsRemovedOrDemoted() {
+        invited(MEMBER_1, "other circle guest", CIRCLE_2_ID);
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
+
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_2_ID, TrustLevel.READ));
+        assertSuccess(removeTrustee(MEMBER_1, MEMBER_2_ID));
+
+        assertEquals(1, invitations(CIRCLE_2_ID));
+    }
+
+    /**
+     * A refused removal or demotion deletes no invitation. This setup does not
+     * roll a refusal back inside the test (what a request wrote before it
+     * threw stays until the test ends), so this proves that the delete is
+     * after the refusals, by order.
+     */
+    @Test
+    void testARefusedRemovalOrDemotionDeletesNoInvitation() {
+        final byte[] token = invited(MEMBER_1, "refused guest", CIRCLE_1_ID);
+
+        // member1 is the only Administrator of circle1.
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), removeTrustee(MEMBER_1, MEMBER_1_ID).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), alterLevel(MEMBER_1, MEMBER_1_ID, TrustLevel.READ).getReturnCode());
+        assertEquals(1, grants("refused guest").size());
+
+        final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("refused guest", token, PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals(1, trusteesOf("refused guest").size());
+    }
+
+    /** The Stone Administrator, who is no Trustee of the Circle, removes an Administrator: the invitations go. */
+    @Test
+    void testTheStoneAdministratorWhoIsNoTrusteeRemovesAnAdministratorAndInvitationsGo() {
+        final byte[] token = invitedByAnAdministrator("stone removed");
+
+        assertSuccess(removeTrustee(Constants.ADMIN_ACCOUNT, MEMBER_2_ID));
+        assertTrue(grants("stone removed").isEmpty());
+
+        acceptedWithoutTheRoom("stone removed", token);
+    }
+
+    /** The same for a demotion by the Stone Administrator. */
+    @Test
+    void testTheStoneAdministratorDemotingAnAdministratorDeletesTheInvitations() {
+        final byte[] token = invitedByAnAdministrator("stone demoted");
+
+        assertSuccess(alterLevel(Constants.ADMIN_ACCOUNT, MEMBER_2_ID, TrustLevel.READ));
+        assertTrue(grants("stone demoted").isEmpty());
+
+        acceptedWithoutTheRoom("stone demoted", token);
+    }
+
+    /** An Administrator who deletes the own account takes the invitations of the Circle with it. */
+    @Test
+    void testInvitationOfADeletedAdministratorGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("deleted guest");
+
+        assertSuccess(deleteAccount(MEMBER_2, null));
+        assertEquals(0, invitations(CIRCLE_1_ID));
+
+        acceptedWithoutTheRoom("deleted guest", token);
+    }
+
+    /** The same when the Stone Administrator deletes the account of the Administrator. */
+    @Test
+    void testInvitationOfAnAdministratorDeletedByTheStoneAdministratorGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("stone deleted");
+
+        assertSuccess(deleteAccount(Constants.ADMIN_ACCOUNT, MEMBER_2_ID));
+        assertEquals(0, invitations(CIRCLE_1_ID));
+
+        acceptedWithoutTheRoom("stone deleted", token);
+    }
+
+    /** The same when the Administrator invalidates the own account. */
+    @Test
+    void testInvitationOfAnInvalidatedAdministratorGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("invalidated guest");
+
+        assertSuccess(invalidateAccount(MEMBER_2));
+        assertEquals(0, invitations(CIRCLE_1_ID));
+
+        acceptedWithoutTheRoom("invalidated guest", token);
+    }
+
+    /**
+     * A Reader who is deleted takes the pending invitations of the Circles with
+     * them (they were not the issuer, but the Circles are marked for a rotation
+     * which deletes them); the invitations into other Circles stay.
+     */
+    @Test
+    void testAReaderWhoIsDeletedDeletesOnlyTheInvitationsOfItsCircles() {
+        invited(MEMBER_4, "circle3 guest", CIRCLE_3_ID);
+        invited(MEMBER_1, "circle1 guest", CIRCLE_1_ID);
+
+        assertSuccess(deleteAccount(MEMBER_5, null));
+
+        assertEquals(0, invitations(CIRCLE_3_ID));
+        assertEquals(1, invitations(CIRCLE_1_ID));
+    }
+
+    /**
+     * A refused deletion or invalidation (the last Administrator) deletes no
+     * invitation. This setup does not roll a refusal back inside the test, so
+     * this proves that the delete is after the refusal, by order.
+     */
+    @Test
+    void testARefusedDeletionOrInvalidationDeletesNoInvitation() {
+        final byte[] token = invited(MEMBER_1, "kept by refusal", CIRCLE_1_ID);
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), deleteAccount(MEMBER_1, null).getReturnCode());
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), invalidateAccount(MEMBER_1).getReturnCode());
+        assertEquals(1, grants("kept by refusal").size());
+
+        final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("kept by refusal", token, PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals(1, trusteesOf("kept by refusal").size());
+    }
+
+    /** An Administrator who is lowered to WRITE, not READ, loses the invitations too. */
+    @Test
+    void testInvitationOfAnAdministratorLoweredToWriteGivesNoAccess() {
+        final byte[] token = invitedByAnAdministrator("lowered guest");
+
+        assertSuccess(alterLevel(MEMBER_1, MEMBER_2_ID, TrustLevel.WRITE));
+        assertTrue(grants("lowered guest").isEmpty());
+
+        acceptedWithoutTheRoom("lowered guest", token);
+    }
+
+    /** A demotion sent with a secret in the same request deletes the invitations, and sets the secret. */
+    @Test
+    void testDemotionWithALevelAndASecretDeletesTheInvitations() {
+        final byte[] token = invitedByAnAdministrator("secret guest");
+
+        final ProcessTrusteeRequest request = alterRequest(MEMBER_1, MEMBER_2_ID, TrustLevel.READ);
+        request.setSecret("wrapped-for-member2");
+        assertSuccess(prepareManagementBean().processTrustee(request));
+        assertTrue(grants("secret guest").isEmpty());
+
+        acceptedWithoutTheRoom("secret guest", token);
+        assertEquals("wrapped-for-member2", secretOf(MEMBER_1, MEMBER_2_ID));
+    }
+
+    // =========================================================================
     // Internal helper methods
     // =========================================================================
 
@@ -294,5 +544,86 @@ final class InvitationTest extends DatabaseSetup {
     private List<InvitationEntity> grants(final String name) {
         return entityManager.createQuery("select i from InvitationEntity i where i.member.name = :name", InvitationEntity.class)
                 .setParameter("name", name).getResultList();
+    }
+
+    private byte[] invitedByAnAdministrator(final String name) {
+        makeAdministratorOf(CIRCLE_1_ID, MEMBER_2_ID);
+        return invited(MEMBER_2, name, CIRCLE_1_ID);
+    }
+
+    private byte[] invited(final String inviter, final String name, final String circleId) {
+        final ProcessMemberResponse invited = prepareManagementBean().processMember(invite(inviter, name, circleId, TrustLevel.ADMIN));
+        assertEquals(ReturnCode.SUCCESS.getCode(), invited.getReturnCode(), invited.getReturnMessage());
+        return invited.getInvitation();
+    }
+
+    private void acceptedWithoutTheRoom(final String name, final byte[] token) {
+        final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept(name, token, PASSPHRASE));
+        assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertTrue(trusteesOf(name).isEmpty());
+    }
+
+    private static void assertSuccess(final ProcessTrusteeResponse response) {
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
+    private static void assertSuccess(final ProcessMemberResponse response) {
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
+    private static ProcessTrusteeRequest alterRequest(final String account, final String memberId, final TrustLevel level) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, account);
+        request.setAction(Action.ALTER);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setMemberId(memberId);
+        request.setTrustLevel(level);
+        return request;
+    }
+
+    private ProcessTrusteeResponse alterLevel(final String account, final String memberId, final TrustLevel level) {
+        return prepareManagementBean().processTrustee(alterRequest(account, memberId, level));
+    }
+
+    private ProcessTrusteeResponse removeTrustee(final String account, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, account);
+        request.setAction(Action.REMOVE);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setMemberId(memberId);
+        return prepareManagementBean().processTrustee(request);
+    }
+
+    private ProcessMemberResponse deleteAccount(final String account, final String memberId) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.DELETE);
+        request.setMemberId(memberId);
+        return prepareManagementBean().processMember(request);
+    }
+
+    private ProcessMemberResponse invalidateAccount(final String account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
+        request.setAction(Action.INVALIDATE);
+        return prepareManagementBean().processMember(request);
+    }
+
+    private List<TrusteeEntity> trusteesOf(final String name) {
+        return entityManager.createQuery("select t from TrusteeEntity t where t.member.name = :name", TrusteeEntity.class)
+                .setParameter("name", name).getResultList();
+    }
+
+    private long invitations(final String circleId) {
+        return entityManager.createQuery("select count(i) from InvitationEntity i where i.circle.externalId = :circle", Long.class)
+                .setParameter("circle", circleId).getSingleResult();
+    }
+
+    private String secretOf(final String account, final String memberId) {
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, account);
+        request.setCircleId(CIRCLE_1_ID);
+        final FetchTrusteeResponse response = prepareManagementBean().fetchTrustees(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getTrustees().stream()
+                .filter(trustee -> memberId.equals(trustee.getMemberId()))
+                .map(Trustee::getSecret)
+                .findFirst().orElse(null);
     }
 }

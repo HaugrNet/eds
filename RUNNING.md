@@ -857,8 +857,8 @@ are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
 starts at the next request of a Trustee which reads the Circle's secret; a Circle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
-its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`). Pending
-invitations into a Circle are deleted when its secret is rotated.
+its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). Pending invitations into a Circle are deleted when its secret is rotated, and at once when a Trustee is removed or leaves, an Administrator of the Circle is lowered below Administrator, or a Member of the Circle is deleted or invalidated (the other Administrators then issue theirs again).
+An object which failed its check keeps the rotation of its Circle from ending until it is deleted or replaced; `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with
 them: the entries of the kinds which declare `leave: remove`, the position and the track of the
@@ -879,6 +879,7 @@ for as long as writes which read their Trustee row before the rotation started s
 `eds.stream.transaction.timeout.seconds`, and every attempt which gives up waits an hour, so the end can come up to an
 hour later than that write; each attempt also waits the 5 s again. The retiring secret is kept meanwhile, and everything stays readable.
 Each attempt which gives up is logged as `can't end yet` (PLAN.md, Crypto C6).
+A stop of the stone during a rotation, also while it copies a large object, marks no object as failed; the job ends, and the rotation continues from what is stored after the restart.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -1452,7 +1453,7 @@ the orchestrator and the operator only (see Network Exposure below):
 | `/q/health/live` | Liveness, the application is running |
 | `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read and the first sanity check runs). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while any Data Object is marked as failed (damaged), with the counts and the time of the last run. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while any Data Object is marked as failed (damaged), with the counts and the time of the last run. The count is raised at once by a download, a fetch of inline content or a rotation which marks an object (once for each change into failed), and set anew by every sanity run; a mark which a replacement or a fetch of sound content takes back is taken off the count at the next run, so until then the count can be too high (an object which is damaged again counts again), and a mark which is made while a run is finishing is counted by the next run. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
@@ -2004,11 +2005,16 @@ the pool drops all its connections (the idle ones at once, those in use when the
 cuts idle connections must therefore leave them idle for more than 10 seconds, or the stone should connect to PostgreSQL
 directly. A pooler in transaction mode does not work at all: the channel between the stones keeps one connection which
 has done `LISTEN`, and the claims of work which one stone at a time does are advisory locks of a session, and both need
-the connection to stay the same. Not covered is a network which is cut without a reset (a firewall which drops the packets, a host which
-vanishes): the stone notices that only when a request or a try runs into its time limit, so a restart of the database is
-healed and such a cut is not. A text which the stone sends to the other stones and which meets such a connection is lost, as
-any text which can't be sent is (a status key which was withdrawn is then still accepted by the other stones for up to the
-60 seconds they keep it). While the
+the connection to stay the same. A network which is cut without a reset (a firewall which drops the packets, a host which vanishes) is found by the channel between the stones
+within 16 seconds: the channel asks its listening connection something every 10 seconds, and every statement of the channel waits at most 5
+seconds for the database; a database which does not answer a repeated `LISTEN` within 5 seconds counts as cut. Until it is found, the stone hears
+nothing from the others, and a status key which was withdrawn on another stone is accepted for at most 60 seconds after the stone last
+checked it in the database. A text which the stone says over such a connection waits 5 seconds and is then sent once more on a fresh
+connection; it is lost if that fails too, as any text which can't be sent is, and the other stones then usually find a number missing at the
+next message of this stone and read what they hold again within 5 to 10 seconds, but not when the cut lasted over 15 seconds. The first text
+after an idle period which a NAT dropped costs 5 seconds plus the retry (it used to wait for the kernel to give up). For Ops: a database
+which stalls for more than 5 seconds (a synchronous standby which is lost, a long checkpoint, a paused container) looks like a cut to every
+stone at the same moment, and each then tells a gap, as after any cut. While the
 database cannot be reached, requests which need it are answered with an error, or with busy (`503`) when the pool has no
 free connection within 5 seconds. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
 on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then
@@ -2051,12 +2057,13 @@ seconds. What was said meanwhile it cannot know, so when the connection is back 
 its sockets with code 1013, *try again later*; the clients read what they show again and
 reconnect, as after any failure. Requests are affected only as described under *When PostgreSQL restarts or ends connections*.
 
-A socket is also closed with code 1013 for two other causes, and Rune reconnects after
-either with its back-off: the Member has 16 sockets open on this stone already (the new
+A socket is also closed with code 1013 for three other causes, and Rune reconnects after
+each with its back-off: the Member has 16 sockets open on this stone already (the new
 one is refused, the reason is "Too many connections"; a Member who needs more is told to
 use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
 stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
-socket which holds most is the one closed).
+socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH)
+within the 5 seconds allowed for it, for instance while no database connection is free.
 
 The design, and what the channel does and does not protect against, are in
 `accessories/design/PLAN.md` (*Several stones on one database*) and
@@ -2104,6 +2111,7 @@ What happens at the start:
   and let the stone fill it. A database made before the identities of all rows were 64 bit
   (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
   (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
+- **A development database made before the index `metadata_name_lower_idx` has no such index** (the schema version is not raised while 2.0 is developed). The stone does not check indexes and works on it, but a fetch by name reads the table; make the database anew, or run `CREATE INDEX metadata_name_lower_idx ON eds_metadata (name_lower, id);`.
 - **Account and Circle names are stored in two forms.** `eds_members` and `eds_circles` have the column `name_skeleton`
   (what the name looks like, unique, sealed), and `name_lower` is now the full case fold (`ß` is `ss`), which is
   also the key a login finds the account by. A database made before has no column and old keys: the stone fails at its

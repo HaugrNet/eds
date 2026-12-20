@@ -134,6 +134,37 @@ final class StreamTransactionTest {
     }
 
     @Test
+    void testAnErrorOfTheWorkRollsTheTransactionBackAndIsThrownOn() {
+        // Without the rollback the thread stays associated with the transaction, and begin() refuses the next one.
+        final FakeUserTransaction transaction = new FakeUserTransaction();
+        final AssertionError failure = new AssertionError("The work failed.");
+
+        final AssertionError thrown = assertThrows(AssertionError.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> {
+            throw failure;
+        }));
+
+        assertSame(failure, thrown);
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+        assertEquals(0, transaction.timeout());
+    }
+
+    @Test
+    void testAFailedRollbackDoesNotHideAnErrorOfTheWork() {
+        // Without the rollback the thread stays associated with the transaction, and begin() refuses the next one.
+        final FakeUserTransaction transaction = new FakeUserTransaction().failingRollback();
+        final StackOverflowError failure = new StackOverflowError();
+
+        final StackOverflowError thrown = assertThrows(StackOverflowError.class, () -> StreamTransaction.run(transaction, TIMEOUT, () -> {
+            throw failure;
+        }));
+
+        assertSame(failure, thrown);
+        assertEquals(1, transaction.rollbacks());
+        assertEquals(0, transaction.commits());
+    }
+
+    @Test
     void testATransactionWhichCannotStartRunsNoWork() {
         final FakeUserTransaction transaction = new FakeUserTransaction().failingBegin();
         final AtomicBoolean ran = new AtomicBoolean(false);

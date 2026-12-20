@@ -119,8 +119,10 @@ import org.slf4j.LoggerFactory;
  * place of the oldest of the source which holds most ({@link PreAuthSlots}),
  * so anonymous connections cannot keep a real user out; its first frame must
  * be a valid AUTH within {@link #AUTH_TIMEOUT_SECONDS} seconds, or it is
- * closed, and less may wait to be handled. After AUTH, its signals have a
- * budget of characters, and its changes of entries a budget of frames.</p>
+ * closed (with 1008 if no whole frame has come by then, with 1013 if one has
+ * come and is not answered), and less may wait to be handled. After AUTH, its
+ * signals have a budget of characters, and its changes of entries a budget of
+ * frames.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -150,7 +152,10 @@ public class SocketHub {
      * thread.
      */
     public static final String WORK = "eds-socket-work";
-    /** The first frame, AUTH, must come within this time. */
+    /**
+     * The first frame, AUTH, must come within this time. A first frame which has come and is not
+     * answered by then closes with 1013.
+     */
     static final long AUTH_TIMEOUT_SECONDS = 5;
     /** The most connections which may wait for their AUTH at once; one more is closed at once, unless it takes the place of one of a source which holds many. */
     static final int MAX_WAITING_FOR_AUTH = 256;
@@ -416,17 +421,29 @@ public class SocketHub {
         if (!waiting.holds(source, connection.id()) && client.waiting.get()) {
             overloaded(client);
         }
-        later(() -> {
-            if ((client.identity() == null) && clients.containsKey(connection.id())) {
+        later(() -> authDeadline(client), authTimeoutMillis);
+    }
+
+    /**
+     * The deadline of the first frame: nothing whole came (1008, the failure of the client), or a frame came and the
+     * stone has not answered it (1013, the failure of the stone, so that the client tries again and is not logged out).
+     */
+    private void authDeadline(final Client client) {
+        if ((client.identity() == null) && clients.containsKey(client.connection.id())) {
+            if (client.framed) {
+                drop(client, null, ReturnCode.SERVICE_BUSY, "The stone did not answer the AUTH within " + (authTimeoutMillis / 1000)
+                        + " seconds, try again shortly.", "The stone was too slow, try again later");
+            } else {
                 drop(client, ReturnCode.AUTHENTICATION_WARNING, "No AUTH frame within " + (authTimeoutMillis / 1000) + " seconds.");
             }
-        }, authTimeoutMillis);
+        }
     }
 
     public void receive(final String connectionId, final String text) {
         final Client client = clients.get(connectionId);
         if (client != null) {
             client.heard();
+            client.framed = true;
             client.receive(text, () -> handle(client, text));
         }
     }
@@ -1838,6 +1855,8 @@ public class SocketHub {
         private final AtomicInteger held = new AtomicInteger(0);
         /** Whether the connection still waits for its AUTH. */
         private final AtomicBoolean waiting = new AtomicBoolean(true);
+        /** A whole message of the connection has arrived: the stone owes it an answer. */
+        private volatile boolean framed;
         private final Budget signals;
         private final Budget signalFrames;
         private final Budget entries;

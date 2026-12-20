@@ -1779,6 +1779,7 @@ parts are not the chunks of the format (*Crypto* §4).
   The REST layer does not map that code: the client is answered `ERROR` with a reference to
   the log; a commit which the transaction manager rolled back (a conflict, a timeout) is
   answered `SERVICE_BUSY`.
+  A transaction whose work throws an Error is rolled back too, and the Error is thrown on unchanged.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only

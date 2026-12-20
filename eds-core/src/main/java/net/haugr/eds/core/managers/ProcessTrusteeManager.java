@@ -145,6 +145,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     /**
      * Changes the trust level of a Trustee, and with it also the secret. As for adding one, a Session
      * is not enough: the passphrase is given in the request. A secret alone is {@link #alterSecret}.
+     * An Administrator who is lowered below Administrator may have issued invitations and knows their tokens:
+     * all the pending invitations into the Circle are then deleted; no other change of a level deletes any.
      */
     private ProcessTrusteeResponse alterTrustee(final ProcessTrusteeRequest request) {
         // The trustees are the rows of this Circle with the trust level ADMIN: the
@@ -177,6 +179,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             trustee.setExternalKey(sealTrusteeSecret(unwrapCircleKey(admin), admin.getCircle(), trustee.getMember(), request.getSecret()));
         }
         refuseLastAdministrator(trustee, request.getTrustLevel(), "be demoted");
+        if (losesAdministration(trustee.getTrustLevel(), request.getTrustLevel())) {
+            // A demoted Administrator keeps the tokens of the invitations they issued: they end with the level.
+            dao.deleteInvitations(trustee.getCircle());
+        }
         trustee.setTrustLevel(request.getTrustLevel());
         dao.save(trustee);
 
@@ -325,7 +331,9 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * which can be unwrapped. Without it nobody, not even the Stone
      * Administrator, could read the Circle's data again, while it still
      * counts against the storage ceiling. So the last Trustee stays, also
-     * when the Stone Administrator asks; the Circle is deleted instead.
+     * when the Stone Administrator asks; the Circle is deleted instead. A Trustee who is removed, or who
+     * leaves, may have issued invitations into the Circle and knows their tokens: all the pending
+     * invitations into the Circle are deleted with the removal.
      */
     private ProcessTrusteeResponse removeTrustee(final ProcessTrusteeRequest request, final boolean leaving) {
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
@@ -346,6 +354,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
         refuseLastAdministrator(trustee, null, "leave");
         dao.delete(trustee);
+        // Whoever is removed or leaves may have issued invitations into the Circle and knows their tokens: they end with the Trustee.
+        dao.deleteInvitations(trustee.getCircle());
         // The Circle Secret is rotated now, so the one who left can't use
         // what they may have kept of it (PLAN.md, Crypto C6).
         final CircleEntity circle = trustee.getCircle();
@@ -353,6 +363,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         dao.save(circle);
 
         return new ProcessTrusteeResponse("The Trustee '" + trustee.getMember().getName() + "' was successfully removed from the Circle '" + trustee.getCircle().getName() + "'.");
+    }
+
+    /** Whether a change of level (null: the Trustee leaves) takes the rights of an Administrator away. */
+    private static boolean losesAdministration(final TrustLevel oldLevel, final TrustLevel newLevel) {
+        final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
+        return administrators.contains(oldLevel) && ((newLevel == null) || !administrators.contains(newLevel));
     }
 
     /**
@@ -368,10 +384,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * @param what     What the Trustee is about to do, for the message
      */
     private void refuseLastAdministrator(final TrusteeEntity trustee, final TrustLevel newLevel, final String what) {
-        final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
-        if (!administrators.contains(trustee.getTrustLevel()) || ((newLevel != null) && administrators.contains(newLevel))) {
+        if (!losesAdministration(trustee.getTrustLevel(), newLevel)) {
             return;
         }
+        final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
         // Each read anew: one which is in the persistence context already (the
         // requesting Member's own row, read before the lock) would otherwise
         // be given as it was read, not as it was committed meanwhile.

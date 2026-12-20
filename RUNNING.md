@@ -857,8 +857,7 @@ are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
 starts at the next request of a Trustee which reads the Circle's secret; a Circle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
-its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). Pending
-invitations into a Circle are deleted when its secret is rotated.
+its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). Pending invitations into a Circle are deleted when its secret is rotated, and at once when a Trustee is removed or leaves, an Administrator of the Circle is lowered below Administrator, or a Member of the Circle is deleted or invalidated (the other Administrators then issue theirs again).
 An object which failed its check keeps the rotation of its Circle from ending until it is deleted or replaced; `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with

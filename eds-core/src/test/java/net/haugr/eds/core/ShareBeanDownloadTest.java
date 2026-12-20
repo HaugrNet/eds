@@ -51,6 +51,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
@@ -327,6 +328,42 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
         assertEquals(before + 1, SanityReport.current().failedTotal());
         assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+    }
+
+    /** An inline fetch which finds the damage counts the change into FAILED once; a stream which reads the object afterwards does not count it again. */
+    @Test
+    void testDamageFoundByAnInlineFetchIsCountedOnceBeforeAStream() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "inline first", null, generateData(SIZE));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+        damage(download);
+        final long before = SanityReport.current().failedTotal();
+
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetchInline(bean, dataId).getReturnCode());
+        assertEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetchInline(bean, dataId).getReturnCode());
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+        assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+    }
+
+    /** A stream which finds the damage counts the change into FAILED once; an inline fetch which reads the object afterwards does not count it again. */
+    @Test
+    void testDamageFoundByAStreamIsCountedOnceBeforeAnInlineFetch() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "stream first", null, generateData(SIZE));
+        final ContentDownload download = bean.prepareContent(token, dataId, null, null);
+        damage(download);
+        final long before = SanityReport.current().failedTotal();
+
+        assertThrows(ContentStreamer.ContentException.class, () -> bean.streamContent(download, new ByteArrayOutputStream()));
+        assertEquals(SanityStatus.FAILED, statusOf(download.dataId()));
+        assertEquals(before + 1, SanityReport.current().failedTotal());
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetchInline(bean, dataId).getReturnCode());
         assertEquals(before + 1, SanityReport.current().failedTotal());
     }
 
@@ -867,6 +904,21 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         damaged[DataFormat.HEADER_BYTES + 2 * (CHUNK + DataFormat.TAG_BYTES) + 100] ^= 1;
         rewrite(id, damaged);
         return stored;
+    }
+
+    /** Damages the stored content so both a stream (a chunk fails its tag) and an inline fetch (the checksum is not the one of the content) find it. */
+    private void damage(final ContentDownload download) {
+        flipInTheThirdChunk(download);
+        assertEquals(1, entityManager.createQuery("update DataEntity d set d.checksum = :checksum where d.id = :id")
+                .setParameter("checksum", "not a checksum of the content").setParameter("id", download.dataId()).executeUpdate());
+    }
+
+    private FetchDataResponse fetchInline(final ShareBean bean, final String dataId) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setCircleId(CIRCLE_1_ID);
+        request.setDataId(dataId);
+
+        return bean.fetchData(request);
     }
 
     /** Writes the stored bytes of the content, with the checksum of them, as an upload does. */

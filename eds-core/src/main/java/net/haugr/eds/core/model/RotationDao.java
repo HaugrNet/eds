@@ -173,17 +173,23 @@ public final class RotationDao extends DataDao {
      * content which an upload moved to the current secret meanwhile is
      * another one. (An upload which began before the rotation did and wrote
      * the retiring secret after it is not told from the object which failed.)
+     * A row which is marked FAILED already is not marked again, so the first
+     * mark and its date stay, and the change into FAILED is told once.
      *
      * @param dataId Internal ID of the content row
      * @param key    The key row of the retiring secret
+     * @return True if the row was marked, false if it was on another secret, gone, or FAILED already
      */
-    public void markFailedOnKey(final long dataId, final KeyEntity key) {
-        entityManager.createNamedQuery("data.updateSanityStatusIfKey")
+    public boolean markFailedOnKey(final long dataId, final KeyEntity key) {
+        final int updated = entityManager.createNamedQuery("data.updateSanityStatusIfKey")
                 .setParameter("id", dataId)
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter("checked", Utilities.newDate())
                 .setParameter(KEY, key)
+                .setParameter("failed", SanityStatus.FAILED)
                 .executeUpdate();
+
+        return updated > 0;
     }
 
     public long countDataOnKey(final KeyEntity key) {

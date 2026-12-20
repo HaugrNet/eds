@@ -66,7 +66,7 @@ import jakarta.persistence.Table;
         query = "update DataEntity d set" +
                 " d.sanityStatus = :status," +
                 " d.sanityChecked = :checked " +
-                "where d.id = :id and d.key = :key")
+                "where d.id = :id and d.key = :key and d.sanityStatus <> :failed")
 @NamedQuery(name = "data.findChecksum",
         query = "select d.checksum " +
                 "from DataEntity d " +

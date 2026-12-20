@@ -42,6 +42,7 @@ public final class RotationDao extends DataDao {
 
     private static final String CIRCLE = "circle";
     private static final String KEY = "key";
+    private static final String FAILED = "failed";
 
     public RotationDao(final EntityManager entityManager) {
         super(entityManager);
@@ -148,7 +149,7 @@ public final class RotationDao extends DataDao {
         // Content which failed its check can't be re-encrypted, so it isn't tried again.
         return entityManager.createQuery("select d.id from DataEntity d where d.key = :key and d.sanityStatus <> :failed order by d.id asc", Long.class)
                 .setParameter(KEY, key)
-                .setParameter("failed", SanityStatus.FAILED)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .setMaxResults(limit)
                 .getResultList();
     }
@@ -172,7 +173,7 @@ public final class RotationDao extends DataDao {
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter("checked", Utilities.newDate())
                 .setParameter(KEY, key)
-                .setParameter("failed", SanityStatus.FAILED)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .executeUpdate();
 
         return updated > 0;
@@ -193,7 +194,7 @@ public final class RotationDao extends DataDao {
     public long countFailedOnKey(final KeyEntity key) {
         return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key and d.sanityStatus = :failed", Long.class)
                 .setParameter(KEY, key)
-                .setParameter("failed", SanityStatus.FAILED)
+                .setParameter(FAILED, SanityStatus.FAILED)
                 .getSingleResult();
     }
 

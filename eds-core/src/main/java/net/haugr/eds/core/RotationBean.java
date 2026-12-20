@@ -369,7 +369,8 @@ public class RotationBean {
                     LOGGER.error("The Data Object with the content row {} failed its check, and couldn't be re-encrypted for the rotation of the Circle {}: {}",
                             id, rotation.externalId(), e.getMessage());
                     // Counted when the mark has committed, so the health check of the sanity checks does not wait for the next run.
-                    if (step(manager -> manager.markFailed(rotation, id))) {
+                    final boolean marked = step(manager -> manager.markFailed(rotation, id));
+                    if (marked) {
                         SanityReport.contentFailed();
                     }
                 } else {

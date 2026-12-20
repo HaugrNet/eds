@@ -2630,7 +2630,10 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
    no token."), an AUTH which fails, or no AUTH in time ("No AUTH frame within 5 seconds.") is answered
    with `ERROR` (carrying the `ref`, `returnCode` and `returnMessage`) and the connection is closed:
    **1008** (`NOT_AUTHENTICATED`) for a warning, **1013** for a failure of the stone (a locked stone,
-   the database, busy). Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
+   the database, busy). A whole first frame which the stone has not answered at the end of the 5 seconds
+   is a failure of the stone, not a missing AUTH: `SERVICE_BUSY` and **1013**, so the client tries again
+   and does not take it for an ended session; only a connection which has sent no whole frame by then
+   gets the warning and 1008. Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
    unknown client could fill the log. A second AUTH on an authenticated connection is `ILLEGAL_ACTION`
    ("The connection is already authenticated.") and the connection stays.
 3. After AUTH every frame is authenticated like a request (the stone holds a copy of the token, zeroed

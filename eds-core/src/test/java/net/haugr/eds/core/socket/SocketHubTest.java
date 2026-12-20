@@ -215,6 +215,58 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testASlowAuthIsClosedAtTheDeadlineForALaterTryNotAsAnEndedSession() throws InterruptedException {
+        slowAuthHub();
+        final Peer peer = open();
+        peer.token = session(MEMBER_3);
+        peer.tell(authFrame(peer));
+
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        final JsonObject busy = peer.expect("ERROR");
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getInt("returnCode"));
+        assertTrue(busy.getString("returnMessage").contains("did not answer"), busy.toString());
+        assertEquals(SocketConnection.TRY_AGAIN_LATER, peer.code.get());
+    }
+
+    @Test
+    void testAFrameWhichWaitsWhenItsClientWasDroppedAtTheDeadlineIsNotHandled() throws InterruptedException {
+        final ManualWork work = slowAuthHub();
+        final Peer peer = open();
+        peer.token = session(MEMBER_3);
+        peer.tell(authFrame(peer));
+        assertTrue(peer.closed.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        // The frame is taken from the queue only now, on this thread, and finds the connection gone: it is not identified.
+        work.drain();
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), peer.expect("ERROR").getInt("returnCode"));
+        assertTrue(peer.frames.isEmpty());
+        assertEquals(0, hub.connections());
+        assertEquals(0, hub.placesTaken(MEMBER_3_ID));
+
+        final Peer later = open();
+        later.token = session(MEMBER_3);
+        later.tell(authFrame(later));
+        work.drain();
+        later.expect("READY");
+    }
+
+    @Test
+    void testAFrameWhichWaitsWhenItsClientClosesIsNotHandled() {
+        final ManualWork work = slowAuthHub();
+        final Peer peer = open();
+        peer.token = session(MEMBER_3);
+        peer.tell(authFrame(peer));
+        hub.closed(peer.id());
+
+        work.drain();
+
+        assertTrue(peer.frames.isEmpty());
+        assertEquals(0, hub.connections());
+        assertEquals(0, hub.placesTaken(MEMBER_3_ID));
+    }
+
+    @Test
     void testAnExpiredSessionEndsTheConnection() throws InterruptedException {
         final Peer asking = joined(MEMBER_1);
         final Peer hearing = joined(MEMBER_3);
@@ -2180,6 +2232,17 @@ final class SocketHubTest extends DatabaseSetup {
         final ManualWork work = new ManualWork();
         replace(new SocketHub(features, new Given<>(work), new Peers()));
         return work;
+    }
+
+    /** The hub is replaced by one with a deadline of one second for the AUTH, whose frames are handled when the test says so. */
+    private ManualWork slowAuthHub() {
+        final ManualWork work = new ManualWork();
+        replace(new SocketHub(features, 200, clock, 1000, work, new Peers(), UnsentBudget.forHeap(Runtime.getRuntime().maxMemory())));
+        return work;
+    }
+
+    private static String authFrame(final Peer peer) {
+        return "{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(peer.token) + "\"}";
     }
 
     private Peer open() {

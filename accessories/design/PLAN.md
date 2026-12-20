@@ -114,12 +114,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
 1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
-   `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
    `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
    the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
    `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
@@ -1344,7 +1344,7 @@ rotation is due once that time has passed.
   period applies to a Circle from its next rotation on.
 - A Circle administrator asks for one (`PUT /circles/{circleId}/rotation`, JSON twin `POST
   /circles/rotateCircle`, action `ROTATE`; the Stone Administrator may too, and only sets it due), which sets
-  it to now.
+  it to now. With a RETIRING secret no rotation starts; the date stays set and `end` finds it.
 
 **When it runs.** The time passing makes a rotation due; it doesn't start it. The stone alone can't read a
 Circle Secret (§3); only a Trustee's request unwraps it. So a due rotation **starts in the background at
@@ -1480,6 +1480,8 @@ the database (a deadlock, say) only makes the object wait for the next round. A 
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time): the due date stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` then answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1495,7 +1497,7 @@ can't be swapped between rows.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
 unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
-`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting` and `rotationObjects`
+`ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
 
@@ -1784,6 +1786,7 @@ parts are not the chunks of the format (*Crypto* §4).
   The REST layer does not map that code: the client is answered `ERROR` with a reference to
   the log; a commit which the transaction manager rolled back (a conflict, a timeout) is
   answered `SERVICE_BUSY`.
+  A transaction whose work throws an Error is rolled back too, and the Error is thrown on unchanged.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only
@@ -2202,7 +2205,7 @@ APIs, Hibernate ORM, PostgreSQL JDBC 42.7.13, H2 for the in-memory test system, 
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the HTTP filters (`PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).
@@ -2636,7 +2639,10 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
    no token."), an AUTH which fails, or no AUTH in time ("No AUTH frame within 5 seconds.") is answered
    with `ERROR` (carrying the `ref`, `returnCode` and `returnMessage`) and the connection is closed:
    **1008** (`NOT_AUTHENTICATED`) for a warning, **1013** for a failure of the stone (a locked stone,
-   the database, busy). Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
+   the database, busy). A whole first frame which the stone has not answered at the end of the 5 seconds
+   is a failure of the stone, not a missing AUTH: `SERVICE_BUSY` and **1013**, so the client tries again
+   and does not take it for an ended session; only a connection which has sent no whole frame by then
+   gets the warning and 1008. Nothing of it is logged above DEBUG: a locked stone fails every AUTH and an
    unknown client could fill the log. A second AUTH on an authenticated connection is `ILLEGAL_ACTION`
    ("The connection is already authenticated.") and the connection stays.
 3. After AUTH every frame is authenticated like a request (the stone holds a copy of the token, zeroed
@@ -2936,7 +2942,7 @@ connections which it takes from the pool of the database and keeps: one which li
 every second, kept for as long as the stone runs) and one which sends (`SELECT
 pg_notify('eds_stones', ?)`, one text at a time, in order, by one thread; a failed send
 is tried once more on a fresh connection, and what still cannot be sent is lost, with a
-pause that doubles from 1 s to 30 s; at most 10,000 texts wait). Everything is sent after
+pause that doubles from 1 s to 30 s; at most 10,000 texts wait). A probe asks the listening connection something every 10 seconds, and every statement of both connections waits for the database at most 5 seconds, so a cut without a reset is found (below, "A gap"). Everything is sent after
 the transaction which made the change has committed (the observers of
 `TransactionPhase.AFTER_SUCCESS` which tell the connections of the socket do this, and
 `SettingsSharing.afterCommit` for the rest), so nothing is told which was not committed.
@@ -2997,7 +3003,7 @@ A MasterKey which a first setup installs is taken out again if its transaction d
 | `rotation-wait`, `rotation-stop` | internal id of a Circle | Starts or ends the one-hour wait before the next rotation of the Circle is tried here |
 | `status-key-withdrawn` | SHA-512 hash of the key | Drops the key from the cache of valid status keys |
 
-**A gap.** The listening connection can break (a restart of the database, the network). It
+**A gap.** The listening connection can break (a restart of the database, the network, a cut which sends no reset). It
 is made again after 1 s, doubling to 30 s. What was sent meanwhile is not there for this
 stone: it cannot know what it missed. So when the connection is good again, and when a
 hole shows in the numbers of a sender, the stone closes the connections of its socket with
@@ -3012,8 +3018,8 @@ in the pool. The stop of the channel waits for the listening thread (3 s at most
 tries a connection which has been idle for half a second before it hands it out and every idle one every 10 seconds, with a limit
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
-text of the sender which meets a connection of the pool which was ended and was not tried yet is lost, as any text which can't
-be sent is.
+text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the
@@ -3029,7 +3035,7 @@ whole. The kinds stay below 0x40 because the keys of the transaction locks below
 `objsubid` 1, the high 32 bits of the key in `classid` and the low 32 bits in `objid`. It holds a connection of its
 own (taken on a thread without a transaction, so a request's connection is not used) as
 long as it is held, and goes with the connection if the stone dies. A stone holds at most
-4 claims at once; the database has 20 s to answer that a claim was taken, and each
+4 claims at once, of which rotations at most 3 (one place is kept for the sanity job and the MasterKey job, so a Member who keeps rotations going can't keep the housekeeping out); the database has 20 s to answer that a claim was taken, and each
 statement of a claim has 10 s, otherwise the work is left to be offered again. A session
 which holds a claim has the application name `eds-claim`. Because anybody who can
 connect to the database can take such a lock, a claim which is refused every time for two
@@ -3078,7 +3084,9 @@ stored in parts. Every foreign key has an index which starts with its column (th
 key, a unique constraint, or a `CREATE INDEX`): H2 makes one by itself, PostgreSQL does not,
 and without it each row a cascade reaches is looked for by reading the whole table (the
 deletion of a Circle with 19,441 Objects takes about a hundred times as long without the index); `SchemaIndexTest`
-checks the rule. The script is run only against an empty database.
+checks the rule. A column which a query reads alone has an index of its own which starts with it:
+`eds_metadata.name_lower` for the fetch by name (`metadata_name_lower_idx`); `SchemaIndexTest` checks this for every
+table with a `name_lower`. The script is run only against an empty database.
 
 ### The data model
 
@@ -3202,7 +3210,8 @@ VARCHAR(128) (the keyed hash of the name which a chamber's client sends, as the 
 ciphertext there; null otherwise); `media_type` VARCHAR(255) (*Streaming*); `row_mac`
 VARCHAR(64) default `''` (the seal of the id, the external id, the Circle, the folder and the
 type: *Authenticated rows*). `UNIQUE (parent_id, name_lower)` and `UNIQUE (parent_id,
-name_key)` (NULLs repeat). The names and the media type are not sealed (the exposure is in
+name_key)` (NULLs repeat). `CREATE INDEX metadata_name_lower_idx (name_lower, id)` serves the fetch by name,
+which reads by the name alone, in id order, a page at a time (the unique key starts with the folder and cannot). The names and the media type are not sealed (the exposure is in
 `SECURITY.md`, "What the database holds").
 
 **`eds_data`**: what is stored for an object which has content. `metadata_id` (FK
@@ -3489,7 +3498,12 @@ so nothing is held on the stored bytes while a body streams.
 
 **The settings manifest.** A change of the settings takes the manifest row of the settings (exclusive,
 `CommonDao.lockSettings`) after the Stone Administrator's own Member row: it is a leaf, and that transaction takes no
-Circle, content, Data Object, Trustee or stored-bytes lock after it. The row is chosen because every stone which
+Circle, content, Data Object, Trustee or stored-bytes lock after it. The same holds for the manifest step of the MasterKey
+replacement (no Member row, no other row before it) and for the start mode (it has written Member, Circle and other rows
+before it takes the manifest, and takes nothing but settings rows after it). Every writer of the manifest which can run
+beside a request or a second stone takes the row first, before it reads the rows it seals: the change of the settings, the
+removal of a stored source, the manifest step of the MasterKey replacement (`renewManifest`) and the start mode
+(`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
 manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
@@ -3500,7 +3514,8 @@ transaction of whoever holds the row, a few statements; `lockSettings` asks `gua
 does, which is a no-op for a manager without the limit.
 
 The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
-Trustee or stored-bytes row; every transaction which takes both takes the Member row first. The writers of the
+Trustee or stored-bytes row; every transaction which takes both takes the Member row first (the start mode, which has written
+those rows before it takes the manifest, takes nothing but settings rows after it). The writers of the
 manifest row (M) and of the settings rows (S), with the Member row (m):
 
 | Writer | Takes, in order |
@@ -3508,10 +3523,10 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
-| `MasterKeyRotationManager.renewManifest` | its own transaction; M only |
+| `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
 | `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
-| `RowResealer.reseal` (startup mode) | Members, ..., entries, the settings last |
+| `RowResealer.reseal` (startup mode) | Members, ..., entries, then M (explicit, before any settings row is written), the settings last, then an UPDATE of M; a missing manifest takes no lock |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
 
 So two writers which take the same two rows in opposite orders do not exist, on H2 or on PostgreSQL. A queued
@@ -3812,8 +3827,9 @@ an author, so a damaged entry does not hide the others.
 
 **The settings** are sealed as a whole: every row, and a row `eds.seal.manifest` which holds
 the seal of the sorted names (table label `eds_settings/names`), rewritten in the transaction
-which adds or removes a setting (`SettingsSeal.renew`, called by `SettingManager` and by the
-MasterKey request), so a deleted row cannot make a setting fall back to its default
+which adds or removes a setting (`SettingsSeal.renew`, called by `SettingManager`, the removal of a
+stored source, the first setup, the manifest step of the replacement and the start mode; all but the first setup
+under the lock of the manifest row), so a deleted row cannot make a setting fall back to its default
 unseen. The settings are read before the MasterKey is loaded, so `SettingEntity` is not
 checked at its load: `SettingsSeal.holds` checks all rows and the names together right after
 the key is loaded (start, and the unlock by request, which locks again on a failure), before
@@ -3972,9 +3988,9 @@ would sit in the database, which is what the MasterKey is meant to be kept away 
 ### The request
 
 `POST /masterKey/rotation` (`MasterKeyRotationManager`, `/masterKey/rotation`) with the Stone
-Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session or another
-administrator is refused: "Only the Stone Administrator, with the passphrase, may start the
-replacement of the MasterKey."). It is refused unless this stone has the next source ("This
+Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session of the Stone Administrator is refused with 401
+("The replacement of the MasterKey is only started with the passphrase of the Stone Administrator, not with a Session."),
+another administrator with 403 (AUTHORIZATION_WARNING, "Cannot complete this request, as it is only allowed for the Stone Administrator.")). It is refused unless this stone has the next source ("This
 stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL)…"), no
 other replacement is under way (a row in state `NEXT`; "A replacement of the MasterKey is
 already under way."), and the last is complete (no second `ACTIVE` row; "The last replacement
@@ -4045,7 +4061,7 @@ operator still makes). During the replacement a seal of the old version and one 
 verify with the key of the version they name; a forger who has the leaked old source can make a
 seal of the old version, which the job seals anew until the old key is let go of, which is the leak
 the replacement is for, and is stated. An exception in a step is logged, the run ends, and the next
-minute takes it up (what was sealed is stored).
+minute takes it up (what was sealed is stored). The manifest step takes the lock of the settings first, as a change of the settings does.
 
 If the row of the version the job seals with is neither `NEXT` nor the current one any more
 (retired or removed in the database, which no replacement does), the job ends with `LOST` and an

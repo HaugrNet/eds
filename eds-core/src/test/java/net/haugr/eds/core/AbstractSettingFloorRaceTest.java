@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.PersistenceException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -30,6 +31,7 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,9 +42,12 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
+import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.SettingEntity;
@@ -55,7 +60,10 @@ import org.junit.jupiter.api.Test;
  * moment: a floor may only be raised, so whichever order the two
  * run in, the higher value is what is stored in the end. The settings request
  * takes the manifest row of the settings (exclusive) and reads the floors
- * anew under it, so the second request sees what the first committed.</p>
+ * anew under it, so the second request sees what the first committed. The
+ * removal of a stored source, the manifest step of the MasterKey replacement
+ * and the start mode which seals the rows anew take the same lock before they
+ * read the rows they seal.</p>
  *
  * <p>On H2 the hold of the Member row is exclusive, so two requests of the one
  * Stone Administrator are serialised there already, and these tests are
@@ -71,6 +79,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
 
     private static final String LENGTH_KEY = "eds.passphrase.min.length";
     private static final String BITS_KEY = "eds.passphrase.min.entropy.bits";
+    private static final String RACE_KEY = "custom.manifest.race";
     private static final long GRACE_MILLIS = 2_000;
     private static final int ROUNDS = 50;
 
@@ -89,8 +98,30 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     }
 
     @AfterEach
-    void restoreTheFloors() {
+    void cleanUp() {
+        removeTheRaceSetting();
         setFloors("15", "64");
+    }
+
+    /**
+     * The class shares one database between its tests: the custom setting of the race tests is taken away and the
+     * manifest sealed anew with the rows which are left, and the floor row is sealed explicitly, as a test which failed
+     * may have left it with a wrong seal, which no write of the same value would repair.
+     */
+    private void removeTheRaceSetting() {
+        inTransaction(em -> {
+            final CommonDao dao = new CommonDao(em);
+            dao.lockSettings();
+            final SettingEntity race = dao.findSettingByName(RACE_KEY);
+            if (race != null) {
+                dao.delete(race);
+            }
+            SettingsSeal.renew(dao);
+            final SettingEntity floor = dao.findSettingByName(LENGTH_KEY);
+            floor.reseal();
+            dao.save(floor);
+            return RACE_KEY;
+        });
     }
 
     /**
@@ -299,6 +330,107 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
         }
         final boolean removed = inTransaction(em -> new CommonDao(em).findSettingByName(MasterKeyManager.STORED_SOURCE) == null);
         assertTrue(removed, "The row is removed once the settings are free.");
+    }
+
+    /**
+     * A change of the settings adds a custom setting and seals the names anew, and is not committed yet when the manifest
+     * step of the MasterKey replacement starts. The step takes the lock of the settings before it reads the rows, so it
+     * waits, and then seals the names the change committed. Without the lock it reads the rows without the new name, and
+     * only waits at its UPDATE of the manifest, which then writes the old names over the new: the seal of the names fails.
+     * That the step waits is true with and without the lock; the seal after both tells the two apart.
+     */
+    @Test
+    void testTheRenewOfTheManifestWaitsForTheSettingsAndSealsWhatTheHolderCommitted() throws Exception {
+        final boolean renewed = assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(
+                em -> new MasterKeyRotationManager(newSettings(), em).renewManifest(MasterKey.getInstance().getVersion()));
+
+        assertTrue(renewed, "The step should have written the manifest.");
+    }
+
+    /** The same for the start mode which seals the rows anew: it waits for the change of the settings, and seals what it committed. */
+    @Test
+    void testTheStartModeWaitsForTheSettingsAndSealsWhatTheHolderCommitted() throws Exception {
+        final int tables = assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(em -> RowResealer.reseal(em).size());
+
+        assertEquals(10, tables);
+    }
+
+    private <T> T assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(final Function<EntityManager, T> writer) throws Exception {
+        final T answer;
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                final CommonDao holder = new CommonDao(first);
+                holder.lockSettings();
+                final SettingEntity added = new SettingEntity();
+                added.setName(RACE_KEY);
+                added.setSetting("1");
+                holder.save(added);
+                SettingsSeal.renew(holder);
+                first.flush();
+
+                final Future<T> step = executor.submit(() -> inTransaction(writer));
+                BlockedSessions.awaitStrict(database, 1, step);
+                first.getTransaction().commit();
+
+                answer = step.get(60, TimeUnit.SECONDS);
+            } finally {
+                endIfOpen(first);
+            }
+        }
+        final boolean holds = inTransaction(em -> SettingsSeal.holds(new CommonDao(em).findAllAscending(SettingEntity.class, "id")));
+        assertTrue(holds, "The names which the change sealed should be in the manifest of the writer which waited for it.");
+
+        return answer;
+    }
+
+    /**
+     * The start mode takes the lock of the settings before it writes a settings row: a holder of the lock, which has
+     * not written a settings row yet, then changes one without waiting for the start mode. The row of the floor has a
+     * wrong seal, so the start mode really writes it. Without the lock first the start mode holds that row while it waits
+     * for the manifest, and the holder waits for the row: a deadlock, which PostgreSQL ends after about a second and H2
+     * at the lock timeout of 20 seconds, so this test takes that long only when it fails.
+     */
+    @Test
+    void testTheStartModeWritesNoSettingsRowBeforeItHasTheLock() throws Exception {
+        inTransaction(em -> em.createNativeQuery("UPDATE eds_settings SET row_mac = 'x' WHERE name = ?").setParameter(1, LENGTH_KEY).executeUpdate());
+
+        PersistenceException holderFailure = null;
+        ExecutionException startFailure = null;
+        try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            first.getTransaction().begin();
+            try {
+                new CommonDao(first).lockSettings();
+
+                final Future<Integer> start = executor.submit(() -> inTransaction(em -> RowResealer.reseal(em).size()));
+                BlockedSessions.awaitStrict(database, 1, start);
+                try {
+                    final CommonDao holder = new CommonDao(first);
+                    final SettingEntity floor = holder.findSettingByName(LENGTH_KEY);
+                    floor.setSetting("40");
+                    holder.save(floor);
+                    first.flush();
+                    first.getTransaction().commit();
+                } catch (PersistenceException e) {
+                    holderFailure = e;
+                }
+                endIfOpen(first);
+                try {
+                    start.get(60, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    startFailure = e;
+                }
+            } finally {
+                endIfOpen(first);
+            }
+        }
+
+        if ((holderFailure != null) || (startFailure != null)) {
+            fail("The start mode and the change of the settings should not deadlock: change=" + holderFailure + ", start mode=" + startFailure);
+        }
+        final boolean holds = inTransaction(em -> SettingsSeal.holds(new CommonDao(em).findAllAscending(SettingEntity.class, "id")));
+        assertTrue(holds, "The settings should hold.");
+        assertEquals("40", stored(LENGTH_KEY));
     }
 
     /** A request which only reads takes no lock: it is answered while another transaction holds the settings. */

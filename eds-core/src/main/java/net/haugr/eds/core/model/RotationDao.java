@@ -179,6 +179,19 @@ public final class RotationDao extends DataDao {
     }
 
     /**
+     * The objects on the secret which failed their check.
+     *
+     * @param key The secret
+     * @return The number of objects
+     */
+    public long countFailedOnKey(final KeyEntity key) {
+        return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key and d.sanityStatus = :failed", Long.class)
+                .setParameter(KEY, key)
+                .setParameter("failed", SanityStatus.FAILED)
+                .getSingleResult();
+    }
+
+    /**
      * Locks the key row of a retiring Circle Secret, unless another transaction holds it: a write which put a row
      * on the secret holds a key share of the key row until it commits (PostgreSQL's foreign key check), and the
      * end of the rotation doesn't wait for it. It must be {@code FOR UPDATE}: a key share is a lock which only

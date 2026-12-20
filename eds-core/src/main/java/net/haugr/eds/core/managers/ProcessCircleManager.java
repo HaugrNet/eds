@@ -34,6 +34,7 @@ import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.TrusteeDao;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -326,6 +327,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
      *
+     * <p>If a rotation is under way which has not ended, none starts; the
+     * answer says so, with the objects left and those which failed their
+     * check. The due date is set all the same, and the next rotation follows
+     * the end.</p>
+     *
      * @param request Request Object with the ID of the Circle
      * @return Response Object
      */
@@ -334,11 +340,25 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         throwConditionalException(entity == null,
                 ReturnCode.IDENTIFICATION_WARNING, CommonDao.NO_SUCH_CIRCLE);
 
+        // The counts are taken before any lock: the one of the failed objects reads the rows of the retiring secret,
+        // which on a large Circle takes a while, and the writers of the Circle must not wait for it.
+        final RotationDao rotations = new RotationDao(dao.entityManager());
+        final KeyEntity retiringBefore = rotations.findKey(entity, Status.RETIRING);
+        final long left = (retiringBefore != null) ? rotations.countDataOnKey(retiringBefore) : 0;
+        final long failed = (retiringBefore != null) ? rotations.countFailedOnKey(retiringBefore) : 0;
+
         // Locked and read anew, as a rotation which started meanwhile has
         // stored a new external key, which the whole row written must keep.
         holdOwnAccount();
         dao.lockCircle(entity);
         stillAdministratorOf(entity.getExternalId());
+        // The counts hold for the secret read before the lock only: if that rotation has ended meanwhile,
+        // or another has started, the old answer is the true one.
+        final KeyEntity retiringNow = (retiringBefore != null) ? rotations.findKey(entity, Status.RETIRING) : null;
+        final boolean stillRetiring = (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
+        final String answer = stillRetiring
+                ? rotationNotEnded(entity, left, failed)
+                : ("The Circle Secret of the " + theCircle(entity).substring(4) + " is being rotated.");
         entity.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(entity);
         for (final TrusteeEntity trustee : trustees) {
@@ -350,7 +370,18 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
             }
         }
 
-        return new ProcessCircleResponse("The Circle Secret of the " + theCircle(entity).substring(4) + " is being rotated.");
+        return new ProcessCircleResponse(answer);
+    }
+
+    /**
+     * The answer to a rotation asked while another has not ended, with the counts taken for its retiring secret.
+     */
+    private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
+        return "The Circle Secret of the " + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
+                + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
+                + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
+                + "they are deleted or replaced. This request is kept: the next rotation starts when the one under way has ended "
+                + "(a rotation which is stuck is tried again at most once an hour).";
     }
 
     /**

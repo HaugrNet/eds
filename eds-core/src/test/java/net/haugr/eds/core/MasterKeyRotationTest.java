@@ -70,6 +70,7 @@ import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.managers.MediaManager;
+import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -948,6 +949,31 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertFalse(new MasterKeyManager(settings, entityManager).settingsHold());
     }
 
+    /** A manifest which is gone cannot be locked: the step takes no lock, answers false, and the alarm names the check. */
+    @Test
+    void testRenewManifestWithoutAManifestAnswersFalseAndRaisesTheAlarm() {
+        assertEquals(1, entityManager.createQuery("delete from SettingEntity s where s.name = :name").setParameter("name", SettingsSeal.MANIFEST).executeUpdate());
+        entityManager.clear();
+        final long failures = RowSealAlarm.failures();
+
+        assertFalse(new MasterKeyRotationManager(settings, entityManager).renewManifest(MasterKey.getInstance().getVersion()));
+
+        assertEquals(failures + 1, RowSealAlarm.failures());
+    }
+
+    /** A manifest which was changed is not blessed anew: the step answers false, the alarm is raised and nothing is written. */
+    @Test
+    void testRenewManifestWithATamperedManifestAnswersFalse() {
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_settings SET setting = 'x' WHERE name = 'eds.seal.manifest'").executeUpdate());
+        entityManager.clear();
+        final long failures = RowSealAlarm.failures();
+
+        assertFalse(new MasterKeyRotationManager(settings, entityManager).renewManifest(MasterKey.getInstance().getVersion()));
+
+        assertTrue(RowSealAlarm.failures() > failures, "the alarm names the manifest");
+        assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting = 'x'"), "a failed check writes nothing");
+    }
+
     @Test
     void testASettingWhichIsPutInIsNotSealedAnewByTheJob() {
         start();
@@ -1247,11 +1273,16 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         // Another account with the role, with its passphrase.
         final MasterKeyRotationRequest byPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);
         byPassphrase.setCredential(own.clone());
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(byPassphrase).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(byPassphrase).getReturnCode());
 
-        // A Session, of the other administrator and of the Stone Administrator.
+        // Another account with the role is told its role, a wrong passphrase is told first.
+        final MasterKeyRotationRequest wrongPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);
+        wrongPassphrase.setCredential(bytes("a wrong passphrase of the second administrator"));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(wrongPassphrase).getReturnCode());
+
+        // A Session of the other administrator, and one of the Stone Administrator, which is not accepted.
         final MasterKeyRotationRequest bySecondSession = prepareSessionRequest(MasterKeyRotationRequest.class, loginWith(second, own));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(bySecondSession).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(bySecondSession).getReturnCode());
         final MasterKeyRotationRequest byOwnSession = prepareSessionRequest(MasterKeyRotationRequest.class, login(Constants.ADMIN_ACCOUNT));
         final MasterKeyRotationResponse refused = prepareManagementBean().masterKeyRotation(byOwnSession);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());

@@ -1067,9 +1067,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (request.getMemberId() != null) {
             // Deleting another account is for the Stone Administrator alone, as
             // its mark never moves it is checked here, before anything is looked up.
-            if (!member.isStoneAdministrator()) {
-                throw new IllegalActionException(STONE_ADMINISTRATOR_ONLY);
-            }
+            requireStoneAdministrator();
             requirePassphrase(request, "delete another account");
 
             response = processDeleteAsAdmin(request);

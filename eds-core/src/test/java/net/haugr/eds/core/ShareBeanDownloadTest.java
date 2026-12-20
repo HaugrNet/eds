@@ -911,6 +911,7 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
         flipInTheThirdChunk(download);
         assertEquals(1, entityManager.createQuery("update DataEntity d set d.checksum = :checksum where d.id = :id")
                 .setParameter("checksum", "not a checksum of the content").setParameter("id", download.dataId()).executeUpdate());
+        entityManager.clear();
     }
 
     private FetchDataResponse fetchInline(final ShareBean bean, final String dataId) {

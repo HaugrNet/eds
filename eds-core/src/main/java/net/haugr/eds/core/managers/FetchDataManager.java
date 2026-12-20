@@ -328,7 +328,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // holds, or which was replaced after it was read, is left alone:
             // the upload writes the status itself.
             if (dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum()) && (status == SanityStatus.FAILED)) {
-                // The change into FAILED is counted here, once, so the health check of the sanity checks does not wait for the next run.
+                // The change into FAILED is counted here, once, so the health check of the sanity checks does not wait for the next run;
+                // if the transaction is rolled back after this, the count is one too high until the next run.
                 SanityReport.contentFailed();
             }
         } else {

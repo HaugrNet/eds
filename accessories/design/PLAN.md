@@ -3979,9 +3979,9 @@ would sit in the database, which is what the MasterKey is meant to be kept away 
 ### The request
 
 `POST /masterKey/rotation` (`MasterKeyRotationManager`, `/masterKey/rotation`) with the Stone
-Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session or another
-administrator is refused: "Only the Stone Administrator, with the passphrase, may start the
-replacement of the MasterKey."). It is refused unless this stone has the next source ("This
+Administrator's credentials, passphrase only (permission `MASTER_KEY`; a Session of the Stone Administrator is refused with 401
+("The replacement of the MasterKey is only started with the passphrase of the Stone Administrator, not with a Session."),
+another administrator with 403 (AUTHORIZATION_WARNING, "Cannot complete this request, as it is only allowed for the Stone Administrator.")). It is refused unless this stone has the next source ("This
 stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL)…"), no
 other replacement is under way (a row in state `NEXT`; "A replacement of the MasterKey is
 already under way."), and the last is complete (no second `ACTIVE` row; "The last replacement

@@ -233,7 +233,7 @@ final class EdsResourceApiTest {
 
         final String other = login("resource-other", MEMBER_CREDENTIAL);
         PassphraseActs.refused("/members/deleteMember", "resource-other", MEMBER_CREDENTIAL, "\"memberId\": \"%s\"".formatted(ownerId),
-                ReturnCode.ILLEGAL_ACTION.getCode());
+                ReturnCode.AUTHORIZATION_WARNING.getCode());
         as(other).body("""
                         {"circleName": "Taken over"}
                         """).when().put("/circles/{circleId}", circleId).then().statusCode(refused);

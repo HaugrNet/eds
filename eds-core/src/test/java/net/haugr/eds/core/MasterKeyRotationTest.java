@@ -1273,11 +1273,16 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         // Another account with the role, with its passphrase.
         final MasterKeyRotationRequest byPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);
         byPassphrase.setCredential(own.clone());
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(byPassphrase).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(byPassphrase).getReturnCode());
 
-        // A Session, of the other administrator and of the Stone Administrator.
+        // Another account with the role is told its role, a wrong passphrase is told first.
+        final MasterKeyRotationRequest wrongPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);
+        wrongPassphrase.setCredential(bytes("a wrong passphrase of the second administrator"));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(wrongPassphrase).getReturnCode());
+
+        // A Session of the other administrator, and one of the Stone Administrator, which is not accepted.
         final MasterKeyRotationRequest bySecondSession = prepareSessionRequest(MasterKeyRotationRequest.class, loginWith(second, own));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(bySecondSession).getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(bySecondSession).getReturnCode());
         final MasterKeyRotationRequest byOwnSession = prepareSessionRequest(MasterKeyRotationRequest.class, login(Constants.ADMIN_ACCOUNT));
         final MasterKeyRotationResponse refused = prepareManagementBean().masterKeyRotation(byOwnSession);
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode());

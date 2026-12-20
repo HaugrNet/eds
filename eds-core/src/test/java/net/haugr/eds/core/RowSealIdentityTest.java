@@ -311,7 +311,7 @@ final class RowSealIdentityTest extends DatabaseSetup {
         request.setMemberId(ADMIN_ID);
         final EDSResponse response = prepareManagementBean().processMember(request);
         // Only the Stone Administrator deletes another account: refused before anything is looked up.
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
         assertEquals(AbstractManager.STONE_ADMINISTRATOR_ONLY, response.getReturnMessage());
         entityManager.clear();
 

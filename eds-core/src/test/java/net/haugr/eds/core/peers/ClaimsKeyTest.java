@@ -94,6 +94,9 @@ final class ClaimsKeyTest {
         Claims.install(null);
 
         assertNotNull(Claims.tryClaim(Claims.ROTATION, (1L << 56) - 1), "a stone which is alone has every claim");
+        for (int i = 0; i < 10; i++) {
+            assertNotNull(Claims.tryClaim(Claims.ROTATION, i), "and as many as it likes");
+        }
         assertThrows(IllegalArgumentException.class, () -> Claims.tryClaim(Claims.ROTATION, 1L << 56));
         assertThrows(IllegalArgumentException.class, () -> Claims.tryClaim(0, 1));
     }

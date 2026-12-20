@@ -39,7 +39,8 @@ import org.slf4j.LoggerFactory;
  * connection of its own as long as it is held, as the lock belongs to the
  * session; if the connection or the stone dies, the lock goes with it, and
  * another stone may claim the work. At most {@value #MAX_HELD} claims are held
- * by a stone at once, so that they leave connections for the requests; a claim
+ * by a stone at once, so that they leave connections for the requests; rotations hold
+ * at most {@value #MAX_ROTATIONS} of them, so the sanity job and the MasterKey job always find a place; a claim
  * over that is refused, as if another stone had the work, and asked for again
  * with the next offer of the work. A request which offers work waits for its claim
  * at most 20 seconds.</p>
@@ -69,6 +70,8 @@ public final class PostgresClaims implements Claims.Source {
 
     /** The most claims a stone holds at once. */
     public static final int MAX_HELD = 4;
+    /** The most of them which are rotations: at least one place is left for the sanity run and the MasterKey job. */
+    public static final int MAX_ROTATIONS = MAX_HELD - 1;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PostgresClaims.class);
     /** How long the database has to answer that a claim was taken before the work is left. */
@@ -92,6 +95,7 @@ public final class PostgresClaims implements Claims.Source {
 
     private final ConnectionSource source;
     private final Semaphore held = new Semaphore(MAX_HELD);
+    private final Semaphore rotations = new Semaphore(MAX_ROTATIONS);
     private final ClaimWatch watch;
     private final long takeMillis;
     private final Executor telling;
@@ -120,7 +124,29 @@ public final class PostgresClaims implements Claims.Source {
         // The key first: a kind or an id out of range is the caller's error, and no permit is taken for it.
         final long key = Claims.key(kind, id);
 
-        return held.tryAcquire() ? claim(kind, id, key) : null;
+        return permitted(kind) ? claim(kind, id, key) : null;
+    }
+
+    /** Takes the places of a claim: for a rotation one of the rotations' and one of all; none is kept if either is missing. */
+    private boolean permitted(final int kind) {
+        final boolean rotation = (kind == Claims.ROTATION);
+        boolean given = !rotation || rotations.tryAcquire();
+        if (given && !held.tryAcquire()) {
+            if (rotation) {
+                rotations.release();
+            }
+            given = false;
+        }
+
+        return given;
+    }
+
+    /** Gives the places of a claim back. */
+    private void unpermit(final int kind) {
+        held.release();
+        if (kind == Claims.ROTATION) {
+            rotations.release();
+        }
     }
 
     /** Takes the claim, holding a permit which is given back when it is not taken or is let go of. */
@@ -137,7 +163,7 @@ public final class PostgresClaims implements Claims.Source {
             return notTaken(kind, id, taking, e);
         }
         if (taken.claim() == null) {
-            held.release();
+            unpermit(kind);
             if (taken.refused() && watch.refused(kind, id)) {
                 // Not on this thread, which is a request's: it asks the database who holds the lock.
                 telling.execute(() -> tellHolder(kind, id, key));
@@ -168,7 +194,7 @@ public final class PostgresClaims implements Claims.Source {
             if ((late != null) && (late.claim() != null)) {
                 late.claim().close();
             } else {
-                held.release();
+                unpermit(kind);
             }
         });
 
@@ -332,7 +358,7 @@ public final class PostgresClaims implements Claims.Source {
                     abort(connection, kind, id);
                 }
             } finally {
-                held.release();
+                unpermit(kind);
             }
         }
 

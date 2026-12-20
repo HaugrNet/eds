@@ -49,7 +49,9 @@ import org.postgresql.PGNotification;
 /**
  * The listening and the sending of {@link PostgresPeers} against connections which are fakes, without a database: what comes is handed to the
  * stone, a connection which breaks is made again and the stone is told that it missed something, one which can't be made is tried again,
- * a channel is started and closed once, and when the database takes nothing, the oldest texts are dropped.
+ * a channel is started and closed once, and when the database takes nothing, the oldest texts are dropped. A connection which doesn't answer one
+ * probe is ended as one which failed, one which answers is kept, and every connection of the channel has the time limit before its first
+ * statement: that is how a cut without a reset is found.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -72,12 +74,15 @@ final class PostgresPeersListenTest {
         private final List<String> statements = new CopyOnWriteArrayList<>();
         private final AtomicInteger aborts = new AtomicInteger();
         private final AtomicInteger closes = new AtomicInteger();
+        private final AtomicInteger listens = new AtomicInteger();
+        private final AtomicInteger probes = new AtomicInteger();
         private final AtomicReference<Thread> closedOn = new AtomicReference<>();
         private final AtomicReference<Thread> abortedOn = new AtomicReference<>();
         private final AtomicReference<Thread> executorRanOn = new AtomicReference<>();
         private boolean failListen = false;
         private boolean failUnlisten = false;
         private boolean failAbort = false;
+        private boolean silent = false;
 
         Tape failingListen() {
             failListen = true;
@@ -91,6 +96,12 @@ final class PostgresPeersListenTest {
 
         Tape failingAbort() {
             failAbort = true;
+            return this;
+        }
+
+        /** The connection does not answer the probe, as one which is cut without a reset. */
+        Tape silent() {
+            silent = true;
             return this;
         }
 
@@ -176,6 +187,13 @@ final class PostgresPeersListenTest {
                 if ("execute".equals(inner.getName())) {
                     final String sql = (String) innerArgs[0];
                     tape.statements.add(sql);
+                    // The first LISTEN makes the channel, each after it is the probe, which a cut connection does not answer.
+                    if (LISTEN.equals(sql) && (tape.listens.incrementAndGet() > 1)) {
+                        tape.probes.incrementAndGet();
+                        if (tape.silent) {
+                            throw new SQLException("The connection did not answer within the limit.");
+                        }
+                    }
                     if ((tape.failListen && sql.startsWith("LISTEN")) || (tape.failUnlisten && sql.startsWith("UNLISTEN"))) {
                         throw new SQLException("The statement failed: " + sql);
                     }
@@ -184,6 +202,10 @@ final class PostgresPeersListenTest {
                 return null;
             });
             case "unwrap" -> postgres;
+            case "setNetworkTimeout" -> {
+                tape.statements.add("networkTimeout " + args[1]);
+                yield null;
+            }
             case "prepareStatement" -> sending();
             case "abort" -> {
                 tape.abortedOn.set(Thread.currentThread());
@@ -245,6 +267,48 @@ final class PostgresPeersListenTest {
             assertNotNull(channel.listeningConnection());
         }
         assertFalse(stone.shared());
+    }
+
+    @Test
+    void testAListeningConnectionWhichDoesNotAnswerTheProbeIsAbortedAndTheChannelIsMadeAgainWithAGap() {
+        final Listening stone = new Listening();
+        final AtomicInteger gaps = new AtomicInteger();
+        stone.onGap(gaps::incrementAndGet);
+        final Tape first = new Tape().silent();
+        final Tape second = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> switch (attempt()) {
+            case 1 -> connection(List.of(), false, first);
+            case 2 -> connection(List.of(), false, second);
+            default -> connection(List.of(), false);
+        }, stone, 10, 20, 1_000)) {
+            channel.start();
+
+            assertTrue(eventually(() -> (gaps.get() == 1) && second.told(LISTEN) && channel.isListening()), "the channel is made again, with a gap");
+            assertEquals(1, first.aborts.get(), "the connection which did not answer is aborted");
+            assertEquals(0, first.closes.get(), "and not closed into the pool");
+            assertEquals(1, first.probes.get());
+            assertEquals(1, gaps.get());
+        }
+        assertFalse(stone.shared());
+    }
+
+    @Test
+    void testAListeningConnectionWhichAnswersTheProbeIsKeptAndEveryConnectionHasTheTimeLimit() {
+        final Listening stone = new Listening();
+        final AtomicInteger gaps = new AtomicInteger();
+        stone.onGap(gaps::incrementAndGet);
+        final Tape only = new Tape();
+        try (PostgresPeers channel = new PostgresPeers(() -> attempt() == 1 ? connection(List.of(), false, only) : connection(List.of(), false), stone, 10, 20, 1_000)) {
+            channel.start();
+
+            assertTrue(eventually(() -> only.probes.get() >= 5), "the connection is probed again and again");
+            assertEquals(1, opened.get(), "one listening connection was made");
+            assertEquals(0, gaps.get(), "no false alarm");
+            assertEquals(0, only.aborts.get());
+            assertEquals(0, only.closes.get());
+            assertTrue(only.statements.indexOf("networkTimeout 1000") >= 0);
+            assertTrue(only.statements.indexOf("networkTimeout 1000") < only.statements.indexOf(LISTEN), "the limit is set before the first statement");
+        }
     }
 
     @Test

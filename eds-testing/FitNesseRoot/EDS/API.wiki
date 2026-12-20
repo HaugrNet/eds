@@ -696,7 +696,7 @@ for that it needs the trust level ADMIN in the Circle. An administrator first ch
 
 |process member                                                                                                                                                      |
 |account name|credential           |credential type|action|member id|return code?       |return message?                                                                |
-|admin2      |${ADMIN2_PASSPHRASE} |PASSPHRASE     |DELETE|user1_id |${ILLEGAL_ACTION} |Cannot complete this request, as it is only allowed for the Stone Administrator.|
+|admin2      |${ADMIN2_PASSPHRASE} |PASSPHRASE     |DELETE|user1_id |${AUTHORIZATION_WARNING} |Cannot complete this request, as it is only allowed for the Stone Administrator.|
 
 |process dataType                                                                                                                                                       |
 |account name|credential           |action |name        |type             |return code?            |return message?                                                         |

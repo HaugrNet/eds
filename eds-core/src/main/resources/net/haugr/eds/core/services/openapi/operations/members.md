@@ -63,7 +63,7 @@ With a `circleId`, the invited Member joins the Circle when accepting: the Circl
 key is sealed with a key derived from the token (HKDF-SHA512) and with the MasterKey,
 so only the holder of the token can unlock it, and no one has to add the Member after
 the acceptance. If the name already belongs to an account, it is added to the Circle
-at once with `trustLevel`, and no invitation is returned.
+at once with `trustLevel`, and no invitation is returned. An invitation into a Circle also ends when the Circle Secret is rotated, when a Trustee is removed from the Circle or leaves it, when an administrator of the Circle is lowered, and when a Member of the Circle is deleted or invalidated: all the pending invitations into the Circle are then deleted (the stone does not keep who issued one); the invited person can still accept, gets the account without the Circle, and an administrator of the Circle then adds the account to it. The pending account still counts against the limit of pending invitations and holds its name until it is accepted or expires.
 
 A `secret` is kept with the invitation and becomes the Trustee's secret when the
 invitation is accepted, or at once for an account which exists already. A client can
@@ -184,7 +184,7 @@ by a random one and the session ends, so the account can no longer be used.
 invalidates another Member, whoever asks. The
 account keeps existing, but it first leaves all its
 Circles, as when it is deleted: the Circle Secret of each is rotated, so nothing the
-account's keys opened stays open. An account which is the last Trustee of a Circle
+account's keys opened stays open. The pending invitations into each of its Circles are deleted too. An account which is the last Trustee of a Circle
 can't be invalidated, as it can't be deleted: nobody could unlock the Circle again.
 
 ## POST /members/recovery
@@ -227,7 +227,8 @@ secret is not changed by this: that is what the rotation of a Circle's secret is
 
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER
-- ILLEGAL_ACTION: A Member other than the Stone Administrator deletes another account, the Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and names a `memberId` (the account to delete); this is told before the account is looked up, so also for an own or an unknown `memberId`.
+- ILLEGAL_ACTION: The Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
 - IDENTIFICATION_WARNING: No Member with the given `memberId` exists.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or an account is deleted with a Session, which needs the passphrase: the own account, or another account (deleted by the Stone Administrator). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
@@ -238,7 +239,7 @@ permission: PROCESS_MEMBER
 | `memberId` | no | The account to delete (Stone Administrator only). Omit to delete the requester's own account, which needs the passphrase. |
 
 Deletes the account and its Trustee records. Data stored in Circles stays with the
-Circles. This can't be undone.
+Circles. The pending invitations into each of its Circles are deleted too. This can't be undone.
 
 Only the Stone Administrator deletes another account, and with its passphrase in the request: a Session is
 not enough. An administrator who is not

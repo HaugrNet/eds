@@ -561,11 +561,13 @@ final class CircleRotationTest extends DatabaseSetup {
         entityManager.createNativeQuery("UPDATE eds_data_parts SET part = ? WHERE data_id = ?")
                 .setParameter(1, part).setParameter(2, damagedRow).executeUpdate();
         entityManager.clear();
+        final long failedBefore = SanityReport.current().failedTotal();
 
         assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
         rotate(room);
         assertEquals(2, keyIds(room).size(), "The retiring secret stays for the damaged object.");
         assertEquals(SanityStatus.FAILED, dataEntity(damaged.dataId()).getSanityStatus());
+        assertEquals(failedBefore + 1, SanityReport.current().failedTotal(), "the mark is counted for the health check");
         assertEquals(activeKey(room).getId(), dataEntity(intact.dataId()).getKey().getId());
 
         // The next try waits, instead of every request starting one.

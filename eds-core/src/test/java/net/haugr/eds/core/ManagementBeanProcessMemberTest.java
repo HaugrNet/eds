@@ -206,14 +206,14 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         delete.setAction(Action.DELETE);
         delete.setMemberId(thirdId);
         final ProcessMemberResponse kept = bean.processMember(delete);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), kept.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), kept.getReturnCode());
         assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", kept.getReturnMessage());
         assertNotNull(dao.findMemberByName(thirdAdmin));
         final ProcessMemberRequest deleteUser = prepareRequest(ProcessMemberRequest.class, otherAdmin);
         deleteUser.setAction(Action.DELETE);
         deleteUser.setMemberId(made.getMemberId());
         final ProcessMemberResponse keptUser = bean.processMember(deleteUser);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), keptUser.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), keptUser.getReturnCode());
         assertNotNull(dao.findMemberByName("made by the other"));
     }
 
@@ -1033,7 +1033,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         request.setMemberId(MEMBER_3_ID);
 
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
     }
 
@@ -1110,6 +1110,39 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
     }
 
     @Test
+    void testAWrongPassphraseOfAnotherAdministratorIsStill401ForTheStoneAdministratorsActs() {
+        final ManagementBean bean = prepareManagementBean();
+        final String other = createAdministrator(bean);
+
+        // A wrong passphrase is told first, as a wrong credential: two wrong attempts only.
+        final ProcessMemberRequest wrongAlter = prepareRequest(ProcessMemberRequest.class, other);
+        wrongAlter.setCredential(credentialOf("a wrong passphrase of the other administrator"));
+        wrongAlter.setAction(Action.ALTER);
+        wrongAlter.setMemberId(MEMBER_1_ID);
+        wrongAlter.setMemberRole(MemberRole.ADMIN);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.processMember(wrongAlter).getReturnCode());
+        final ProcessMemberRequest wrongDelete = prepareRequest(ProcessMemberRequest.class, other);
+        wrongDelete.setCredential(credentialOf("a wrong passphrase of the other administrator"));
+        wrongDelete.setAction(Action.DELETE);
+        wrongDelete.setMemberId(MEMBER_3_ID);
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), bean.processMember(wrongDelete).getReturnCode());
+
+        // The right passphrase is told the role.
+        final ProcessMemberRequest alter = prepareRequest(ProcessMemberRequest.class, other);
+        alter.setAction(Action.ALTER);
+        alter.setMemberId(MEMBER_1_ID);
+        alter.setMemberRole(MemberRole.ADMIN);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(alter).getReturnCode());
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, other);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(MEMBER_3_ID);
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), bean.processMember(delete).getReturnCode());
+
+        assertEquals(MemberRole.STANDARD, dao.findMemberByName(MEMBER_1).getMemberRole());
+        assertNotNull(dao.findMemberByName(MEMBER_3));
+    }
+
+    @Test
     void testDeleteStoneAdministratorAsOtherAdmin() {
         final ManagementBean bean = prepareManagementBean();
         final String otherAdmin = createAdministrator(bean);
@@ -1120,7 +1153,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
 
         // Refused before it comes to whose account it is: only the Stone Administrator deletes accounts.
         final ProcessMemberResponse response = bean.processMember(request);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode());
         assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", response.getReturnMessage());
         assertNotNull(dao.findMemberByName(Constants.ADMIN_ACCOUNT));
     }
@@ -1185,7 +1218,7 @@ final class ManagementBeanProcessMemberTest extends DatabaseSetup {
         delete.setAction(Action.DELETE);
         delete.setMemberId(ADMIN_ID);
         final ProcessMemberResponse deleted = bean.processMember(delete);
-        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), deleted.getReturnCode());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), deleted.getReturnCode());
         assertEquals("Cannot complete this request, as it is only allowed for the Stone Administrator.", deleted.getReturnMessage());
         assertEquals(MemberRole.ADMIN, dao.findMemberByName("root").getMemberRole());
     }

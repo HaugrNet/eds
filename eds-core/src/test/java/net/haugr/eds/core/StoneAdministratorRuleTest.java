@@ -132,7 +132,7 @@ final class StoneAdministratorRuleTest extends DatabaseSetup {
         // all refused alike, before anything is looked up.
         for (final String id : new String[] { MEMBER_3_ID, ADMIN_ID, UUID.randomUUID().toString(), otherId }) {
             final ProcessMemberResponse refused = bean.processMember(deleteMember(other, id));
-            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), id);
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), id);
             assertEquals(ONLY_THE_STONE_ADMINISTRATOR, refused.getReturnMessage(), id);
         }
         assertNotNull(dao.findMemberByName(MEMBER_3));

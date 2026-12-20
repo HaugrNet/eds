@@ -34,7 +34,7 @@ import org.slf4j.LoggerFactory;
  * <p>Runs a streaming request (PLAN.md, Streaming, "Transactions") in its own JTA
  * transaction, with its own timeout, as streaming may take much longer than
  * the default transaction timeout. The work is committed, unless it marked
- * the transaction rollback-only or threw an exception.</p>
+ * the transaction rollback-only or threw an exception or an error.</p>
  *
  * <p>Without a UserTransaction (the unit tests, with a resource-local
  * transaction), the work simply runs in the caller's transaction.</p>
@@ -82,21 +82,23 @@ final class StreamTransaction {
 
         final T result;
         boolean failed = false;
+        boolean ended = false;
         try {
             result = work.get();
             if (transaction.getStatus() == Status.STATUS_MARKED_ROLLBACK) {
                 transaction.rollback();
+                ended = true;
                 failed = !refusal.test(result);
             } else {
                 transaction.commit();
+                ended = true;
             }
-        } catch (RuntimeException e) {
-            rollbackQuietly(transaction);
-            throw e;
         } catch (SystemException | RollbackException | HeuristicMixedException | HeuristicRollbackException e) {
-            rollbackQuietly(transaction);
             throw new EDSException(ReturnCode.DATABASE_ERROR, "The transaction failed.", e);
         } finally {
+            if (!ended) {
+                rollbackQuietly(transaction);
+            }
             resetTimeout(transaction);
         }
 
@@ -122,7 +124,7 @@ final class StreamTransaction {
                 transaction.rollback();
             }
         } catch (SystemException | IllegalStateException | SecurityException e) {
-            // The original exception is the relevant one, and is thrown on.
+            // The original exception or error is the relevant one, and is thrown on.
             LOGGER.debug("The failed transaction could not be rolled back.", e);
         }
     }

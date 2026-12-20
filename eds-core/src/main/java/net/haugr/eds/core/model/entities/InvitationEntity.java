@@ -37,7 +37,11 @@ import net.haugr.eds.core.jce.RowSeal;
  * <p>The room access of a pending invitation: the Circle, the trust level,
  * and the Circle Secret, sealed with a key derived from the invitation token
  * and with the MasterKey. Turned into a Trustee when the invitation is
- * accepted.</p>
+ * accepted. A row also ends with the invited Member or the Circle (foreign
+ * keys), at the start of a rotation of the Circle Secret, and when a Trustee
+ * is removed or leaves, an Administrator is lowered, or a Member of the
+ * Circle is deleted or invalidated (all the Circle's rows, as a row does not
+ * name its issuer).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

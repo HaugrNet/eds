@@ -2932,7 +2932,7 @@ what is done with it:
 | The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
 | The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database before it starts one (below); one which fails to get the claim leaves it to the stone which has it. The wait of an hour after a rotation which could not end is sent to the others |
-| The settings (`Settings`) | A change of a setting is set in the memory of the stone which got it once it has committed, and sent; the others read the settings again |
+| The settings (`Settings`) | A request that writes or deletes settings tells the other stones once after commit to read them again. Reads and unchanged requests tell nobody, even when the requesting stone refreshes its own memory. |
 | The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKeys loaded (`MasterKey`) | A version added, taken over or retired is announced; each stone also looks at the database once a minute (*Replacing the MasterKey*, "Other stones") |
 | The sanity job | It runs on one stone at a time (a claim); each stone's status shows what it did itself |

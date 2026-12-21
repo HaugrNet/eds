@@ -468,7 +468,7 @@ final class RowSealAttackTest extends DatabaseSetup {
 
         final DataDao data = new DataDao(entityManager);
         final MemberEntity forged = entityManager.find(MemberEntity.class, outsider);
-        assertThrows(RecordIntegrityException.class, () -> data.findDataByMemberAndExternalId(forged, dataId));
+        assertThrows(RecordIntegrityException.class, () -> data.findDataByMemberAndExternalId(forged, dataId, Long.MAX_VALUE));
         entityManager.clear();
         assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndExternalId(outsider, dataId));
         entityManager.clear();

@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -41,23 +42,31 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.IntUnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -452,6 +461,96 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(0, count(LockSql.COUNT_CHILDREN, row));
+    }
+
+    // =========================================================================
+    // Inline content which an upload replaces while it is fetched: never loaded longer than it was checked
+    // =========================================================================
+
+    /** The statement which reads content with its parts, in lower case: the only one of a fetch which names the table of the parts. */
+    private static final String CONTENT_READ = "eds_data_parts";
+
+    /** The fetch has measured 500 bytes; an upload of 300,000 is committed before the fetch reads the content. */
+    @Test
+    void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() throws Exception {
+        final String circle = createCircle("fetch replaced");
+        final String file = addCommitted(circle, "Racing", Constants.DATA_TYPENAME, 500);
+        final byte[] token = token(MEMBER_1);
+        final List<ProcessDataResponse> uploads = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchWithUploadsBeforeItsReads(file, token, uploads, 1000, read -> (read == 1) ? 300_000 : 0);
+
+        assertEquals(1, uploads.size(), "The fetch should have come to read the content once.");
+        assertTrue(uploads.getFirst().isOk(), uploads.getFirst().getReturnMessage());
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertNull(fetched.getData(), "Content over the limit must not be answered.");
+        assertEquals(1, fetched.getMetadata().size());
+        assertEquals(Long.valueOf(300_000), fetched.getMetadata().getFirst().getSize());
+    }
+
+    /** Each time the fetch has measured the content, a longer one, still under the limit, is committed before it is read. */
+    @Test
+    void testAnInlineFetchWhoseContentGrowsAgainAndAgainIsAnsweredBusy() throws Exception {
+        final String circle = createCircle("fetch growing");
+        final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 500);
+        final byte[] token = token(MEMBER_1);
+        final List<ProcessDataResponse> uploads = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchWithUploadsBeforeItsReads(file, token, uploads, 5000, read -> 500 + (100 * read));
+
+        assertEquals(5, uploads.size(), "The fetch looks again five times, and no more.");
+        for (final ProcessDataResponse upload : uploads) {
+            assertTrue(upload.isOk(), upload.getReturnMessage());
+        }
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("The content was replaced while it was read; try again.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    /**
+     * Fetches the Data Object with its content, with the given inline limit. Each time the fetch is about to read the content
+     * (it has measured it then, and holds no row), a statement inspector of its session uploads new content of the size asked
+     * for, in a transaction of its own and in the thread of the fetch, so the upload is committed before the read is sent.
+     *
+     * @param file        The Data Object
+     * @param token       A Session of the Member, for the uploads
+     * @param uploads     Takes the answer of each upload
+     * @param inlineLimit The inline limit during the fetch; the setting is set back afterwards
+     * @param sizeAtRead  The size to upload before the read of the given number, from 1; 0 for none
+     * @return The answer of the fetch
+     */
+    private FetchDataResponse fetchWithUploadsBeforeItsReads(final String file, final byte[] token, final List<ProcessDataResponse> uploads,
+            final int inlineLimit, final IntUnaryOperator sizeAtRead) {
+        final String key = StandardSetting.DATA_MAX_INLINE_SIZE.getKey();
+        final String before = settings.get(key);
+        final AtomicInteger reads = new AtomicInteger();
+        final SessionFactory factory = own.unwrap(SessionFactory.class);
+        final FetchDataResponse response;
+        settings.set(key, String.valueOf(inlineLimit));
+        try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
+            if (sql.toLowerCase(Locale.ROOT).contains(CONTENT_READ)) {
+                final int size = sizeAtRead.applyAsInt(reads.incrementAndGet());
+                if (size > 0) {
+                    uploads.add(inOwnTransaction(em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(size)), size, null)));
+                }
+            }
+            return sql;
+        }).openSession()) {
+            session.getTransaction().begin();
+            try {
+                final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+                request.setDataId(file);
+                response = prepareShareBean(session, settings).fetchData(request);
+            } finally {
+                if (session.getTransaction().isActive()) {
+                    session.getTransaction().rollback();
+                }
+            }
+        } finally {
+            settings.set(key, before);
+        }
+
+        return response;
     }
 
     // =========================================================================

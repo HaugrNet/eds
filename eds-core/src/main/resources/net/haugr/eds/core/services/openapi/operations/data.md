@@ -102,6 +102,7 @@ permission: FETCH_DATA
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or a `dataName` without a `dataId` matches more than one Data Object or folder which the requester may read (in other Circles, or in other folders); nothing is chosen and nothing is returned. Give the `dataId` of the one wanted, or the `circleId` if the matches are in different Circles.
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
+- SERVICE_BUSY: The content of the Data Object was replaced by longer content, five times in a row, each time between the check of its size and its read; or, as for every operation, the stone is busy: the memory for request bodies or its share for the source is in use, a row was held for longer than `eds.db.lock.timeout`, or the pool of the database had no free connection within 5 seconds (`eds.db.pool.size`). Nothing was changed. Repeat the request after a second.
 
 **Fields** (one of `circleId`, `dataId` or `dataName` is required):
 

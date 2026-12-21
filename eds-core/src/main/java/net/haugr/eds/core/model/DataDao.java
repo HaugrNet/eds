@@ -308,11 +308,24 @@ public class DataDao extends CommonDao {
         return findSingleRecord(query);
     }
 
-    public DataEntity findDataByMemberAndExternalId(final MemberEntity member, final String externalId) {
+    /**
+     * The content of a Data Object which the Member may read, with its parts,
+     * in one statement, and only if it is at most as long as given: the
+     * length is checked by the statement which reads the parts, so content
+     * which an upload replaced with longer content since the caller measured
+     * it is never loaded into memory.
+     *
+     * @param member     The Member who reads
+     * @param externalId External ID of the Data Object
+     * @param maxStored  The most bytes the content may have as stored
+     * @return The content; null if the Data Object has none, the Member may not read it, or it is longer than that
+     */
+    public DataEntity findDataByMemberAndExternalId(final MemberEntity member, final String externalId, final long maxStored) {
         final Query query = entityManager
                 .createNamedQuery("data.findByMemberAndExternalId")
                 .setParameter(MEMBER, member)
                 .setParameter(EXTERNAL_ID, externalId)
+                .setParameter("maxStored", maxStored)
                 .setParameter("trustLevels", EnumSet.of(TrustLevel.ADMIN, TrustLevel.WRITE, TrustLevel.READ));
         final DataEntity found = findSingleRecord(query);
         if (found != null) {

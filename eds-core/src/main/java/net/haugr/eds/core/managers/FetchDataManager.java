@@ -56,6 +56,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     /** The rows of a name which are read at a time; the second visible match ends the reading. */
     private static final int NAME_SCAN_PAGE = 8;
     private static final String AMBIGUOUS_IN_CIRCLE = "The name matches more than one Data Object in the Circle; give the dataId of the one you want.";
+    /** How often a fetch looks again for content which was replaced by longer content between its check and its read. */
+    private static final int MAX_REPLACED = 5;
+    private static final String REPLACED = "The content was replaced while it was read; try again.";
     private static final String AMBIGUOUS = "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle.";
 
     private final boolean metadataOnly;
@@ -245,21 +248,56 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
 
     private FetchDataResponse readCompleteDataObject(final MetadataEntity metadata) {
         // Large content is not loaded into the JSON response (PLAN.md, Streaming,
-        // S4): the size follows from the stored length and the header.
-        final Object[] info = dao.findContentInfo(metadata);
-        if (info != null) {
-            final long id = (Long) info[0];
-            final long storedLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, id));
-            if (storedLength > settings.getDataMaxInlineSize()) {
-                final byte[] header = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
-                final long size = DataFormat.plaintextLength(storedLength, DataFormat.Header.read(header).chunkSize());
-                if (size > settings.getDataMaxInlineSize()) {
-                    return largeObjectResponse(metadata, size);
+        // S4): the size follows from the stored length and the header. The fetch
+        // holds no row, so an upload may replace the content after it was
+        // measured: the content is read only if it is still at most as long as
+        // it was measured (the same statement checks it), and else it is
+        // measured again, so what is loaded is never longer than what was checked.
+        FetchDataResponse response = null;
+        for (int tries = 0; (response == null) && (tries < MAX_REPLACED); tries++) {
+            final Object[] info = dao.findContentInfo(metadata);
+            if (info == null) {
+                // No content when it was looked for: none is read.
+                response = readSmallDataObject(metadata, null);
+            } else {
+                final long id = (Long) info[0];
+                final long storedLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, id));
+                final long size = sizeOverTheLimit(id, storedLength);
+                if (size >= 0) {
+                    response = largeObjectResponse(metadata, size);
+                } else {
+                    final DataEntity entity = dao.findDataByMemberAndExternalId(member, metadata.getExternalId(), storedLength);
+                    if (entity != null) {
+                        response = readSmallDataObject(metadata, entity);
+                    }
                 }
             }
         }
+        if (response == null) {
+            throw new EDSException(ReturnCode.SERVICE_BUSY, REPLACED);
+        }
 
-        return readSmallDataObject(metadata);
+        return response;
+    }
+
+    /**
+     * The size of content which is too large for the JSON response, from its stored length and its header, without reading it.
+     *
+     * @param id           Internal ID of the content
+     * @param storedLength The stored length of the content
+     * @return The plaintext size if it is over the inline limit, else -1
+     */
+    private long sizeOverTheLimit(final long id, final long storedLength) {
+        long over = -1;
+        if (storedLength > settings.getDataMaxInlineSize()) {
+            final byte[] header = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
+            final long size = DataFormat.plaintextLength(storedLength, DataFormat.Header.read(header).chunkSize());
+            if (size > settings.getDataMaxInlineSize()) {
+                over = size;
+            }
+        }
+
+        return over;
     }
 
     private FetchDataResponse largeObjectResponse(final MetadataEntity metadata, final long size) {
@@ -279,15 +317,17 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         return response;
     }
 
-    private FetchDataResponse readSmallDataObject(final MetadataEntity metadata) {
-        // The following Query will read out a specific Data Record with metadata
-        // information if the person is allowed, which includes checks for
-        // Circle Membership and right TrustLevel of the Member. If no Entity
-        // is found, then there can be multiple reasons.
+    /**
+     * The answer for a Data Object whose content is small enough for the JSON response.
+     *
+     * @param metadata The Data Object
+     * @param entity   Its content as read with its parts, for a Member who may read it; null if it has none
+     * @return The answer, with the content if it is sound
+     */
+    private FetchDataResponse readSmallDataObject(final MetadataEntity metadata, final DataEntity entity) {
         // The fetch of content ends with an update of the row (below), which skips a row an upload holds, so it never
         // waits for one. It is left out of the count, as a read is; the mark also satisfies the check of the lock.
         exemptFromTheCount();
-        final DataEntity entity = dao.findDataByMemberAndExternalId(member, metadata.getExternalId());
         final FetchDataResponse response = new FetchDataResponse();
         final MetadataEntity parent = dao.find(MetadataEntity.class, metadata.getParentId());
         final Metadata metaData = DataDao.convert(metadata, parent.getExternalId());

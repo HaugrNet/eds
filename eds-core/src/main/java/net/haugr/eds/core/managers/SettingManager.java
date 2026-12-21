@@ -281,7 +281,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     private List<SettingEntity> reloadRows() {
         List<SettingEntity> rows;
-        // The wait for the lock is limited, as that of a write is: this runs on the thread which delivers what the
+        // The wait for the lock is limited, as that of a counted write is: this runs on the thread which delivers what the
         // other stones say, and one which holds the lock for long (the start mode) must not hold that thread. A wait
         // which ends at the limit fails the transaction; the caller logs it, and the stone keeps the settings it has.
         final long previous = dao.limitLockWait(LockTimeout.millis());

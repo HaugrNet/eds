@@ -3516,12 +3516,17 @@ removal of a stored source, the manifest step of the MasterKey replacement (`ren
 (`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
-manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
+manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). A stone which reads
+the settings again (`SettingManager.reload`, told by another stone or after a gap) takes the row too, alone and
+exclusive, with no Member row before it and nothing after it, so the rows it reads have their place in the order
+of the commits. The wait of a writer for the row is
 not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted
 writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers,
 with their Member hold) is left out of the count and waits as the database lets it, until the end of the
 transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper
-does, which is a no-op for a manager without the limit.
+does, which is a no-op for a manager without the limit. The reload is the exception: it sets the limit itself, as
+it runs on the one thread which delivers what the other stones say, and what they say next waits behind it for
+that long at the most.
 
 The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
 Trustee or stored-bytes row; every transaction which takes both takes the Member row first (the start mode, which has written
@@ -3531,6 +3536,7 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | Writer | Takes, in order |
 |---|---|
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
+| `SettingManager.reload` | M alone (explicit, with the lock timeout as the limit of the wait), then the rows are read; nothing is written |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |

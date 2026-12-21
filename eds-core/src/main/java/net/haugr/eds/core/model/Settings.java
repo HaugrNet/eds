@@ -188,7 +188,7 @@ public final class Settings {
 
     /**
      * Sets a value which is a floor: not when it applies as less than the one held. The comparison and the setting
-     * are one step, as the threads of two requests which committed one after the other may come here together.
+     * are one step, also for a caller which does not come through {@link #orderedUpdate}.
      *
      * @param key   The floor
      * @param value The new value

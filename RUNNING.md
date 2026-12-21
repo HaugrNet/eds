@@ -821,7 +821,7 @@ settings request, which keeps the names. If you must (a repair, or a restore int
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
-else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
+else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. With several stones on one database, the others are not told of a repair of the settings: they keep the settings they have until they are started again too, or until a setting is really changed with the settings request, which they are told of (a read, or a request which changes nothing, tells nobody). The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
 
 **The key rows.** The wrapped Circle Secret of the current key (`eds_trustees.circle_key`) is not covered, as its associated data binds it to the key row and an altered or exchanged value does not unwrap; the previous one (`previous_circle_key`) is covered, as nothing unwraps it when the key row of it is gone.
@@ -1976,7 +1976,7 @@ What is shared, and how:
 |---|---|
 | Sessions, accounts, Circles, files, the counts of failed passphrases | In the database, as for one stone: a Session made on one stone is good on every other |
 | What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
-| The settings | A change on one stone is told to the others, which read the settings again |
+| The settings | A change on one stone is told to the others, which read the settings again; a read and a request which changes nothing tell nobody |
 | A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
 | The sanity job | Runs on one stone at a time |
 

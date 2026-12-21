@@ -107,8 +107,15 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     /** What the request deleted: not shown in its answer, and removed from the memory of the stone when its transaction commits. */
     private final Set<String> toRemove = new HashSet<>();
 
+    private boolean storedChanges;
+
     public SettingManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
+    }
+
+    /** Whether the request wrote or deleted a row. Refreshing this stone's memory alone changes no row. */
+    public boolean hasStoredChanges() {
+        return storedChanges;
     }
 
     /**
@@ -162,7 +169,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             changedEntries.forEach(SettingManager::checkStandardSetting);
             checkFloorsNotLowered(changedEntries);
             processCheckedSettings(changedEntries);
-            if (!changedEntries.isEmpty()) {
+            storedChanges = !changedEntries.isEmpty();
+            if (storedChanges) {
                 // A row added or taken away changes the names which are sealed.
                 SettingsSeal.renew(dao);
             }

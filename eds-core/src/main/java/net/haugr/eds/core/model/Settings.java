@@ -107,6 +107,11 @@ public final class Settings {
     private static final Object LOCK = new Object();
 
     private final Properties properties = new Properties();
+    /** Taken by {@link #orderedUpdate} and by the copy of all settings, so a copy holds one update as a whole. */
+    private final Object publication = new Object();
+    /** The number of the last update which took its place, and of the last which was set. */
+    private long issued;
+    private long published;
 
     /** Taken by {@link #raise}: private, as Settings is reached by everybody through {@link #getInstance()}. */
     private final Object raising = new Object();
@@ -148,6 +153,31 @@ public final class Settings {
     // Generic Settings Methods
     // =========================================================================
 
+    /**
+     * Orders local updates while the caller holds the database lock of the settings.
+     * Only the returned action advances the published revision, so a rollback cannot
+     * suppress an earlier commit. The action must only update memory.
+     *
+     * @param update Publishes the complete settings seen under the lock
+     * @return The action to run after commit, or immediately for a reload
+     */
+    public Runnable orderedUpdate(final Runnable update) {
+        final long revision;
+        synchronized (publication) {
+            issued++;
+            revision = issued;
+        }
+
+        return () -> {
+            synchronized (publication) {
+                if (revision > published) {
+                    update.run();
+                    published = revision;
+                }
+            }
+        };
+    }
+
     public void set(final StandardSetting key, final String value) {
         set(key.getKey(), value);
     }
@@ -181,8 +211,8 @@ public final class Settings {
     public Map<String, String> get() {
         final Map<String, String> copy = new ConcurrentHashMap<>(16);
 
-        for (final String key : keys()) {
-            copy.put(key, get(key));
+        synchronized (publication) {
+            properties.forEach((key, value) -> copy.put((String) key, (String) value));
         }
 
         return copy;

@@ -2404,10 +2404,19 @@ range is "The value for '<key>' must be from <min> to <max>."; a passphrase floo
 `eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
 for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
 value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
-behind, and `applyChanges` never sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
+behind, and neither `applyChanges` nor a reload sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
+
+Each stone orders its local updates under the database lock of the settings. A write publishes
+the complete settings after commit, including changes to other keys from earlier commits.
+A peer reload takes the same lock and publishes the checked rows immediately. Once a newer
+snapshot is in memory, an older callback has no effect. A rollback publishes nothing.
+The order is local to the running stone. Readiness stays local and a read request takes no settings lock.
+A reload raises a passphrase floor and never lowers it: a lower floor which is stored counts from the next start
+of the stone. A reload which waits for the lock longer than the lock timeout is given up, and the stone keeps
+its settings until the next message, gap or start.
 
 | Setting | Default | Range / values | Meaning |
 |---|---|---|---|
@@ -3629,6 +3638,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the settings rows read anew, and what changed is decided against them, not against the memory of the stone; the passphrase floors read anew (a floor is only raised); a request with a map takes the lock also when it changes nothing, a read (an empty map) takes none |
+| `SettingManager` (a peer reload) | the settings manifest alone (exclusive, `lockSettings`) | the rows and their seals, before applying the snapshot |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |

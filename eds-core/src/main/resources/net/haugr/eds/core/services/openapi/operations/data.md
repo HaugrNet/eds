@@ -43,7 +43,7 @@ Requires the trust level `WRITE` in the Circle.
 
 ## POST /data/copyData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile." or "The folder is gone, it was deleted meanwhile.").
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
@@ -64,7 +64,7 @@ content is never held in memory. Returns the copy's ID in `dataId`.
 
 ## POST /data/moveData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile." or "The folder is gone, it was deleted meanwhile.").
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.

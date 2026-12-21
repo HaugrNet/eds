@@ -567,8 +567,10 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         entity.setType(dataType);
         // Written at once, so a name which another request took at the same
         // moment, or a folder, a Data Type or a Circle which was deleted
-        // meanwhile, is answered as the checks before answer it, and not as an
-        // error of the database.
+        // meanwhile, is answered with a warning which says what it was, and not
+        // as an error of the database: the name and the folder as the checks
+        // before answer them, the Data Type and the Circle with the same code
+        // and a text of their own.
         dao.saveCheckedByConstraint(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
                 violated -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, gone(violated)));
 

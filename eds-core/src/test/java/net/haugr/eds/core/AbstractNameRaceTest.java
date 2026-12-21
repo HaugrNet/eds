@@ -79,6 +79,9 @@ import org.junit.jupiter.api.Test;
 abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     private static final String TAKEN = "Another record with the same name already exists.";
+    private static final String FOLDER_GONE = "The folder is gone, it was deleted meanwhile.";
+    private static final String TYPE_GONE = "The Data Type was deleted meanwhile.";
+    private static final String CIRCLE_GONE = "The Circle was deleted meanwhile.";
     private static final String CIRCLE_TAKEN = "A Circle with the requested name exists already, or has a name which looks like it.";
     private static final String ACCOUNT_LOOKS_LIKE = "An Account with the requested AccountName exists already, or has a name which looks like it.";
     private static final String ACCOUNT_TAKEN = "An Account with the requested AccountName already exist.";
@@ -246,7 +249,65 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(addTo(circle, folder, "Late"))));
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(FOLDER_GONE, lost.getReturnMessage());
         assertEquals(0, count(LockSql.COUNT_CHILDREN, folderRow));
+    }
+
+    // =========================================================================
+    // The Data Type or the Circle which is deleted while something is added
+    // =========================================================================
+
+    @Test
+    void testAnAddOfATypeWhichIsDeletedMeanwhileIsAnsweredAsATypeWhichIsGone() throws Exception {
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The database doesn't lock the parent row of a foreign key");
+        final String circle = createCircle("type race");
+        final String type = "doomed" + UUID.randomUUID();
+        update(LockSql.INSERT_DATATYPE, type, "text/plain");
+        final long root = rootOf(circle);
+
+        // The delete of the type, not committed: the type is there for the request, until it is committed.
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> update(holder, LockSql.DELETE_DATATYPE, type),
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(addOfType(circle, "Late", type))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(TYPE_GONE, lost.getReturnMessage());
+        assertEquals(0, count(LockSql.COUNT_METADATA_NAMED, root, "late"));
+    }
+
+    @Test
+    void testAnAddToACircleWhichIsDeletedMeanwhileIsAnsweredAsACircleWhichIsGone() throws Exception {
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The database doesn't lock the parent row of a foreign key");
+        final String circle = createCircle("circle race");
+        final long circleRow = single(LockSql.CIRCLE_ROW, circle);
+
+        final ProcessDataResponse lost = againstARowHeld(
+                holder -> deleteCircleRows(holder, circleRow),
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(add(circle, null, "Late"))));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(CIRCLE_GONE, lost.getReturnMessage());
+    }
+
+    @Test
+    void testACopyAndAMoveIntoACircleWhichIsDeletedMeanwhileAreAnsweredAsACircleWhichIsGone() throws Exception {
+        assumeTrue(database.locksTheParentOfAForeignKey(), "The database doesn't lock the parent row of a foreign key");
+        final String from = createCircle("circle race from");
+        final String file = addCommitted(from, "Moved.txt");
+
+        for (final Action action : List.of(Action.COPY, Action.MOVE)) {
+            final String to = createCircle("circle race to");
+            final long toRow = single(LockSql.CIRCLE_ROW, to);
+
+            final ProcessDataResponse lost = againstARowHeld(
+                    holder -> deleteCircleRows(holder, toRow),
+                    () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(action, file, to))));
+
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), action + ": " + lost.getReturnMessage());
+            assertEquals(CIRCLE_GONE, lost.getReturnMessage(), action.name());
+            // Nothing was written: the source is where it was.
+            assertEquals(1, count(LockSql.COUNT_MOVED_IN_CIRCLE, from));
+        }
     }
 
     // =========================================================================
@@ -902,6 +963,20 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         request.setFolderId(folderId);
 
         return request;
+    }
+
+    private static ProcessDataRequest addOfType(final String circleId, final String name, final String typeName) {
+        final ProcessDataRequest request = add(circleId, null, name);
+        request.setTypeName(typeName);
+
+        return request;
+    }
+
+    /** What a delete of a Circle does, as the stone does it, not committed. */
+    private static void deleteCircleRows(final Connection holder, final long circle) throws SQLException {
+        update(holder, LockSql.DELETE_TRUSTEES_OF_CIRCLE, circle);
+        update(holder, LockSql.DELETE_METADATA_OF_CIRCLE, circle);
+        update(holder, LockSql.DELETE_CIRCLE, circle);
     }
 
     private static ProcessDataRequest addTo(final String circleId, final String folderId, final String name) {

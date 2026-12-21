@@ -51,7 +51,8 @@ enum LockSql {
     COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
     LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION,
     DELETE_SESSIONS_OF_MEMBER,
-    INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY, LOCK_TRUSTEE_OF_MEMBER1;
+    INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY, LOCK_TRUSTEE_OF_MEMBER1,
+    INSERT_DATATYPE, DELETE_DATATYPE, CIRCLE_ROW;
 
     /** The databases the tests run on. */
     enum Dialect { H2, POSTGRESQL }
@@ -169,6 +170,9 @@ enum LockSql {
             case DELETE_TRUSTEE_OF_MEMBER_NAMED -> "DELETE FROM eds_trustees WHERE circle_id = ? AND member_id = (SELECT id FROM eds_members WHERE name = ?)";
             case COUNT_TRUSTEES_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_trustees WHERE circle_id = ?";
             case DELETE_MEMBER -> "DELETE FROM eds_members WHERE id = ?";
+            case INSERT_DATATYPE -> "INSERT INTO eds_datatypes (datatype_name, datatype_value) VALUES (?, ?)";
+            case DELETE_DATATYPE -> "DELETE FROM eds_datatypes WHERE datatype_name = ?";
+            case CIRCLE_ROW -> "SELECT id FROM eds_circles WHERE external_id = ?";
             case DELETE_METADATA_OF_CIRCLE -> "DELETE FROM eds_metadata WHERE circle_id = ?";
             case COUNT_MEMBER_BY_EXTERNAL_ID -> "SELECT COUNT(*) FROM eds_members WHERE external_id = ?";
             case SALT_OF_MEMBER -> "SELECT salt FROM eds_members WHERE id = ?";

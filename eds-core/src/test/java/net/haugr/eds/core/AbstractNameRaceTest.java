@@ -16,9 +16,11 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -41,6 +43,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -48,16 +52,21 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -582,6 +591,184 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals("The Data Object could not be found, it was deleted meanwhile.", lost.getReturnMessage());
+    }
+
+    // =========================================================================
+    // A copy of a Data Object which is changed meanwhile: the name, the media type and the content are of one version
+    // =========================================================================
+
+    private static final String BEFORE = "Before.txt";
+    private static final String AFTER = "After.png";
+    private static final String GONE = "The Data Object could not be found, it was deleted meanwhile.";
+    /** The statement which asks for the content row of a Data Object, in lower case; the parts and the Data Types have other tables. */
+    private static final String CONTENT_ASKED = "from eds_data ";
+    /** A statement which reads the row of a Data Object, in lower case. */
+    private static final String ROW_READ = "from eds_metadata";
+
+    /** The update with content is open and holds the content row; the copy waits for it, and copies what was committed with the content. */
+    @Test
+    void testACopyWhichWaitedForTheContentCopiesTheNameAndMediaTypeCommittedWithIt() throws Exception {
+        final String from = createCircle("copy waited");
+        final String to = createCircle("copy waited to");
+        final String file = addCommitted(from, BEFORE);
+
+        final ProcessDataResponse copied;
+        try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            holder.getTransaction().begin();
+            try {
+                final ProcessDataResponse updated = prepareShareBean(holder, settings).processData(replacing(file));
+                assertTrue(updated.isOk(), updated.getReturnMessage());
+                holder.flush();
+                final Future<ProcessDataResponse> copy = executor.submit(() -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(Action.COPY, file, to))));
+                BlockedSessions.awaitStrict(database, 1, copy);
+                holder.getTransaction().commit();
+                copied = copy.get(60, TimeUnit.SECONDS);
+            } finally {
+                if (holder.getTransaction().isActive()) {
+                    holder.getTransaction().rollback();
+                }
+            }
+        }
+
+        assertACopyOfTheNewVersion(copied, to);
+        assertEquals(new Stored(AFTER, rootOf(from), PNG, null), stored(file));
+    }
+
+    /** No wait: the copy has read the row of its source, and the update with content is committed before the copy looks for the content. */
+    @Test
+    void testACopyWhichReadItsSourceBeforeAnUpdateWithContentCommittedCopiesOneVersion() throws Exception {
+        final String from = createCircle("copy preloaded");
+        final String to = createCircle("copy preloaded to");
+        final String file = addCommitted(from, BEFORE);
+
+        final ProcessDataResponse copied;
+        try (EntityManager em = own.createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                em.createQuery("select m from MetadataEntity m where m.externalId = :e").setParameter("e", file).getSingleResult();
+                final ProcessDataResponse updated = inOwnTransaction(other -> prepareShareBean(other, settings).processData(replacing(file)));
+                assertTrue(updated.isOk(), updated.getReturnMessage());
+                copied = prepareShareBean(em, settings).processData(transfer(Action.COPY, file, to));
+                if (copied.isOk()) {
+                    em.getTransaction().commit();
+                }
+            } finally {
+                if (em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            }
+        }
+
+        assertACopyOfTheNewVersion(copied, to);
+    }
+
+    /** An object without content holds no row: its first content, with a new name, is committed just before the copy reads the row anew. */
+    @Test
+    void testACopyOfAnObjectWhichGetsItsFirstContentWhileItIsReadCopiesOneVersion() throws Exception {
+        final String from = createCircle("copy first content");
+        final String to = createCircle("copy first content to");
+        final String file = addCommitted(from, BEFORE, Constants.DATA_TYPENAME, 0);
+        assertEquals(0, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        final AtomicReference<ProcessDataResponse> updated = new AtomicReference<>();
+
+        final ProcessDataResponse copied = copyOvertakenBeforeItReadsItsSourceAnew(file, to, replacing(file), updated);
+
+        assertNotNull(updated.get(), "The copy never read the row of its source anew after it looked for the content.");
+        assertTrue(updated.get().isOk(), updated.get().getReturnMessage());
+        assertACopyOfTheNewVersion(copied, to);
+    }
+
+    @Test
+    void testACopyOfAnObjectWithoutContentDeletedMeanwhileIsAnsweredAsGone() throws Exception {
+        final String from = createCircle("copy deleted");
+        final String to = createCircle("copy deleted to");
+        final String file = addCommitted(from, "Gone", Constants.DATA_TYPENAME, 0);
+        final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        delete.setAction(Action.DELETE);
+        delete.setDataId(file);
+        final AtomicReference<ProcessDataResponse> deleted = new AtomicReference<>();
+
+        final ProcessDataResponse lost = copyOvertakenBeforeItReadsItsSourceAnew(file, to, delete, deleted);
+
+        assertNotNull(deleted.get(), "The copy never read the row of its source anew after it looked for the content.");
+        assertTrue(deleted.get().isOk(), deleted.get().getReturnMessage());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
+        assertEquals(GONE, lost.getReturnMessage());
+        assertEquals(0, count(LockSql.COUNT_METADATA_NAMED, rootOf(to), "gone"));
+    }
+
+    /** An update which gives the Data Object a new name, a new media type and new content at once. */
+    private static ProcessDataRequest replacing(final String file) {
+        final ProcessDataRequest request = patch(file, AFTER, null, PNG, null);
+        request.setData(newContent());
+
+        return request;
+    }
+
+    /** A new array each time: a request overwrites the content it was given. */
+    private static byte[] newContent() {
+        return new byte[] { 1, 2, 3 };
+    }
+
+    private void assertACopyOfTheNewVersion(final ProcessDataResponse copied, final String to) throws SQLException {
+        assertTrue(copied.isOk(), copied.getReturnMessage());
+        assertTrue(copied.getReturnMessage().startsWith("The Data Object '" + AFTER + "' was successfully copied from "), copied.getReturnMessage());
+        assertEquals(new Stored(AFTER, rootOf(to), PNG, null), stored(copied.getDataId()));
+        assertArrayEquals(newContent(), fetched(to, copied.getDataId()));
+    }
+
+    private byte[] fetched(final String circleId, final String dataId) {
+        final FetchDataResponse response = inOwnTransaction(em -> {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setCircleId(circleId);
+            request.setDataId(dataId);
+            return prepareShareBean(em, settings).fetchData(request);
+        });
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getData();
+    }
+
+    /**
+     * Runs a copy, and the other request in a transaction of its own at the moment the copy, which has looked for the content of
+     * its source, is about to read the row of the source: a statement inspector of the copy's session runs it, once, in the
+     * thread of the copy, which holds no row of the source then. Without that read of the row the other request is never run.
+     *
+     * @param file       The Data Object to copy
+     * @param to         The target Circle
+     * @param overtaking The request which is committed meanwhile
+     * @param overtaken  Takes the answer of that request; left empty if it was never run
+     * @return The answer of the copy
+     */
+    private ProcessDataResponse copyOvertakenBeforeItReadsItsSourceAnew(final String file, final String to, final ProcessDataRequest overtaking,
+            final AtomicReference<ProcessDataResponse> overtaken) {
+        final AtomicBoolean contentAsked = new AtomicBoolean();
+        final AtomicBoolean ran = new AtomicBoolean();
+        final SessionFactory factory = own.unwrap(SessionFactory.class);
+        final ProcessDataResponse response;
+        try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
+            final String text = sql.toLowerCase(Locale.ROOT);
+            if (text.contains(CONTENT_ASKED)) {
+                contentAsked.set(true);
+            } else if (contentAsked.get() && text.contains(ROW_READ) && ran.compareAndSet(false, true)) {
+                overtaken.set(inOwnTransaction(em -> prepareShareBean(em, settings).processData(overtaking)));
+            }
+            return sql;
+        }).openSession()) {
+            session.getTransaction().begin();
+            try {
+                response = prepareShareBean(session, settings).processData(transfer(Action.COPY, file, to));
+                if (response.isOk()) {
+                    session.getTransaction().commit();
+                }
+            } finally {
+                if (session.getTransaction().isActive()) {
+                    session.getTransaction().rollback();
+                }
+            }
+        }
+
+        return response;
     }
 
     /** The long wait of the production window: the patch with data waits for the content rows, and a rename is committed meanwhile. */

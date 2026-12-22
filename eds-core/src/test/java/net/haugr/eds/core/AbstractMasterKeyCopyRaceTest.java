@@ -29,11 +29,9 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
@@ -60,7 +58,8 @@ import org.junit.jupiter.api.Test;
  * before the content is copied, and the job which seals the stored rows anew sees no row which is not committed: a copy
  * which is open while the whole replacement runs must not commit a row with a seal of the version which was let go of.
  * The copy is the real one, held where it opens the connection which reads its source; there is no clock: the two
- * latches of that connection are the synchronization points. Each test has a database of its own, as the replacement
+ * latches of that connection are the synchronization points, every wait of the test is bounded, and the latch is let
+ * go of whatever fails. Each test has a database of its own, as the replacement
  * is committed to it.</p>
  *
  * @author Kim Jensen
@@ -106,26 +105,24 @@ abstract class AbstractMasterKeyCopyRaceTest extends DatabaseSetup {
         final Stored source = source();
         final CountDownLatch reading = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final ProcessDataResponse copied;
-        try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
-            final Future<ProcessDataResponse> copy = executor.submit(() -> copy(source.dataId(), held(reading, release)));
-            try {
-                assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The copy came to read its source: done " + copy.isDone());
-                // The whole replacement, committed, while the copy is open with its row of the old version.
-                startTheReplacement();
-                sealEverythingWith(NEXT);
-                final MasterKeyRotationManager.Outcome outcome = inTransaction(em -> new MasterKeyRotationManager(settings, em).flip(NEXT));
-                assertEquals(MasterKeyRotationManager.Outcome.FLIPPED, outcome);
-                MasterKey.getInstance().switchTo(NEXT);
-                sealEverythingWith(NEXT);
-                final List<Integer> retired = inTransaction(em -> new MasterKeyRotationManager(settings, em).retire(NEXT));
-                assertEquals(List.of(CURRENT), retired, "Nothing which is committed holds the copy's row back.");
-                assertTrue(MasterKey.getInstance().retire(CURRENT));
-            } finally {
-                release.countDown();
-            }
-            copied = copy.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        final CompletableFuture<ProcessDataResponse> copy = startCopy(source.dataId(), held(reading, release));
+        try {
+            assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The copy came to read its source: done " + copy.isDone());
+            // The whole replacement, committed, while the copy is open with its row of the old version.
+            startTheReplacement();
+            sealEverythingWith(NEXT);
+            final MasterKeyRotationManager.Outcome outcome = inTransaction(em -> new MasterKeyRotationManager(settings, em).flip(NEXT));
+            assertEquals(MasterKeyRotationManager.Outcome.FLIPPED, outcome);
+            MasterKey.getInstance().switchTo(NEXT);
+            sealEverythingWith(NEXT);
+            final List<Integer> retired = inTransaction(em -> new MasterKeyRotationManager(settings, em).retire(NEXT));
+            assertEquals(List.of(CURRENT), retired, "Nothing which is committed holds the copy's row back.");
+            assertTrue(MasterKey.getInstance().retire(CURRENT));
+        } finally {
+            // Whatever failed above, the copy is let go: nothing waits for the latch after the test.
+            release.countDown();
         }
+        final ProcessDataResponse copied = copy.get(WAIT_SECONDS, TimeUnit.SECONDS);
 
         assertTrue(copied.isOk(), copied.getReturnMessage());
         assertEquals(NEXT, RowSeal.versionOf(rowSeal(copied.getDataId())), "The row of the copy is sealed with the version which is current when it ends.");
@@ -140,18 +137,16 @@ abstract class AbstractMasterKeyCopyRaceTest extends DatabaseSetup {
         final Stored source = source();
         final CountDownLatch reading = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final ProcessDataResponse copied;
-        try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
-            final Future<ProcessDataResponse> copy = executor.submit(() -> copy(source.dataId(), held(reading, release)));
-            try {
-                assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The copy came to read its source: done " + copy.isDone());
-                // The replacement has started, and the stone writes with the next version; nothing is sealed anew yet.
-                startTheReplacement();
-            } finally {
-                release.countDown();
-            }
-            copied = copy.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        final CompletableFuture<ProcessDataResponse> copy = startCopy(source.dataId(), held(reading, release));
+        try {
+            assertTrue(reading.await(WAIT_SECONDS, TimeUnit.SECONDS), "The copy came to read its source: done " + copy.isDone());
+            // The replacement has started, and the stone writes with the next version; nothing is sealed anew yet.
+            startTheReplacement();
+        } finally {
+            // Whatever failed above, the copy is let go: nothing waits for the latch after the test.
+            release.countDown();
         }
+        final ProcessDataResponse copied = copy.get(WAIT_SECONDS, TimeUnit.SECONDS);
 
         assertTrue(copied.isOk(), copied.getReturnMessage());
         assertEquals(NEXT, RowSeal.versionOf(rowSeal(copied.getDataId())), "The row of the copy is sealed with the version which seals what is written when it ends.");
@@ -166,10 +161,7 @@ abstract class AbstractMasterKeyCopyRaceTest extends DatabaseSetup {
         final CountDownLatch reading = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         release.countDown();
-        final ProcessDataResponse copied;
-        try (ExecutorService executor = Executors.newFixedThreadPool(1)) {
-            copied = executor.submit(() -> copy(source.dataId(), held(reading, release))).get(WAIT_SECONDS, TimeUnit.SECONDS);
-        }
+        final ProcessDataResponse copied = startCopy(source.dataId(), held(reading, release)).get(WAIT_SECONDS, TimeUnit.SECONDS);
 
         assertTrue(copied.isOk(), copied.getReturnMessage());
         assertEquals(0L, reading.getCount(), "The content was read on a connection of its own, as large content is.");
@@ -200,6 +192,14 @@ abstract class AbstractMasterKeyCopyRaceTest extends DatabaseSetup {
         request.setTargetCircleId(CIRCLE_2_ID);
 
         return inTransaction(em -> new ShareBean(em, copying, readers).processData(request));
+    }
+
+    /**
+     * Starts the copy on a thread of its own which the JVM does not wait for, and which nothing closes: the test waits for
+     * the answer for a bounded time, so a copy which never ends fails the test and cannot hold it.
+     */
+    private CompletableFuture<ProcessDataResponse> startCopy(final String dataId, final ConnectionSource readers) {
+        return CompletableFuture.supplyAsync(() -> copy(dataId, readers), task -> Thread.ofPlatform().daemon().start(task));
     }
 
     /** The connection which reads the source of the copy: it tells that the copy asked for it, and gives it when the test lets it. */

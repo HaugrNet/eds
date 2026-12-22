@@ -690,10 +690,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
         assertArrayEquals(stored, externalKeyOf(circle), "The request wrote back the external key it had read before the rotation");
         final FetchCircleRequest fetch = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        fetch.setCircleId(circleId);
         final FetchCircleResponse fetched = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(fetch));
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
-        assertEquals(sharedValueOf(name), fetched.getCircles().stream()
-                .filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow().getCircleKey());
+        assertEquals(sharedValueOf(name), fetched.getCircles().getFirst().getCircleKey());
 
         // The Circle can be rotated again.
         // (AGAIN is the end of a rotation after which another is due, as a rotate request or a removal made it.)

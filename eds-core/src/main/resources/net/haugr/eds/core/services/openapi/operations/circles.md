@@ -118,7 +118,7 @@ same-as: POST /circles/fetchCircles
 - IDENTIFICATION_WARNING: The Circle doesn't exist, or the requesting Member may not see it.
 
 Returns the Circle `circleId`, with its shared value (`circleKey`) if the requester is a Trustee of a chamber; `GET /circles` carries none.
-`circleId` is checked like every id: a malformed one is VERIFICATION_WARNING (before, a Circle was not found);
+`circleId` is checked like every id: a malformed one is VERIFICATION_WARNING;
 an upper-case one is read as lower-case.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

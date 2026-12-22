@@ -17,6 +17,7 @@
 package net.haugr.eds.api.requests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.haugr.eds.api.TestUtilities;
@@ -49,5 +50,21 @@ final class FetchCircleRequestTest {
 
         assertEquals(1, errors.size());
         assertEquals("The Session (Credential) is missing.", errors.get(Constants.FIELD_CREDENTIAL));
+    }
+
+    @Test
+    void testCircleIdIsOptionalAndChecked() {
+        final FetchCircleRequest request = new FetchCircleRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        assertNull(request.getCircleId());
+        assertTrue(request.validate().isEmpty());
+
+        request.setCircleId("not-an-id");
+        assertEquals("The Circle Id is invalid.", request.validate().get(Constants.FIELD_CIRCLE_ID));
+
+        request.setCircleId("5D2A0C7E-8C4F-4D7B-9A2E-3F1B6C0D9E8A");
+        assertEquals("5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a", request.getCircleId());
+        assertTrue(request.validate().isEmpty());
     }
 }

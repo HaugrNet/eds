@@ -167,6 +167,11 @@ final class EdsResourceApiTest {
                 .body("circles[0].chamber", equalTo(true)).body("circles[0].circleKey", equalTo(one));
         as(owner).when().get("/circles/{circleId}", roomId).then().statusCode(200)
                 .body("circles[0].chamber", equalTo(false)).body("circles[0].circleKey", nullValue());
+        // A list carries no shared value, only the answer for one Circle does; a malformed id is refused.
+        as(owner).when().get("/circles").then().statusCode(200)
+                .body("circles.find { it.circleId == '" + chamberId + "' }.chamber", equalTo(true))
+                .body("circles.find { it.circleId == '" + chamberId + "' }.circleKey", nullValue());
+        as(owner).when().get("/circles/{circleId}", "not-an-id").then().statusCode(invalid);
 
         // The kind never changes, and an update carries no shared value.
         as(owner).body("{\"chamber\": false}").when().put("/circles/{circleId}", chamberId).then().statusCode(illegal);

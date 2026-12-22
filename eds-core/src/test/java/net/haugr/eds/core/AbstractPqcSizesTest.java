@@ -522,8 +522,8 @@ abstract class AbstractPqcSizesTest extends DatabaseSetup {
     }
 
     private String circleKeyOf(final String account, final String circleId) {
-        final Circle circle = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(prepareRequest(FetchCircleRequest.class, account)))
-                .getCircles().stream().filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow();
-        return circle.getCircleKey();
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, account);
+        request.setCircleId(circleId);
+        return inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(request)).getCircles().getFirst().getCircleKey();
     }
 }

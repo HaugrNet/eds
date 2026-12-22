@@ -461,12 +461,12 @@ refused as follows, and nothing is made:
 
 
 The Fetch Circles request lists the Circles a Member is a Trustee of; the Stone Administrator gets all Circles. With the setting
-!-eds.show.all.circles-! (default false), every Member gets all Circles. Only a Trustee of a Circle can retrieve its Circle Key (the shared value of a chamber); the kind of every Circle is in the answer.
+!-eds.show.all.circles-! (default false), every Member gets all Circles. The Circle Key (the shared value of a chamber) is not in a list: only a Trustee of a Circle gets it, with the Fetch Circles request for that Circle; the kind of every Circle is in the answer.
 
 |fetch circles                                                                                                                                                                                                                                                                         |
 |account name|credential|circles?                                                                                                                                                                                                                         |return code?|return message?|
 |user1       |${PASSPHRASE_1}|[Circle{circleId='circle1_id', circleName='circle1', chamber='false', circleKey='null'}, Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}]            |${SUCCESS}  |Ok             |
-|user2       |${PASSPHRASE_2}|[Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='{"e2e":1,"version":1}'}]|${SUCCESS}  |Ok             |
+|user2       |${PASSPHRASE_2}|[Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='null'}]|${SUCCESS}  |Ok             |
 *!
 
 !* Trustees
@@ -558,7 +558,7 @@ Nothing was set by the refused requests.
 
 |fetch circles                                                                                                                                                      |
 |account name|credential     |circles?                                                                                                                       |return code?|
-|user2       |${PASSPHRASE_2}|[Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}, Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='{"e2e":1,"version":2}'}]|${SUCCESS}  |
+|user2       |${PASSPHRASE_2}|[Circle{circleId='circle2_id', circleName='circle2', chamber='false', circleKey='null'}, Circle{circleId='circle3_id', circleName='circle3', chamber='true', circleKey='null'}]|${SUCCESS}  |
 
 The administrators of a Circle remove its Trustees, and every Trustee may leave a Circle. The last Trustee can't leave it, as
 nobody could read its data again; the Circle is deleted instead.

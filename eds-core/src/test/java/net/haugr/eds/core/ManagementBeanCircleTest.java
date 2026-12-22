@@ -463,8 +463,11 @@ final class ManagementBeanCircleTest extends DatabaseSetup {
         // before 'a'. The queries sort on lower(name), so the order is the same
         // for all databases, regardless of their collation.
         assertEquals(createResponse.getCircleId(), fetchResponse.getCircles().get(1).getCircleId());
-        assertEquals("{\"e2e\":1,\"version\":1}", fetchResponse.getCircles().get(1).getCircleKey());
+        assertNull(fetchResponse.getCircles().get(1).getCircleKey());
         assertTrue(fetchResponse.getCircles().get(1).isChamber());
+        final FetchCircleRequest oneRequest = prepareRequest(FetchCircleRequest.class, MEMBER_5);
+        oneRequest.setCircleId(createResponse.getCircleId());
+        assertEquals("{\"e2e\":1,\"version\":1}", bean.fetchCircles(oneRequest).getCircles().getFirst().getCircleKey());
     }
 
     @Test

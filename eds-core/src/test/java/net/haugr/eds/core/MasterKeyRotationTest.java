@@ -340,8 +340,12 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         // The chamber is still one, and its shared value reads as it did.
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_circles WHERE chamber = 1"));
         entityManager.clear();
-        final Circle read = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).getCircles().stream()
+        final Circle listed = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).getCircles().stream()
                 .filter(circle -> CHAMBER.equals(circle.getCircleName())).findFirst().orElseThrow();
+        assertNull(listed.getCircleKey());
+        final FetchCircleRequest one = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        one.setCircleId(listed.getCircleId());
+        final Circle read = prepareManagementBean().fetchCircles(one).getCircles().getFirst();
         assertTrue(read.isChamber());
         assertEquals(CHAMBER_VALUE, read.getCircleKey());
     }
@@ -466,9 +470,9 @@ final class MasterKeyRotationTest extends DatabaseSetup {
                 .filter(t -> MEMBER_1_ID.equals(t.getMemberId())).findFirst().orElseThrow().getSecret();
         assertEquals(secret, stored);
         assertArrayEquals(roomKey, PqcValues.unwrap(keys, stored));
-        final Circle circle = prepareManagementBean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).getCircles().stream()
-                .filter(c -> id.equals(c.getCircleId())).findFirst().orElseThrow();
-        assertEquals(shared, circle.getCircleKey());
+        final FetchCircleRequest one = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        one.setCircleId(id);
+        assertEquals(shared, prepareManagementBean().fetchCircles(one).getCircles().getFirst().getCircleKey());
     }
 
     private String createChamber(final String name) {

@@ -570,7 +570,7 @@ as an exception, with chambers; it does not read or write a chamber's files, and
   no memory of which rooms it saw as chambers. `send` and `cp` read the destination room's own row once before a name is
   sent and refuse it unless it is plain, so a row which says chamber at that moment is refused even if the list said
   room (a room never becomes a chamber, since the kind is chosen when the Circle is made and the stone keeps it);
-  `mkdir`, `rename` and `mv` rely on the list. Tolk has no key storage, so on a computer without a browser nothing keeps
+  `mkdir`, `rename` and `mv` rely on the list. The list carries the flag only, so on those paths, on the read commands and on a destination the account may only read, a room is a chamber only if the stone's flag says so: a stone which sets the flag false and gives a shared value is refused by `send` and `cp` to a room the account may write in, and not on the other paths. Tolk has no key storage, so on a computer without a browser nothing keeps
   the keys of a chamber.
 
 ## Text, addresses and files from outside

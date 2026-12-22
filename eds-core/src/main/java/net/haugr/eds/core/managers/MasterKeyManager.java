@@ -597,18 +597,17 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * names it seals are not the ones this one replaces.
      */
     public void forgetStoredSource() {
-        if (dao.findSettingByName(STORED_SOURCE) == null) {
-            return;
-        }
-        dao.lockSettings();
-        // Read again under the lock: a second stone may have removed it meanwhile.
-        final SettingEntity entity = dao.findSettingByName(STORED_SOURCE);
-        if (entity != null) {
-            dao.delete(entity);
-            SettingsSeal.renew(dao);
-            settings.remove(STORED_SOURCE);
-            LOGGER.warn("The setting {} held a source of the MasterKey; it is removed, as the database keeps no source. Give the source to the stone "
-                    + "as {} instead.", STORED_SOURCE, MASTERKEY_URL_ENV);
+        if (dao.findSettingByName(STORED_SOURCE) != null) {
+            dao.lockSettings();
+            // Read again under the lock: a second stone may have removed it meanwhile.
+            final SettingEntity entity = dao.findSettingByName(STORED_SOURCE);
+            if (entity != null) {
+                dao.delete(entity);
+                SettingsSeal.renew(dao);
+                settings.remove(STORED_SOURCE);
+                LOGGER.warn("The setting {} held a source of the MasterKey; it is removed, as the database keeps no source. Give the source to the stone "
+                        + "as {} instead.", STORED_SOURCE, MASTERKEY_URL_ENV);
+            }
         }
     }
 

@@ -72,6 +72,7 @@ import net.haugr.eds.core.setup.Seals;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -107,6 +108,15 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
     private static LockDatabase database;
     private static EntityManagerFactory own;
+
+    /**
+     * The lock of the accounts is off, whatever a class which ran before in the JVM left in the settings: with it on, every
+     * request writes the row of its account first, and a request which a test runs inside another one's would wait for it.
+     */
+    @BeforeEach
+    void accountLockOff() {
+        settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "0");
+    }
 
     /**
      * Opens the database the tests run on.

@@ -1711,7 +1711,7 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   it was checked. That statement also reads nothing for a Data Object which was deleted, or
   whose Circle the Member was taken out of, since the request found it; so when nothing was
   read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
-  is not found the fetch is answered as a request which comes now is (`IDENTIFICATION_WARNING`,
+  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
   "No information could be found for the given Id."). Else the content has grown: it is
   measured again and answered for what it is now (content which has become shorter is read
   and answered at once), and after five such replacements in a row the fetch is answered

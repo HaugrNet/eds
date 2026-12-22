@@ -274,7 +274,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                         response = readSmallDataObject(metadata, entity);
                     } else if (dao.findMetadataByMemberAndExternalId(member.getId(), metadata.getExternalId()) == null) {
                         // Nothing was read, and not because the content has grown: the Data Object was deleted, or the Member
-                        // was taken out of its Circle, since the request found it. Answered as a request which comes now is.
+                        // was taken out of its Circle, since the request found it. Answered as not found.
                         throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
                     }
                 }

@@ -57,6 +57,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
 
     /** A request to rotate a Circle Secret does nothing while the secret is younger than this. */
     private static final Duration ROTATION_COOLDOWN = Duration.ofMinutes(10);
+    private static final String CIRCLE_SECRET_OF = "The Circle Secret of the ";
 
     public ProcessCircleManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
@@ -372,11 +373,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         if (stillRetiring) {
             answer = rotationNotEnded(entity, left, failed);
         } else if (entity.isRotationDue(now)) {
-            answer = "The Circle Secret of the " + circle + " is due already: nothing was done, it is rotated at the next request of a Trustee which reads it.";
+            answer = CIRCLE_SECRET_OF + circle + " is due already: nothing was done, it is rotated at the next request of a Trustee which reads it.";
         } else if ((active != null) && active.getAdded().isAfter(now.minus(ROTATION_COOLDOWN))) {
-            answer = "The Circle Secret of the " + circle + " was made less than " + ROTATION_COOLDOWN.toMinutes() + " minutes ago: nothing was done.";
+            answer = CIRCLE_SECRET_OF + circle + " was made less than " + ROTATION_COOLDOWN.toMinutes() + " minutes ago: nothing was done.";
         } else {
-            answer = "The Circle Secret of the " + circle + " is being rotated.";
+            answer = CIRCLE_SECRET_OF + circle + " is being rotated.";
             entity.setRotateCircleKeyDue(now);
             dao.save(entity);
             for (final TrusteeEntity trustee : trustees) {
@@ -396,7 +397,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * The answer to a rotation asked while another has not ended, with the counts taken for its retiring secret.
      */
     private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
-        return "The Circle Secret of the " + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
+        return CIRCLE_SECRET_OF + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
                 + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
                 + "they are deleted or replaced. Nothing was done. "

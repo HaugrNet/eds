@@ -34,7 +34,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "Data Object or Data Type), ADD (add a Data Object or Trustee), COPY (copy a Data Object to another Circle), MOVE (move "
         + "a Data Object to another Circle or folder), ALTER (change a Member's role or a Trustee's trust level), INVALIDATE "
         + "(invalidate a Member's credentials), REMOVE (remove a Trustee), SECRETS (set the secrets of several Trustees of a Circle), "
-        + "ROTATE (ask to rotate the Circle Secret of a Circle; nothing is done while a rotation is under way, the Circle is due, or its Circle Secret was made less than 10 minutes ago), RECOVER (issue or remove the account recovery code of a Member), "
+        + "ROTATE (ask to rotate the Circle Secret of a Circle; nothing is done while a rotation is under way, the Circle is due, "
+        + "or its Circle Secret was made less than 10 minutes ago), RECOVER (issue or remove the account recovery code of a Member), "
         + "REKEY (a Member rotates their own keys).")
 public enum Action {
 

@@ -3577,9 +3577,11 @@ Circle waits for a large copy.
 
 **A copy or move** holds the source's content row while it reads it, and reads its secret from that row (the
 rotation could otherwise replace content and secret between two reads). With the row held it reads the row of the
-Data Object anew, without a lock, before it takes its name and media type: whoever replaces the content takes the
+Data Object anew before it takes its name and media type (the copy takes no lock on that row; the move holds it
+already, exclusive, from `processMoveData`): whoever replaces the content takes the
 content row first, so the name, the media type and the content which are copied are of one committed version. A
-Data Object without content holds no row, so it is looked at once more after that read (content is never taken from
+copy of a Data Object without content holds no row (a move holds the row of the Data Object, which the writer of a
+first content takes), so it is looked at once more after that read (content is never taken from
 a Data Object again, so if there is still none, there was none when the row was read; content which has come is
 held and the row read once more); one which was deleted meanwhile is answered IDENTIFICATION_WARNING. A name which is
 taken in the target is so refused after the wait for the content row, not before it. It then reads the source Trustee row

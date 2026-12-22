@@ -44,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
@@ -671,11 +672,56 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(0, count(LockSql.COUNT_DATA_OF_OBJECT, file));
         final AtomicReference<ProcessDataResponse> updated = new AtomicReference<>();
 
-        final ProcessDataResponse copied = copyOvertakenBeforeItReadsItsSourceAnew(file, to, replacing(file), updated);
+        final ProcessDataResponse copied = copyOvertaken(file, to, replacing(file), updated, false);
 
         assertNotNull(updated.get(), "The copy never read the row of its source anew after it looked for the content.");
         assertTrue(updated.get().isOk(), updated.get().getReturnMessage());
         assertACopyOfTheNewVersion(copied, to);
+    }
+
+    /**
+     * The copy found no content and has read the row anew; the first content, with a new name, is committed just before it looks
+     * for the content once more. It finds and holds that content, and must read the row again: the name it read is the old one.
+     */
+    @Test
+    void testACopyOfAnObjectWhichGetsItsFirstContentAfterItsRowWasReadAnewCopiesOneVersion() throws Exception {
+        final String from = createCircle("copy second look");
+        final String to = createCircle("copy second look to");
+        final String file = addCommitted(from, BEFORE, Constants.DATA_TYPENAME, 0);
+        assertEquals(0, count(LockSql.COUNT_DATA_OF_OBJECT, file));
+        final AtomicReference<ProcessDataResponse> updated = new AtomicReference<>();
+
+        final ProcessDataResponse copied = copyOvertaken(file, to, replacing(file), updated, true);
+
+        assertNotNull(updated.get(), "The copy never looked for the content of its source a second time.");
+        assertTrue(updated.get().isOk(), updated.get().getReturnMessage());
+        assertACopyOfTheNewVersion(copied, to);
+    }
+
+    /** A move takes the same way: it waits for the content row, and writes the name and the media type committed meanwhile. */
+    @Test
+    void testAMoveWhichWaitedForTheContentRowWritesTheRenameAndMediaTypeCommittedMeanwhile() throws Exception {
+        final String from = createCircle("move waited");
+        final String to = createCircle("move waited to");
+        final String file = addCommitted(from, "Original");
+        final long content = count(LockSql.DATA_ID_OF_METADATA, single(LockSql.METADATA_ID, file));
+
+        final ProcessDataResponse moved = againstALockHeld(
+                holder -> {
+                    try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_DATA.text(database.dialect()))) {
+                        lock.setLong(1, content);
+                        lock.executeQuery().close();
+                    }
+                    renameRaw(holder, file, RENAMED, null);
+                    mediaTypeRaw(holder, file, PNG);
+                },
+                () -> inOwnTransaction(em -> prepareShareBean(em, settings).processData(transfer(Action.MOVE, file, to))));
+
+        assertTrue(moved.isOk(), moved.getReturnMessage());
+        assertTrue(moved.getReturnMessage().startsWith("The Data Object '" + RENAMED + "' was successfully moved from "), moved.getReturnMessage());
+        assertEquals(new Stored(RENAMED, rootOf(to), PNG, null), stored(moved.getDataId()));
+        assertEquals(0, count(LockSql.COUNT_METADATA_NAMED, rootOf(from), RENAMED.toLowerCase(Locale.ROOT)));
+        assertEquals(0, count(LockSql.COUNT_METADATA_NAMED, rootOf(from), "original"));
     }
 
     @Test
@@ -688,7 +734,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         delete.setDataId(file);
         final AtomicReference<ProcessDataResponse> deleted = new AtomicReference<>();
 
-        final ProcessDataResponse lost = copyOvertakenBeforeItReadsItsSourceAnew(file, to, delete, deleted);
+        final ProcessDataResponse lost = copyOvertaken(file, to, delete, deleted, false);
 
         assertNotNull(deleted.get(), "The copy never read the row of its source anew after it looked for the content.");
         assertTrue(deleted.get().isOk(), deleted.get().getReturnMessage());
@@ -730,27 +776,35 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     /**
-     * Runs a copy, and the other request in a transaction of its own at the moment the copy, which has looked for the content of
-     * its source, is about to read the row of the source: a statement inspector of the copy's session runs it, once, in the
-     * thread of the copy, which holds no row of the source then. Without that read of the row the other request is never run.
+     * Runs a copy of a Data Object without content, and the other request in a transaction of its own at one of two moments of
+     * the copy: just before the first statement which reads a row of a Data Object or folder once the copy has looked for the
+     * content of its source (the read of the source's row anew; a copy which does not read it anew meets the other request at
+     * its next such statement, the check of the name in the target, and so writes what it read before), or just before the
+     * copy looks for the content a second time (a copy which never does leaves the other request out). A statement inspector of
+     * the copy's session runs it, once, in the thread of the copy, which holds no row of the source then.
      *
-     * @param file       The Data Object to copy
-     * @param to         The target Circle
-     * @param overtaking The request which is committed meanwhile
-     * @param overtaken  Takes the answer of that request; left empty if it was never run
+     * @param file            The Data Object to copy
+     * @param to              The target Circle
+     * @param overtaking      The request which is committed meanwhile
+     * @param overtaken       Takes the answer of that request; left empty if it was never run
+     * @param atTheSecondLook True to run it before the second look for the content, false before the read of the row
      * @return The answer of the copy
      */
-    private ProcessDataResponse copyOvertakenBeforeItReadsItsSourceAnew(final String file, final String to, final ProcessDataRequest overtaking,
-            final AtomicReference<ProcessDataResponse> overtaken) {
-        final AtomicBoolean contentAsked = new AtomicBoolean();
+    private ProcessDataResponse copyOvertaken(final String file, final String to, final ProcessDataRequest overtaking,
+            final AtomicReference<ProcessDataResponse> overtaken, final boolean atTheSecondLook) {
+        final AtomicInteger contentAsked = new AtomicInteger();
         final AtomicBoolean ran = new AtomicBoolean();
         final SessionFactory factory = own.unwrap(SessionFactory.class);
         final ProcessDataResponse response;
         try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
             final String text = sql.toLowerCase(Locale.ROOT);
+            final boolean now;
             if (text.contains(CONTENT_ASKED)) {
-                contentAsked.set(true);
-            } else if (contentAsked.get() && text.contains(ROW_READ) && ran.compareAndSet(false, true)) {
+                now = (contentAsked.incrementAndGet() == 2) && atTheSecondLook;
+            } else {
+                now = !atTheSecondLook && (contentAsked.get() > 0) && text.contains(ROW_READ);
+            }
+            if (now && ran.compareAndSet(false, true)) {
                 overtaken.set(inOwnTransaction(em -> prepareShareBean(em, settings).processData(overtaking)));
             }
             return sql;

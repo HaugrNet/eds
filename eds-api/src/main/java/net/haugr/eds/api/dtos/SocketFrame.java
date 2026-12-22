@@ -170,7 +170,7 @@ public final class SocketFrame implements Serializable {
     private Boolean oldestFirst = null;
 
     /** The most entries to return. */
-    @Schema(description = "LIST: the most entries to return, 1 to 200; 50 without it. With the content, a page whose entries have more than 24 MiB of it is answered with ERROR.",
+    @Schema(description = "LIST: the most entries to return, 1 to 200; 50 without it. With the content, a page whose entries have more than 16 MiB of it as it is stored is answered with ERROR 413.",
             examples = { "50" })
     @JsonbProperty(value = Constants.FIELD_LIMIT)
     @JsonbNillable

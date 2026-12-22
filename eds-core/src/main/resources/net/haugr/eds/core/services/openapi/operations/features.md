@@ -137,21 +137,27 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, or `about` isn't an entry of it.
-- VERIFICATION_WARNING: The limit isn't from 1 to 200, or the content of the entries of the page is more than 24 MiB as it is stored.
+- VERIFICATION_WARNING: The limit isn't from 1 to 200.
+- CONTENT_TOO_LARGE: The content of the entries of the page is more than 16 MiB as it is stored; ask for fewer entries, or without the content.
 
 Returns a page of the entries of the feature in the Circle, the newest first. An entry
 past its age (`keep: age`) is not shown, also when the feature is `READONLY`; a listing which
 finds one in a feature which is `ON` deletes it. Requires the trust level `READ` in the Circle.
 
-A page is bounded by the number of its entries and by the bytes of their content: with the
-content, the entries of a page may have at most 25165824 bytes (24 MiB) of it together, counted
-as it is stored (encrypted, which is a little more than the content itself). A page with more is
-refused as a whole, before any of its content is read (406, "The page is too large"); nothing is
-left out and the page is not made shorter, so an answer always holds all the entries which were
-asked for. The client then asks for fewer entries (`limit`), or for the page without the content
-(`content=false`, which has no bound of bytes) and reads the entries it needs one by one. A
-feature whose kinds allow at most 125000 bytes never meets the bound, as 200 entries of that
-size are within it; no kind of the features which are shipped with the stone is larger.
+A listing page is bounded by the number of its entries and, with the content, by the bytes of
+that content: the entries of a page may have at most 16777216 bytes (16 MiB) of it together,
+counted as it is stored (encrypted, which is a little more than the content itself, not as the
+Base64 text it is given in). A page with more is refused as a whole (413, `CONTENT_TOO_LARGE`,
+"The page is too large"), and none of its content is read: nothing is left out and the page is not
+made shorter, so an answer always holds all the entries which were asked for. The client then asks
+for fewer entries (`limit`), or for the page without the content (`content=false`, which has no bound
+of bytes) and reads the entries it needs one by one (`GET .../entries/{entryId}`). The bound is of
+a listing: one entry, or the answer of an add or a change, can be as large as its kind allows. A
+feature whose kinds allow at most 80000 bytes never meets the bound, as 200 entries of that size
+are within it; no kind of the features which are shipped with the stone is larger. A refused
+request is rolled back as a whole: the removal of entries past their age, which the listing began,
+is not completed, and a page which stays too large repeats that work, until it is asked for with
+fewer entries or without the content.
 
 | Query | Notes |
 |---|---|
@@ -160,7 +166,7 @@ size are within it; no kind of the features which are shipped with the stone is 
 | `name` | Only entries whose name starts with this text, taken as it is (not trimmed: a space at its end asks for a space there), with the spaces inside made plain and single as an entry name is stored, and in normal form C. |
 | `after`, `before` | Only entries after, or before, this position. |
 | `oldestFirst` | `true` for the oldest first. |
-| `limit` | The most entries to return, 1 to 200; 50 without it. With the content, the page is refused if the content of its entries is more than 24 MiB. |
+| `limit` | The most entries to return, 1 to 200; 50 without it. With the content, the page is refused if the content of its entries is more than 16 MiB as it is stored. |
 | `content` | `false` leaves the content of the entries out; such a page has no bound of bytes. |
 
 An entry carries what EDS notes about it: its ID, kind, name, the entry it is about,

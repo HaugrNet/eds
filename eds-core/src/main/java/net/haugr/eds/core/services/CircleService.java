@@ -182,7 +182,7 @@ public class CircleService {
      * @param authorization Authorization header with the Session token
      * @return FetchCircleResponse
      */
-    @Operation(operationId = "getCircles", summary = "List circles", description = "Returns the Circles the requesting Member may see; as fetchCircles.")
+    @Operation(operationId = "getCircles", summary = "List circles", description = "Returns the Circles the requesting Member may see; as fetchCircles. The list carries no shared value (circleKey is null); GET /circles/{circleId} returns it to a Trustee.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
@@ -205,7 +205,7 @@ public class CircleService {
      * @param circleId ID of the Circle.
      * @return FetchCircleResponse
      */
-    @Operation(operationId = "getCircleById", summary = "Get circle", description = "Returns one Circle, if the requesting Member may see it.")
+    @Operation(operationId = "getCircleById", summary = "Get circle", description = "Returns one Circle, if the requesting Member may see it, with its shared value (circleKey) if the Member is a Trustee of a chamber. The list carries no shared value (circleKey is null).")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
@@ -220,7 +220,8 @@ public class CircleService {
             @Parameter(hidden = true) @HeaderParam(HttpHeaders.AUTHORIZATION) final String authorization,
             @Parameter(description = "ID of the Circle.", required = true) @PathParam("circleId") final String circleId) {
         final FetchCircleRequest request = new FetchCircleRequest();
-        return CommonService.runResourceRequest(settings, authorization, request, r -> onlyCircle(managementBean.fetchCircles(r), circleId), "GET /circles/{circleId}");
+        request.setCircleId(circleId);
+        return CommonService.runResourceRequest(settings, authorization, request, managementBean::fetchCircles, "GET /circles/{circleId}");
     }
 
     /**
@@ -425,28 +426,5 @@ public class CircleService {
         request.setCircleId(circleId);
         request.setMemberId(memberId);
         return CommonService.runResourceRequest(settings, authorization, request, managementBean::processTrustee, "DELETE /circles/{circleId}/trustees/{memberId}");
-    }
-
-    /**
-     * Keeps only the given Circle of the fetched ones; fetchCircles has no
-     * Circle Id, so the Circles the Member may see are filtered.
-     *
-     * @param response The fetched Circles
-     * @param circleId The Circle to keep
-     * @return Response with that Circle, or IDENTIFICATION_WARNING
-     */
-    private static EDSResponse onlyCircle(final FetchCircleResponse response, final String circleId) {
-        if (!response.isOk()) {
-            return response;
-        }
-        final java.util.List<net.haugr.eds.api.dtos.Circle> found = response.getCircles().stream()
-                .filter(circle -> circleId.equals(circle.getCircleId()))
-                .toList();
-        if (found.isEmpty()) {
-            return new FetchCircleResponse(net.haugr.eds.api.common.ReturnCode.IDENTIFICATION_WARNING, "No Circle could be found with the given Id.");
-        }
-        final FetchCircleResponse one = new FetchCircleResponse();
-        one.setCircles(found);
-        return one;
     }
 }

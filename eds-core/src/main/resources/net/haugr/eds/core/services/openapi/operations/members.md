@@ -265,7 +265,8 @@ Without `memberId`, returns all Members sorted by name (no paging). With
 `memberId`, returns that Member and Circles: for the requester themselves, their
 own Circles; for the Stone Administrator, all Circles of the Member; for others,
 all Circles of the Member if `eds.show.trustees` is true, otherwise (the default)
-only the Circles both share. With it true, any Member can learn every Circle of the
+only the Circles both share. The Circles carry no shared value (`circleKey` is null); read it with
+`fetchCircles` for one Circle. With it true, any Member can learn every Circle of the
 stone and who is in it, though not its data. The requester's own record carries their `settings` and their
 `vault`; nobody else gets them.
 
@@ -279,6 +280,6 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## GET /members/{memberId}
 same-as: POST /members/fetchMembers
 
-Returns the Member `memberId` and the Circles it shares with the requesting Member.
+Returns the Member `memberId` and the Circles it shares with the requesting Member, without a shared value.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

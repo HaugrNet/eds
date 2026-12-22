@@ -21,9 +21,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.CircleRotation;
 import net.haugr.eds.api.requests.FetchCircleRequest;
@@ -38,6 +38,10 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
 
 /**
  * <p>Business Logic implementation for the EDS FetchCircle request.</p>
+ *
+ * <p>A list of Circles carries no shared value, so it costs no unwrap of a
+ * Circle Secret per chamber. One Circle, asked for by its Id, carries the
+ * shared value if the requester is a Trustee of it.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -59,7 +63,9 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
 
         final FetchCircleResponse response = new FetchCircleResponse();
 
-        if ((member.getMemberRole() == MemberRole.ADMIN) || settings.hasShowAllCircles()) {
+        if (request.getCircleId() != null) {
+            response.setCircles(fetchOneCircle(request.getCircleId()));
+        } else if ((member.getMemberRole() == MemberRole.ADMIN) || settings.hasShowAllCircles()) {
             response.setCircles(fetchCirclesForAdmin());
         } else {
             response.setCircles(fetchMemberCircles());
@@ -73,7 +79,7 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
         final List<Circle> circles = new ArrayList<>(entities.size());
 
         for (final CircleEntity entity : entities) {
-            circles.add(convert(entity, extractExternalCircleKey(entity)));
+            circles.add(convert(entity, null));
         }
         addRotations(entities, circles);
 
@@ -86,7 +92,7 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
 
         for (final TrusteeEntity trustee : trustees) {
             entities.add(trustee.getCircle());
-            circles.add(convert(trustee.getCircle(), decryptExternalKey(trustee)));
+            circles.add(convert(trustee.getCircle(), null));
         }
         addRotations(entities, circles);
         // By name, like the list of all Circles, regardless of the case.
@@ -136,15 +142,28 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
         return map;
     }
 
-    private String extractExternalCircleKey(final CircleEntity entity) {
-        String externalKey = null;
-
+    private List<Circle> fetchOneCircle(final String circleId) {
+        TrusteeEntity own = null;
         for (final TrusteeEntity trustee : trustees) {
-            if (Objects.equals(trustee.getCircle().getId(), entity.getId())) {
-                externalKey = decryptExternalKey(trustee);
+            if (circleId.equals(trustee.getCircle().getExternalId())) {
+                own = trustee;
             }
         }
 
-        return externalKey;
+        final CircleEntity entity;
+        if (own != null) {
+            entity = own.getCircle();
+        } else if ((member.getMemberRole() == MemberRole.ADMIN) || settings.hasShowAllCircles()) {
+            entity = dao.find(CircleEntity.class, circleId);
+        } else {
+            entity = null;
+        }
+        throwConditionalNullException(entity, ReturnCode.IDENTIFICATION_WARNING, "No Circle could be found with the given Id.");
+
+        // Only a Trustee gets the shared value, and only here, for one Circle.
+        final Circle circle = convert(entity, (own != null) ? decryptExternalKey(own) : null);
+        addRotations(List.of(entity), List.of(circle));
+
+        return new ArrayList<>(List.of(circle));
     }
 }

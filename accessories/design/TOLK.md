@@ -555,7 +555,8 @@ as an exception, with chambers; it does not read or write a chamber's files, and
   Rune; nothing is written. With `--output json` the error carries a `reason`: `chamber`, or `unknown` when Tolk has no
   row of the stone for the room and cannot tell (a room Tolk cannot tell about is refused too). Tolk recognises a
   chamber by the stone's flag `chamber` of the Circle row or by a non-empty `circleKey`, either is enough (a false flag
-  with a shared value is refused too), the row being joined to the Trustees by the Circle ID; if the row is not there it
+  with a shared value is refused too; the list of rooms carries no shared value, so only the stone's flag marks a room there,
+  and the single row read before `send` and `cp` still sees the value), the row being joined to the Trustees by the Circle ID; if the row is not there it
   refuses (it fails closed). A command with several targets refuses the chamber ones, goes on with the rest, and exits
   with 7 at the end if every failure was a refusal, else with 1; `stone:*` expands to every room the account is in, chambers included, and reports each chamber as
   a refused target (exit code 7), the other rooms being processed. A member with READ only gets exit code 6 ("you can

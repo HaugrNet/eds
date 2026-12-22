@@ -51,7 +51,7 @@ people who meet (QR code, NFC), which belongs to the apps; a phone app.
 | Public key of a Member | `Member.publicKey` | `eds_members.external_key` (TEXT, as given) | the Member | Members who share a Circle with them | the account |
 | Vault of a Member | `Member.vault` | `eds_members.external_vault` (TEXT, as given) | the Member | the Member only | the account |
 | Kind of a Circle | `Circle.chamber` | `eds_circles.chamber` (INTEGER 0 or 1, in the row seal) | the request which creates the Circle, never again | everybody who sees the Circle | the Circle |
-| Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed, also in the row seal) | the request which creates a chamber (version 1), then a Circle Administrator through `setSecrets` | every Trustee | the Circle |
+| Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed, also in the row seal) | the request which creates a chamber (version 1), then a Circle Administrator through `setSecrets` | every Trustee, in the answer for one Circle (never in a list) | the Circle |
 | Secret of a Member in a Circle | `Trustee.secret` | `eds_trustees.external_key` (BYTEA, sealed) | the Member themselves, or a Circle Administrator | the Member themselves and the Circle's Administrators | the membership |
 | The same secret while the invitation is pending | `secret` of `inviteMember` | `eds_invitations.external_key` (BYTEA, sealed) | the inviter | nobody; carried over to the Trustee on acceptance | the invitation |
 
@@ -83,7 +83,8 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   (as is the encrypted shared value, `external_key`). The Circle answer (`fetchCircles`, `GET /circles`,
   `GET /circles/{circleId}`, and the Circles of a Member answer) carries `chamber`, always present, to everybody who
   sees the Circle, the Stone Administrator and Members who are no Trustee included; only the Trustees
-  get the shared value.
+  get the shared value, and only in the answer for one Circle (`fetchCircles` with `circleId`, `GET /circles/{circleId}`):
+  a list of Circles, and the Circles of a Member answer, carry `circleKey` null, so that a list costs no unwrap per chamber.
 - **A room has no shared value.** A `circleKey` in the request which creates it, in `updateCircle` or in
   `setSecrets` is refused with `ILLEGAL_ACTION` (405, return code 5): "A room has no shared value: the kind of
   a Circle is chosen when it is made." The secrets of Trustees in a room stay the clients' business.
@@ -480,7 +481,7 @@ And limits of what is protected:
   with it, is believed by a device which has not seen the chamber: the flag is what the stone says; a stone
   which lies about it and about the key together is not stopped on a device which has not seen the
   chamber. What the flag adds is a second signal which the stone must lie about consistently (the flag, the
-  shared value and the secret of the Trustee), and Rune refuses on any disagreement. A device which has made
+  shared value of the answer for one Circle and the secret of the Trustee), and Rune refuses on any disagreement. A device which has made
   or joined the chamber remembers it. Against someone who writes the database, the row seal detects a
   changed `chamber` or `external_key` when the row is read (`SECURITY.md`, "What a chamber protects against").
   This is a limit of Rune: it is served by the stone, so it is as honest as the stone, and it can lose its browser memory,

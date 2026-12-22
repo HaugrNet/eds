@@ -263,7 +263,7 @@ public interface Management {
     /**
      * <p>Allows the retrieval of existing Member Accounts from the System if
      * a specific Account is requested, then a list of Circles where the Account
-     * is also a Trustee is returned.</p>
+     * is also a Trustee is returned. These Circles carry no shared value.</p>
      *
      * @param request Request Object
      * @return Response Object with ReturnCode and Message
@@ -344,7 +344,10 @@ public interface Management {
     ProcessMemberResponse processMember(ProcessMemberRequest request);
 
     /**
-     * <p>This request will fetch a list of all Circles in the system.</p>
+     * <p>This request will fetch a list of all Circles in the system. A list
+     * carries no shared value. With a Circle ID in the request, the answer is
+     * that one Circle, with its shared value if the requester is a Trustee of
+     * it.</p>
      *
      * @param request Fetch Circle Request Object
      * @return Fetch Circle Response Object with error information

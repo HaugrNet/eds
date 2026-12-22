@@ -83,21 +83,28 @@ starts when the one under way has ended; a rotation which is stuck is tried agai
 
 ## POST /circles/fetchCircles
 permission: FETCH_CIRCLE
+- IDENTIFICATION_WARNING: With `circleId`: the Circle doesn't exist, or the requesting Member may not see it.
 
-**Fields:** only the authentication fields.
+**Fields:**
+
+| Field | Required | Notes |
+|---|---|---|
+| `circleId` | no | One Circle: the answer is that Circle only, with its shared value for a Trustee. |
 
 Returns all Circles to every administrator. Members get only the Circles they
 are a Trustee of, unless `eds.show.all.circles` is true (default false), which shows
 every Circle's name to every Member. Every Circle tells whether it is a chamber (`chamber`, always present),
-to everybody who sees it. The shared value `circleKey` of a chamber is only filled in for Circles the
-requester is a Trustee of. Each Circle tells when its Circle Secret was made
+to everybody who sees it. A list carries no shared value (`circleKey` is null), so it costs no unwrap per chamber;
+the shared value of a chamber is returned with `circleId` in the request, to a Trustee of that Circle only.
+With `circleId` the answer is that one Circle, or IDENTIFICATION_WARNING if it does not exist
+or the requester may not see it. Each Circle tells when its Circle Secret was made
 (`secretRotated`), when it is to be rotated next (`rotationDue`), and the rotation under
 way (`rotation`), see `rotateCircle`.
 
 ## GET /circles
 same-as: POST /circles/fetchCircles
 
-Lists the Circles.
+Lists the Circles. A list carries no shared value (`circleKey` is null).
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
@@ -105,7 +112,9 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 same-as: POST /circles/fetchCircles
 - IDENTIFICATION_WARNING: The Circle doesn't exist, or the requesting Member may not see it.
 
-Returns the Circle `circleId`.
+Returns the Circle `circleId`, with its shared value (`circleKey`) if the requester is a Trustee of a chamber; `GET /circles` carries none.
+`circleId` is checked like every id: a malformed one is VERIFICATION_WARNING (before, a Circle was not found);
+an upper-case one is read as lower-case.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

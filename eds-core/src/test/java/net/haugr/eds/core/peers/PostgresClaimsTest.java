@@ -32,6 +32,7 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
 import net.haugr.eds.core.LogCapture;
@@ -209,7 +210,7 @@ final class PostgresClaimsTest {
                 CircleRotations.forget(offered + i);
             }
             Claims.install(null);
-            taken.stream().filter(claim -> claim != null).forEach(Claims.Claim::close);
+            taken.stream().filter(Objects::nonNull).forEach(Claims.Claim::close);
         }
     }
 

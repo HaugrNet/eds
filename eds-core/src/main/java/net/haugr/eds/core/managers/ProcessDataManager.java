@@ -21,6 +21,7 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -358,17 +359,18 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      */
     private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
+        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
+        // the rows of the Data Objects and folders, which this adds to and holds a key share of. With the content held, the row
+        // of the Data Object is read anew: the name and the media type below are those committed with the content which is copied.
+        final SourceContent locked = lockSourceAndReadAnew(oldMetadataEntity);
         // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
         final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
         // A name which is taken in the target folder is refused as ADD refuses it.
         checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
-        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
-        // the rows of the Data Objects and folders, which this adds to and holds a key share of.
-        final SourceContent locked = lockSourceContent(oldMetadataEntity);
         final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
         if (locked != null) {
             final long sourceId = locked.id();
@@ -413,6 +415,46 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     /** The content row of a Data Object, held, and the key row of the secret it is on. */
     private record SourceContent(long id, long keyId) {
+    }
+
+    /**
+     * Holds the content of the Data Object ({@link #lockSourceContent}) and then reads its row anew, without a lock. Whoever
+     * replaces the content takes the content row before it changes the name or the media type, so what is read once the row is
+     * held was committed with the content which is copied; what was read before may be older than the content. A Data Object
+     * without content holds nothing, so it is looked at once more after the read: content is never taken from a Data Object
+     * again, so if there is still none, there was none when the row was read; content which has come is held, and the row
+     * read once more.
+     *
+     * @param object The Data Object to copy, which is read anew
+     * @return The content row, or null if the Data Object has no content
+     * @throws EDSException If the Data Object or its content was deleted meanwhile
+     */
+    private SourceContent lockSourceAndReadAnew(final MetadataEntity object) {
+        SourceContent locked = lockSourceContent(object);
+        readAnew(object);
+        if (locked == null) {
+            locked = lockSourceContent(object);
+            if (locked != null) {
+                readAnew(object);
+            }
+        }
+
+        return locked;
+    }
+
+    /**
+     * Reads the row of the Data Object anew, without a lock. A row which was deleted meanwhile ends the request, with the
+     * answer of a request which waited for the row: the transaction can't go on after the failed read.
+     *
+     * @param object The Data Object, as read before
+     * @throws EDSException If the Data Object was deleted meanwhile
+     */
+    private void readAnew(final MetadataEntity object) {
+        try {
+            dao.refresh(object);
+        } catch (EntityNotFoundException e) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.", e);
+        }
     }
 
     /**

@@ -18,6 +18,7 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.function.Function;
@@ -52,13 +53,31 @@ final class DataDaoWholeContentTest extends DatabaseSetup {
 
     @Test
     void testFindByMemberAndExternalIdReadsThePartsWithTheData() {
-        assertContentIsWhole(dataDao -> {
-            final MemberEntity member = entityManager
-                    .createQuery("select m from MemberEntity m where m.externalId = :id", MemberEntity.class)
-                    .setParameter("id", MEMBER_1_ID)
-                    .getSingleResult();
-            return dataDao.findDataByMemberAndExternalId(member, storeContent());
-        });
+        assertContentIsWhole(dataDao -> dataDao.findDataByMemberAndExternalId(memberOne(), storeContent(), Long.MAX_VALUE));
+    }
+
+    /** The length is checked by the statement which reads the parts: content longer than the caller allows is not read at all. */
+    @Test
+    void testFindByMemberAndExternalIdReadsNothingLongerThanTheBound() {
+        final DataDao dataDao = new DataDao(entityManager);
+        final String dataId = storeContent();
+        final DataEntity whole = dataDao.findDataByMemberAndExternalId(memberOne(), dataId, Long.MAX_VALUE);
+        assertNotNull(whole);
+        final long id = whole.getId();
+        final long stored = dataDao.withConnection(connection -> EncryptedDataStore.length(connection, id));
+        assertTrue(stored > 1_000, "The stored content is longer than its plaintext.");
+
+        entityManager.clear();
+        assertNotNull(dataDao.findDataByMemberAndExternalId(memberOne(), dataId, stored), "Content as long as the bound is read.");
+        entityManager.clear();
+        assertNull(dataDao.findDataByMemberAndExternalId(memberOne(), dataId, stored - 1), "Content a byte longer than the bound is not read.");
+    }
+
+    private MemberEntity memberOne() {
+        return entityManager
+                .createQuery("select m from MemberEntity m where m.externalId = :id", MemberEntity.class)
+                .setParameter("id", MEMBER_1_ID)
+                .getSingleResult();
     }
 
     private void assertContentIsWhole(final Function<DataDao, DataEntity> finder) {

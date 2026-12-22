@@ -71,7 +71,7 @@ final class ReturnCodeCauses {
                 + "and no place came free within eds.auth.passphrase.wait.millis, or the source of the request has its share of them; "
                 + "or the source has used its whole share of the memory for request bodies, or the pool of that memory is full; or a content download would exceed the downloads at once "
                 + "of the Member or the stone (eds.stream.max.downloads.per.member, eds.stream.max.downloads), or the content was replaced "
-                + "between the start of a download and its stream; or the request changed the same data as another request at "
+                + "between the start of a download and its stream, or by longer content again and again while a fetch read it; or the request changed the same data as another request at "
                 + "the same moment, and the database refused one of them (nothing was changed); or a write finds that the writes and the downloads under way "
                 + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way; "
                 + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size). "

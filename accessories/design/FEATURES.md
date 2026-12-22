@@ -203,6 +203,29 @@ mistyped rule is never silently no rule.
   `oldestFirst`; filtered by kind, by the entry they are about, by name prefix, by positions
   `after` and `before`; the content can be left out. **Counting** gives the number of
   entries of a kind after a position, which is how a client finds what is unread.
+- **The bytes of a page**: a listing page with the content is bounded by the bytes of it too. The content of the entries
+  of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
+  (encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
+  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone measures the page and loads its
+  content with one statement, so the page which is measured is the page which is loaded, whatever is written meanwhile
+  (one snapshot at READ COMMITTED). Above the bound the statement loads none of the content, and the stone refuses
+  the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
+  stored; ask for fewer entries, or without the content."), over REST and on the socket alike, before any of its
+  content is decrypted or encoded. The socket's own count of a page it was given, against what one connection may hold,
+  is refused with the same code and the same remedy. The page is never made shorter and no content is left out of it:
+  an answer holds every entry which was asked for, each with its content, or it is the refusal, so a client which pages by
+  "a page with fewer entries than the limit is the last" stays right. A client which is refused asks for fewer entries,
+  or for the page without the content (which has no bound of bytes) and reads the entries one by one. The bound is of a
+  listing page: one entry, and the answer of an add or a change, can be as large as its kind, and a page without the
+  content is not bounded by it. A refused listing is rolled back as a whole, so it does not complete a prune it
+  began: entries past their age which it found are deleted by the next listing which is answered, and a page which
+  stays too large repeats that work each time it is asked; the remedy is fewer entries or no content. The bound is of one
+  page: listings which run at the same time are not bounded together, each may hold up to 16 MiB of stored content in several
+  copies. 200 entries of 80000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
+  features never meet it; a declaration with a larger `size` is accepted as before, and its clients must page by
+  the size of what they store (a kind of 2 MiB is read 7 entries at a time). An entry whose content alone is more
+  than the bound (possible only where `eds.data.max.inline.size` is raised above 16 MiB) is not given by any page
+  with content; it is read by itself, or as the Data Object it is (`GET /data/{entryId}/content`).
 - **Keeping**: `age` and `count` are applied when an entry of the kind is added, and `age`
   also when the feature is listed and an entry is past its age (not by a timer; until then an old
   entry stays in the database, as ciphertext). A listing, a count and the read of one entry never
@@ -242,6 +265,7 @@ mistyped rule is never silently no rule.
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
+| a listing page with its content, whose content is over 16 MiB as stored; a page which is too large for a connection of the socket | `CONTENT_TOO_LARGE` (413), "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content." (the socket's own count: "The page is too large; ask for fewer entries, or without the content."); ask for fewer entries, or without the content |
 | a feature name or a declaration which is not valid, or one over 16384 characters | `VERIFICATION_WARNING` (406) |
 | in a chamber, content of an entry without the magic `EDSE` or under 70 bytes | `VERIFICATION_WARNING` (406) |
 | a signal over 32768 characters | `VERIFICATION_WARNING` (406) |
@@ -296,7 +320,7 @@ on after the transaction committed.
 | `JOIN` a Circle (needs READ there); `unseen: true` joins without being shown | `JOINED` with `features` (with state) and `present` |
 | `LEAVE` | `LEFT` |
 | `ADD`, `CHANGE`, `REMOVE`, `CLOSE`, `GET` (a joined Circle, a feature, `kind`, `entryId`, `about`, `name`, `content`, `closed`) | `DONE` with the entries and the message |
-| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` when the page is too large for a connection (ask for fewer, or `bare`) |
+| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` with the code 413 when the content of the page is more than a page may hold (16 MiB as stored, refused before it is read; "The bytes of a page" above) or the page is too large for a connection (ask for fewer, or `bare`) |
 | `COUNT` (`kind`, `after`) | `COUNTED` |
 | `SIGNAL` (`signal`, optionally `to`) | none |
 

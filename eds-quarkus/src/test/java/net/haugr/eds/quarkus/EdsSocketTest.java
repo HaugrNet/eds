@@ -70,6 +70,9 @@ final class EdsSocketTest {
             "note":{"add":"WRITE","change":["author"],"remove":["author","administrators"],"close":["administrators"],"size":1000},\
             "seen":{"add":"READ","change":["author"],"keep":"member","size":32}}}""";
 
+    private static final String PAGES_DECLARATION = """
+            {"feature":"pages","version":1,"signals":0,"kinds":{"photo":{"add":"WRITE","size":2097152}}}""";
+
     private static final String SEALED_DECLARATION = """
             {"feature":"sealedtalk","version":1,"signals":0,"kinds":{"talk":{"add":"WRITE","size":1000}}}""";
 
@@ -462,6 +465,51 @@ final class EdsSocketTest {
             assertNotEquals("ERROR", frame.getString("type"), frame.prettify());
             if ("DONE".equals(frame.getString("type"))) {
                 done++;
+            }
+        }
+    }
+
+    @Test
+    void testAListingPageWithMoreContentThanAPageMayHoldIsRefusedOnTheSocketAsOnRestAndTheConnectionReadsOn() throws Exception {
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        final String memberId = createMember("socket-page");
+        final String member = login("socket-page", MEMBER_CREDENTIAL);
+        as(admin).body(declarationOf(PAGES_DECLARATION)).when().put("/features/{feature}", "pages").then().statusCode(200);
+        final String circleId = as(member).body("{\"circleName\":\"Page Circle\"}").when().post("/circles").then().statusCode(200).extract().path("circleId");
+        try {
+            final String path = "/circles/" + circleId + "/features/pages";
+            as(member).body("{\"state\":\"ON\"}").when().put(path).then().statusCode(200);
+            final String photo = "{\"kind\":\"photo\",\"content\":\"" + encode("a".repeat(2 * 1024 * 1024)) + "\"}";
+            // Nine photos of 2 MiB are more than the 16 MiB a page may hold, as stored.
+            for (int i = 0; i < 9; i++) {
+                as(member).body(photo).when().post(path + "/entries").then().statusCode(200);
+            }
+            final String advice = as(member).when().get(path + "/entries").then().statusCode(ReturnCode.CONTENT_TOO_LARGE.getHttpCode())
+                    .body("returnCode", equalTo(ReturnCode.CONTENT_TOO_LARGE.getCode())).extract().path("returnMessage");
+            assertTrue(advice.contains("fewer entries") && advice.contains("without the content"), advice);
+            try (Client client = connect()) {
+                authenticateAndJoin(client, member, circleId);
+                final JsonPath error = client.expect(client.send("""
+                        {"type": "LIST", "circleId": "%s", "feature": "pages", "ref": "page"}
+                        """.formatted(circleId)), "ERROR");
+                assertEquals("page", error.getString("ref"));
+                assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), error.getInt("returnCode"));
+                assertEquals(advice, error.getString("returnMessage"));
+                final JsonPath bare = client.expect(client.send("""
+                        {"type": "LIST", "circleId": "%s", "feature": "pages", "bare": true}
+                        """.formatted(circleId)), "ENTRIES");
+                assertEquals(9, bare.getList("entries").size());
+                assertNull(bare.getString("entries[0].content"));
+            }
+        } finally {
+            try {
+                PassphraseActs.deleteCircle("socket-page", MEMBER_CREDENTIAL, circleId);
+            } finally {
+                try {
+                    as(admin).when().delete("/features/{feature}", "pages").then().statusCode(200);
+                } finally {
+                    PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+                }
             }
         }
     }

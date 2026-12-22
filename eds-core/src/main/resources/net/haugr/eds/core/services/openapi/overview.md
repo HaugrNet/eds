@@ -196,6 +196,10 @@ in the answer to the frame.
    `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` and `bare`) with
    `ENTRIES`; `COUNT` (optionally with `kind` and `after`) with `COUNTED`. A request
    which fails is answered with `ERROR`, the `returnCode` and the `returnMessage`.
+   A `LIST` with the content whose entries have more than 16 MiB of it as stored (or
+   whose page is more than one connection may hold) is answered with `ERROR` and the
+   code 413 (`CONTENT_TOO_LARGE`), and nothing is left out: ask for fewer entries
+   (`limit`), or without the content (`bare`).
    A connection may change 100 entries at once, and 20 more each second; one more
    is answered with `SERVICE_BUSY` (503).
    An entry whose content doesn't fit a frame is written with the Features operations.

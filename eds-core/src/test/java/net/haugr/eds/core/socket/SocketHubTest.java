@@ -58,9 +58,11 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
+import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.peers.Peers;
 import net.haugr.eds.core.FeatureBean;
@@ -102,6 +104,9 @@ final class SocketHubTest extends DatabaseSetup {
             {"feature": "paced", "version": 1, "signals": 100, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
     private static final String QUIET = """
             {"feature": "quiet", "version": 1, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
+    /** A kind with content of 2 MiB: thirteen entries of it are 26 MiB, more than the content of a page may be. */
+    private static final String ALBUM = """
+            {"feature": "album", "version": 1, "kinds": {"photo": {"add": "WRITE", "size": 2097152}}}""";
 
     private final AtomicReference<SocketHub> listening = new AtomicReference<>();
     private final AtomicInteger ids = new AtomicInteger();
@@ -524,6 +529,69 @@ final class SocketHubTest extends DatabaseSetup {
 
         reader.tell(frame("GET", "\"feature\":\"board\",\"entryId\":\"" + bare.getString("entryId") + "\""));
         assertEquals(b64("note 3"), reader.expect("DONE").getJsonArray("entries").getJsonObject(0).getString("content"));
+    }
+
+    @Test
+    void testAPageWithMoreContentThanAPageMayHoldIsRefusedByTheListingAndTheConnectionReadsOn() {
+        // The photos are added before anybody has joined, so nothing is announced.
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "album", ALBUM).isOk());
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, "album", FeatureState.ON).isOk());
+        final EntryRequest photo = new EntryRequest();
+        photo.setKind("photo");
+        photo.setContent(Base64.getEncoder().encodeToString(new byte[2 * 1024 * 1024]));
+        final byte[] writer = session(MEMBER_2);
+        for (int i = 0; i < 13; i++) {
+            final EntryResponse added = features.addEntry(writer, CIRCLE_1_ID, "album", photo);
+            assertTrue(added.isOk(), added.getReturnMessage());
+        }
+        // The test holds none of the content.
+        shared.flush();
+        shared.clear();
+        final Peer reader = joined(MEMBER_3);
+
+        // The answer is the one of the listing, which has read none of the content: not the one of the hub, which counts a page it was given.
+        reader.tell(frame("LIST", "\"ref\":\"all\",\"feature\":\"album\""));
+        final JsonObject refused = reader.expect("ERROR");
+        assertEquals("all", refused.getString("ref"));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+        assertEquals("The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content.",
+                refused.getString("returnMessage"));
+
+        // The connection stays: the same page without the content, and a smaller one with it.
+        reader.tell(frame("LIST", "\"feature\":\"album\",\"bare\":true"));
+        final JsonObject bare = reader.expect("ENTRIES");
+        assertEquals(13, bare.getJsonArray("entries").size());
+        assertFalse(bare.getJsonArray("entries").getJsonObject(0).containsKey("content"));
+        reader.tell(frame("LIST", "\"feature\":\"album\",\"limit\":2"));
+        final JsonObject fewer = reader.expect("ENTRIES");
+        assertEquals(2, fewer.getJsonArray("entries").size());
+        assertEquals(photo.getContent().length(), fewer.getJsonArray("entries").getJsonObject(1).getString("content").length());
+        assertEquals(1, hub.connections());
+    }
+
+    @Test
+    void testAPageWhichIsTooLargeForTheConnectionIsRefusedWithTheCodeOfAListingWhichIsTooLarge() {
+        // A connection which may hold 1000 characters: each entry of a page counts for more than 512 of them.
+        replace(new SocketHub(features, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000, null, new Peers(), new UnsentBudget(2000, 1000)));
+        // The notes are added before anybody has joined, so nothing is announced.
+        final byte[] writer = session(MEMBER_2);
+        for (int i = 1; i <= 3; i++) {
+            final EntryRequest note = new EntryRequest();
+            note.setKind("note");
+            note.setContent(b64("note " + i));
+            assertTrue(features.addEntry(writer, CIRCLE_1_ID, BOARD, note).isOk());
+        }
+        final Peer reader = joined(MEMBER_3);
+
+        reader.tell(frame("LIST", "\"ref\":\"all\",\"feature\":\"board\""));
+        final JsonObject refused = reader.expect("ERROR");
+        assertEquals("all", refused.getString("ref"));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+        assertEquals("The page is too large; ask for fewer entries, or without the content.", refused.getString("returnMessage"));
+
+        reader.tell(frame("LIST", "\"feature\":\"board\",\"limit\":1"));
+        assertEquals(1, reader.expect("ENTRIES").getJsonArray("entries").size());
+        assertEquals(1, hub.connections());
     }
 
     @Test

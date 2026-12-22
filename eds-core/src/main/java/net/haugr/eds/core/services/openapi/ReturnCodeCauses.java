@@ -62,7 +62,9 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.PRECONDITION_FAILED, "If-Match doesn't match the ETag of the stored content, or an upload sent If-None-Match: * and the Data Object has content already, "
                 + "or the keyVersion of a request of secrets isn't the version of the Circle's stored key, "
                 + "or a new shared value of a chamber is of neither the stored version nor the next.");
-        CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size.");
+        CAUSES.put(ReturnCode.CONTENT_TOO_LARGE, "A content upload larger than eds.stream.max.object.size, or a page of " +
+                "entries whose content is more than a page may hold (16 MiB as it is stored); returnMessage then says to ask for " +
+                "fewer entries, or without the content.");
         CAUSES.put(ReturnCode.RANGE_NOT_SATISFIABLE, "A content download with a Range outside the content.");
         CAUSES.put(ReturnCode.PASSPHRASE_CHANGE_REQUIRED, "The account was made by an administrator, who knows its passphrase, "
                 + "and its Member hasn't chosen their own yet (mustChangePassphrase in the Member). Only login, "

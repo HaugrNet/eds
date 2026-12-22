@@ -1478,6 +1478,21 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheListOfTheStoneAdministratorAndOfAShowAllMemberUnwrapsNoCircleSecret() {
+        final List<String> chambers = dueChambers("testTheListOfTheStoneAdministratorAndOfAShowAllMemberUnwrapsNoCircleSecret");
+        final Settings showAll = newSettings();
+        showAll.set(StandardSetting.SHOW_CIRCLES.getKey(), "true");
+
+        assertTrue(bean().fetchCircles(prepareRequest(FetchCircleRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        assertTrue(prepareManagementBean(showAll).fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).isOk());
+        assertTrue(prepareManagementBean(showAll).fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)).isOk());
+
+        for (final String chamber : chambers) {
+            assertFalse(offered(chamber));
+        }
+    }
+
+    @Test
     void testTheAnswerAboutTheMemberUnwrapsNoCircleSecret() {
         final List<String> chambers = dueChambers("testTheAnswerAboutTheMemberUnwrapsNoCircleSecret");
 

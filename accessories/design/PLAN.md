@@ -2565,7 +2565,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
   Secret rotated now, unless one is due, under way, or the secret is less than 10 minutes old (*Crypto* C6): with an administrator's request it starts at once, with
-  the Stone Administrator's at the next request of a Trustee which reads the secret. A
+  the Stone Administrator's at the next request of a Trustee which reads the secret (an idle chamber which became due is no longer started by a Member's list of Circles but by the first fetch of that Circle alone or any content or feature use of it, as for a room). A
   Circle tells `secretRotated`, `rotationDue` and the `rotation` under way.
 - **Trustees**: `addTrustee` and `alterTrustee` need `ADMIN` in the Circle (the Circle
   Secret must be wrapped for a new Trustee, so the requester must be a Trustee, the Stone

@@ -18,11 +18,11 @@ package net.haugr.eds.api.requests;
 
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
-import jakarta.json.bind.annotation.JsonbProperty;
-import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import net.haugr.eds.api.Management;
 import net.haugr.eds.api.common.Constants;
 
+import jakarta.json.bind.annotation.JsonbProperty;
+import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import java.io.Serial;
 import java.util.Map;
 
@@ -49,7 +49,8 @@ public final class FetchCircleRequest extends Authentication {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** CircleId. */
-    @Schema(description = "Optional ID of one Circle: the answer is that Circle only, with its shared value if the requester is a Trustee of it.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "Optional ID of one Circle: the answer is that Circle only, with its shared value if the requester is a Trustee of it.",
+            pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;

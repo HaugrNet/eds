@@ -182,7 +182,8 @@ public class CircleService {
      * @param authorization Authorization header with the Session token
      * @return FetchCircleResponse
      */
-    @Operation(operationId = "getCircles", summary = "List circles", description = "Returns the Circles the requesting Member may see; as fetchCircles. The list carries no shared value (circleKey is null); GET /circles/{circleId} returns it to a Trustee.")
+    @Operation(operationId = "getCircles", summary = "List circles", description = "Returns the Circles the requesting Member may see; as fetchCircles. "
+            + "The list carries no shared value (circleKey is null); GET /circles/{circleId} returns it to a Trustee.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,
@@ -205,7 +206,9 @@ public class CircleService {
      * @param circleId ID of the Circle.
      * @return FetchCircleResponse
      */
-    @Operation(operationId = "getCircleById", summary = "Get circle", description = "Returns one Circle, if the requesting Member may see it, with its shared value (circleKey) if the Member is a Trustee of a chamber. The list carries no shared value (circleKey is null).")
+    @Operation(operationId = "getCircleById", summary = "Get circle",
+            description = "Returns one Circle, if the requesting Member may see it, with its shared value (circleKey) if the Member is a Trustee of a chamber. "
+            + "The list carries no shared value (circleKey is null).")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FetchCircleResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,

@@ -391,10 +391,9 @@ caller can correct, 5xx an error of the stone):
 | 404 | `IDENTIFICATION_WARNING` | 404 | a Member, Circle, Trustee, Data Object, Folder or Data Type does not exist or is not visible; a name is already in use (new Member, Circle, Data Object) |
 | 405 | `ILLEGAL_ACTION` | 405 | not allowed in this situation (copy a folder, change the Stone Administrator, change or delete a default Data Type, a MasterKey other than its own) |
 | 406 | `VERIFICATION_WARNING` | 406 | the request failed validation; `returnMessage` lists the fields |
-| 406 | `VERIFICATION_WARNING` | 406 | a page of entries asked with its content, whose content is over 24 MiB as stored: `returnMessage` lists no field, it is "The page is too large: the content of its N entries has more than 25165824 bytes; ask for fewer entries, or without the content."; the client asks for fewer entries, or for the page without the content |
 | 409 | `INTEGRITY_WARNING` | 409 | the action would break the data structure (a folder which is not empty, an unknown Data Type or folder) |
 | 412 | `PRECONDITION_FAILED` | 412 | `If-Match` doesn't match the ETag, or `If-None-Match: *` was sent and the content exists; the `keyVersion` of a secrets request isn't the Circle's |
-| 413 | `CONTENT_TOO_LARGE` | 413 | content over `eds.stream.max.object.size`, `data` over `eds.data.max.inline.size`, a thumbnail over 262144 bytes |
+| 413 | `CONTENT_TOO_LARGE` | 413 | content over `eds.stream.max.object.size`, `data` over `eds.data.max.inline.size`, a thumbnail over 262144 bytes; a listing page of entries whose content is over 16 MiB as stored (`returnMessage` lists no field: "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content."; on the socket also the page which is too large for a connection): the client asks for fewer entries, or for the page without the content |
 | 416 | `RANGE_NOT_SATISFIABLE` | 416 | a `Range` outside the content |
 | 428 | `PASSPHRASE_CHANGE_REQUIRED` | 428 | the Member must choose a new passphrase first |
 | 492 | `SETTING_WARNING` | 400 | a setting can't be added, changed or deleted, or its value is invalid |
@@ -552,7 +551,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
-| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 24 MiB of it in a page, else refused with 406), `bare` |
+| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare` |
 
 **Administration**
 
@@ -612,7 +611,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |
-| Feature and kind names | 32 characters; declaration 16384; entries per listing 200, and the content of the entries of a listing 25165824 bytes (24 MiB) as it is stored |
+| Feature and kind names | 32 characters; declaration 16384; entries per listing 200, and the content of the entries of a listing 16777216 bytes (16 MiB) as it is stored |
 | Signal | 32768 characters; an announced content at most 16384 characters, longer is fetched |
 | Page size of `fetchData` | 100 |
 
@@ -2013,20 +2012,22 @@ Connections are held for as short a time as the work allows:
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
   at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
   authors, entries and content each in one query (`findMemberNames`,
-  `findEntryExternalIds`, `findDataByMetadata`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries). Before the content
-  is loaded it is measured by one statement more (`DataDao.findStoredLength`, the sum of
-  the lengths of the stored parts of the entries of the page, which reads no content): a
-  page with more than `Constants.MAX_ENTRY_PAGE_BYTES` (24 MiB) is refused there
-  (`FeatureManager.page`; FEATURES.md, "The bytes of a page"), so the memory of a listing
-  is bounded by that and not by 200 times the largest kind. The measure and the load are
-  two statements at READ COMMITTED: content which grows between them is loaded as it then
-  is, each entry within the `size` of its kind. The page can then exceed the bound by the
-  writes which commit in that window: at most the writes the stone has going at once
-  (`WriteLimit`), each up to the `size` of its kind, which is at most
-  `eds.data.max.inline.size` (10 MiB, 64 MiB where the setting is raised to its most). At
-  the bound a listing holds its content in several copies, roughly four times (the stored
-  parts, the decrypted content, its Base64 and the body or frame written from it).
+  `findEntryExternalIds`, `DataDao.findEntryPageContent`), content loaded read-only and detached
+  (the statements of a page do not grow with the number of entries). The content is measured and
+  loaded by the same statement (`DataDao.findEntryPageContent`): the sum of the stored lengths
+  of the parts of the entries of the page (`part_length`, as the stored bytes of a Circle are
+  counted) is a derived table which the content joins only while it is within
+  `Constants.MAX_ENTRY_PAGE_BYTES` (16 MiB), so what is loaded is what was measured, from one
+  snapshot at READ COMMITTED, and a page over the bound loads none of its content and is
+  refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
+  listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
+  page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
+  change, can be as large as its kind (at most `eds.data.max.inline.size`: 10 MiB, 64 MiB
+  where the setting is raised to its most). A refused listing is rolled back as a whole: the
+  prune of entries past their age which it began is not completed, and a page which stays too
+  large repeats that work. Concurrent listings are not bounded by this: each may hold up to
+  16 MiB of stored content, in several copies, roughly four times (the stored parts, the
+  decrypted content, its Base64 and the body or frame written from it).
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2421,7 +2422,7 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
   with `VERIFICATION_WARNING` when the key is made). `PlainPath` lets a label through in `/status/keys/<label>`
   only with upper-case `%HH` escapes of what needs one.
 - **Limits of values**: in *OpenAPI*, "Conventions of the wire format". Besides: `ref` and short strings
-  256; `fetchData` `pageNumber` from 1, `pageSize` 1 to 100 (default 100); entry pages 1 to 200 (default 50) and with the content at most 24 MiB of it;
+  256; `fetchData` `pageNumber` from 1, `pageSize` 1 to 100 (default 100); entry pages 1 to 200 (default 50) and with the content at most 16 MiB of it as stored;
   the content of an announced entry 16384 characters of Base64; a setting key and its value 256 characters
   each.
 
@@ -2709,7 +2710,7 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
 | `REMOVE` | `circleId`, `feature`, `entryId` | `DONE` (the entries removed, without content, the entry itself last) |
 | `CLOSE` | `circleId`, `feature`, `entryId`, `closed` | `DONE` |
 | `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content |
-| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` if the content of the page is more than a page may hold (24 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
+| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` with the code 413 if the content of the page is more than a page may hold (16 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
 | `COUNT` | `circleId`, `feature`, optionally `kind`, `after` | `COUNTED` with `count` |
 | `SIGNAL` | `circleId`, `feature`, `signal` (at most 32768 characters), optionally `to` (a Member ID) | none |
 

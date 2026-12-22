@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -47,6 +48,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
+import java.util.function.IntUnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -62,6 +65,7 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
@@ -462,6 +466,182 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(0, count(LockSql.COUNT_CHILDREN, row));
+    }
+
+    // =========================================================================
+    // Inline content which an upload replaces while it is fetched: never loaded longer than it was checked
+    // =========================================================================
+
+    /** The statement which reads content with its parts, in lower case: the only one of a fetch which names the table of the parts. */
+    private static final String CONTENT_READ = "eds_data_parts";
+
+    /** The fetch has measured 500 bytes; an upload of 300,000 is committed before the fetch reads the content. */
+    @Test
+    void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() {
+        final String circle = createCircle("fetch replaced");
+        final String file = addCommitted(circle, "Racing", Constants.DATA_TYPENAME, 500);
+        final byte[] token = token(MEMBER_1);
+        final List<ProcessDataResponse> uploads = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchWithUploadsBeforeItsReads(file, token, uploads, 1000, read -> (read == 1) ? 300_000 : 0);
+
+        assertEquals(1, uploads.size(), "The fetch should have come to read the content once.");
+        assertTrue(uploads.getFirst().isOk(), uploads.getFirst().getReturnMessage());
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertNull(fetched.getData(), "Content over the limit must not be answered.");
+        assertEquals(1, fetched.getMetadata().size());
+        assertEquals(Long.valueOf(300_000), fetched.getMetadata().getFirst().getSize());
+    }
+
+    /** Each time the fetch has measured the content, a longer one, still under the limit, is committed before it is read. */
+    @Test
+    void testAnInlineFetchWhoseContentGrowsAgainAndAgainIsAnsweredBusy() {
+        final String circle = createCircle("fetch growing");
+        final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 500);
+        final byte[] token = token(MEMBER_1);
+        final List<ProcessDataResponse> uploads = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchWithUploadsBeforeItsReads(file, token, uploads, 5000, read -> 500 + (100 * read));
+
+        assertEquals(5, uploads.size(), "The fetch looks again five times, and no more.");
+        for (final ProcessDataResponse upload : uploads) {
+            assertTrue(upload.isOk(), upload.getReturnMessage());
+        }
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("The content was replaced while it was read; try again.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    /** The content is shorter when it is read than when it was measured: it is read, and answered as it is now. */
+    @Test
+    void testAnInlineFetchWhoseContentBecameShorterSinceItWasCheckedAnswersTheNewContent() {
+        final String circle = createCircle("fetch shrunk");
+        final String file = addCommitted(circle, "Shrinking", Constants.DATA_TYPENAME, 500);
+        final byte[] token = token(MEMBER_1);
+        final byte[] shorter = generateData(200);
+        final List<ProcessDataResponse> uploads = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 1000, read -> uploads.add(inOwnTransaction(
+                em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(shorter), shorter.length, null))));
+
+        assertEquals(1, uploads.size(), "The fetch reads the content once.");
+        assertTrue(uploads.getFirst().isOk(), uploads.getFirst().getReturnMessage());
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertArrayEquals(shorter, fetched.getData());
+    }
+
+    /** The Data Object is deleted between the check of its content and the read: answered as a request which comes afterwards. */
+    @Test
+    void testAnInlineFetchOfAnObjectDeletedSinceItsContentWasCheckedIsAnsweredAsNotFound() {
+        final String circle = createCircle("fetch deleted");
+        final String file = addCommitted(circle, "Leaving", Constants.DATA_TYPENAME, 500);
+        final List<ProcessDataResponse> deletes = new ArrayList<>();
+
+        final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 1000, read -> deletes.add(inOwnTransaction(em -> {
+            final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+            delete.setAction(Action.DELETE);
+            delete.setDataId(file);
+            return prepareShareBean(em, settings).processData(delete);
+        })));
+
+        assertEquals(1, deletes.size(), "The fetch comes to read the content once, and does not look again.");
+        assertTrue(deletes.getFirst().isOk(), deletes.getFirst().getReturnMessage());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("No information could be found for the given Id.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    /** The Member is taken out of the Circle between the check of the content and the read: not busy, but as a request which comes afterwards. */
+    @Test
+    void testAnInlineFetchOfAMemberTakenOutOfTheCircleSinceTheContentWasCheckedIsAnsweredAsNotFound() {
+        final String circle = createCircle("fetch left");
+        final String file = addCommitted(circle, "Closed", Constants.DATA_TYPENAME, 500);
+        final AtomicInteger removals = new AtomicInteger();
+
+        final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 1000, read -> {
+            removals.incrementAndGet();
+            removeTrustees(circle);
+        });
+
+        assertEquals(1, removals.get(), "The fetch comes to read the content once, and does not look again.");
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("No information could be found for the given Id.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    /** Takes the only Trustee of the Circle out of it, committed at once, as the removal of a Member from a Circle leaves it for a reader. */
+    private static void removeTrustees(final String circleId) {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement("DELETE FROM eds_trustees WHERE circle_id = (SELECT id FROM eds_circles WHERE external_id = ?)")) {
+            statement.setString(1, circleId);
+            final int removed = statement.executeUpdate();
+            if (!connection.getAutoCommit()) {
+                connection.commit();
+            }
+            assertEquals(1, removed, "The Circle has the one Trustee who made it.");
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Fetches the Data Object with its content, with the given inline limit, and uploads new content of the size asked for each
+     * time the fetch is about to read the content ({@link #fetchOvertakenBeforeItsReads}).
+     *
+     * @param file        The Data Object
+     * @param token       A Session of the Member, for the uploads
+     * @param uploads     Takes the answer of each upload
+     * @param inlineLimit The inline limit during the fetch; the setting is set back afterwards
+     * @param sizeAtRead  The size to upload before the read of the given number, from 1; 0 for none
+     * @return The answer of the fetch
+     */
+    private FetchDataResponse fetchWithUploadsBeforeItsReads(final String file, final byte[] token, final List<ProcessDataResponse> uploads,
+            final int inlineLimit, final IntUnaryOperator sizeAtRead) {
+        return fetchOvertakenBeforeItsReads(file, inlineLimit, read -> {
+            final int size = sizeAtRead.applyAsInt(read);
+            if (size > 0) {
+                uploads.add(inOwnTransaction(em -> prepareShareBean(em, settings).uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(size)), size, null)));
+            }
+        });
+    }
+
+    /**
+     * Fetches the Data Object with its content, with the given inline limit. Each time the fetch is about to read the content
+     * (it has measured it then, and holds no row), a statement inspector of its session runs the given step in the thread of
+     * the fetch, so what the step commits is committed before the read is sent.
+     *
+     * @param file        The Data Object
+     * @param inlineLimit The inline limit during the fetch; the setting is set back afterwards
+     * @param beforeRead  The step, given the number of the read, from 1
+     * @return The answer of the fetch
+     */
+    private FetchDataResponse fetchOvertakenBeforeItsReads(final String file, final int inlineLimit, final IntConsumer beforeRead) {
+        final String key = StandardSetting.DATA_MAX_INLINE_SIZE.getKey();
+        final String before = settings.get(key);
+        final AtomicInteger reads = new AtomicInteger();
+        final FetchDataResponse response;
+        settings.set(key, String.valueOf(inlineLimit));
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((StatementInspector) sql -> {
+            if (sql.toLowerCase(Locale.ROOT).contains(CONTENT_READ)) {
+                beforeRead.accept(reads.incrementAndGet());
+            }
+            return sql;
+        }).openSession()) {
+            session.getTransaction().begin();
+            try {
+                final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+                request.setDataId(file);
+                response = prepareShareBean(session, settings).fetchData(request);
+            } finally {
+                if (session.getTransaction().isActive()) {
+                    session.getTransaction().rollback();
+                }
+            }
+        } finally {
+            settings.set(key, before);
+        }
+
+        return response;
     }
 
     // =========================================================================

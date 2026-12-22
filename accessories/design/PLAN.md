@@ -1705,6 +1705,18 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   of larger content (checked from the stored length and the header, without reading
   it) returns the metadata without `data` and `CONTENT_TOO_LARGE`, and the client
   downloads it from the content endpoint.
+  The fetch holds no row, so an upload may replace the content after it was measured: the
+  content is then read by one statement which also bounds its stored length by the length
+  which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
+  it was checked. That statement also reads nothing for a Data Object which was deleted, or
+  whose Circle the Member was taken out of, since the request found it; so when nothing was
+  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
+  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
+  "No information could be found for the given Id."). Else the content has grown: it is
+  measured again and answered for what it is now (content which has become shorter is read
+  and answered at once), and after five such replacements in a row the fetch is answered
+  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
+  which had no content when it was looked for is answered without `data`, and none is read.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
@@ -1764,7 +1776,8 @@ parts are not the chunks of the format (*Crypto* §4).
 - **Small data through JPA.** `DataEntity.getData()`/`setData()` stay for data small
   enough for memory (the JSON path, thumbnails, entries of features): the parts are
   an element collection (`DataPart`), read when the data is asked for and replaced
-  as a whole when it is set.
+  as a whole when it is set. The fetch of inline content reads them only up to the stored
+  length it measured (*JSON path*).
 - **What still differs between databases**, and needs a script each: the type names
   `BYTEA` and `TEXT`, and identity columns. In code: the advisory lock which lets one
   stone create the schema (`pg_advisory_xact_lock`) and the snapshot of a download

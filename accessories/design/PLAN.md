@@ -3462,7 +3462,8 @@ lost). The rules:
 - **The update of a Data Object or folder** (`ProcessDataManager`) locks the row (after the content rows, if it has data) and reads it
   anew before it derives what it does not change, so a rename, move or media type committed while it waited is kept
   and its name, Name Key and folder checks see the row as it is; an object deleted meanwhile is answered
-  IDENTIFICATION_WARNING. On PostgreSQL this lock waits for an open insert into the folder (the key share of the
+  IDENTIFICATION_WARNING. A copy of a Data Object takes no lock on its row: it reads the row anew once it holds the content row
+  (`copyDataToTargetCircle`, below), so the name and the media type it writes are not those it read before it waited. On PostgreSQL the lock of the update waits for an open insert into the folder (the key share of the
   child) also for an update of a folder which changes none of name, Name Key and parent, which took no such wait
   before; past the lock timeout it is answered busy, and a retry succeeds.
 - The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none) and the
@@ -3603,7 +3604,15 @@ an upload streams longer; copies of one object run one after the other (H2 has n
 Circle waits for a large copy.
 
 **A copy or move** holds the source's content row while it reads it, and reads its secret from that row (the
-rotation could otherwise replace content and secret between two reads). It then reads the source Trustee row
+rotation could otherwise replace content and secret between two reads). With the row held it reads the row of the
+Data Object anew before it takes its name and media type (the copy takes no lock on that row; the move holds it
+already, exclusive, from `processMoveData`): whoever replaces the content takes the
+content row first, so the name, the media type and the content which are copied are of one committed version. A
+copy of a Data Object without content holds no row (a move holds the row of the Data Object, which the writer of a
+first content takes), so it is looked at once more after that read (content is never taken from
+a Data Object again, so if there is still none, there was none when the row was read; content which has come is
+held and the row read once more); one which was deleted meanwhile is answered IDENTIFICATION_WARNING. A name which is
+taken in the target is so refused after the wait for the content row, not before it. It then reads the source Trustee row
 again, without a lock; a row which a removal of the Member deleted while the copy waited for the content ends
 the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own
 row, which holds a key share of the folder (4): added first, it would wait for the row while the delete of a

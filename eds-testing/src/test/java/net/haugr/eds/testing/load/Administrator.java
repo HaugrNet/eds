@@ -42,6 +42,9 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class Administrator implements Runnable {
 
+    /** A request to rotate a Circle Secret does nothing until it is older than 10 minutes: the first one waits a minute longer. */
+    private static final Duration ROOM_AGE = Duration.ofMinutes(11);
+
     /** The refusals of a request the rules forbid. */
     private static final Set<Integer> REFUSED = Set.of(401, 403, 404);
 
@@ -55,7 +58,8 @@ final class Administrator implements Runnable {
      * uses it; an AtomicLong all the same, so no write of it can be torn.
      */
     private final AtomicLong counter = new AtomicLong();
-    private long lastSanity = System.nanoTime();
+    private final long started = System.nanoTime();
+    private long lastSanity = started;
     /** When the last rotation was asked for (System.nanoTime), or null before the first. */
     private Long lastRotation = null;
 
@@ -184,13 +188,16 @@ final class Administrator implements Runnable {
      * Stone Administrator sets it due, and the next request of a user in
      * the room starts it, so its content is re-encrypted under the load.
      * What the users keep is compared byte for byte at the end, as always.
-     * One at once, then one each {@code eds.load.rotate.every}: a stone
-     * rotates each Circle once a year by default, so a rotation all the time
-     * would load it with re-encryption no stone in use has.
+     * The first when the rooms are older than 10 minutes (a request does
+     * nothing for a younger Circle Secret), then one each
+     * {@code eds.load.rotate.every}: a stone rotates each Circle once a year
+     * by default, so a rotation all the time would load it with
+     * re-encryption no stone in use has. A run shorter than that has the
+     * rotations of the churn only.
      */
     private void rotateRoom() {
         final long now = System.nanoTime();
-        if (rotationDue(lastRotation, now, world.settings.rotateEvery()) && !world.rooms.isEmpty()) {
+        if ((now - started >= ROOM_AGE.toNanos()) && rotationDue(lastRotation, now, world.settings.rotateEvery()) && !world.rooms.isEmpty()) {
             lastRotation = now;
             final World.Room room = world.rooms.get(random.nextInt(world.rooms.size()));
             http.put("admin.room.rotate", "/circles/" + room.circleId() + "/rotation", null);
@@ -198,7 +205,7 @@ final class Administrator implements Runnable {
     }
 
     /**
-     * Whether the next rotation is due: the first at once, then one a period.
+     * Whether the next rotation is due: the first when there is none yet, then one a period.
      *
      * @param last  When the last was asked for (System.nanoTime), or null
      * @param now   Now (System.nanoTime)

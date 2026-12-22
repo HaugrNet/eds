@@ -33,6 +33,7 @@ import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import org.junit.jupiter.api.Test;
 
@@ -56,7 +57,7 @@ final class RotationCooldownTest extends RotationFixture {
     }
 
     private List<Long> keyIds(final String circleId) {
-        return keys(circleId).stream().map(k -> k.getId()).toList();
+        return keys(circleId).stream().map(KeyEntity::getId).toList();
     }
 
     /** Runs the rotation the last request handed the secrets to, to its end. */

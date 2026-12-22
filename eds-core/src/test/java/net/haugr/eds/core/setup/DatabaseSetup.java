@@ -123,6 +123,9 @@ public class DatabaseSetup {
 
     // The PBE iterations should be at least 600.000, but as this is slow, for testing, we use
     // a lower number. If changed, please re-generate the test data!
+    /** Sets the date a Circle Secret was made: a request to rotate a young one does nothing, so the tests make it older. */
+    private static final String AGE_ACTIVE_KEY = "UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
+            + "(SELECT id FROM eds_circles WHERE external_id = ?)";
     private static final String TEST_PBE_ITERATIONS = "1024";
     // The iterations which the test data stores for the setting, as the settings of the database are not those of the test stone.
     private static final String STORED_PBE_ITERATIONS = "210000";
@@ -214,9 +217,6 @@ public class DatabaseSetup {
         entityManager.createNativeQuery("DELETE FROM eds_circles").executeUpdate();
         entityManager.clear();
     }
-
-    private static final String AGE_ACTIVE_KEY = "UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
-            + "(SELECT id FROM eds_circles WHERE external_id = ?)";
 
     /**
      * Makes the Circle Secret of the Circle look as old as given, by the date it was made: a request to rotate a

@@ -35,7 +35,7 @@ import java.time.Duration;
  *   <tr><td>eds.load.think.millis</td><td>Longest pause between two actions of a user, 0 for none (default 20)</td></tr>
  *   <tr><td>eds.load.content.max</td><td>Largest common upload in bytes (default 1 MiB); one in 50 is up to 6 MiB, across the stone's 4 MiB parts</td></tr>
  *   <tr><td>eds.load.held.max</td><td>Bytes of content a user keeps before deleting (default 24 MiB)</td></tr>
- *   <tr><td>eds.load.rotate.every</td><td>How often the administrator has the Circle Secret of a room rotated, ISO-8601: the first at once, then one each period (default PT20M); a stone rotates each Circle once a year by default</td></tr>
+ *   <tr><td>eds.load.rotate.every</td><td>How often the administrator has the Circle Secret of a room rotated, ISO-8601: the first once the rooms are 11 minutes old (a request does nothing for a younger Circle Secret), then one each period (default PT20M); a stone rotates each Circle once a year by default</td></tr>
  *   <tr><td>eds.load.churn</td><td>Whether an administrator makes and removes users and rooms meanwhile (default true)</td></tr>
  *   <tr><td>eds.load.cleanup</td><td>Whether the users and rooms of the test are deleted at the end (default true)</td></tr>
  *   <tr><td>eds.load.seed</td><td>Seed of the choices, to repeat a run (default random)</td></tr>

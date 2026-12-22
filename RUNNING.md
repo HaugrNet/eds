@@ -2025,6 +2025,7 @@ What is shared, and how:
 | What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
 | The settings | A change on one stone is told to the others, which read the settings again; a read and a request which changes nothing tell nobody |
 | A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it; a stone runs at most 3 rotations at once |
+| The sanity job | Runs on one stone at a time |
 
 **Connections of the database.** A stone holds two from the pool all the time (one which
 listens, one which sends), and one for each claim it holds: one for each rotation it
@@ -2593,7 +2594,9 @@ The two lines are the gate of rule 8 of the rules of every fix in `accessories/d
 run of 16 users with the default pool.
 
 Sixteen users work at once in six rooms (for 30 minutes if no duration is given), with the Stone Administrator
-making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
+making changes; a Circle Secret is rotated meanwhile, by the administrator's request once the rooms are
+11 minutes old (a younger one is not rotated by request, so a shorter run has the rotations of the churn only), and
+by the users who are removed; afterwards the test downloads
 every file and compares it with what was uploaded, and fails if any request failed, the
 stone's log has an ERROR, or the stored bytes of a Circle differ from the parts of its
 objects (the stone gathers its inventory every minute for the run, and one sample must

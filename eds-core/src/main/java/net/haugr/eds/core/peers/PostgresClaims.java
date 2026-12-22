@@ -42,14 +42,14 @@ import org.slf4j.LoggerFactory;
  * by a stone at once, so that they leave connections for the requests; rotations hold
  * at most {@value #MAX_ROTATIONS} of them, so the sanity job and the MasterKey job always find a place; a claim
  * over that is refused, as if another stone had the work, and asked for again
- * with the next offer of the work. A request which offers work waits for its claim
- * at most 20 seconds.</p>
+ * with the next offer of the work. A job waits for its claim at most 20 seconds,
+ * on its own thread; no request waits for a claim.</p>
  *
  * <p>The connection of a claim is taken on a thread of its own, which has no
- * transaction: a claim is offered from a request, in its transaction, where
- * the pool (Agroal, with JTA) hands out the connection of that transaction,
- * which goes back to the pool when the request ends. A claim which was taken
- * on it would later let go of, or abort, a connection which another request
+ * transaction: a caller which had a transaction would be handed the
+ * connection of that transaction by the pool (Agroal, with JTA),
+ * which goes back to the pool when the transaction ends. A claim which was taken
+ * on it would later let go of, or abort, a connection which a request
  * has by then. A connection taken on a thread without a transaction is the
  * claim's own, until it is closed or aborted.</p>
  *
@@ -154,7 +154,7 @@ public final class PostgresClaims implements Claims.Source {
         final CompletableFuture<Taken> taking = CompletableFuture.supplyAsync(() -> take(kind, id, key), TAKING);
         final Taken taken;
         try {
-            // Bounded: a request waits for the claim for at most TAKE_SECONDS; a database which doesn't answer leaves the work to be offered again.
+            // Bounded: the caller waits for the claim for at most TAKE_SECONDS; a database which doesn't answer leaves the work to be offered again.
             taken = taking.get(takeMillis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException | ExecutionException e) {
             return notTaken(kind, id, taking, e);
@@ -165,7 +165,7 @@ public final class PostgresClaims implements Claims.Source {
         if (taken.claim() == null) {
             unpermit(kind);
             if (taken.refused() && watch.refused(kind, id)) {
-                // Not on this thread, which is a request's: it asks the database who holds the lock.
+                // Not on this thread, which starts a job: it asks the database who holds the lock.
                 telling.execute(() -> tellHolder(kind, id, key));
             }
         } else {

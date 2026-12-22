@@ -203,6 +203,23 @@ mistyped rule is never silently no rule.
   `oldestFirst`; filtered by kind, by the entry they are about, by name prefix, by positions
   `after` and `before`; the content can be left out. **Counting** gives the number of
   entries of a kind after a position, which is how a client finds what is unread.
+- **The bytes of a page**: a page with the content is bounded by the bytes of it too. The content of the entries
+  of one page may be at most 24 MiB (25165824 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
+  (encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included); Base64 makes that the 32 Mi characters
+  which a connection of the socket may hold. The stone measures the page with one statement which reads the lengths
+  of the stored parts and none of the content, and refuses a page with more as a whole (`VERIFICATION_WARNING`, 406,
+  "The page is too large: the content of its N entries has more than 25165824 bytes; ask for fewer entries, or
+  without the content."), over REST and on the socket alike, before any of its content is loaded, decrypted or
+  encoded. The page is never made shorter and no content is left out of it: an answer holds every entry which was
+  asked for, each with its content, or it is the refusal, so a client which pages by "a page with fewer entries
+  than the limit is the last" stays right. A client which is refused asks for fewer entries, or for the page
+  without the content (which has no bound of bytes) and reads the entries one by one. A refused listing changes
+  nothing: entries past their age which it found are deleted by the next listing which is answered. 200 entries
+  of 125000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
+  features never meet it; a declaration with a larger `size` is accepted as before, and its clients must page by
+  the size of what they store (a kind of 2 MiB is read 11 entries at a time). An entry whose content alone is more
+  than the bound (possible only where `eds.data.max.inline.size` is raised above 24 MiB) is not given by any page
+  with content; it is read by itself, or as the Data Object it is (`GET /data/{entryId}/content`).
 - **Keeping**: `age` and `count` are applied when an entry of the kind is added, and `age`
   also when the feature is listed and an entry is past its age (not by a timer; until then an old
   entry stays in the database, as ciphertext). A listing, a count and the read of one entry never
@@ -296,7 +313,7 @@ on after the transaction committed.
 | `JOIN` a Circle (needs READ there); `unseen: true` joins without being shown | `JOINED` with `features` (with state) and `present` |
 | `LEAVE` | `LEFT` |
 | `ADD`, `CHANGE`, `REMOVE`, `CLOSE`, `GET` (a joined Circle, a feature, `kind`, `entryId`, `about`, `name`, `content`, `closed`) | `DONE` with the entries and the message |
-| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` when the page is too large for a connection (ask for fewer, or `bare`) |
+| `LIST` (`kind`, `about`, `name` prefix, `after`, `before`, `oldestFirst`, `limit`, `bare` to leave out content) | `ENTRIES`, or `ERROR` when the content of the page is more than a page may hold (24 MiB, refused before it is read; "The bytes of a page" above) or the page is too large for a connection (ask for fewer, or `bare`) |
 | `COUNT` (`kind`, `after`) | `COUNTED` |
 | `SIGNAL` (`signal`, optionally `to`) | none |
 

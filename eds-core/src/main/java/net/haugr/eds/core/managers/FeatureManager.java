@@ -655,14 +655,42 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         // The page is read without a flush before each query, and with one
         // query for what all its entries are about, one for their authors and
-        // one for their content.
+        // one for their content, which is measured before it is read.
         final boolean withContent = query.content();
         final SecretEDSKey secret = circleSecret;
         final EntryResponse response = new EntryResponse();
-        dao.reading(() -> convert(dao.findEntries(circleFeature, query, aboutId, size, expiry), circleId, secret, withContent, true))
+        dao.reading(() -> page(dao.findEntries(circleFeature, query, aboutId, size, expiry), circleId, secret, withContent))
                 .forEach(response::addEntry);
 
         return response;
+    }
+
+    /**
+     * The entries of a page as the API gives them. A page is bounded by the
+     * number of its entries and, when it is asked with the content, by the
+     * bytes of that content: a kind may allow content as large as the stone
+     * returns inline, so the content of a full page could be far more than
+     * the stone can hold for one request. The content is measured as it is
+     * stored, with one statement which loads none of it, and a page over the
+     * bound is refused before anything of it is read, decrypted or encoded.
+     * The requester asks for fewer entries, or for the page without the
+     * content and then reads the entries one by one.
+     *
+     * @param entities     The entries of the page
+     * @param circleId     ID of the Circle
+     * @param circleSecret The current Circle Secret
+     * @param withContent  Whether the content is given
+     * @return The entries, in the same order
+     */
+    private List<Entry> page(final List<EntryEntity> entities, final String circleId, final SecretEDSKey circleSecret, final boolean withContent) {
+        if (withContent) {
+            final long stored = dao.findStoredLength(entities.stream().map(EntryEntity::getMetadata).toList());
+            throwConditionalException(stored > Constants.MAX_ENTRY_PAGE_BYTES,
+                    ReturnCode.VERIFICATION_WARNING, "The page is too large: the content of its " + entities.size() + " entries has more than "
+                            + Constants.MAX_ENTRY_PAGE_BYTES + " bytes; ask for fewer entries, or without the content.");
+        }
+
+        return convert(entities, circleId, circleSecret, withContent, true);
     }
 
     /**

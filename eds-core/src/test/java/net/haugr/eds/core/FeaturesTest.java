@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.features.FeatureDeclaration;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -90,6 +91,16 @@ final class FeaturesTest extends DatabaseSetup {
               "status": {"add": "READ", "change": ["author"], "keep": "member", "size": 50},
               "log":    {"add": "WRITE", "keep": "count:3", "size": 50},
               "tick":   {"add": "WRITE", "keep": "age:3600", "size": 50}
+            }}""";
+
+    private static final String ALBUM = "album";
+    /** The content of a photo: thirteen of them are 26 MiB, more than the content of a page may be. */
+    private static final int PHOTO_BYTES = 2 * 1024 * 1024;
+    private static final int PHOTOS = 13;
+    private static final String ALBUM_DECLARATION = """
+            {"feature": "album", "version": 1, "kinds": {
+              "photo":   {"add": "WRITE", "size": 2097152},
+              "caption": {"add": "WRITE", "size": 100}
             }}""";
 
     // =========================================================================
@@ -1159,6 +1170,57 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAPageWithMoreContentThanAPageMayHoldIsRefused() {
+        final FeatureBean features = features();
+        album(features);
+        final byte[] reader = session(MEMBER_3);
+        assertTrue(count(Sql.STORED_BYTES_OF_ENTRIES) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
+
+        // The page of all of it, and the page of the photos alone, in either order.
+        final String message = "The page is too large: the content of its %d entries has more than 25165824 bytes; ask for fewer entries, or without the content.";
+        final EntryResponse all = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), all.getReturnCode());
+        assertEquals(message.formatted(PHOTOS + 2), all.getReturnMessage());
+        assertTrue(all.getEntries().isEmpty());
+        final EntryResponse photos = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").oldestFirst(true).limit(Constants.MAX_ENTRY_PAGE));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), photos.getReturnCode());
+        assertEquals(message.formatted(PHOTOS), photos.getReturnMessage());
+    }
+
+    @Test
+    void testWhatIsTooMuchForOnePageIsReadWithFewerEntriesOrWithoutTheContent() {
+        final FeatureBean features = features();
+        album(features);
+        final byte[] reader = session(MEMBER_3);
+        final byte[] photo = new byte[PHOTO_BYTES];
+
+        // Fewer entries: the page is given, each entry with its content.
+        final EntryResponse fewer = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").limit(5));
+        assertEquals(List.of(13L, 12L, 11L, 10L, 9L), positions(fewer));
+        fewer.getEntries().forEach(entry -> assertArrayEquals(photo, Base64.getDecoder().decode(entry.getContent()), "the content of the photo at " + entry.getPosition()));
+        // Without the content: the page of all entries is given, and an entry is read by itself.
+        final EntryResponse bare = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().content(false));
+        assertEquals(PHOTOS + 2, positions(bare).size());
+        assertTrue(bare.getEntries().stream().allMatch(entry -> entry.getContent() == null));
+        final EntryResponse one = features.entry(reader, CIRCLE_1_ID, ALBUM, bare.getEntries().getLast().getEntryId());
+        assertTrue(one.isOk(), one.getReturnMessage());
+        assertArrayEquals(photo, Base64.getDecoder().decode(one.getEntries().getFirst().getContent()));
+    }
+
+    @Test
+    void testOnlyTheContentOfThePageCountsForItsSize() {
+        final FeatureBean features = features();
+        album(features);
+        final byte[] reader = session(MEMBER_3);
+
+        // The captions are a page of their own, whatever else the feature holds.
+        final EntryResponse captions = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("caption").oldestFirst(true));
+        assertEquals(List.of(14L, 15L), positions(captions));
+        assertEquals("first caption", text(captions.getEntries().getFirst()));
+        assertEquals("second caption", text(captions.getEntries().getLast()));
+    }
+
+    @Test
     void testCounting() {
         final FeatureBean features = features();
         final Listed listed = listed(features);
@@ -1442,6 +1504,31 @@ final class FeaturesTest extends DatabaseSetup {
         return features.addEntry(session(account), CIRCLE_1_ID, BOARD, body(kind, about, name, text));
     }
 
+    /**
+     * The stone offers the album, circle1 has it switched on, and member2 has added the photos (positions 1 to 13) and two captions
+     * (14 and 15). The persistence context is emptied, so the test holds none of the content.
+     */
+    private void album(final FeatureBean features) {
+        final FeatureResponse offered = features.putFeature(session(Constants.ADMIN_ACCOUNT), ALBUM, ALBUM_DECLARATION);
+        assertTrue(offered.isOk(), offered.getReturnMessage());
+        final CircleFeatureResponse on = features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, ALBUM, FeatureState.ON);
+        assertTrue(on.isOk(), on.getReturnMessage());
+        final byte[] writer = session(MEMBER_2);
+        final EntryRequest photo = new EntryRequest();
+        photo.setKind("photo");
+        photo.setContent(Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]));
+        for (int i = 0; i < PHOTOS; i++) {
+            final EntryResponse added = features.addEntry(writer, CIRCLE_1_ID, ALBUM, photo);
+            assertTrue(added.isOk(), added.getReturnMessage());
+        }
+        for (final String caption : List.of("first caption", "second caption")) {
+            final EntryResponse added = features.addEntry(writer, CIRCLE_1_ID, ALBUM, body("caption", null, null, caption));
+            assertTrue(added.isOk(), added.getReturnMessage());
+        }
+        entityManager.flush();
+        entityManager.clear();
+    }
+
     private static EntryRequest body(final String kind, final String about, final String name, final String text) {
         final EntryRequest body = new EntryRequest();
         body.setKind(kind);
@@ -1479,7 +1566,7 @@ final class FeaturesTest extends DatabaseSetup {
     private enum Sql {
         COUNT_CIRCLE_FEATURES, COUNT_BOARDS,
         FEATURE_FOLDER, COUNT_ENTRIES,
-        COUNT_METADATA_BY_ID
+        COUNT_METADATA_BY_ID, STORED_BYTES_OF_ENTRIES
     }
 
     private static String sql(final Sql statement) {
@@ -1489,6 +1576,8 @@ final class FeaturesTest extends DatabaseSetup {
             case FEATURE_FOLDER -> "SELECT folder_id FROM eds_circle_features";
             case COUNT_ENTRIES -> "SELECT COUNT(*) FROM eds_entries";
             case COUNT_METADATA_BY_ID -> "SELECT COUNT(*) FROM eds_metadata WHERE id = ?";
+            case STORED_BYTES_OF_ENTRIES -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id"
+                    + " JOIN eds_entries e ON e.metadata_id = d.metadata_id";
         };
     }
 

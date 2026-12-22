@@ -300,6 +300,24 @@ public class DataDao extends CommonDao {
         return found;
     }
 
+    /**
+     * The bytes which the content of the given Metadata has as it is stored, all of it together, read as the sum of the
+     * lengths of its parts in one statement: none of the content is loaded, so a caller can refuse to read what is too
+     * much to hold in memory.
+     *
+     * @param metadata The Metadata
+     * @return The stored bytes of their content; 0 if they have none
+     */
+    public long findStoredLength(final Collection<MetadataEntity> metadata) {
+        Long length = null;
+        if (!metadata.isEmpty()) {
+            length = entityManager.createQuery("select sum(p.length) from DataEntity d join d.parts p where d.metadata in :metadata", Long.class)
+                    .setParameter(METADATA, metadata)
+                    .getSingleResult();
+        }
+        return (length != null) ? length : 0L;
+    }
+
     public DataEntity findDataByMetadata(final MetadataEntity metadata) {
         final Query query = entityManager
                 .createNamedQuery("data.findByMetadata")

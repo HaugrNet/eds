@@ -53,7 +53,9 @@ final class ReturnCodeCauses {
         CAUSES.put(ReturnCode.VERIFICATION_WARNING, "The request failed validation: required fields are missing, values " +
                 "are too long or IDs are invalid, or the content, thumbnail or entry written into a chamber does not begin " +
                 "with the convention's header or is shorter than 70 bytes. returnMessage lists the fields. Or a name given to " +
-                "fetch data matches more than one Data Object; returnMessage then says so and lists no field.");
+                "fetch data matches more than one Data Object; returnMessage then says so and lists no field. Or a page of " +
+                "entries was asked with more content than a page may hold; returnMessage then says to ask for fewer entries, " +
+                "or without the content.");
         CAUSES.put(ReturnCode.INTEGRITY_WARNING, "The operation would break the data structure, e.g. deleting a folder " +
                 "that is not empty, or using an unknown Data Type or folder.");
         CAUSES.put(ReturnCode.SETTING_WARNING, "The setting can't be added, changed or deleted, or its value is invalid.");

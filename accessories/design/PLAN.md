@@ -551,7 +551,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
-| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200), `bare` |
+| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 24 MiB of it in a page, else refused with 406), `bare` |
 
 **Administration**
 
@@ -611,7 +611,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |
-| Feature and kind names | 32 characters; declaration 16384; entries per listing 200 |
+| Feature and kind names | 32 characters; declaration 16384; entries per listing 200, and the content of the entries of a listing 25165824 bytes (24 MiB) as it is stored |
 | Signal | 32768 characters; an announced content at most 16384 characters, longer is fetched |
 | Page size of `fetchData` | 100 |
 
@@ -2009,7 +2009,14 @@ Connections are held for as short a time as the work allows:
   at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
   authors, entries and content each in one query (`findMemberNames`,
   `findEntryExternalIds`, `findDataByMetadata`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries).
+  (the statements of a page do not grow with the number of entries). Before the content
+  is loaded it is measured by one statement more (`DataDao.findStoredLength`, the sum of
+  the lengths of the stored parts of the entries of the page, which reads no content): a
+  page with more than `Constants.MAX_ENTRY_PAGE_BYTES` (24 MiB) is refused there
+  (`FeatureManager.page`; FEATURES.md, "The bytes of a page"), so the memory of a listing
+  is bounded by that and not by 200 times the largest kind. The measure and the load are
+  two statements at READ COMMITTED: content which grows between them is loaded as it then
+  is, each entry within the `size` of its kind.
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2404,7 +2411,7 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
   with `VERIFICATION_WARNING` when the key is made). `PlainPath` lets a label through in `/status/keys/<label>`
   only with upper-case `%HH` escapes of what needs one.
 - **Limits of values**: in *OpenAPI*, "Conventions of the wire format". Besides: `ref` and short strings
-  256; `fetchData` `pageNumber` from 1, `pageSize` 1 to 100 (default 100); entry pages 1 to 200 (default 50);
+  256; `fetchData` `pageNumber` from 1, `pageSize` 1 to 100 (default 100); entry pages 1 to 200 (default 50) and with the content at most 24 MiB of it;
   the content of an announced entry 16384 characters of Base64; a setting key and its value 256 characters
   each.
 
@@ -2689,7 +2696,7 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
 | `REMOVE` | `circleId`, `feature`, `entryId` | `DONE` (the entries removed, without content, the entry itself last) |
 | `CLOSE` | `circleId`, `feature`, `entryId`, `closed` | `DONE` |
 | `GET` | `circleId`, `feature`, `entryId` | `DONE` with the entry and its content |
-| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` if the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
+| `LIST` | `circleId`, `feature`, optionally `kind`, `about`, `name` (prefix), `after`, `before`, `oldestFirst`, `limit` (1 to 200, default 50), `bare` (no content) | `ENTRIES`, or `ERROR` if the content of the page is more than a page may hold (24 MiB as stored; refused by the listing before any content is read) or the page would take more than one connection may hold unsent (ask for fewer entries, or `bare`) |
 | `COUNT` | `circleId`, `feature`, optionally `kind`, `after` | `COUNTED` with `count` |
 | `SIGNAL` | `circleId`, `feature`, `signal` (at most 32768 characters), optionally `to` (a Member ID) | none |
 

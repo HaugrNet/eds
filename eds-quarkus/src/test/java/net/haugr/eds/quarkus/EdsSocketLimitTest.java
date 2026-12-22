@@ -72,8 +72,9 @@ final class EdsSocketLimitTest {
     private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
     private static final String MEMBER_CREDENTIAL = encode("socket member pjvgr.yxupm-37i23.8kq4h_9s");
     private static final long TIMEOUT_SECONDS = 20;
-    private static final int PAGE = 100;
-    /** The content of the entries of the largest page which a connection may hold (32 Mi characters). */
+    /** The most entries of 245,000 bytes which a listing lets through: they are 16,667,344 bytes as stored, the 69th would take the page over 16 MiB. */
+    private static final int PAGE = 68;
+    /** The content of the entries of the largest page which a listing lets through, a little over 22 million characters. */
     private static final int LARGE_CONTENT = 245_000;
     private static final String DECLARATION = """
             {"feature":"floods","version":1,"signals":0,"kinds":{\
@@ -145,8 +146,8 @@ final class EdsSocketLimitTest {
             LOGGER.infof("R9-HTTP-5 4a: the largest honest page of %d entries of %d bytes is %d characters, the limit"
                     + " of a connection is %d, the budget and the share of this stone are %s", PAGE, LARGE_CONTENT,
                     page.length(), 32L * 1024 * 1024, Arrays.toString(UnsentProbe.budgetAndShare()));
-            // The page of the largest honest size is nearly all the limit of a connection, and within it.
-            assertTrue(page.length() > 30_000_000L);
+            // The page of the largest honest size is the Base64 of 16 MiB stored, and within the limit of a connection.
+            assertTrue(page.length() > 22_000_000L);
             assertTrue(page.length() <= 32L * 1024 * 1024);
         }
 

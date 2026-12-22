@@ -31,6 +31,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -46,6 +47,7 @@ import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -62,6 +64,9 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.WriteLimit;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,7 +79,7 @@ import org.junit.jupiter.api.Test;
  * takes the stored bytes of the Circle down by exactly the bytes it removed, and is far from the time
  * a transaction has. Only PostgreSQL shows the real cost of a statement and
  * the order in which it locks the rows, so that is the run which counts for the time. A page whose content is
- * more than a page may hold is refused here too, as the statement which measures it runs on either database.</p>
+ * more than a page may hold is refused here too, and a page is measured and read by one statement, on either database.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -97,14 +102,14 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
               "pin": {"add": "READ", "remove": ["author", "administrators"], "leave": "remove", "size": 100},
               "note": {"add": "WRITE", "remove": ["author"], "size": 50}
             }}""";
-    /** A kind with content of 2 MiB: thirteen entries of it are 26 MiB, more than the content of a page may be. */
+    /** The album has one kind of photo; thirteen photos of 2 MiB are 26 MiB, more than the content of a page may be. */
     private static final String ALBUM = "album";
-    private static final String ALBUM_DECLARATION = """
-            {"feature": "album", "version": 1, "kinds": {
-              "photo": {"add": "WRITE", "size": 2097152}
-            }}""";
-    private static final int PHOTO_BYTES = 2 * 1024 * 1024;
+    private static final int MIB = 1024 * 1024;
+    private static final int PHOTO_BYTES = 2 * MIB;
     private static final int PHOTOS = 13;
+    private static final String STORED_BYTES_OF_FEATURE = """
+            SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id
+            JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ?""";
     private static final String CIRCLE_ID = "SELECT id FROM eds_circles WHERE external_id = ?";
     private static final String FEATURE_ID = "SELECT id FROM eds_circle_features WHERE circle_id = ?";
     private static final String COUNT_ENTRIES = "SELECT COUNT(*) FROM eds_entries WHERE circle_feature_id = ?";
@@ -113,6 +118,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     private static final String A_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? ORDER BY d.id FETCH FIRST 1 ROWS ONLY";
     private static final String LAST_EXPIRED_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? AND e.position = ?";
     private static final String COUNT_CONTENT_OF_CIRCLE = "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
+
+    private static final String TOO_LARGE = "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content.";
 
     private static LockDatabase database;
     private static EntityManagerFactory own;
@@ -137,6 +144,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             throw new IllegalStateException(e);
         }
     }
+
+    private final WriteLimit albumLimit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
 
     @BeforeEach
     void longLockWait() {
@@ -201,41 +210,114 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     @Test
     void testAPageWithMoreContentThanAPageMayHoldIsRefusedAndASmallerOneIsRead() {
-        final String circleId = circleOf(MEMBER_1, "album " + String.format("%08x", UUID.randomUUID().getMostSignificantBits() & 0xffffffffL));
-        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final String circleId = albumCircle(PHOTO_BYTES);
         final byte[] owner = session(MEMBER_1);
-        final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
-        final EDSResponse offered = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).putFeature(admin, ALBUM, ALBUM_DECLARATION));
-        assertTrue(offered.isOk(), offered.getReturnMessage());
-        final EDSResponse on = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).setCircleFeature(owner, circleId, ALBUM, FeatureState.ON));
-        assertTrue(on.isOk(), on.getReturnMessage());
         try {
-            final EntryRequest photo = new EntryRequest();
-            photo.setKind("photo");
-            photo.setContent(Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]));
             for (int i = 0; i < PHOTOS; i++) {
-                final EDSResponse added = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).addEntry(owner, circleId, ALBUM, photo));
-                assertTrue(added.isOk(), added.getReturnMessage());
+                addPhoto(owner, circleId, PHOTO_BYTES);
             }
-            assertTrue(sumOfParts(single(CIRCLE_ID, circleId)) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
+            assertTrue(storedBytesOfAlbum(circleId) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
 
-            final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all()));
-            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-            assertEquals("The page is too large: the content of its 13 entries has more than 25165824 bytes; ask for fewer entries, or without the content.",
-                    refused.getReturnMessage());
+            final EntryResponse refused = listAlbum(owner, circleId, EntryQuery.all());
+            assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(TOO_LARGE, refused.getReturnMessage());
+            assertTrue(refused.getEntries().isEmpty());
 
-            final EntryResponse fewer = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().limit(5)));
+            final EntryResponse fewer = listAlbum(owner, circleId, EntryQuery.all().limit(5));
             assertTrue(fewer.isOk(), fewer.getReturnMessage());
             assertEquals(5, fewer.getEntries().size());
             fewer.getEntries().forEach(entry -> assertEquals(PHOTO_BYTES, Base64.getDecoder().decode(entry.getContent()).length, "the content of the photo at " + entry.getPosition()));
-            final EntryResponse bare = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().content(false)));
+            final EntryResponse bare = listAlbum(owner, circleId, EntryQuery.all().content(false));
             assertTrue(bare.isOk(), bare.getReturnMessage());
             assertEquals(PHOTOS, bare.getEntries().size());
         } finally {
-            // The database of the class is shared and commits: the content, the declaration and the Circle go again, whatever the test found.
-            inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).removeCircleFeature(owner, circleId, ALBUM));
-            inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).deleteFeature(admin, ALBUM));
-            inOwnTransaction(em -> deleteCircle(em, circleId));
+            removeAlbum(circleId);
+        }
+    }
+
+    @Test
+    void testAPageWhoseStoredContentIsExactlyTheBoundIsGivenAndOneByteMoreIsRefused() {
+        final String circleId = albumCircle(8 * MIB);
+        final byte[] owner = session(MEMBER_1);
+        try {
+            // What the encryption adds to a content is the same for each, so the second photo is made to bring the page to the bound.
+            final String first = addPhoto(owner, circleId, 8 * MIB);
+            final long overhead = storedBytesOfAlbum(circleId) - 8 * MIB;
+            final int bytes = Math.toIntExact(8 * MIB - 2 * overhead);
+            final String second = addPhoto(owner, circleId, bytes);
+            assertEquals(Constants.MAX_ENTRY_PAGE_BYTES, storedBytesOfAlbum(circleId), "the stored bytes of the page are the bound");
+
+            final EntryResponse full = listAlbum(owner, circleId, EntryQuery.all());
+            assertTrue(full.isOk(), full.getReturnMessage());
+            assertEquals(List.of(second, first), full.getEntries().stream().map(Entry::getEntryId).toList());
+            assertEquals(bytes, Base64.getDecoder().decode(full.getEntries().getFirst().getContent()).length);
+            assertEquals(8 * MIB, Base64.getDecoder().decode(full.getEntries().getLast().getContent()).length);
+
+            final EntryRequest longer = photo(bytes + 1);
+            final EntryResponse changed = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, second, longer));
+            assertTrue(changed.isOk(), changed.getReturnMessage());
+            assertEquals(Constants.MAX_ENTRY_PAGE_BYTES + 1, storedBytesOfAlbum(circleId), "the stored bytes of the page are one byte over the bound");
+            final EntryResponse refused = listAlbum(owner, circleId, EntryQuery.all());
+            assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertTrue(refused.getEntries().isEmpty());
+
+            // Without the content, and for either entry by itself, the page is given.
+            final EntryResponse bare = listAlbum(owner, circleId, EntryQuery.all().content(false).oldestFirst(true));
+            assertEquals(List.of(first, second), bare.getEntries().stream().map(Entry::getEntryId).toList());
+            final EntryResponse one = listAlbum(owner, circleId, EntryQuery.all().oldestFirst(true).limit(1));
+            assertTrue(one.isOk(), one.getReturnMessage());
+            assertEquals(first, one.getEntries().getFirst().getEntryId());
+        } finally {
+            removeAlbum(circleId);
+        }
+    }
+
+    /**
+     * A page which is measured and read by two statements could be taken over the bound by a replacement which is committed between
+     * them. The listing sends one statement which touches the content, so there is no between: a statement inspector counts them, and
+     * commits a replacement before a second one would be sent. The count proves how many statements touch the content; that a page
+     * is consistent follows from there being one, as a statement sees one snapshot of the database at READ COMMITTED.
+     */
+    @Test
+    void testAReplacementCommittedWhereASecondStatementWouldBeSentDoesNotChangeThePage() {
+        final String circleId = albumCircle(PHOTO_BYTES);
+        final byte[] owner = session(MEMBER_1);
+        final int full = 7;
+        try {
+            // Seven photos and a small one are less than the bound; the small one made as large as the others is more than it.
+            for (int i = 0; i < full; i++) {
+                addPhoto(owner, circleId, PHOTO_BYTES);
+            }
+            final String small = addPhoto(owner, circleId, 100);
+            assertTrue(storedBytesOfAlbum(circleId) < Constants.MAX_ENTRY_PAGE_BYTES, "the page is within the bound");
+            final AtomicInteger statements = new AtomicInteger();
+            final EntryResponse page;
+            try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((StatementInspector) sql -> {
+                if (sql.toLowerCase(Locale.ROOT).contains("eds_data_parts") && (statements.incrementAndGet() == 2)) {
+                    final EntryResponse replaced = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, small, photo(PHOTO_BYTES)));
+                    assertTrue(replaced.isOk(), replaced.getReturnMessage());
+                }
+                return sql;
+            }).openSession()) {
+                session.getTransaction().begin();
+                try {
+                    page = new FeatureBean(session, settings, null, albumLimit).entries(owner, circleId, ALBUM, EntryQuery.all());
+                } finally {
+                    session.getTransaction().rollback();
+                }
+            }
+
+            assertEquals(1, statements.get(), "the statements of the listing which touch the content");
+            assertTrue(page.isOk(), page.getReturnMessage());
+            assertEquals(full + 1, page.getEntries().size());
+            assertEquals(100, Base64.getDecoder().decode(page.getEntries().getFirst().getContent()).length, "the small photo, as it was when the page was read");
+            // The replacement is what takes a page over the bound: the next listing finds it so.
+            final EntryResponse replaced = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, small, photo(PHOTO_BYTES)));
+            assertTrue(replaced.isOk(), replaced.getReturnMessage());
+            assertTrue(storedBytesOfAlbum(circleId) > Constants.MAX_ENTRY_PAGE_BYTES, "the page with the replacement is more than the bound");
+            assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), listAlbum(owner, circleId, EntryQuery.all()).getReturnCode());
+        } finally {
+            removeAlbum(circleId);
         }
     }
 
@@ -685,6 +767,61 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
 
         return response.getCircleId();
+    }
+
+    /** A Circle with the album switched on, whose photos may have the given bytes. */
+    private String albumCircle(final int photoBytes) {
+        final String circleId = circleOf(MEMBER_1, "album " + String.format("%08x", UUID.randomUUID().getMostSignificantBits() & 0xffffffffL));
+        final String declaration = "{\"feature\": \"album\", \"version\": 1, \"kinds\": {\"photo\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"size\": "
+                + photoBytes + "}}}";
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final byte[] owner = session(MEMBER_1);
+        final EDSResponse offered = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).putFeature(admin, ALBUM, declaration));
+        assertTrue(offered.isOk(), offered.getReturnMessage());
+        final EDSResponse on = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).setCircleFeature(owner, circleId, ALBUM, FeatureState.ON));
+        assertTrue(on.isOk(), on.getReturnMessage());
+
+        return circleId;
+    }
+
+    /** The database of the class is shared and commits: the content, the declaration and the Circle go again, whatever the test found. */
+    private void removeAlbum(final String circleId) {
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final byte[] owner = session(MEMBER_1);
+        try {
+            inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).removeCircleFeature(owner, circleId, ALBUM));
+        } finally {
+            try {
+                inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).deleteFeature(admin, ALBUM));
+            } finally {
+                inOwnTransaction(em -> deleteCircle(em, circleId));
+            }
+        }
+    }
+
+    private static EntryRequest photo(final int bytes) {
+        final EntryRequest photo = new EntryRequest();
+        photo.setKind("photo");
+        photo.setContent(Base64.getEncoder().encodeToString(new byte[bytes]));
+
+        return photo;
+    }
+
+    private String addPhoto(final byte[] owner, final String circleId, final int bytes) {
+        final EntryRequest photo = photo(bytes);
+        final EntryResponse added = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).addEntry(owner, circleId, ALBUM, photo));
+        assertTrue(added.isOk(), added.getReturnMessage());
+
+        return added.getEntries().getFirst().getEntryId();
+    }
+
+    private EntryResponse listAlbum(final byte[] owner, final String circleId, final EntryQuery query) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).entries(owner, circleId, ALBUM, query));
+    }
+
+    /** The bytes of the content of the album as they are stored, by the column the stone counts them with. */
+    private static long storedBytesOfAlbum(final String circleId) {
+        return single(STORED_BYTES_OF_FEATURE, single(FEATURE_ID, single(CIRCLE_ID, circleId)));
     }
 
     private ProcessCircleResponse deleteCircle(final EntityManager em, final String circleId) {

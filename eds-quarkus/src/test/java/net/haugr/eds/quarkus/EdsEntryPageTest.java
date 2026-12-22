@@ -74,34 +74,42 @@ final class EdsEntryPageTest {
         as(session).body("""
                         {"state": "ON"}
                         """).when().put("/circles/{circleId}/features/{feature}", circleId, ALBUM).then().statusCode(200);
-        final String photo = Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]);
-        for (int i = 0; i < PHOTOS; i++) {
-            as(session).body("{\"kind\": \"photo\", \"content\": \"" + photo + "\"}").when().post(ENTRIES, circleId, ALBUM).then().statusCode(200);
+        try {
+            final String photo = Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]);
+            for (int i = 0; i < PHOTOS; i++) {
+                as(session).body("{\"kind\": \"photo\", \"content\": \"" + photo + "\"}").when().post(ENTRIES, circleId, ALBUM).then().statusCode(200);
+            }
+
+            // The page of all of them is refused, with the status of the return code.
+            as(session).when().get(ENTRIES, circleId, ALBUM)
+                    .then().statusCode(ReturnCode.CONTENT_TOO_LARGE.getHttpCode())
+                    .body("returnCode", equalTo(ReturnCode.CONTENT_TOO_LARGE.getCode()))
+                    .body("returnMessage", equalTo("The page is too large: its content is more than 16 MiB as it is stored;"
+                            + " ask for fewer entries, or without the content."));
+
+            // Fewer entries: the page is given, each entry with its content.
+            final List<String> contents = as(session).when().get(ENTRIES + "?limit=5", circleId, ALBUM)
+                    .then().statusCode(200).extract().path("entries.content");
+            assertEquals(5, contents.size());
+            contents.forEach(content -> assertEquals(photo.length(), content.length()));
+            // Without the content: the page of all of them is given, and an entry is read by itself.
+            final List<String> ids = as(session).when().get(ENTRIES + "?content=false", circleId, ALBUM)
+                    .then().statusCode(200).body("entries[0].content", nullValue()).extract().path("entries.entryId");
+            assertEquals(PHOTOS, ids.size());
+            final String one = as(session).when().get(ENTRIES + "/{entryId}", circleId, ALBUM, ids.getLast())
+                    .then().statusCode(200).extract().path("entries[0].content");
+            assertEquals(photo.length(), one.length());
+        } finally {
+            try {
+                PassphraseActs.deleteCircle("page-alice", MEMBER_CREDENTIAL, circleId);
+            } finally {
+                try {
+                    as(admin).when().delete("/features/{feature}", ALBUM).then().statusCode(200);
+                } finally {
+                    PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+                }
+            }
         }
-
-        // The page of all of them is refused, with the status of the return code.
-        as(session).when().get(ENTRIES, circleId, ALBUM)
-                .then().statusCode(ReturnCode.VERIFICATION_WARNING.getHttpCode())
-                .body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()))
-                .body("returnMessage", equalTo("The page is too large: the content of its 13 entries has more than 25165824 bytes;"
-                        + " ask for fewer entries, or without the content."));
-
-        // Fewer entries: the page is given, each entry with its content.
-        final List<String> contents = as(session).when().get(ENTRIES + "?limit=5", circleId, ALBUM)
-                .then().statusCode(200).extract().path("entries.content");
-        assertEquals(5, contents.size());
-        contents.forEach(content -> assertEquals(photo.length(), content.length()));
-        // Without the content: the page of all of them is given, and an entry is read by itself.
-        final List<String> ids = as(session).when().get(ENTRIES + "?content=false", circleId, ALBUM)
-                .then().statusCode(200).body("entries[0].content", nullValue()).extract().path("entries.entryId");
-        assertEquals(PHOTOS, ids.size());
-        final String one = as(session).when().get(ENTRIES + "/{entryId}", circleId, ALBUM, ids.getLast())
-                .then().statusCode(200).extract().path("entries[0].content");
-        assertEquals(photo.length(), one.length());
-
-        PassphraseActs.deleteCircle("page-alice", MEMBER_CREDENTIAL, circleId);
-        as(admin).when().delete("/features/{feature}", ALBUM).then().statusCode(200);
-        PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
     }
 
     // =========================================================================

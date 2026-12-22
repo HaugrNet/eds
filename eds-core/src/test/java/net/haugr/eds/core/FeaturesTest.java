@@ -542,7 +542,7 @@ final class FeaturesTest extends DatabaseSetup {
             assertTrue(page.stream().filter(entry -> "vote".equals(entry.getKind())).allMatch(entry -> entry.getAbout() != null));
             return new long[]{statistics.getPrepareStatementCount(), dirtyChecks[0]};
         } finally {
-            statistics.setStatisticsEnabled(false);
+            statistics.setStatisticsEnabled(enabled);
         }
     }
 
@@ -1177,19 +1177,19 @@ final class FeaturesTest extends DatabaseSetup {
         assertTrue(count(Sql.STORED_BYTES_OF_ENTRIES) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
 
         // The page of all of it, and the page of the photos alone, in either order.
-        final String message = "The page is too large: the content of its %d entries has more than 25165824 bytes; ask for fewer entries, or without the content.";
+        final String message = "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content.";
         final EntryResponse[] answered = new EntryResponse[1];
         final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all()));
         final EntryResponse all = answered[0];
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), all.getReturnCode());
-        assertEquals(message.formatted(PHOTOS + 2), all.getReturnMessage());
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), all.getReturnCode());
+        assertEquals(message, all.getReturnMessage());
         assertTrue(all.getEntries().isEmpty());
-        // The page was found and measured, and none of its content was read.
+        // The entries of the page were found; the statement which measured the content did not read any of it.
         assertEquals(PHOTOS + 2, loads[0], "the entries which were loaded for the refused page");
         assertEquals(0, loads[1], "the content which was loaded for the refused page");
         final EntryResponse photos = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").oldestFirst(true).limit(Constants.MAX_ENTRY_PAGE));
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), photos.getReturnCode());
-        assertEquals(message.formatted(PHOTOS), photos.getReturnMessage());
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), photos.getReturnCode());
+        assertEquals(message, photos.getReturnMessage());
     }
 
     @Test
@@ -1551,6 +1551,7 @@ final class FeaturesTest extends DatabaseSetup {
     private long[] loadsOf(final Runnable request) {
         final org.hibernate.stat.Statistics statistics = entityManager.getEntityManagerFactory()
                 .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
         statistics.clear();
         statistics.setStatisticsEnabled(true);
         try {
@@ -1558,7 +1559,7 @@ final class FeaturesTest extends DatabaseSetup {
             return new long[]{statistics.getEntityStatistics(EntryEntity.class.getName()).getLoadCount(),
                     statistics.getEntityStatistics(DataEntity.class.getName()).getLoadCount()};
         } finally {
-            statistics.setStatisticsEnabled(false);
+            statistics.setStatisticsEnabled(enabled);
         }
     }
 

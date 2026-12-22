@@ -553,8 +553,8 @@ final class SocketHubTest extends DatabaseSetup {
         reader.tell(frame("LIST", "\"ref\":\"all\",\"feature\":\"album\""));
         final JsonObject refused = reader.expect("ERROR");
         assertEquals("all", refused.getString("ref"));
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getInt("returnCode"));
-        assertEquals("The page is too large: the content of its 13 entries has more than 25165824 bytes; ask for fewer entries, or without the content.",
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+        assertEquals("The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content.",
                 refused.getString("returnMessage"));
 
         // The connection stays: the same page without the content, and a smaller one with it.
@@ -566,6 +566,31 @@ final class SocketHubTest extends DatabaseSetup {
         final JsonObject fewer = reader.expect("ENTRIES");
         assertEquals(2, fewer.getJsonArray("entries").size());
         assertEquals(photo.getContent().length(), fewer.getJsonArray("entries").getJsonObject(1).getString("content").length());
+        assertEquals(1, hub.connections());
+    }
+
+    @Test
+    void testAPageWhichIsTooLargeForTheConnectionIsRefusedWithTheCodeOfAListingWhichIsTooLarge() {
+        // A connection which may hold 1000 characters: each entry of a page counts for more than 512 of them.
+        replace(new SocketHub(features, 200, clock, SocketHub.AUTH_TIMEOUT_SECONDS * 1000, null, new Peers(), new UnsentBudget(2000, 1000)));
+        // The notes are added before anybody has joined, so nothing is announced.
+        final byte[] writer = session(MEMBER_2);
+        for (int i = 1; i <= 3; i++) {
+            final EntryRequest note = new EntryRequest();
+            note.setKind("note");
+            note.setContent(b64("note " + i));
+            assertTrue(features.addEntry(writer, CIRCLE_1_ID, BOARD, note).isOk());
+        }
+        final Peer reader = joined(MEMBER_3);
+
+        reader.tell(frame("LIST", "\"ref\":\"all\",\"feature\":\"board\""));
+        final JsonObject refused = reader.expect("ERROR");
+        assertEquals("all", refused.getString("ref"));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getInt("returnCode"));
+        assertEquals("The page is too large; ask for fewer entries, or without the content.", refused.getString("returnMessage"));
+
+        reader.tell(frame("LIST", "\"feature\":\"board\",\"limit\":1"));
+        assertEquals(1, reader.expect("ENTRIES").getJsonArray("entries").size());
         assertEquals(1, hub.connections());
     }
 

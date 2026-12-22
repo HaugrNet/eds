@@ -18,22 +18,31 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PessimisticLockException;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.MasterKeyRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.RowResealer;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -62,6 +71,21 @@ final class SettingsSealTest extends DatabaseSetup {
     private static final String LIMIT = StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getKey();
     private static final String SHOW_ALL = StandardSetting.SHOW_CIRCLES.getKey();
     private static final String OLD_SOURCE = "https://keys.example.com/masterkey?token=s3cr3t";
+    private static final String FLOOR = StandardSetting.PASSPHRASE_MIN_LENGTH.getKey();
+    private static final String PUT_IN = "eds.something.new";
+    /** Changed with the others, so the start of the stone in a test runs no sanity check over the test data. */
+    private static final String ITERATIONS = StandardSetting.PBE_ITERATIONS.getKey();
+    private static final String RECOVERY = StandardSetting.RECOVERY_ENABLED.getKey();
+    private static final String NO_SANITY_RUN = StandardSetting.SANITY_STARTUP.getKey();
+    /** What someone with only the database writes before a start: never sealed, and gone again before the key is there. */
+    private static final Map<String, String> FORGED = Map.of(
+            StandardSetting.PBE_ITERATIONS.getKey(), "1",
+            StandardSetting.SHOW_CIRCLES.getKey(), "true",
+            StandardSetting.SHOW_TRUSTEES.getKey(), "true",
+            StandardSetting.RECOVERY_ENABLED.getKey(), "false",
+            StandardSetting.CORS.getKey(), "https://evil.example",
+            StandardSetting.SESSION_TIMEOUT.getKey(), "99999999",
+            NO_SANITY_RUN, "false");
 
     private Settings loaded() {
         final Settings mine = Settings.independent();
@@ -322,6 +346,249 @@ final class SettingsSealTest extends DatabaseSetup {
             final List<SettingEntity> rows = stored();
             assertTrue(rows.stream().noneMatch(row -> MasterKeyManager.STORED_SOURCE.equals(row.getName())));
             assertTrue(SettingsSeal.holds(rows));
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+            Files.deleteIfExists(file);
+            installTestMasterKey();
+        }
+    }
+
+    /**
+     * Someone with only the database changes rows before a start and puts the sealed rows back before the MasterKey is
+     * loaded: the check of the seals finds nothing, and the stone would run on values which nobody sealed. The start
+     * sets its memory from the rows it checked. Fails without the change: the memory keeps what was read at the start.
+     */
+    @Test
+    void testTheStartSetsTheMemoryFromTheRowsItChecked() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, FORGED);
+            final long alarms = RowSealAlarm.failures();
+
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+
+            assertEquals(alarms, RowSealAlarm.failures(), "the rows are as they were sealed, so nothing fails");
+            assertTrue(MasterKey.getInstance().isUnlocked());
+            assertEquals("true", mine.get(StandardSetting.IS_READY.getKey()));
+            sealed.forEach((key, value) -> assertEquals(value, mine.get(key), key));
+        });
+    }
+
+    /** The same for a stone which starts locked and is unlocked by the MasterKey request. Fails without the change. */
+    @Test
+    void testTheUnlockByRequestSetsTheMemoryFromTheRowsItChecked() {
+        final Settings mine = Settings.independent();
+        final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, FORGED);
+        final long alarms = RowSealAlarm.failures();
+
+        final EDSResponse response = new ManagementBean(entityManager, schemaManager, mine, null, null).masterKey(unlockRequest());
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(alarms, RowSealAlarm.failures());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+        sealed.forEach((key, value) -> assertEquals(value, mine.get(key), key));
+    }
+
+    /**
+     * A floor of a passphrase which was changed to its highest value before the start would keep everybody from a
+     * new passphrase: the start and the unlock set a floor as it is stored, also a lower one, where a stone which
+     * runs only raises it. Fails without the change, and with a start which only raises.
+     */
+    @Test
+    void testAFloorWhichWasRaisedBeforeTheStartIsSetAsStored() throws IOException {
+        final Map<String, String> raised = Map.of(FLOOR, Integer.toString(Settings.MAX_PASSPHRASE_LENGTH), NO_SANITY_RUN, "false");
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, raised);
+
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+
+            assertEquals(sealed.get(FLOOR), mine.get(FLOOR));
+        });
+
+        final Settings unlocked = Settings.independent();
+        final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(unlocked, raised);
+        final EDSResponse response = new ManagementBean(entityManager, schemaManager, unlocked, null, null).masterKey(unlockRequest());
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(sealed.get(FLOOR), unlocked.get(FLOOR));
+    }
+
+    /** A row which was put in before the start and taken out again is no setting of the stone. Fails without the change. */
+    @Test
+    void testASettingWhichWasPutInBeforeTheStartAndTakenOutAgainGoes() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            sql("INSERT INTO eds_settings (name, setting) VALUES ('" + PUT_IN + "', 'x')");
+            startOnChangedRowsAndPutThemBack(mine, Map.of(NO_SANITY_RUN, "false"));
+            assertEquals("x", mine.get(PUT_IN));
+            sql("DELETE FROM eds_settings WHERE name = ?", PUT_IN);
+
+            assertTrue(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+
+            assertFalse(mine.keys().contains(PUT_IN));
+        });
+    }
+
+    /** A request which does not unlock the stone sets nothing: the memory is set last, by the request which unlocks. */
+    @Test
+    void testAnUnlockWithAWrongPassphraseSetsNothing() {
+        final Settings mine = Settings.independent();
+        startOnChangedRowsAndPutThemBack(mine, FORGED);
+        final MasterKeyRequest request = unlockRequest();
+        request.setCredential("not the passphrase of the administrator".getBytes(StandardCharsets.UTF_8));
+
+        final EDSResponse response = new ManagementBean(entityManager, schemaManager, mine, null, null).masterKey(request);
+
+        assertFalse(response.isOk());
+        assertFalse(MasterKey.getInstance().isUnlocked());
+        FORGED.forEach((key, value) -> assertEquals(value, mine.get(key), key));
+    }
+
+    /** Without the manifest the lock of the settings can't be taken: the start still fails the check, with its alarm. */
+    @Test
+    void testTheStartWithoutAManifestRaisesTheAlarmAndIsNotReady() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            mine.set(StandardSetting.IS_READY.getKey(), "true");
+            mine.set(LIMIT, "7");
+            sql("DELETE FROM eds_settings WHERE name = ?", SettingsSeal.MANIFEST);
+            MasterKey.getInstance().lock();
+            final long before = RowSealAlarm.failures();
+
+            assertFalse(new ManagementBean(entityManager, schemaManager, mine, null, null).loadMasterKey());
+
+            assertEquals(before + 1, RowSealAlarm.failures());
+            assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
+            assertFalse(MasterKey.getInstance().isUnlocked());
+            assertEquals("7", mine.get(LIMIT), "nothing is set from rows which fail");
+        });
+    }
+
+    /**
+     * The read of the settings at the start fails with something which is no error of the stone, here a lock which is
+     * not given: the key was loaded before it, so it is locked again and the stone is not ready, whatever went wrong.
+     * Fails without the change: the key stays loaded on the settings which were read before it.
+     */
+    @Test
+    void testAStartWhoseReadOfTheSettingsFailsLeavesTheStoneLockedAndNotReady() throws IOException {
+        withTheSourceOfTheMasterKey(() -> {
+            final Settings mine = Settings.independent();
+            mine.set(StandardSetting.IS_READY.getKey(), "true");
+            mine.set(LIMIT, "7");
+            MasterKey.getInstance().lock();
+            // The first read of a setting by its name at a start is the one of the manifest, for its lock.
+            final EntityManager failing = acting("setting.findByName", false, () -> {
+                assertTrue(MasterKey.getInstance().isUnlocked(), "the key is loaded when the settings are read");
+                throw new PessimisticLockException("the lock of the settings was not given");
+            });
+            final ManagementBean bean = new ManagementBean(failing, schemaManager, mine, null, null);
+
+            assertThrows(PessimisticLockException.class, bean::loadMasterKey);
+
+            assertFalse(MasterKey.getInstance().isUnlocked());
+            assertEquals("false", mine.get(StandardSetting.IS_READY.getKey()));
+            assertEquals("7", mine.get(LIMIT), "nothing is set from rows which were not read");
+        });
+    }
+
+    /**
+     * The iterations of a passphrase and the switch of the recovery codes were changed before a locked start and put
+     * back: the Stone Administrator who unlocks with the recovery code and a new passphrase is not refused by the switch
+     * which was read, and the account is written with the iterations as they are stored, not with those in memory.
+     * Fails without the change: the unlock is refused, and with the switch alone left as it was the row holds 1.
+     */
+    @Test
+    void testAnUnlockWithTheRecoveryCodeWritesTheAccountWithTheStoredSettings() {
+        final ProcessMemberRequest issue = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        issue.setAction(Action.RECOVER);
+        final byte[] code = prepareManagementBean().processMember(issue).getRecoveryKey();
+        final Settings mine = Settings.independent();
+        final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, Map.of(ITERATIONS, "1", RECOVERY, "false", NO_SANITY_RUN, "false"));
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.RECOVERY);
+        request.setCredential(code);
+        request.setNewCredential(Crypto.stringToBytes(passphraseOf("the passphrase after the recovery")));
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+
+        final EDSResponse response = new ManagementBean(entityManager, schemaManager, mine, null, null).masterKey(request);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertTrue(MasterKey.getInstance().isUnlocked());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(Integer.valueOf(sealed.get(ITERATIONS)), dao.findMemberByName(Constants.ADMIN_ACCOUNT).getPbeIterations());
+        assertEquals(sealed.get(ITERATIONS), mine.get(ITERATIONS));
+        assertEquals(sealed.get(RECOVERY), mine.get(RECOVERY));
+    }
+
+    /**
+     * The first setup by a request on a database without settings: the memory of the stone, whatever it held from its
+     * start, is set from the rows as they are sealed, and the first account is written with them, here the defaults.
+     * Fails without the change: the memory stays, and the account holds 1 as its iterations.
+     */
+    @Test
+    void testTheFirstSetupByRequestSetsTheMemoryFromTheRowsAndWritesTheFirstAccountWithThem() {
+        for (final MemberEntity member : dao.findAllAscending(MemberEntity.class, "id")) {
+            dao.delete(member);
+        }
+        deleteCircles(entityManager);
+        entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
+        entityManager.createQuery("delete from SettingEntity").executeUpdate();
+        MasterKey.getInstance().lock();
+        final Settings mine = Settings.independent();
+        mine.set(StandardSetting.IS_READY.getKey(), "true");
+        mine.set(LIMIT, "7");
+        mine.set(ITERATIONS, "1");
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+
+        final EDSResponse response = new ManagementBean(entityManager, schemaManager, mine, null, null).masterKey(request);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getValue(), mine.get(LIMIT));
+        assertEquals(StandardSetting.PBE_ITERATIONS.getValue(), mine.get(ITERATIONS));
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(Integer.valueOf(StandardSetting.PBE_ITERATIONS.getValue()), dao.findMemberByName(Constants.ADMIN_ACCOUNT).getPbeIterations());
+    }
+
+    /**
+     * Changes rows without sealing them, starts a locked stone on them (it reads them, as it can't check them yet), and
+     * puts the sealed values back.
+     *
+     * @param mine    The settings of the stone
+     * @param changed What is written, by the name of the setting
+     * @return The sealed values of the rows which were changed
+     */
+    private Map<String, String> startOnChangedRowsAndPutThemBack(final Settings mine, final Map<String, String> changed) {
+        final Map<String, String> sealed = new HashMap<>();
+        for (final Map.Entry<String, String> change : changed.entrySet()) {
+            sealed.put(change.getKey(), stored(change.getKey()));
+            sql("UPDATE eds_settings SET setting = ? WHERE name = ?", change.getValue(), change.getKey());
+        }
+        MasterKey.getInstance().lock();
+        assertEquals(SchemaManager.Outcome.READY, new StartupBean(entityManager, prepareSanitizerBean(mine), mine).startup());
+        changed.forEach((key, value) -> assertEquals(value, mine.get(key), "the stone starts on what it reads: " + key));
+        sealed.forEach((key, value) -> sql("UPDATE eds_settings SET setting = ? WHERE name = ?", value, key));
+
+        return sealed;
+    }
+
+    private static MasterKeyRequest unlockRequest() {
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8));
+
+        return request;
+    }
+
+    /** Runs a test with the test MasterKey in a file which is the source of the stone, as at a start. */
+    private static void withTheSourceOfTheMasterKey(final Runnable test) throws IOException {
+        final Path file = Files.createTempFile("masterkey", ".txt");
+        try {
+            Files.writeString(file, TEST_MASTERKEY_SECRET, StandardCharsets.UTF_8);
+            System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, "file://" + file);
+            test.run();
         } finally {
             System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
             Files.deleteIfExists(file);

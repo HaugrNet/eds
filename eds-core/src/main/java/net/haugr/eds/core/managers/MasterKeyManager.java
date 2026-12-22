@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
@@ -104,6 +105,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     private final MasterKey masterKey = MasterKey.getInstance();
     private Consumer<Runnable> unlessCommitted;
+    /** The settings as the rows hold them, checked, while a request unlocks a locked stone ({@link #onStoredSettings}); null otherwise. */
+    private Settings storedSettings;
 
     public MasterKeyManager(final Settings settings, final EntityManager entityManager) {
         this(settings, new CommonDao(entityManager));
@@ -523,6 +526,60 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
     }
 
+    /**
+     * Checks the settings of the database as {@link #settingsHold} does, under the lock of the settings, and sets the
+     * memory of the stone from the rows which were checked ({@code SettingManager.adoptStored}): what the stone read
+     * at its start, before the MasterKey was there, is not used any longer. It takes the lock of the settings, so it
+     * is called when the transaction locks or writes nothing but settings rows afterwards (PLAN.md, The order of the
+     * locks). The MasterKey must be loaded, or tried on this thread.
+     *
+     * @return True if the settings are what the stone sealed, and are set in its memory
+     */
+    public boolean adoptSettings() {
+        return new SettingManager(settings, dao).adoptStored();
+    }
+
+    /**
+     * Runs what writes for an account on the settings as the rows hold them, where a locked stone is unlocked: its
+     * memory holds what was read before the MasterKey was there, so the account after a recovery, the first account of
+     * a stone and a recovery code are made with the stored iterations, algorithms, floors and recovery setting, which
+     * were checked ({@link #checkedSettings}). The memory of the stone is not touched, and the manager reads it again
+     * afterwards, however the part ended. On an unlocked stone the memory is what was checked, and the part runs on it.
+     *
+     * @param part What to run
+     * @param <T>  What it answers
+     * @return What the part answered
+     */
+    private <T> T onStoredSettings(final Supplier<T> part) {
+        final T answer;
+        if (storedSettings == null) {
+            answer = part.get();
+        } else {
+            // The objects themselves are put back, not new ones: a Crypto Library which was given to the manager stays the one it uses.
+            final Settings stone = settings;
+            final Crypto library = crypto;
+            readSettingsFrom(storedSettings);
+            try {
+                answer = part.get();
+            } finally {
+                settings = stone;
+                crypto = library;
+            }
+        }
+
+        return answer;
+    }
+
+    /** Sets the memory of the stone from the rows, as the last step of an unlock; a failure leaves the stone locked and not ready. */
+    private void adoptSettingsOrFail() {
+        // The copy has done its work: whatever the request does after this step reads the memory of the stone.
+        storedSettings = null;
+        if (!adoptSettings()) {
+            settings.set(StandardSetting.IS_READY, "false");
+            throw new RecordIntegrityException();
+        }
+    }
+
     private static String findMasterKeyUrl() {
         String url = System.getenv(MASTERKEY_URL_ENV);
         if ((url == null) || url.isBlank()) {
@@ -731,8 +788,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * <p>Unlocks a locked stone, or sets up the MasterKey of a new one. The key which matches the key check value is
      * tried on this thread only ({@link MasterKey#unlockIf}), and installed for the stone once the Stone Administrator
      * is authenticated with it, or the first account of a new stone is made; nothing is installed before. So no other
-     * request is served while the passphrase is checked, and a request which fails leaves the stone as it is, also when
-     * another request unlocked it meanwhile.</p>
+     * request is served while the passphrase is checked, and a request which fails leaves the stone locked, also when
+     * it failed late, and does not lock a stone which another request unlocked meanwhile. The memory of the settings is
+     * set from the rows as the last step before the key is installed ({@link #adoptSettings}); if the request fails
+     * after that (the removal of a stored source, the commit), the memory holds the settings as they are sealed, which
+     * is no loss, and the stone is locked as before.</p>
      *
      * <p>The name is checked with the key too, after the stretch of the secret: before it, the stone can't do the work
      * of a passphrase for a name which isn't the Stone Administrator's, so the answer or its time would tell the
@@ -753,7 +813,13 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 // No lock of the manifest: the setup lock is held and there is no account, so no change of the settings
                 // exists (PLAN.md, The order of the locks).
                 SettingsSeal.renew(dao);
-                return authenticateAdministrator(request);
+                // The first account is made with the settings as the rows hold them, which are sealed now, and the memory
+                // of the stone, which read them at its start, is set from them last, under their lock.
+                storedSettings = checkedSettings();
+                final byte[] code = authenticateAdministrator(request);
+                adoptSettingsOrFail();
+
+                return code;
             });
             // Installed by now, before the transaction has committed the key check value: if it does not, the key goes.
             registerUndo(material.kcv());
@@ -815,11 +881,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         } finally {
             wipe(next);
         }
-        if (!settingsHold()) {
-            // The settings were read before the key was there; they are not what the stone sealed.
-            settings.set(StandardSetting.IS_READY, "false");
-            throw new RecordIntegrityException();
-        }
+        // The settings were read before the key was there. They are checked here without their lock, before the work of a
+        // passphrase, and what the authentication of the Stone Administrator writes for an account (a recovery, the first
+        // account, a recovery code) is written with the rows which were checked, not with the memory (onStoredSettings).
+        storedSettings = checkedSettings();
         if (dao.countMembers() != 0) {
             // A stone without accounts has been claimed with its claim code (checkPermitted) by whoever comes first.
             checkStoneAdministrator(request);
@@ -828,9 +893,29 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (given != null) {
             checkGivenNext(given);
         }
+        // Last, as it takes the lock of the settings, and only for a request which unlocks: the memory is set from the rows as
+        // they are checked now, under their lock.
+        adoptSettingsOrFail();
         forgetStoredSource();
 
         return recoveryCode;
+    }
+
+    /**
+     * The settings as the rows hold them, checked without their lock, for what an unlock writes before the memory of
+     * the stone is set.
+     *
+     * @return The settings as stored
+     * @throws RecordIntegrityException if the rows are not what the stone sealed; the stone is then not ready
+     */
+    private Settings checkedSettings() {
+        final Settings checked = new SettingManager(settings, dao).checkedCopy();
+        if (checked == null) {
+            settings.set(StandardSetting.IS_READY, "false");
+            throw new RecordIntegrityException();
+        }
+
+        return checked;
     }
 
     /**
@@ -917,8 +1002,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             final byte[] newPassphrase = request.getNewCredential();
             try {
                 final MemberEntity admin = findAdmin(request);
-                final MemberKeyPair pair = openRecovery(admin, credential);
-                final byte[] code = recoverAccount(admin, pair, newPassphrase);
+                final byte[] code = onStoredSettings(() -> recoverAccount(admin, openRecovery(admin, credential), newPassphrase));
                 RecoveryAttempts.recovered(admin.getExternalId());
 
                 return code;
@@ -930,7 +1014,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MemberEntity admin = findAdmin(request);
         final MemberKeyPair pair = checkPassphrase(admin, credential, INVALID_CREDENTIALS);
 
-        return claimedByThisRequest() ? issueRecoveryKeyIfEnabled(admin, pair) : null;
+        return claimedByThisRequest() ? onStoredSettings(() -> issueRecoveryKeyIfEnabled(admin, pair)) : null;
     }
 
     /**
@@ -1143,6 +1227,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     private MemberEntity findAdmin(final Authentication authentication) {
         final MemberEntity admin = stoneAdministrator();
 
-        return (admin != null) ? admin : claimStone(nameOf(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode());
+        return (admin != null) ? admin
+                : onStoredSettings(() -> claimStone(nameOf(authentication.getAccountName()), authentication.getCredential(), authentication.getClaimCode()));
     }
 }

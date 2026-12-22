@@ -130,8 +130,10 @@ public final class Settings {
      * A Settings of its own, with the default values, which is not the one of
      * {@link #getInstance()}: changing it changes nothing for the rest of EDS.
      * It is for the tests, which must change settings without affecting the
-     * others, and for the code which compares settings. EDS itself always
-     * uses {@link #getInstance()}.
+     * others, for the code which compares settings, and for the unlock of a
+     * locked stone, which writes an account with the settings as they are
+     * stored before the shared instance is set from them. Everything else in
+     * EDS uses {@link #getInstance()}.
      *
      * @return A new Settings with the defaults
      */

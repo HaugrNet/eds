@@ -73,6 +73,7 @@ import org.junit.jupiter.api.Test;
 final class FeaturesTest extends DatabaseSetup {
 
     private static final String BOARD = "board";
+    private static final String PHOTO = "photo";
     private static final String THREAD = "thread";
     private static final String THREAD_DECLARATION = """
             {"feature": "thread", "version": 1, "kinds": {
@@ -525,6 +526,7 @@ final class FeaturesTest extends DatabaseSetup {
         final byte[] token = session(MEMBER_3);
         final org.hibernate.stat.Statistics statistics = entityManager.getEntityManagerFactory()
                 .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
         statistics.clear();
         statistics.setStatisticsEnabled(true);
         final long[] dirtyChecks = new long[1];
@@ -1187,7 +1189,7 @@ final class FeaturesTest extends DatabaseSetup {
         // The entries of the page were found; the statement which measured the content did not read any of it.
         assertEquals(PHOTOS + 2, loads[0], "the entries which were loaded for the refused page");
         assertEquals(0, loads[1], "the content which was loaded for the refused page");
-        final EntryResponse photos = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").oldestFirst(true).limit(Constants.MAX_ENTRY_PAGE));
+        final EntryResponse photos = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind(PHOTO).oldestFirst(true).limit(Constants.MAX_ENTRY_PAGE));
         assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), photos.getReturnCode());
         assertEquals(message, photos.getReturnMessage());
     }
@@ -1201,7 +1203,7 @@ final class FeaturesTest extends DatabaseSetup {
 
         // Fewer entries: the page is given, each entry with its content.
         final EntryResponse[] answered = new EntryResponse[1];
-        final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").limit(5)));
+        final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind(PHOTO).limit(5)));
         final EntryResponse fewer = answered[0];
         assertEquals(List.of(13L, 12L, 11L, 10L, 9L), positions(fewer));
         assertEquals(5, loads[0], "the entries which were loaded for the page of five");
@@ -1524,7 +1526,7 @@ final class FeaturesTest extends DatabaseSetup {
         assertTrue(on.isOk(), on.getReturnMessage());
         final byte[] writer = session(MEMBER_2);
         final EntryRequest photo = new EntryRequest();
-        photo.setKind("photo");
+        photo.setKind(PHOTO);
         photo.setContent(Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]));
         for (int i = 0; i < PHOTOS; i++) {
             final EntryResponse added = features.addEntry(writer, CIRCLE_1_ID, ALBUM, photo);

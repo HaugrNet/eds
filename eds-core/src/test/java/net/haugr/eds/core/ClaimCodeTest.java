@@ -687,6 +687,9 @@ final class ClaimCodeTest extends DatabaseSetup {
 
     private void deleteMasterKeyRecords() {
         entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
+        // A database without a MasterKey has no settings stored either: those of the test data are sealed with the key of
+        // the test, and a first setup checks the rows which are there with its own key before it sets the memory from them.
+        entityManager.createQuery("delete from SettingEntity").executeUpdate();
     }
 
     /** The login, which claims a stone without accounts with the right code. */

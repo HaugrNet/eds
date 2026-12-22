@@ -1,32 +1,32 @@
 #!/bin/bash
 # ==============================================================================
-# proxy-uri.sh - which spellings of the upload URI do the proxy templates pass on unbuffered?
+# proxy-uri.sh - which spellings of the upload URI does the nginx example pass on unbuffered?
 # ------------------------------------------------------------------------------
-# The templates of `stone help proxy` (nginx and Caddy) pass the upload of a file,
-# PUT /api/v1/data/<id>/content, on to the stone while it arrives, and receive every
+# The nginx example in `stone help proxy` passes the upload of a file,
+# PUT /api/v1/data/<id>/content, on to the stone while it arrives, and receives every
 # other body whole first, so that a slow client costs the proxy and not the stone.
 # A proxy and the stone read a path differently (decoded, dot segments, %2f). If the
 # proxy takes a request for the upload and the stone does not, a slow body streams
-# into the small pools of the stone. This script runs the templates as the stone
-# script prints them, in front of a small backend, and sends slow bodies to many
+# into the small pools of the stone. This script runs the example as the stone
+# script prints it, in front of a small backend, and sends slow bodies to many
 # spellings of the URI. It tells for each whether the body reached the backend while
 # it arrived (unbuffered), after it had arrived whole (buffered), or never (refused
 # by the proxy), and exits 1 if any spelling is passed on unbuffered which is not the
 # plain one (or any other case differs from what is expected). A LEAK in its output is an
 # unbuffered spelling which the stone does not read as the upload (it keeps %2f encoded);
 # the other failures are spellings which the stone does read as the upload, so only the
-# stricter policy of the templates (unbuffered for the plain spelling only) is not met.
+# stricter policy of the template (unbuffered for the plain spelling only) is not met.
 #
 #   accessories/test/proxy-uri.sh [path of the stone script]
 #
 # It needs Podman (or Docker), bash 4.4 or newer, python3, curl, GNU coreutils (readlink -f,
-# mktemp, seq), sed and tr, free ports 18080, 18081 and 19090 on 127.0.0.1, and the images
+# mktemp, seq), sed and tr, free ports 18080 and 19090 on 127.0.0.1, and the images
 # below in the container storage of this user (it pulls nothing). No stone, no PostgreSQL,
 # no root. An image of the default list which is missing is reported as NOT TESTED and
 # ends the run with exit 2; with PROXY_URI_IMAGES set, only those images are asked for.
 #
-#   PROXY_URI_IMAGES   the proxies to test (default: the three below, as the engine names them)
-#                      docker.io/library/nginx:1.27-alpine docker.io/library/caddy:2 docker.io/library/caddy:2.6.4
+#   PROXY_URI_IMAGES   nginx images to test (default below)
+#                      docker.io/library/nginx:1.27-alpine
 #   PROXY_URI_ENGINE   podman or docker             (podman)
 # A curl of this script ignores the proxy of the environment, as every curl of the project does.
 #
@@ -34,7 +34,7 @@
 # any other mismatch), 2 the harness is not sound (a control failed, no image, a port is
 # taken, the template is not found, or the proxy does not start).
 #
-# What it proves is the behaviour of these proxy versions with these templates, for
+# What it proves is the behaviour of the selected nginx versions with this template, for
 # HTTP/1.1 from curl, on this machine. It does not prove other versions or proxies,
 # HTTP/2, TLS, nor what the stone does with a URI (BodyLimit and Vert.x decide that).
 # The test of "unbuffered" is time: the backend sees the headers of a buffered request
@@ -48,12 +48,11 @@ set -uo pipefail
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 stone="${1:-${here}/../podman/stone}"
 engine="${PROXY_URI_ENGINE:-podman}"
-images="${PROXY_URI_IMAGES:-docker.io/library/nginx:1.27-alpine docker.io/library/caddy:2 docker.io/library/caddy:2.6.4}"
+images="${PROXY_URI_IMAGES:-docker.io/library/nginx:1.27-alpine}"
 explicitImages="${PROXY_URI_IMAGES:+yes}"
 notTested=""
 backendPort=19090
 nginxPort=18080
-caddyPort=18081
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/proxy-uri.XXXXXX")"
 backendPid=""
@@ -75,18 +74,18 @@ die() { echo "proxy-uri.sh: $*" >&2; exit 2; }
 for tool in "${engine}" python3 curl; do
     command -v "${tool}" > /dev/null 2>&1 || die "${tool} is not installed"
 done
-for port in "${backendPort}" "${nginxPort}" "${caddyPort}"; do
+for port in "${backendPort}" "${nginxPort}"; do
     if (echo > "/dev/tcp/127.0.0.1/${port}") 2> /dev/null; then die "port ${port} is taken"; fi
 done
 
 # ------------------------------------------------------------------------------
-# The templates, as the stone script prints them
+# The nginx template as the stone script prints it
 # ------------------------------------------------------------------------------
-mkdir -p "${work}/home" "${work}/nginx" "${work}/caddy"
+mkdir -p "${work}/home" "${work}/nginx"
 cat > "${work}/extract.py" << 'PY'
 import re, sys, textwrap
 
-text, nginx_port, caddy_port, nginx_out, caddy_out = sys.argv[1:6]
+text, nginx_port, nginx_out = sys.argv[1:4]
 lines = open(text).read().split("\n")
 
 def block(start, end):
@@ -105,24 +104,16 @@ nginx = nginx[:nginx.index("server {\n    listen 80;")]
 nginx = nginx.replace("listen 443 ssl;", "listen 127.0.0.1:%s;" % nginx_port)
 nginx = re.sub(r"^\s*(server_name|ssl_certificate|ssl_certificate_key)\b.*\n", "", nginx, flags=re.M)
 open(nginx_out, "w").write(nginx)
-
-# Caddy: a plain site, no certificate, no automatic HTTPS, no admin port.
-caddy = block("/etc/caddy/Caddyfile:", "# systemctl reload caddy")
-caddy = re.sub(r"^    tls \{\n(?:        .*\n)*?    \}\n", "", caddy, flags=re.M)
-caddy = re.sub(r"^\S+ \{$", "http://127.0.0.1:%s {" % caddy_port, caddy, count=1, flags=re.M)
-open(caddy_out, "w").write("{\n    auto_https off\n    admin off\n}\n" + caddy)
 PY
 
 # The script prints the port of the stone for @PORT@: ask it for the port of the backend
 STONE_PORT="${backendPort}" STONE_HOME="${work}/home/h" STONE_STATE="${work}/home/s" HOME="${work}/home" \
     bash "${stone}" help proxy > "${work}/help.txt" || die "'help proxy' of ${stone} failed"
-python3 -I "${work}/extract.py" "${work}/help.txt" "${nginxPort}" "${caddyPort}" \
-    "${work}/nginx/stone.conf" "${work}/caddy/Caddyfile" || die "could not take the templates from ${stone}"
+python3 -I "${work}/extract.py" "${work}/help.txt" "${nginxPort}" \
+    "${work}/nginx/stone.conf" || die "could not take the template from ${stone}"
 grep -q "127.0.0.1:${backendPort}" "${work}/nginx/stone.conf" || die "the nginx template does not pass on to 127.0.0.1:${backendPort}"
-grep -q "127.0.0.1:${backendPort}" "${work}/caddy/Caddyfile" || die "the Caddy template does not pass on to 127.0.0.1:${backendPort}"
 # a template with no upload location would make every case below pass for nothing
 grep -q "proxy_request_buffering off" "${work}/nginx/stone.conf" || die "the nginx template has no unbuffered location"
-grep -q "request_buffers" "${work}/caddy/Caddyfile" || die "the Caddy template has no request_buffers"
 
 # ------------------------------------------------------------------------------
 # The backend: records the raw request target, when the headers and the first byte
@@ -259,7 +250,7 @@ CASES = [
 # Vert.x HttpUtils.normalizePath, not run here: the stone resolves dot segments, merges // and decodes %2e,
 # but keeps %2f and %0a encoded). A body which a proxy passes on unbuffered for one of these is a LEAK: it
 # reaches the small pools of the stone as an ordinary body. For every other spelling the stone reads the
-# upload too, so passing it on unbuffered is no leak, and only the stricter policy of the templates fails.
+# upload too, so passing it on unbuffered is no leak, and only the stricter policy of the template fails.
 NOT_UPLOAD_FOR_THE_STONE = {
     "POST with a body", "DELETE with a body", "GET with a body", "HEAD with a body",
     "id .", "id ..", "id %2e", "id %2e%2e",
@@ -378,7 +369,7 @@ PY
 python3 -I -c "print('x' * 131072, end='')" > "${work}/body.bin"
 
 # ------------------------------------------------------------------------------
-# The proxies
+# The nginx images
 # ------------------------------------------------------------------------------
 status=0
 ran=0
@@ -396,13 +387,7 @@ for image in ${images}; do
             check=("${engine}" run --rm -v "${work}/nginx:/etc/nginx/conf.d:ro,Z" "${image}" nginx -t)
             start=("${engine}" run -d --name "${name}" --network=host -v "${work}/nginx:/etc/nginx/conf.d:ro,Z" "${image}")
             ;;
-        caddy)
-            port="${caddyPort}"
-            check=("${engine}" run --rm -v "${work}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z" "${image}"
-                caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile)
-            start=("${engine}" run -d --name "${name}" --network=host -v "${work}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro,Z" "${image}")
-            ;;
-        *) echo "SKIP ${image}: not nginx or caddy"; continue ;;
+        *) echo "SKIP ${image}: not nginx"; continue ;;
     esac
     echo "=== ${image}"
     if ! "${check[@]}" 2>&1 | sed 's/^/    /'; then

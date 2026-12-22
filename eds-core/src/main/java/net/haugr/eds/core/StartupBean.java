@@ -200,7 +200,7 @@ public class StartupBean {
         final List<SettingEntity> found = dao.findAllAscending(SettingEntity.class, "id");
 
         for (final SettingEntity entity : found) {
-            // Read before the MasterKey is there, so not checked yet: it is, once the key is loaded.
+            // Read before the MasterKey is there, so not checked yet: once the key is loaded, the rows are checked and set anew.
             if (!SettingsSeal.isManifest(entity.getName())) {
                 settings.set(entity.getName(), entity.getSetting());
             }

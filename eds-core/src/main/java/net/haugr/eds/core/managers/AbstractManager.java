@@ -192,7 +192,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Makes the manager read its settings from another Settings from now on, the Crypto Library too. For the unlock of
      * a locked stone, whose memory holds settings which were read before the MasterKey was there: what it writes for
      * an account is written with the settings as the rows hold them, which were checked, while the memory of the stone
-     * is left as it is until the request has unlocked it. The caller puts the Settings of the stone back.
+     * is left as it is until the request has unlocked it. The caller keeps the Settings and the Crypto Library it had,
+     * and puts those objects back itself.
      *
      * @param source The Settings to read from
      */

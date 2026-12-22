@@ -555,12 +555,15 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (storedSettings == null) {
             answer = part.get();
         } else {
+            // The objects themselves are put back, not new ones: a Crypto Library which was given to the manager stays the one it uses.
             final Settings stone = settings;
+            final Crypto library = crypto;
             readSettingsFrom(storedSettings);
             try {
                 answer = part.get();
             } finally {
-                readSettingsFrom(stone);
+                settings = stone;
+                crypto = library;
             }
         }
 
@@ -569,6 +572,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /** Sets the memory of the stone from the rows, as the last step of an unlock; a failure leaves the stone locked and not ready. */
     private void adoptSettingsOrFail() {
+        // The copy has done its work: whatever the request does after this step reads the memory of the stone.
+        storedSettings = null;
         if (!adoptSettings()) {
             settings.set(StandardSetting.IS_READY, "false");
             throw new RecordIntegrityException();

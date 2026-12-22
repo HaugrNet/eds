@@ -3904,7 +3904,11 @@ the algorithms, the passphrase floors and whether recovery codes are on are the 
 which is left untouched until the last step. The first setup by request does the same after it wrote the manifest:
 the first account with the copy, the memory set last. The read of the settings at the start which fails with
 anything (a row which fails, a lock which is not given, a row which went meanwhile) leaves the key locked and the
-stone not ready (`ManagementBean.loadMasterKey`). `holds` also runs before
+stone not ready (`ManagementBean.loadMasterKey`). The copy is read without the lock and the memory is set under it, so if
+another stone changes the settings between the two, the account of that unlock is written with the older values (the
+iterations, the floors and with them the strength rule for the new passphrase) while the memory is then set from the
+newer ones. That is one account at most, and only when a second stone changes settings during the unlock of a locked
+stone; it is accepted. `holds` also runs before
 a change of the settings, and when the settings are read again; a running stone keeps what it
 has. A tampered table makes the stone not ready (`eds.is.ready` set to false in memory), never the defaults.
 The first setup of the MasterKey writes the manifest first.

@@ -64,7 +64,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     private final boolean metadataOnly;
     private final int nameScanPage;
     /** Whether this request changed a Data Object into FAILED: the Bean counts it once the transaction has committed. */
-    private boolean markedFailed = false;
+    private boolean markedFailed;
 
     public FetchDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, false);

@@ -337,7 +337,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database, for both databases; the stone's limit of the writes reads the same value (property `eds.db.pool.size`, which `application.properties` sets from this variable), so the two can't drift apart as long as the pool is set with the variable or with `-Deds.db.pool.size`: a pool set only in a file given with `-Dquarkus.config.locations` is seen by the datasources and not by the limit of the writes, so set it with the variable. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once. The writes in the write path hold one each (a copy or move of large content two), and the stone takes a write only while its writes and the streams in use are together fewer than the pool less a reserve: the reserve is a fifth of the pool, rounded up, and at least 4, so 6 for 30 (24 for the writes and the streams together), 8 for 40 (32), 12 for 60 (48); a pool of 4 or less allows 1; see "Writes and locks" below. The reserve is left for everything else (logins, reads, the background work); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it. Anything but a whole number from 1 to 100000 is read as 30 by the limit of the writes (a datasource would refuse it). A request which finds the pool empty for its acquisition time (5 seconds) is answered `503` (`SERVICE_BUSY`) with the text that the stone had no free database connection, and nothing of it was carried out; a limit of the database server itself (PostgreSQL `max_connections`, state 53300) or a connection it refuses is still an error of the database. A load test sets the pool of the stone it starts with `-Deds.load.pool` |
-| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
+| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. It is also how long a stone which reads the settings again, told by another stone, waits for the lock of the settings before it gives up and keeps the settings it has. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired. The next MasterKey can also be given in the MasterKey request (`nextSecret`), with no source on the server, see "Replacing the MasterKey" |
@@ -821,7 +821,7 @@ settings request, which keeps the names. If you must (a repair, or a restore int
 with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the MasterKey is loaded it seals every such
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
-else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. The mode is the start of the stone alone, there is no request for it: whoever can
+else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. With several stones on one database, the others are not told of a repair of the settings: they keep the settings they have until they are started again too, or until a setting is really changed with the settings request, which they are told of (a read, or a request which changes nothing, tells nobody). The mode is the start of the stone alone, there is no request for it: whoever can
 start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
 
 **The key rows.** The wrapped Circle Secret of the current key (`eds_trustees.circle_key`) is not covered, as its associated data binds it to the key row and an altered or exchanged value does not unwrap; the previous one (`previous_circle_key`) is covered, as nothing unwraps it when the key row of it is gone.
@@ -905,11 +905,11 @@ being answered `503` at once. The source is the address of the connection. With 
 proxy in front, every request comes from the proxy, so the stone must be told which proxies
 to trust (`EDS_TRUSTED_PROXIES`, see "Behind a Reverse Proxy"; `local` for a proxy on the same host, also when the stone runs
 in a container, which trusts every other process of the host as well, see the table above): it then takes the client from the end
-of `X-Forwarded-For`, where the proxy writes it (Caddy does; with nginx add
+of `X-Forwarded-For`, where the proxy writes it (with nginx add
 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`). If the proxy isn't listed, all clients are
 one source and share one quarter; if the proxy is listed but doesn't write the header, the
 same. What this does not stop: many sources at once, a botnet, can still take all places;
-that is for a rate limit by address in the proxy (Caddy needs a plugin for it, nginx has
+that is for a rate limit by address in the proxy (nginx has
 `limit_req`), which is advised for a stone on the internet. The WebSockets which wait for
 their first frame (AUTH, within 5 seconds) are limited the same way: at most 8 for one source.
 
@@ -1130,7 +1130,7 @@ same test vectors), and a random passphrase near the floor is refused now and th
 of 15 random lower-case letters, by an accidental pattern). The Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and may never
 set one below its current value, so never below the default either; a floor raised by mistake
-cannot be taken back with the settings request; the way back is yours as the operator of the host: edit the row with SQL and start the stone once with `EDS_RESEAL_ON_START=true` (see *Sealed rows and repairs*; the stone applies a floor out of its range as the nearest limit, so put back a value from 15 to 128 or 64 to 128), or restore a backup from before the raise. A new value counts at once for every passphrase chosen
+cannot be taken back with the settings request; the way back is yours as the operator of the host: edit the row with SQL and start the stone once with `EDS_RESEAL_ON_START=true` (see *Sealed rows and repairs*; the stone applies a floor out of its range as the nearest limit, so put back a value from 15 to 128 or 64 to 128), or restore a backup from before the raise. A running stone never lowers a floor it holds: with several stones on one database, start each of the others again as well, or it keeps the higher floor until its next start. A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 
@@ -1675,20 +1675,19 @@ The stone listens only on the host itself (`STONE_BIND=127.0.0.1`), and a
 reverse proxy in front of it holds the ports 80 and 443 and the certificate.
 Whichever proxy it is, it must:
 
-- pass everything on to `http://127.0.0.1:8080`, with the `Host` header
+- forward application requests to `http://127.0.0.1:8080` with the `Host` header
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
 - allow bodies up to the largest file of the stone (1000 MiB by default) for the upload of a
   file (`PUT /api/v1/data/{dataId}/content`) only, in the plain spelling of that path (no `//`,
   dot segments or `%`-escapes), and pass it on while it arrives, without
   storing it first; for every other request allow no more than 17 MiB (the stone refuses a
-  larger one at 16 MiB anyway): other bodies may be received whole first (the nginx and the Caddy of
-  `stone help proxy` do), and a proxy which allows a file's size for all of them stores up to that
+  larger one at 16 MiB anyway): the nginx example in `stone help proxy` buffers ordinary bodies first, and a proxy which allows a file's size for all of them stores up to that
   on its disk for each anonymous request before the stone can refuse it; the stone bounds the
   bodies itself as well ("Streaming of content"). The 17 MiB is for the stone as it comes: if
   `eds.data.max.inline.size` is raised above about 11 MiB, allow its Base64 (4/3 of it) plus 1 MiB (at most 64 MiB: 87 MiB)
 - allow a request to last as long as a large file takes
 - never pass on the port 9000 (health), which the host doesn't publish
-- write the client address at the end of `X-Forwarded-For` (Caddy does, nginx needs
+- write the client address at the end of `X-Forwarded-For` (nginx uses
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`) and be listed in
   `EDS_TRUSTED_PROXIES` (`local` for a proxy on the host, which trusts every other process of the
   host too, so only where every user and service of the host is trusted; `stone init` leaves it
@@ -1699,71 +1698,117 @@ Whichever proxy it is, it must:
 - add `Strict-Transport-Security` to its answers itself: the stone speaks plain HTTP to
   the proxy, and only tells browsers to use HTTPS where it serves HTTPS itself
 
-With Caddy, which gets and renews the certificate itself (`/etc/caddy/Caddyfile`):
+#### Example with nginx and Let's Encrypt
 
+This example is optional. You can use any proxy that meets the
+[proxy checklist](#a-checklist-for-any-proxy) and choose your own certificate
+provider. If you already manage certificates, skip the Certbot steps and use
+your own certificate paths.
+
+This example assumes a new site on a Debian or Ubuntu host with systemd.
+Run `stone help proxy` as the stone user. Run the nginx and Certbot setup commands
+as root. Replace `stone.example.com` throughout with a public hostname you control.
+Point its DNS records at the proxy and allow inbound TCP ports 80 and 443.
+The sample uses IPv4. If you publish an AAAA record, also configure the corresponding
+IPv6 listeners and check that the site is reachable over IPv6.
+
+**1. Serve the validation files over HTTP.** [Let's Encrypt HTTP-01](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+uses port 80. Start with HTTP alone so nginx can load its configuration before the
+certificate files exist.
+
+```bash
+apt install nginx certbot
+install -d -m 755 /var/www/letsencrypt
 ```
-stone.example.com {
-    tls {
-        protocols tls1.3
-        curves secp384r1
-        key_type p384
+
+For this new site, put the following in `/etc/nginx/conf.d/stone.conf`. If nginx
+already serves this hostname, add the challenge location to its existing HTTP block.
+
+```nginx
+server {
+    listen 80;
+    server_name stone.example.com;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        try_files $uri =404;
     }
-    @upload {
-        method PUT
-        expression "{http.request.orig_uri}.matches('^/api/v1/data/[0-9A-Za-z_-]+/content/?([?].*)?$')"
-    }
-    handle @upload {
-        request_body {
-            max_size 1100MiB
-        }
-        reverse_proxy 127.0.0.1:8080 {
-            flush_interval -1
-        }
-    }
-    handle {
-        request_body {
-            max_size 17MiB
-        }
-        reverse_proxy 127.0.0.1:8080 {
-            request_buffers 17MiB
-            flush_interval -1
-        }
-    }
+    location / { return 404; }
 }
 ```
 
-`request_buffers` makes Caddy receive an ordinary body (17 MiB at most) whole before it connects
-to the stone, so a client which sends a byte a second does not hold a body of the stone
-meanwhile (checked with Caddy 2.11: such a body reached the stone only once it was complete,
-and a 20 MiB upload through the other handle was still passed on as it arrived). The price is
-Caddy's memory: it keeps each such body until it is complete, up to 17 MiB, so a flood of large
-bodies costs Caddy memory instead of the stone's. The template sets **no body deadline** in
-Caddy: while `request_buffers` holds a body, neither the stone's times nor its pace apply, and the
-bytes a client has really sent stay in Caddy's memory until it finishes or the connection ends
-(Caddy has no setting for a deadline of one handle, and a server-wide `read_body` would cut the
-file upload too, so none is set). `request_buffers` needs Caddy 2.6 or newer (2.5 refuses the
-Caddyfile; checked with 2.5.2, 2.6.4 and 2.11.9); the same value is in `max_size` and
-`request_buffers`, keep them equal. Leave it out of the upload of a file, which
-streams to the stone's database. A proxy which passes a body on as it arrives leaves the
-slow body to the stone, which bounds the bytes one source holds (see
-`SECURITY.md`), not the bodies.
+**2. Request the first certificate.** Check the configuration and start or reload
+nginx. Certbot writes validation files under the webroot above. Follow its prompts
+and check the certificate name and paths it reports.
 
-The Caddy block tells the upload of a file by the URI as the client wrote it
-(`{http.request.orig_uri}`), in its plain spelling only, and not by the path Caddy has decoded
-(`path_regexp`, which is what an earlier version of this template used: it matched the decoded and
-cleaned path, and passed `PUT /api/v1/data/{dataId}%2fcontent` on unbuffered, which the stone does not read
-as the upload; checked with Caddy 2.6.4 and the current 2.x). The reason is in
-"What the proxy must do" below: a spelling which the proxy takes for the upload and the stone
-does not would stream a slow body into the stone's small pools. Any other spelling is received
-whole first like every other body (17 MiB at most). Copy the block again if you have an older
-one.
+```bash
+nginx -t && systemctl reload-or-restart nginx
+certbot certonly --webroot -w /var/www/letsencrypt \
+    --cert-name stone.example.com -d stone.example.com \
+    --key-type ecdsa --elliptic-curve secp384r1
+certbot certificates
+```
 
-Caddy is written in Go, which does not let the TLS 1.3 cipher suites be chosen: it offers
-AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in TLS 1.3 whatever is set. With
-`curves secp384r1` browsers get P-384 and **no post-quantum protection at all** (the setting
-replaces the hybrid groups the default offers; whether Caddy takes the name of a hybrid group
-there is not verified here); without it Caddy offers X25519 first, which Tolk refuses. Use
-nginx where the baseline needs AES-256 only, with (OpenSSL 3, nginx 1.19.4 or newer):
+**3. Enable HTTPS.** For the new site, replace the temporary configuration with
+the nginx configuration from `stone help proxy`. Check the upstream port, substitute
+your hostname and use the paths to `fullchain.pem` and `privkey.pem` reported by
+Certbot. Keep the port 80 challenge location for renewals. The redirect belongs
+in `location /` so nginx still serves the challenge files directly.
+Run `nginx -t && systemctl reload nginx`.
+
+**4. Check renewal and reload.** Check that your installation schedules `certbot renew`
+with a systemd timer or cron. For a timer, look for a future run under `NEXT`.
+
+```bash
+systemctl list-timers --all | grep certbot
+```
+
+If neither a timer nor a cron job is configured, follow the
+[Certbot scheduling instructions](https://eff-certbot.readthedocs.io/en/stable/using.html#setting-up-automated-renewal).
+
+If you have no existing reload hook, create the directory if needed with
+`mkdir -p /etc/letsencrypt/renewal-hooks/deploy`. Save this example as
+`/etc/letsencrypt/renewal-hooks/deploy/eds-nginx`, owned by root. Adjust the certificate
+directory to match `certbot certificates`.
+
+```sh
+#!/bin/sh
+if [ "$RENEWED_LINEAGE" = /etc/letsencrypt/live/stone.example.com ]; then
+    nginx -t && systemctl reload nginx
+fi
+```
+
+```bash
+chmod 755 /etc/letsencrypt/renewal-hooks/deploy/eds-nginx
+```
+
+Run a simulated renewal. This also runs the configured deploy hooks.
+
+```bash
+certbot renew --cert-name stone.example.com --dry-run --run-deploy-hooks
+```
+
+Look for a successful simulated renewal and check the output for hook errors.
+The [deploy hook](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)
+reloads nginx with the current live certificate during this test. If your Certbot
+lacks `--run-deploy-hooks`, omit that flag and test the reload separately.
+
+**5. Check the certificate clients receive.** After first issuance and after each
+real renewal, compare the serial numbers and expiry dates of the local and served
+certificates. For this single proxy they should match.
+
+```bash
+openssl x509 -in /etc/letsencrypt/live/stone.example.com/fullchain.pem -noout -serial -enddate
+openssl s_client -connect stone.example.com:443 -servername stone.example.com </dev/null 2>/dev/null \
+    | openssl x509 -noout -serial -enddate
+```
+
+Once you have verified HTTPS and renewal, enable the commented
+`Strict-Transport-Security` header in the nginx example and reload nginx.
+The example tells browsers to use HTTPS for this host for one year.
+
+#### nginx example settings
+
+The TLS settings in this example use OpenSSL 3 and nginx 1.19.4 or newer.
 
 ```
 ssl_protocols TLSv1.3;
@@ -1771,7 +1816,7 @@ ssl_ecdh_curve secp384r1;      # with OpenSSL 3.5: SecP384r1MLKEM1024:secp384r1 
 ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
 ```
 
-For the upload of a file the nginx template does the same, but nginx matches a `location` by the path it has decoded and
+nginx selects a `location` using the path it has decoded and
 cleaned (`%2f` is a `/` there) and passes the original URI on, so a `map` of the method, the
 length and the encoding of the body and `$request_uri` (the URI as sent, last) decides, and the
 location of the upload answers `400` for everything but the plain forms: any other spelling of
@@ -1794,7 +1839,7 @@ location ~ ^/api/v1/data/[^/]+/content/?$ {
 }
 ```
 
-`stone help proxy` has the whole nginx template, and the firewall. The nginx template was checked with nginx 1.27 (Caddy before 2.6 is not supported anyway). Without a proxy and
+`stone help proxy` has the whole nginx template, and the firewall. Without a proxy and
 without root, the stone can serve HTTPS itself on a port from 1024 on, with a
 certificate in `~/.config/stone/certs`; see `stone help tls`.
 A stone which serves HTTPS itself is asked by the script with `curl` (with TLS 1.3: `--tlsv1.3`), after it has checked the key of the
@@ -1822,9 +1867,9 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; HTTP/2 and one WebSocket make it small. Without TLS 1.3 a client is refused:
   e.g. Android before 10, iOS before 12.2, Internet Explorer, OpenSSL before 1.1.1, old `curl`, `wget` and Python. **Browsers which offer `X25519MLKEM768` get the hybrid** (not
   verified with a real browser; an OpenSSL client which offers it negotiates it, verified); a client with neither hybrid gets P-384; the content is end-to-end encrypted by the chamber's keys whatever carries it, so what a recording of the browser's TLS holds is the session token and the metadata. Tolk (Go 1.26)
-  gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519 (nginx, with the lines above, is fine; a default Caddy or many CDNs offer X25519 first: set P-384 there).
+  gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519. The nginx example above enables P-384.
 - **The certificate:** the TLS 1.3 handshake takes the certificate's own key. The baseline is an EC key on P-384 (`openssl ecparam -name secp384r1 -genkey -noout`; certbot: `--key-type ecdsa
-  --elliptic-curve secp384r1`; Caddy: `key_type p384`; whether a given authority issues one is for its documentation). The stone does not refuse another key (RSA, P-256: that is what many authorities give):
+  --elliptic-curve secp384r1`). Check which keys your authority supports. The stone does not refuse another key (RSA, P-256: that is what many authorities give):
   it logs one warning at the start, and `stone check` tells. At the start the stone also warns once if the certificate is expired, not valid yet or
   ends within 30 days; nothing watches it later and there is no item of the health checks for it. What signs the certificate is the authority's choice and is not looked at.
   Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
@@ -1976,7 +2021,7 @@ What is shared, and how:
 |---|---|
 | Sessions, accounts, Circles, files, the counts of failed passphrases | In the database, as for one stone: a Session made on one stone is good on every other |
 | What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
-| The settings | A change on one stone is told to the others, which read the settings again |
+| The settings | A change on one stone is told to the others, which read the settings again; a read and a request which changes nothing tell nobody |
 | A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
 | The sanity job | Runs on one stone at a time |
 
@@ -2161,10 +2206,10 @@ database is removed by whoever runs it (`# sudo -u postgres dropdb eds`).
 
 ## Behind a Reverse Proxy
 
-Any reverse proxy or load balancer will do: nginx, Caddy, HAProxy, Traefik, Apache, the
-load balancer of a cloud. The stone asks of it what the checklist below says, and
-`stone help proxy` and step 8 above give nginx and Caddy only as examples. Where the
-stone has no proxy in front of it, none of this applies.
+The [checklist](#a-checklist-for-any-proxy) applies to any reverse proxy or load
+balancer. See the [optional nginx and Let's Encrypt example](#example-with-nginx-and-lets-encrypt)
+in step 8 and the full configuration in `stone help proxy`. Skip this section if
+clients connect directly to the stone.
 
 ### Why the address matters
 
@@ -2245,7 +2290,7 @@ Whichever proxy it is:
 - **TLS:** end it at the proxy (the stone then speaks plain HTTP on the host, see step 8) or
   pass it through to the stone's own certificate. Where it ends at the proxy, the proxy adds
   `Strict-Transport-Security` itself, and speaks the baseline: TLS 1.3 only, AES-256-GCM where it
-  can restrict the TLS 1.3 suites (nginx can, Caddy cannot, step 8), the key exchange group P-384
+  can restrict the TLS 1.3 suites (see the nginx example in step 8), the key exchange group P-384
   (`secp384r1`, `P-384` or `prime384v1` by product; with OpenSSL 3.5 the hybrids `X25519MLKEM768` and `SecP384r1MLKEM1024` first), and a
   certificate with an EC key on P-384. Tolk refuses a stone behind a proxy which offers TLS 1.2 or X25519 only. The hop from the proxy to the stone is plain
   HTTP on the same host; where it crosses a network (the proxy on another host or in another container network), give the stone its own
@@ -2259,14 +2304,13 @@ Whichever proxy it is:
   and `%0a` encoded (it resolves dot segments, `//` and `%2e` as a proxy does). A request which
   the proxy takes for the upload but the stone does not streams a slow body into the stone's
   small pools, which all clients of a proxy which is not trusted share as one source (below).
-  The templates of step 8 decide by the URI as the client wrote it, and the nginx one also by the
-  method and the body (a GET or HEAD with a body is refused). Copy them again after an update
-  of the stone script: the stone cannot see the proxy. `accessories/test/proxy-uri.sh` runs the
-  templates in containers and sends slow bodies to many spellings of the URI.
+  The nginx example in step 8 checks the original URI, method and body headers.
+  After a script update, compare your configuration with `stone help proxy`.
+  `accessories/test/proxy-uri.sh` checks the nginx template in a container.
   The stone itself refuses every request whose path under `/api/v1` is not written in its plain
   form with `400` and closes the connection, before it reads any of the body, so a spelling the
   proxy lets through never streams (for any proxy which passes the path on as the client wrote it,
-  not only the templates; only `/api/v1` is checked, not Rune's pages and not port 9000). The plain form:
+  including the nginx example; only `/api/v1` is checked, not Rune's pages and not port 9000). The plain form:
   segments of letters, digits, `_`, `-` and `.`, none empty (a trailing slash is allowed), none `.`
   or `..` or ending in a dot, and no `%` escape, `;`, `\` or `#`; but in the two names, the Data Type
   of `/dataTypes/<name>` and the label of `/status/keys/<label>`, where whatever is not a letter,
@@ -2285,7 +2329,7 @@ Whichever proxy it is:
 - **Limit the connections and the rate of requests by client address.** This is the
   answer to the floods the stone documents as accepted (below): the stone shares its places
   out by source but does not count what a flood of many sources costs. nginx has `limit_req`
-  and `limit_conn`, HAProxy stick tables, Traefik a rate limit middleware, Caddy a plugin.
+  and `limit_conn`, HAProxy has stick tables and Traefik has rate limit middleware.
 - **Limit sizes at least as large as the stone's, and no more for anonymous requests:**
   17 MiB for every body but the content upload (the stone's largest class is 16 MiB, more
   if `eds.data.max.inline.size` is raised above about 11 MiB: its Base64 plus 1 MiB, at most 87 MiB), and
@@ -2342,12 +2386,10 @@ Accepted for 2.0 (`SECURITY.md`, "Known limits"), with what answers them:
 - **A stone count which is independent of the source** (a total for the stone, not by
   source) is not there, and is a candidate for 2.1.
 
-### Two examples
+### Example nginx headers
 
-Only examples, as in `stone help proxy`, where each is complete, with the upload exempt from
-buffering and the sizes above. The lines which matter for the stone:
-
-nginx, in the `server` block, for a proxy on the stone's host:
+For a proxy on the same host as the stone, the nginx example in `stone help proxy`
+uses these settings. See the full template for the upload location and size limits.
 
 ```
 proxy_http_version 1.1;
@@ -2358,9 +2400,7 @@ proxy_set_header Connection $connection_upgrade;
 proxy_read_timeout 3600s;
 ```
 
-Caddy writes the header itself, and passes on the upgrade; its template sets the sizes
-and `flush_interval -1`. With either, the address the stone then sees for the proxy is
-the one the table gives, and has to be in `EDS_TRUSTED_PROXIES`.
+List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described above.
 
 ### A checklist for any proxy
 

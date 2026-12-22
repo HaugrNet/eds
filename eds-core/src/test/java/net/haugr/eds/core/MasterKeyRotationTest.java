@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -376,6 +377,8 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     @Test
     void testATrusteeRowWithARotationUnderWayIsSealedAnewWithTheNewVersion() {
         CircleRotations.install(null);
+        // The key of the test data was made when the test database was; a request does nothing for a young one.
+        age(CIRCLE_1_ID, Duration.ofMinutes(11));
         final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         rotate.setAction(Action.ROTATE);
         rotate.setCircleId(CIRCLE_1_ID);

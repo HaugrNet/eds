@@ -141,7 +141,7 @@ public class CircleService {
      */
     @Operation(
             summary = "Rotate circle secret",
-            description = "Has the Circle Secret of a Circle rotated now: a new secret, with which its Data Objects are re-encrypted in the background.")
+            description = "Asks to have the Circle Secret of a Circle rotated now: a new secret, with which its Data Objects are re-encrypted in the background.")
     @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @POST
@@ -286,7 +286,7 @@ public class CircleService {
      * @param circleId ID of the Circle.
      * @return ProcessCircleResponse
      */
-    @Operation(operationId = "putCircleRotation", summary = "Rotate circle secret", description = "Has the Circle Secret of the Circle rotated now; as rotateCircle.")
+    @Operation(operationId = "putCircleRotation", summary = "Rotate circle secret", description = "Asks to have the Circle Secret of the Circle rotated now; as rotateCircle.")
     @APIResponse(responseCode = "200", description = CommonService.RESOURCE_SUCCESS,
             content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = ProcessCircleResponse.class)))
     @APIResponse(responseCode = "4XX", description = CommonService.RESOURCE_WARNING,

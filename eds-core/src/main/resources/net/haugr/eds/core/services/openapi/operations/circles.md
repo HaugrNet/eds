@@ -65,8 +65,8 @@ permission: PROCESS_CIRCLE
 |---|---|---|
 | `circleId` | yes | The Circle whose Circle Secret is rotated. |
 
-Has the Circle Secret rotated now: the rotation is set due
-(`rotationDue` of the Circle), and starts in the background. The Circle gets a new
+Has the Circle Secret rotated now, unless that is not needed: the rotation is set due
+(`rotationDue` of the Circle) and starts in the background. The Circle gets a new
 secret, wrapped for every Trustee, and its Data Objects are re-encrypted with it, one
 by one; meanwhile everything can be read and written as usual, and the Circle's
 `rotation` tells the progress. The stone can't read a Circle Secret by itself: with the
@@ -75,11 +75,16 @@ Administrator, who needn't be a Trustee, at the next request of a Trustee which 
 the Circle's secret. Pending invitations into the Circle are deleted, as they are
 sealed with the old secret. The rotation is also due by itself: when a Trustee leaves
 or is removed, and `eds.circle.secret.rotation.days` after the last one.
-A Circle whose rotation under way has not ended does not start another: the request is kept
-(the Circle stays due), and the answer says so, with the number of Data Objects left on the
-previous secret and of those which failed their check. An object which failed its check stays
-there until it is deleted or replaced, and keeps the rotation from ending. The next rotation
-starts when the one under way has ended; a rotation which is stuck is tried again at most once an hour.
+The request does nothing, and the answer (return code `SUCCESS`) says so, in three cases:
+the rotation of the Circle is under way and has not ended (the answer tells the number of
+Data Objects left on the previous secret and of those which failed their check; an object
+which failed its check stays there until it is deleted or replaced, and keeps the rotation
+from ending), the Circle is due already, or its Circle Secret was made less than 10 minutes
+ago (`secretRotated`). The Stone Administrator is no exception. Nothing is kept for later and
+no secret is handed over: a rotation which is due, or one stopped under way, goes on at the
+next request of a Trustee which reads the Circle's secret, and a rotation which a Trustee's
+leaving or the period makes due is not held back by this. A rotation which is stuck is
+tried again at most once an hour.
 
 ## POST /circles/fetchCircles
 permission: FETCH_CIRCLE
@@ -126,7 +131,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 ## PUT /circles/{circleId}/rotation
 same-as: POST /circles/rotateCircle
 
-Has the Circle Secret of the Circle `circleId` rotated now. No body.
+Asks to have the Circle Secret of the Circle `circleId` rotated now (see `rotateCircle` for when nothing is done). No body.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

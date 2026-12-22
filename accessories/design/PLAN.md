@@ -516,7 +516,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 | `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by the Stone Administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
-| `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
+| `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it, unless one is due, under way or the secret is less than 10 minutes old (then nothing is done) (*Crypto* C6) |
 | `POST /circles/fetchCircles` | any Member | the Member's Circles; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
 | `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`); lowering an Administrator's level deletes the pending invitations into the Circle |
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated and the pending invitations into the Circle are deleted at once |
@@ -1338,13 +1338,16 @@ rotation is due once that time has passed.
 - The start of a rotation sets it to now + the period: it uses up the request which asked for it, so a
   rotation asked for runs once.
 - The end of a rotation sets it to now + the period, as the last step, unless a request set it after this
-  rotation started (a removal, a deletion of an account, an administrator's ROTATE): then it stays and the
+  rotation started (a removal, a deletion of an account): then it stays and the
   next rotation follows ("Removed during a rotation").
 - With the period 0 the periodic rotation is off: the timestamp is null except after a removal. A changed
   period applies to a Circle from its next rotation on.
 - A Circle administrator asks for one (`PUT /circles/{circleId}/rotation`, JSON twin `POST
   /circles/rotateCircle`, action `ROTATE`; the Stone Administrator may too, and only sets it due), which sets
-  it to now. With a RETIRING secret no rotation starts; the date stays set and `end` finds it.
+  it to now, unless the Circle is already due, has a RETIRING secret, or its ACTIVE secret was made less than
+  10 minutes ago (the key's `added`): then the request does nothing and the date is not touched. So a request
+  can't keep a rotation going, and a Member can't hold a claim by asking in a loop. An ask which does nothing
+  hands no secret over; the next Trustee read does it.
 
 **When it runs.** The time passing makes a rotation due; it doesn't start it. The stone alone can't read a
 Circle Secret (§3); only a Trustee's request unwraps it. So a due rotation **starts in the background at
@@ -1468,8 +1471,8 @@ job continues at the next unwrapping request of a Trustee, with both secrets fro
 **Removed during a rotation.** A rotation that becomes due again (another Trustee removed) follows when this
 one ends: the job has the new secret and starts the next rotation with it at once (`Outcome.AGAIN`). The start
 of a rotation uses up the request which asked for it (it sets the date of the next regular rotation), so a
-rotation asked for runs once; a request which comes after the start sets the date to now, which is what `end`
-finds. A Circle has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row
+rotation asked for runs once; a removal or a deleted account which comes after the start sets the date to now, which is what `end`
+finds (a `rotateCircle` does nothing then). A Circle has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row
 (many queries join the Trustee rows; a second row per Member would give each of them duplicates). A removed
 Member's row goes with both.
 
@@ -1480,7 +1483,7 @@ the database (a deadlock, say) only makes the object wait for the next round. A 
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
-While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time): the due date stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` then answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
@@ -2529,7 +2532,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   chamber, `external_key`); `avatar`. A Member lists their own Circles by name unless
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
-  Secret rotated now (*Crypto* C6): with an administrator's request it starts at once, with
+  Secret rotated now, unless one is due, under way, or the secret is less than 10 minutes old (*Crypto* C6): with an administrator's request it starts at once, with
   the Stone Administrator's at the next request of a Trustee which reads the secret. A
   Circle tells `secretRotated`, `rotationDue` and the `rotation` under way.
 - **Trustees**: `addTrustee` and `alterTrustee` need `ADMIN` in the Circle (the Circle

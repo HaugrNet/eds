@@ -851,7 +851,7 @@ The columns for failed logins, the lock and the display of a Member are not seal
 
 Each Circle has a Circle Secret, which its Data Objects are encrypted with. It is
 rotated when a Trustee leaves or is removed (also when their account is deleted),
-when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`), and a
+when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`; it does nothing for a Circle which is due, whose rotation is under way, or whose secret is less than 10 minutes old), and a
 period after the last rotation: the Circle gets a new secret, and its Data Objects
 are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
@@ -1977,7 +1977,7 @@ What is shared, and how:
 | Sessions, accounts, Circles, files, the counts of failed passphrases | In the database, as for one stone: a Session made on one stone is good on every other |
 | What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
 | The settings | A change on one stone is told to the others, which read the settings again |
-| A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
+| A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it; a stone runs at most 3 rotations at once |
 | The sanity job | Runs on one stone at a time |
 
 **Connections of the database.** A stone holds two from the pool all the time (one which

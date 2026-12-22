@@ -612,7 +612,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     @Test
-    void testARotateRequestDoesNotWriteBackTheKeyOfARotationWhichStartedMeanwhile() throws Exception {
+    void testARotateRequestWhichWaitsForARotationWhichStartedMeanwhileDoesNothing() throws Exception {
+        // The request meets the new secret, which is young: it does nothing, so it can't write back what it read before.
         checkAgainstTheStartOfARotation("rotate racing", (circleId, memberId) -> em -> {
             final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
             request.setAction(Action.ROTATE);
@@ -652,6 +653,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertNotNull(before);
 
         // A rotation which is due, and the secrets a Trustee's request offered it.
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
         final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         rotate.setAction(Action.ROTATE);
         rotate.setCircleId(circleId);
@@ -2053,6 +2058,10 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     /** Starts a rotation of the Circle: the new secret is there, the content still on the retiring one. */
     private static RotationManager.Rotation beginRotation(final String circleId, final long circle, final Settings settings) {
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         request.setAction(Action.ROTATE);
         request.setCircleId(circleId);

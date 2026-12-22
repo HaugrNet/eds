@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.Query;
+import java.time.Duration;
 import java.util.List;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.TrustLevel;
@@ -115,8 +116,12 @@ abstract class RotationFixture extends DatabaseSetup {
         return request;
     }
 
-    /** Asks for the rotation of the Circle, which offers the administrator's secrets at once; returns the offer. */
+    /**
+     * Asks for the rotation of the Circle, which offers the administrator's secrets at once; returns the offer. The
+     * Circle Secret is made old enough first: a request does nothing for a secret less than 10 minutes old.
+     */
     protected CircleRotations.Handoff due(final String circleId) {
+        age(circleId, Duration.ofMinutes(11));
         assertTrue(bean().processCircle(rotateRequest(MEMBER_1, circleId)).isOk());
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         assertNotNull(handoff);

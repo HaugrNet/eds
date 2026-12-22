@@ -2417,10 +2417,19 @@ range is "The value for '<key>' must be from <min> to <max>."; a passphrase floo
 `eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
 for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
 value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
-behind, and `applyChanges` never sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
+behind, and neither `applyChanges` nor a reload sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
+
+Each stone orders its local updates under the database lock of the settings. A write publishes
+the complete settings after commit, including changes to other keys from earlier commits.
+A peer reload takes the same lock and publishes the checked rows immediately. Once a newer
+snapshot is in memory, an older callback has no effect. A rollback publishes nothing.
+The order is local to the running stone. Readiness stays local and a read request takes no settings lock.
+A reload raises a passphrase floor and never lowers it: a lower floor which is stored counts from the next start
+of the stone. A reload which waits for the lock longer than the lock timeout is given up, and the stone keeps
+its settings until the next message, gap or start.
 
 | Setting | Default | Range / values | Meaning |
 |---|---|---|---|
@@ -2945,7 +2954,7 @@ what is done with it:
 | The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
 | The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database before it starts one (below); one which fails to get the claim leaves it to the stone which has it. The wait of an hour after a rotation which could not end is sent to the others |
-| The settings (`Settings`) | A change of a setting is set in the memory of the stone which got it once it has committed, and sent; the others read the settings again |
+| The settings (`Settings`) | A request that writes or deletes settings tells the other stones once after commit to read them again. Reads and unchanged requests tell nobody, even when the requesting stone refreshes its own memory. |
 | The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKeys loaded (`MasterKey`) | A version added, taken over or retired is announced; each stone also looks at the database once a minute (*Replacing the MasterKey*, "Other stones") |
 | The sanity job | It runs on one stone at a time (a claim); each stone's status shows what it did itself |
@@ -3520,12 +3529,17 @@ removal of a stored source, the manifest step of the MasterKey replacement (`ren
 (`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
-manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
+manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). A stone which reads
+the settings again (`SettingManager.reload`, told by another stone or after a gap) takes the row too, alone and
+exclusive, with no Member row before it and nothing after it, so the rows it reads have their place in the order
+of the commits. The wait of a writer for the row is
 not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted
 writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers,
 with their Member hold) is left out of the count and waits as the database lets it, until the end of the
 transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper
-does, which is a no-op for a manager without the limit.
+does, which is a no-op for a manager without the limit. The reload is the exception: it sets the limit itself, as
+it runs on the one thread which delivers what the other stones say, and what they say next waits behind it for
+that long at the most.
 
 The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
 Trustee or stored-bytes row; every transaction which takes both takes the Member row first (the start mode, which has written
@@ -3535,6 +3549,7 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | Writer | Takes, in order |
 |---|---|
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
+| `SettingManager.reload` | M alone (explicit, with the lock timeout as the limit of the wait), then the rows are read; nothing is written |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |
@@ -3642,6 +3657,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the settings rows read anew, and what changed is decided against them, not against the memory of the stone; the passphrase floors read anew (a floor is only raised); a request with a map takes the lock also when it changes nothing, a read (an empty map) takes none |
+| `SettingManager` (a peer reload) | the settings manifest alone (exclusive, `lockSettings`) | the rows and their seals, before applying the snapshot |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |

@@ -813,7 +813,7 @@ HTTPS by a reverse proxy                                                [ROOT]
   up changes the system and needs root; the stone itself stays as it is.
 
   What the proxy must do, whichever it is:
-    - pass everything on to http://127.0.0.1:@PORT@, with the Host header
+    - forward application requests to http://127.0.0.1:@PORT@ with the Host header
     - pass on WebSocket upgrades, for /api/v1/socket (the chat and calls)
     - allow bodies up to the largest file of the stone (1000 MiB by default)
       for the upload of a file (PUT /api/v1/data/<id>/content) only, in the
@@ -833,81 +833,27 @@ HTTPS by a reverse proxy                                                [ROOT]
       the stone, with a certificate which has an EC key on P-384. Tolk refuses
       a stone which offers TLS 1.2 or X25519 only, so it fits this too
     - never pass on the port 9000 (health), which the host doesn't publish
-    - write the client's address into X-Forwarded-For (Caddy does by
-      itself), and be trusted by the stone to do so (at the end)
+    - append the client's address to X-Forwarded-For and configure the
+      stone to trust the proxy (see below)
 
-  AS ROOT - with Caddy, which gets and renews the certificate itself:
+  EXAMPLE AS ROOT - nginx and Let's Encrypt on Debian or Ubuntu
 
-      # apt install caddy             or: dnf install caddy
+    Other proxies and certificate providers can meet the same requirements.
+    Replace stone.example.com everywhere. For an existing certificate, use
+    its paths below and skip the Certbot steps.
 
-    /etc/caddy/Caddyfile:
-      stone.example.com {
-          tls {
-              protocols tls1.3
-              curves secp384r1
-              key_type p384
-          }
-          @upload {
-              method PUT
-              expression "{http.request.orig_uri}.matches('^/api/v1/data/[0-9A-Za-z_-]+/content/?([?].*)?$')"
-          }
-          handle @upload {
-              request_body {
-                  max_size 1100MiB
-              }
-              reverse_proxy 127.0.0.1:@PORT@ {
-                  flush_interval -1
-              }
-          }
-          handle {
-              request_body {
-                  max_size 17MiB
-              }
-              reverse_proxy 127.0.0.1:@PORT@ {
-                  request_buffers 17MiB
-                  flush_interval -1
-              }
-          }
-      }
+    For a new site, point DNS at this host, allow ports 80 and 443, and
+    configure IPv6 listeners too if you publish an AAAA record. Start with
+    only the port 80 server block below, using "return 404;" in location /
+    until you have a certificate. See RUNNING.md, step 8, for the full example.
 
-      # systemctl reload caddy
+      # apt install nginx certbot
+      # install -d -m 755 /var/www/letsencrypt
+      # nginx -t && systemctl reload-or-restart nginx
+      # certbot certonly --webroot -w /var/www/letsencrypt --cert-name stone.example.com -d stone.example.com --key-type ecdsa --elliptic-curve secp384r1
+      # certbot certificates
 
-    request_buffers makes Caddy receive an ordinary body (17 MiB at most)
-    whole before it connects to the stone, so a client which sends a byte a
-    second does not hold a body of the stone meanwhile; Caddy keeps each such
-    body in its memory until it is complete, up to 17 MiB, with no deadline
-    of its own (the stone's times do not apply while Caddy holds a body).
-    It needs Caddy 2.6 or newer. Keep it equal to max_size. Leave it out of
-    the upload of a file, which streams to the stone's database. Another proxy
-    which passes a body on as it arrives leaves that to the stone, which bounds
-    the bytes a source holds, not the bodies (SECURITY.md).
-
-    The upload of a file is told by the URI as the client wrote it
-    ({http.request.orig_uri}), in its plain spelling only, not by the path
-    Caddy has decoded: a proxy and the stone read a path differently (the
-    stone keeps %2f and %0a encoded, a proxy may turn them into a '/' or a
-    line end), and a request which the proxy takes for the upload of a file
-    but the stone does not would stream a slow body into the small pools of
-    the stone. Where the proxy is not trusted (EDS_TRUSTED_PROXIES empty) all
-    its clients are one source and share the byte shares of those pools
-    (RUNNING.md, Behind a Reverse Proxy), so one slow body can then make the
-    others wait. Any other spelling is received whole first, as every other
-    body (nginx below: refused with 400; the stone refuses every such path with
-    400 as well, and closes the connection). Checked with Caddy 2.6.4 and the
-    current 2: the earlier block, which matched the path Caddy has decoded and
-    cleaned, passed the %2f forms on while they arrived. A template of an
-    earlier version of this script must be copied again.
-
-    Caddy is written in Go, which does not let TLS 1.3 cipher suites be
-    chosen: it offers AES-128-GCM and ChaCha20-Poly1305 beside AES-256-GCM in
-    TLS 1.3, whatever is set. With 'curves secp384r1' browsers get P-384 and
-    no post-quantum protection at all (the setting replaces the hybrids the
-    default offers); without it Caddy offers X25519 first, which Tolk refuses.
-    Use nginx where the baseline needs AES-256 only.
-
-  AS ROOT - with nginx, and a certificate from e.g. certbot:
-
-      # apt install nginx             or: dnf install nginx
+    Now use the full example with the certificate paths Certbot printed.
 
     /etc/nginx/conf.d/stone.conf:
       map $http_upgrade $connection_upgrade {
@@ -937,6 +883,8 @@ HTTPS by a reverse proxy                                                [ROOT]
           ssl_protocols TLSv1.3;
           ssl_ecdh_curve secp384r1;
           ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384;
+          # Enable after verifying HTTPS and renewal. This lasts one year.
+          # add_header Strict-Transport-Security "max-age=31536000" always;
 
           # Every body but a file's is received whole, and stored by nginx first:
           # it may be no larger than the stone takes (16 MiB), not as large as a file.
@@ -973,10 +921,22 @@ HTTPS by a reverse proxy                                                [ROOT]
       server {
           listen 80;
           server_name stone.example.com;
-          return 301 https://$host$request_uri;
+          location ^~ /.well-known/acme-challenge/ {
+              root /var/www/letsencrypt;
+              try_files $uri =404;
+          }
+          location / { return 301 https://$host$request_uri; }
       }
 
       # nginx -t && systemctl reload nginx
+
+    For this Certbot example, keep the HTTP challenge location and check
+    the renewal timer or cron job. Configure a deploy hook to reload nginx
+    after renewal as shown in RUNNING.md, step 8. The dry run exercises
+    the hook with the current certificate. Check for hook errors.
+
+      # systemctl list-timers --all | grep certbot
+      # certbot renew --cert-name stone.example.com --dry-run --run-deploy-hooks
 
     On a system with SELinux (Fedora, RHEL), nginx may only connect to the
     stone after:

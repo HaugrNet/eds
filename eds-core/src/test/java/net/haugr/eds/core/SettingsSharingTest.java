@@ -63,6 +63,40 @@ final class SettingsSharingTest extends DatabaseSetup {
     }
 
     @Test
+    void testReadsAndUnchangedRequestsDoNotNotifyPeers() {
+        final Settings here = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        final AtomicInteger told = new AtomicInteger();
+        SettingsSharing.install(told::incrementAndGet);
+
+        assertTrue(change(here, Map.of()).isOk());
+        assertEquals(0, told.get());
+        assertTrue(change(here, Map.of(CUSTOM, "")).isOk());
+        assertEquals(0, told.get());
+        assertTrue(change(here, Map.of(key, "123", CUSTOM, "value")).isOk());
+        assertEquals(1, told.get());
+        assertTrue(change(here, Map.of(key, "123", CUSTOM, "value")).isOk());
+        assertEquals(1, told.get());
+        assertTrue(change(here, Map.of(CUSTOM, "")).isOk());
+        assertEquals(2, told.get());
+    }
+
+    @Test
+    void testRefreshingStaleMemoryDoesNotNotifyPeers() {
+        final Settings here = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        assertTrue(change(newSettings(), Map.of(key, "123")).isOk());
+        assertNotEquals("123", here.get(key));
+        final AtomicInteger told = new AtomicInteger();
+        SettingsSharing.install(told::incrementAndGet);
+
+        assertTrue(change(here, Map.of(key, "123")).isOk());
+
+        assertEquals("123", here.get(key));
+        assertEquals(0, told.get());
+    }
+
+    @Test
     void testAChangeIsToldToTheOtherStonesWhichReadTheSettingsAgain() {
         final AtomicInteger told = new AtomicInteger();
         SettingsSharing.install(told::incrementAndGet);

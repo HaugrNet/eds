@@ -143,6 +143,19 @@ final class SettingsSealTest extends DatabaseSetup {
     }
 
     @Test
+    void testReloadWithoutAManifestStillRaisesTheAlarmAndKeepsMemory() {
+        final Settings mine = loaded();
+        mine.set(LIMIT, "7");
+        sql("DELETE FROM eds_settings WHERE name = ?", SettingsSeal.MANIFEST);
+        final long before = RowSealAlarm.failures();
+
+        new SettingManager(mine, entityManager).reload();
+
+        assertEquals(before + 1, RowSealAlarm.failures());
+        assertEquals("7", mine.get(LIMIT));
+    }
+
+    @Test
     void testTheManifestCanNotBeTakenAwayOrChanged() {
         sql("UPDATE eds_settings SET setting = 'x' WHERE name = ?", SettingsSeal.MANIFEST);
         assertFalse(SettingsSeal.holds(stored()));
@@ -226,6 +239,20 @@ final class SettingsSealTest extends DatabaseSetup {
         entityManager.clear();
         // Nothing was written on top of it.
         assertEquals("false", stored(SHOW_ALL));
+    }
+
+    @Test
+    void testTheWholeSnapshotIsCheckedAgainAfterRefresh() {
+        final Settings mine = loaded();
+        // Keep the original rows in the persistence context until the writer refreshes them under the lock.
+        assertEquals(1, entityManager.createNativeQuery("UPDATE eds_settings SET setting = '8' WHERE name = ?")
+                .setParameter(1, LIMIT).executeUpdate());
+
+        final SettingResponse response = prepareManagementBean(mine).settings(request(Map.of(SHOW_ALL, "true")));
+
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), response.getReturnCode());
+        assertEquals("0", mine.get(LIMIT));
+        assertEquals("false", mine.get(SHOW_ALL));
     }
 
     @Test

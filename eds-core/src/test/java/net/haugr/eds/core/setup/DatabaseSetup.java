@@ -16,6 +16,8 @@
  */
 package net.haugr.eds.core.setup;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
 import java.util.HashMap;
@@ -25,6 +27,7 @@ import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationTargetException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Locale;
@@ -41,6 +44,7 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -119,6 +123,9 @@ public class DatabaseSetup {
 
     // The PBE iterations should be at least 600.000, but as this is slow, for testing, we use
     // a lower number. If changed, please re-generate the test data!
+    /** Sets the date a Circle Secret was made: a request to rotate a young one does nothing, so the tests make it older. */
+    private static final String AGE_ACTIVE_KEY = "UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
+            + "(SELECT id FROM eds_circles WHERE external_id = ?)";
     private static final String TEST_PBE_ITERATIONS = "1024";
     // The iterations which the test data stores for the setting, as the settings of the database are not those of the test stone.
     private static final String STORED_PBE_ITERATIONS = "210000";
@@ -209,6 +216,51 @@ public class DatabaseSetup {
         entityManager.flush();
         entityManager.createNativeQuery("DELETE FROM eds_circles").executeUpdate();
         entityManager.clear();
+    }
+
+    /**
+     * Makes the Circle Secret of the Circle look as old as given, by the date it was made: a request to rotate a
+     * Circle which was made a moment ago does nothing (a Circle Secret is rotated by request once it is 10 minutes
+     * old). The date of a row is not set by the entity, so a statement of a database writer sets it; the persistence
+     * context is let go of, as it holds the old row.
+     *
+     * @param circleExternalId The ID of the Circle
+     * @param by How old the Circle Secret is made
+     */
+    protected void age(final String circleExternalId, final Duration by) {
+        entityManager.flush();
+        age(entityManager, circleExternalId, by);
+        entityManager.clear();
+    }
+
+    /**
+     * As above, for a test which runs the request in an own transaction: the statement is run in the transaction of the
+     * given EntityManager, which is neither flushed nor cleared.
+     *
+     * @param em The EntityManager whose transaction is used
+     * @param circleExternalId The ID of the Circle
+     * @param by How old the Circle Secret is made
+     */
+    protected static void age(final EntityManager em, final String circleExternalId, final Duration by) {
+        assertEquals(1, em.createNativeQuery(AGE_ACTIVE_KEY).setParameter(1, Utilities.newDate().minus(by))
+                .setParameter(2, circleExternalId).executeUpdate(), "the Circle has one active secret");
+    }
+
+    /**
+     * Makes a request to rotate the Circle be acted on: the Circle Secret is made old enough, and the Circle is not
+     * due (a request does nothing for a Circle which is due). For a test which runs the request in an own
+     * transaction.
+     *
+     * @param em The EntityManager whose transaction is used
+     * @param circleExternalId The ID of the Circle
+     */
+    protected static void askable(final EntityManager em, final String circleExternalId) {
+        final CommonDao circles = new CommonDao(em);
+        final CircleEntity circle = circles.find(CircleEntity.class, circleExternalId);
+        circle.setRotateCircleKeyDue(null);
+        circles.save(circle);
+        em.flush();
+        age(em, circleExternalId, Duration.ofMinutes(11));
     }
 
     /** Derives a MasterKey as the test data has it: the salt and the few iterations of the tests, so a test isn't slowed by the stretch. */

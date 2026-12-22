@@ -107,7 +107,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         MORE,
         /** The rotation is complete. */
         DONE,
-        /** It is complete, and another rotation is due already, as a Trustee left or another rotation was asked for meanwhile. */
+        /** It is complete, and another rotation is due already, as a Trustee left or an account was deleted meanwhile. */
         AGAIN
     }
 
@@ -190,7 +190,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         }
         circle.setCircleKey(encryptExternalKey(secret, circle, openExternalKey(previous, circle)));
         // The request which asked for this rotation is consumed: the next one is due a period from now,
-        // and a request which comes while the rotation runs sets it to now.
+        // and a removal which comes while the rotation runs sets it to now.
         circle.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         dao.save(circle);
         final int invitations = dao.deleteInvitations(circle);
@@ -433,7 +433,7 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         dao.entityManager().clear();
         dao.deleteKey(rotation.previousKeyId());
 
-        // A request since the start set the date to the time of that request.
+        // A removal or a deleted account since the start set the date to the time of that.
         final CircleEntity rotated = dao.find(CircleEntity.class, rotation.circleId());
         final boolean again = rotated.isRotationDue(Utilities.newDate());
         if (!again) {

@@ -477,7 +477,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /** The fetch has measured 500 bytes; an upload of 300,000 is committed before the fetch reads the content. */
     @Test
-    void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() throws Exception {
+    void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() {
         final String circle = createCircle("fetch replaced");
         final String file = addCommitted(circle, "Racing", Constants.DATA_TYPENAME, 500);
         final byte[] token = token(MEMBER_1);
@@ -495,7 +495,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /** Each time the fetch has measured the content, a longer one, still under the limit, is committed before it is read. */
     @Test
-    void testAnInlineFetchWhoseContentGrowsAgainAndAgainIsAnsweredBusy() throws Exception {
+    void testAnInlineFetchWhoseContentGrowsAgainAndAgainIsAnsweredBusy() {
         final String circle = createCircle("fetch growing");
         final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 500);
         final byte[] token = token(MEMBER_1);
@@ -514,7 +514,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /** The content is shorter when it is read than when it was measured: it is read, and answered as it is now. */
     @Test
-    void testAnInlineFetchWhoseContentBecameShorterSinceItWasCheckedAnswersTheNewContent() throws Exception {
+    void testAnInlineFetchWhoseContentBecameShorterSinceItWasCheckedAnswersTheNewContent() {
         final String circle = createCircle("fetch shrunk");
         final String file = addCommitted(circle, "Shrinking", Constants.DATA_TYPENAME, 500);
         final byte[] token = token(MEMBER_1);
@@ -532,7 +532,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /** The Data Object is deleted between the check of its content and the read: answered as a request which comes afterwards. */
     @Test
-    void testAnInlineFetchOfAnObjectDeletedSinceItsContentWasCheckedIsAnsweredAsNotFound() throws Exception {
+    void testAnInlineFetchOfAnObjectDeletedSinceItsContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch deleted");
         final String file = addCommitted(circle, "Leaving", Constants.DATA_TYPENAME, 500);
         final List<ProcessDataResponse> deletes = new ArrayList<>();
@@ -553,7 +553,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
     /** The Member is taken out of the Circle between the check of the content and the read: not busy, but as a request which comes afterwards. */
     @Test
-    void testAnInlineFetchOfAMemberTakenOutOfTheCircleSinceTheContentWasCheckedIsAnsweredAsNotFound() throws Exception {
+    void testAnInlineFetchOfAMemberTakenOutOfTheCircleSinceTheContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch left");
         final String file = addCommitted(circle, "Closed", Constants.DATA_TYPENAME, 500);
         final AtomicInteger removals = new AtomicInteger();
@@ -619,10 +619,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final String key = StandardSetting.DATA_MAX_INLINE_SIZE.getKey();
         final String before = settings.get(key);
         final AtomicInteger reads = new AtomicInteger();
-        final SessionFactory factory = own.unwrap(SessionFactory.class);
         final FetchDataResponse response;
         settings.set(key, String.valueOf(inlineLimit));
-        try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((StatementInspector) sql -> {
             if (sql.toLowerCase(Locale.ROOT).contains(CONTENT_READ)) {
                 beforeRead.accept(reads.incrementAndGet());
             }

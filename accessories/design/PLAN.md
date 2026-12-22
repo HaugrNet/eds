@@ -1354,11 +1354,12 @@ someone does: its data then waits under the old secret, which nobody can read ei
 up. `AbstractManager.unwrapCircleKey` offers the unwrapped secrets to `rotation.CircleRotations`; the
 runner (`eds-quarkus` `RotationRunner`) starts the job (`RotationBean`) on a virtual thread **when the
 request's transaction has ended** (the request which handed the secret over writes with the old one until
-then). From the offer on the Circle is kept for that job in the stone's memory only; the claim of the rotation in the
-database, and its connection, is taken by the job as it starts (`CircleRotations.claim`), so an upload which hands the
-secret over holds neither while its body arrives. The rotation of that Circle waits for the upload, at most
-`eds.stream.transaction.timeout.seconds`. One job per Circle at a time on a stone; with several stones on one database the stone which has the
-job keeps it (*Several stones on one database*).
+then). From the offer on the Circle is kept for that job in the stone's memory only; the claim of the
+rotation in the database, and its connection, is taken by the job as it starts (`CircleRotations.claim`),
+so an upload which hands the secret over holds neither while its body arrives. The rotation of that Circle
+waits for the upload, at most `eds.stream.transaction.timeout.seconds`. One job per Circle at a time on a
+stone; with several stones on one database the stone which has the job keeps it (*Several stones on one
+database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle

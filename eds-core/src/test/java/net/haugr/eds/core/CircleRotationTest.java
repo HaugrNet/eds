@@ -445,7 +445,7 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnUploadWhichFindsTheRotationDueHoldsNoClaimWhileItsBodyArrives() {
+    void testAnUploadWhichFindsTheRotationDueHoldsNoClaimWhileItsBodyArrives() throws IOException {
         final String room = room("testAnUploadWhichFindsTheRotationDueHoldsNoClaim");
         final ProcessDataResponse registered = share().processData(prepareAddDataRequest(MEMBER_2, room, "streamed", 0));
         assertTrue(registered.isOk(), registered.getReturnMessage());
@@ -465,7 +465,7 @@ final class CircleRotationTest extends DatabaseSetup {
         final AtomicBoolean keptWhileRead = new AtomicBoolean(true);
         final byte[] content = generateData(20_000);
         // The body of the request, which notes at each byte what the stone holds for the rotation while it arrives.
-        final InputStream body = new InputStream() {
+        try (InputStream body = new InputStream() {
             private int at;
 
             @Override
@@ -486,8 +486,7 @@ final class CircleRotationTest extends DatabaseSetup {
                 }
                 return next;
             }
-        };
-        try {
+        }) {
             Claims.install((kind, circleId) -> {
                 asked.incrementAndGet();
                 return letGo::incrementAndGet;

@@ -19,6 +19,8 @@ package net.haugr.eds.quarkus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -125,6 +127,24 @@ final class RotationRunnerTest {
         assertEquals(0, rotations.get());
         assertEquals(0, letGo.get());
         assertFalse(CircleRotations.isRunning(CIRCLE), "The Circle has no job, so the next offer can start one.");
+    }
+
+    @Test
+    void testAClaimWhichEndsInAnErrorFreesTheCircleAndTheErrorIsNotCaught() {
+        final LinkageError failure = new LinkageError("The source of the claims ended in an error.");
+        Claims.install((kind, id) -> {
+            asked.incrementAndGet();
+            throw failure;
+        });
+        final CircleRotations.Handoff handoff = offered();
+        final RotationRunner runner = new RotationRunner(new Counting(), null);
+
+        final LinkageError thrown = assertThrows(LinkageError.class, () -> runner.startJob(handoff));
+
+        assertSame(failure, thrown, "The error leaves the first step as it came.");
+        assertEquals(1, asked.get());
+        assertEquals(0, rotations.get());
+        assertFalse(CircleRotations.isRunning(CIRCLE), "The Circle is not kept for a job which never started.");
     }
 
     /** Offers the secret of a Circle whose rotation is due, as a request does, and gives the offer which the runner was handed. */

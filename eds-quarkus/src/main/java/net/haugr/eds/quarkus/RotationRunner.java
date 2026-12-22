@@ -98,15 +98,21 @@ public class RotationRunner {
 
     /**
      * The first step of the job, on its own thread: the claim of the rotation, and the rotation if this stone got it.
-     * A claim which is refused leaves the Circle without a job, for the next offer; one which fails does too.
+     * A claim which is refused leaves the Circle without a job, for the next offer; one which fails does too, whatever
+     * it fails with: a claim which gave no answer has not let go of the Circle, so it is let go of here.
      */
     void startJob(final Handoff handoff) {
+        boolean answered = false;
         boolean claimed = false;
         try {
             claimed = CircleRotations.claim(handoff);
+            answered = true;
         } catch (RuntimeException e) {
             LOGGER.error("The rotation of the Circle Secret of the Circle {} isn't started: {}", handoff.externalId(), e.getMessage(), e);
-            CircleRotations.finished(handoff);
+        } finally {
+            if (!answered) {
+                CircleRotations.finished(handoff);
+            }
         }
         if (claimed) {
             rotationBean.rotate(handoff);

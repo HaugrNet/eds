@@ -305,10 +305,12 @@ public final class CircleRotations {
     }
 
     /**
-     * Whether a job of this stone has the Circle.
+     * Whether a job of this stone has the Circle, or the Circle is kept for
+     * one which has not started yet: from the offer of the secret until the
+     * job has ended, or its claim was refused.
      *
      * @param circleId Internal ID of the Circle
-     * @return True while a job has it
+     * @return True while the Circle is kept for a job, started or not
      */
     public static boolean isRunning(final long circleId) {
         return RUNNING.containsKey(circleId);

@@ -318,7 +318,8 @@ public class DataDao extends CommonDao {
      * @param member     The Member who reads
      * @param externalId External ID of the Data Object
      * @param maxStored  The most bytes the content may have as stored
-     * @return The content; null if the Data Object has none, the Member may not read it, or it is longer than that
+     * @return The content; null if the Data Object has none or is gone, the Member is no Trustee of its Circle (any more), or
+     *         the content is longer than that: the caller tells these apart, e.g. with {@link #findMetadataByMemberAndExternalId}
      */
     public DataEntity findDataByMemberAndExternalId(final MemberEntity member, final String externalId, final long maxStored) {
         final Query query = entityManager

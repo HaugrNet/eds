@@ -1708,10 +1708,15 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   The fetch holds no row, so an upload may replace the content after it was measured: the
   content is then read by one statement which also bounds its stored length by the length
   which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
-  it was checked. Content which has grown is measured again and answered for what it is
-  now; after five such replacements in a row the fetch is answered `SERVICE_BUSY` ("The
-  content was replaced while it was read; try again."). A Data Object which had no content
-  when it was looked for is answered without `data`, and none is read.
+  it was checked. That statement also reads nothing for a Data Object which was deleted, or
+  whose Circle the Member was taken out of, since the request found it; so when nothing was
+  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
+  is not found the fetch is answered as a request which comes now is (`IDENTIFICATION_WARNING`,
+  "No information could be found for the given Id."). Else the content has grown: it is
+  measured again and answered for what it is now (content which has become shorter is read
+  and answered at once), and after five such replacements in a row the fetch is answered
+  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
+  which had no content when it was looked for is answered without `data`, and none is read.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 

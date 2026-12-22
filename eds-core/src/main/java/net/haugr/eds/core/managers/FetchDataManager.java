@@ -59,6 +59,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     /** How often a fetch looks again for content which was replaced by longer content between its check and its read. */
     private static final int MAX_REPLACED = 5;
     private static final String REPLACED = "The content was replaced while it was read; try again.";
+    private static final String NOT_FOUND = "No information could be found for the given Id.";
     private static final String AMBIGUOUS = "The name matches more than one Data Object; give the dataId of the one you want, with the circleId if you know the Circle.";
 
     private final boolean metadataOnly;
@@ -123,7 +124,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         final MetadataEntity root = findRootMetadata(request);
 
         if (root == null) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No information could be found for the given Id.");
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
         }
 
         final DataTypeEntity folder = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
@@ -253,6 +254,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         // measured: the content is read only if it is still at most as long as
         // it was measured (the same statement checks it), and else it is
         // measured again, so what is loaded is never longer than what was checked.
+        // The same statement reads nothing for a Data Object which is gone or which
+        // the Member may no longer read: that is told apart by looking for it again.
         FetchDataResponse response = null;
         for (int tries = 0; (response == null) && (tries < MAX_REPLACED); tries++) {
             final Object[] info = dao.findContentInfo(metadata);
@@ -269,6 +272,10 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
                     final DataEntity entity = dao.findDataByMemberAndExternalId(member, metadata.getExternalId(), storedLength);
                     if (entity != null) {
                         response = readSmallDataObject(metadata, entity);
+                    } else if (dao.findMetadataByMemberAndExternalId(member.getId(), metadata.getExternalId()) == null) {
+                        // Nothing was read, and not because the content has grown: the Data Object was deleted, or the Member
+                        // was taken out of its Circle, since the request found it. Answered as a request which comes now is.
+                        throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
                     }
                 }
             }

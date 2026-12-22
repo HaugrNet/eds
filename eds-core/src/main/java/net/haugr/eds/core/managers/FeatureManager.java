@@ -1152,7 +1152,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee) {
-        dao.refresh(trustee);
+        refreshTrustee(trustee);
         reader = trustee;
         retiring = null;
         return unwrapCircleKey(trustee);
@@ -1185,7 +1185,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee, final Early early) {
-        dao.refresh(trustee);
+        refreshTrustee(trustee);
         reader = trustee;
         retiring = null;
         return (trustee.getKey().getId() == early.keyId()) ? early.secret() : unwrapCircleKey(trustee);

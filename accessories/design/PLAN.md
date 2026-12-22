@@ -1355,8 +1355,12 @@ someone does: its data then waits under the old secret, which nobody can read ei
 up. `AbstractManager.unwrapCircleKey` offers the unwrapped secrets to `rotation.CircleRotations`; the
 runner (`eds-quarkus` `RotationRunner`) starts the job (`RotationBean`) on a virtual thread **when the
 request's transaction has ended** (the request which handed the secret over writes with the old one until
-then). One job per Circle at a time on a stone; with several stones on one database the stone which has the
-job keeps it (*Several stones on one database*).
+then). From the offer on the Circle is kept for that job in the stone's memory only; the claim of the
+rotation in the database, and its connection, is taken by the job as it starts (`CircleRotations.claim`),
+so an upload which hands the secret over holds neither while its body arrives. The rotation of that Circle
+waits for the upload, at most `eds.stream.transaction.timeout.seconds`. One job per Circle at a time on a
+stone; with several stones on one database the stone which has the job keeps it (*Several stones on one
+database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle
@@ -4175,6 +4179,15 @@ finds it once its stone switches (within about a minute of the flip; the user lo
 retirement removes the row. Not chosen: a lock which holds every login against the flip (it makes
 requests wait, and a stone which does not know yet still writes the old version), and the writer
 checking its version at the commit (a second mechanism for one table).
+
+**A copy which lasts through the replacement.** A copy or move of large content makes the row of its new Data
+Object, and seals it, before the content is copied, and the job sees no row which is not committed; the request
+may last as long as a stream (`eds.stream.transaction.timeout.seconds`). So it seals that row again as it ends,
+after its last wait (`ProcessDataManager.perform`), with the version which seals what is written then: a copy
+which was open during the whole replacement commits a row of the new version. A row which a copy committed with
+the old version, as it ended before the stone wrote the new one, is found by the sealing like any other row (the
+first pass, or the pass after the take-over). A seal of the same version is the same text, and nothing is
+written. A copy which ends while the stone is locked fails and is rolled back.
 
 What stays: a login whose transaction sealed its Session with the old version and commits only after the
 retirement (more than the 90 s after the flip) leaves a Session which does not open; that user is asked to

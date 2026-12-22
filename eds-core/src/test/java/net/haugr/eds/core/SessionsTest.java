@@ -47,14 +47,13 @@ final class SessionsTest extends DatabaseSetup {
     @Test
     void testTwoSessionsOfOneAccountSideBySide() {
         final ManagementBean bean = prepareManagementBean();
-        // Other tests may have left Sessions of the Member behind.
-        final int before = sessions(MEMBER_1);
+        removeSessions(MEMBER_1);
         final byte[] first = login(bean, MEMBER_1);
         final byte[] second = login(bean, MEMBER_1);
 
         assertTrue(works(bean, first));
         assertTrue(works(bean, second));
-        assertEquals(before + 2, sessions(MEMBER_1));
+        assertEquals(2, sessions(MEMBER_1));
     }
 
     @Test
@@ -165,18 +164,18 @@ final class SessionsTest extends DatabaseSetup {
     void testExpiredSessionsAreRemovedByTheSanityJob() {
         final Settings expiring = newSettings();
         expiring.set(StandardSetting.SESSION_TIMEOUT.getKey(), "-1");
-        final int before = sessions(MEMBER_1);
+        removeSessions(MEMBER_1);
         login(prepareManagementBean(expiring), MEMBER_1);
         final ManagementBean bean = prepareManagementBean();
         final byte[] lasting = login(bean, MEMBER_1);
-        assertEquals(before + 2, sessions(MEMBER_1));
+        assertEquals(2, sessions(MEMBER_1));
 
         prepareSanitizerBean().sanitize();
         entityManager.clear();
 
         final LocalDateTime now = Utilities.newDate();
         final List<SessionEntity> left = dao.findSessions(dao.findMemberByName(MEMBER_1));
-        assertTrue(left.size() <= (before + 1));
+        assertTrue(left.size() <= 1);
         assertTrue(left.stream().allMatch(session -> session.getExpire().isAfter(now)));
         assertTrue(works(bean, lasting));
     }
@@ -197,6 +196,14 @@ final class SessionsTest extends DatabaseSetup {
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    /** Other tests leave Sessions of a Member behind, and a Member has at most ten: a test which counts starts from none. */
+    private void removeSessions(final String account) {
+        entityManager.createQuery("delete from SessionEntity s where s.member = :member")
+                .setParameter("member", dao.findMemberByName(account))
+                .executeUpdate();
+        entityManager.clear();
+    }
 
     private int sessions(final String account) {
         return dao.findSessions(dao.findMemberByName(account)).size();

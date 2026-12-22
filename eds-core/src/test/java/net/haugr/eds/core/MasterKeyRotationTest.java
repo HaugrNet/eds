@@ -977,7 +977,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
         assertFalse(new MasterKeyRotationManager(settings, entityManager).renewManifest(MasterKey.getInstance().getVersion()));
 
-        assertTrue(RowSealAlarm.failures() > failures, "the alarm names the manifest");
+        assertEquals(failures + 2, RowSealAlarm.failures(), "the alarm names the manifest twice: its own seal, and the seal of the names");
         assertEquals(1L, count("SELECT COUNT(*) FROM eds_settings WHERE name = 'eds.seal.manifest' AND setting = 'x'"), "a failed check writes nothing");
     }
 
@@ -1263,7 +1263,6 @@ final class MasterKeyRotationTest extends DatabaseSetup {
 
     @Test
     void testTheRequestIsRefusedForAnotherAdministratorAndForASession() {
-        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
         final String second = "second administrator";
         final byte[] own = credentialOf("the own passphrase of the second administrator");
         final ProcessMemberRequest create = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
@@ -1276,6 +1275,12 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         choose.setAction(Action.UPDATE);
         choose.setNewCredential(own.clone());
         assertTrue(prepareManagementBean().processMember(choose).isOk());
+
+        // The role is checked before the next source: on a stone which has none, another administrator is told its role, not the missing source.
+        final MasterKeyRotationRequest withoutSource = prepareRequest(MasterKeyRotationRequest.class, second);
+        withoutSource.setCredential(own.clone());
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), prepareManagementBean().masterKeyRotation(withoutSource).getReturnCode());
+        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
 
         // Another account with the role, with its passphrase.
         final MasterKeyRotationRequest byPassphrase = prepareRequest(MasterKeyRotationRequest.class, second);

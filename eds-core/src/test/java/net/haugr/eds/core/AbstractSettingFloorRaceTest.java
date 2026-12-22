@@ -356,7 +356,8 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     void testTheStartModeWaitsForTheSettingsAndSealsWhatTheHolderCommitted() throws Exception {
         final int tables = assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(em -> RowResealer.reseal(em).size());
 
-        assertEquals(10, tables);
+        assertEquals(10, tables, "One count for each table which the start mode seals anew (members, trustees, invitations, Circles, keys, features, "
+                + "Circle features, metadata, entries and settings, as in RowResealer.reseal): a sealed table added later changes this number.");
     }
 
     /**

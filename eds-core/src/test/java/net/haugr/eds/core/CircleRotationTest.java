@@ -75,6 +75,7 @@ import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.RotationManager;
@@ -1415,6 +1416,7 @@ final class CircleRotationTest extends DatabaseSetup {
         final EDSException database = new EDSException(ReturnCode.DATABASE_ERROR, "x");
         assertFalse(RotationBean.stopping(damaged));
         assertFalse(RotationBean.stopping(database));
+        assertFalse(RotationBean.stopping(new CryptoException("x")), "Damage of a streamed object is no stop: it is marked FAILED.");
         assertTrue(RotationBean.stopping(new EDSException(ReturnCode.SERVICE_BUSY, "x", new InterruptedException())));
 
         Thread.currentThread().interrupt();

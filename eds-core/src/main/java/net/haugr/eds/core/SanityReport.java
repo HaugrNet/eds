@@ -34,28 +34,62 @@ public final class SanityReport {
     public record Snapshot(LocalDateTime lastRun, boolean enabled, long checked, long flawed, long failedTotal) {
     }
 
-    private static final AtomicReference<Snapshot> CURRENT = new AtomicReference<>(new Snapshot(null, true, 0, 0, 0));
+    /** The report, and how many marks were counted outside the runs since the stone started: one value, so both change in one step. */
+    private record State(Snapshot snapshot, long marks) {
+    }
+
+    private static final AtomicReference<State> CURRENT = new AtomicReference<>(new State(new Snapshot(null, true, 0, 0, 0), 0));
 
     private SanityReport() {
         // Utility class.
     }
 
     public static Snapshot current() {
-        return CURRENT.get();
+        return CURRENT.get().snapshot();
     }
 
-    static void completed(final LocalDateTime lastRun, final boolean enabled, final long checked, final long flawed, final long failedTotal) {
-        CURRENT.set(new Snapshot(lastRun, enabled, checked, flawed, failedTotal));
+    /**
+     * How many marks were counted outside the runs so far ({@link #contentFailed}). A run asks before it counts the
+     * Data Objects which are marked as failed, and gives the answer back with its count ({@link #completed}).
+     *
+     * @return The number of marks counted so far
+     */
+    static long marks() {
+        return CURRENT.get().marks();
+    }
+
+    /**
+     * A run has ended. Its count of the Data Objects which are marked as failed does not replace the marks which
+     * were counted since the run asked for {@link #marks()}: they were committed while it counted, so its count may
+     * not hold them, and they are added to it. A mark which was committed before the run counted, and counted here
+     * after the run asked, is in both: the total is then one too high until the next run, never too low.
+     *
+     * @param lastRun     When the run ended
+     * @param enabled     Whether the Data Objects are checked
+     * @param checked     How many Data Objects the run checked
+     * @param flawed      How many of them it found damaged
+     * @param counted     How many Data Objects the run counted as marked as failed
+     * @param marksBefore What {@link #marks()} answered before the run counted
+     */
+    static void completed(final LocalDateTime lastRun, final boolean enabled, final long checked, final long flawed, final long counted,
+                          final long marksBefore) {
+        CURRENT.updateAndGet(state -> new State(new Snapshot(lastRun, enabled, checked, flawed, counted + (state.marks() - marksBefore)), state.marks()));
     }
 
     /**
      * A read or a rotation found a damaged Data Object, and marked it as
      * failed, outside a sanity run. Called once for each change into FAILED,
-     * by the one which made it, so the health check does not wait for the
-     * next run to count it. A mark which is taken back (an inline fetch which
-     * finds sound content) is not taken off here; the next run counts anew.
+     * by the one which made it, once the mark has committed, so the health
+     * check does not wait for the next run to count it, and a run which
+     * counts meanwhile keeps it ({@link #completed}). A mark which is taken
+     * back (an inline fetch which finds sound content) is not taken off here;
+     * the next run counts anew.
      */
     public static void contentFailed() {
-        CURRENT.updateAndGet(snapshot -> new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1));
+        CURRENT.updateAndGet(state -> {
+            final Snapshot snapshot = state.snapshot();
+            return new State(new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1),
+                    state.marks() + 1);
+        });
     }
 }

@@ -28,7 +28,6 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
-import net.haugr.eds.core.SanityReport;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
@@ -60,6 +59,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
 
     private final boolean metadataOnly;
     private final int nameScanPage;
+    /** Whether this request changed a Data Object into FAILED: the Bean counts it once the transaction has committed. */
+    private boolean markedFailed = false;
 
     public FetchDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, false);
@@ -92,6 +93,16 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         super(settings, new DataDao(entityManager));
         this.metadataOnly = metadataOnly;
         this.nameScanPage = atLeastOne(nameScanPage);
+    }
+
+    /**
+     * Whether the request changed a Data Object into FAILED, as its stored content failed its check. The change is
+     * part of the transaction of the request, so the caller counts it for the health check when that has committed.
+     *
+     * @return True if the request marked a Data Object as failed
+     */
+    public boolean markedFailed() {
+        return markedFailed;
     }
 
     private static int atLeastOne(final int nameScanPage) {
@@ -328,9 +339,9 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             // holds, or which was replaced after it was read, is left alone:
             // the upload writes the status itself.
             if (dao.updateSanityStatusIfFree(entity.getId(), status, entity.getChecksum()) && (status == SanityStatus.FAILED)) {
-                // The change into FAILED is counted here, once, so the health check of the sanity checks does not wait for the next run;
-                // if the transaction is rolled back after this, the count is one too high until the next run.
-                SanityReport.contentFailed();
+                // The change into FAILED is told to the Bean, which counts it once, when the transaction has committed: a mark which
+                // is rolled back is not counted, and a sanity run which counts meanwhile does not lose it.
+                markedFailed = true;
             }
         } else {
             response.setMetadata(metadataList);

@@ -94,7 +94,15 @@ final class MasterKeyFirstSetupCommitTest extends DatabaseSetup {
     }
 
     private ManagementBean bean() {
-        return new ManagementBean(entityManager, settings, registry);
+        // A first setup sets the memory of the stone from the rows: what the tests hold in memory only is put back, as
+        // the bean of the fixture does.
+        return new ManagementBean(entityManager, settings, registry) {
+
+            @Override
+            public MasterKeyResponse masterKey(final MasterKeyRequest request) {
+                return keepingTheMemory(settings, () -> super.masterKey(request));
+            }
+        };
     }
 
     private static MasterKeyRequest requestWith(final String secret) {

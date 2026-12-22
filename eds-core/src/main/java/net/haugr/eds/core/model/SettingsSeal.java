@@ -34,8 +34,10 @@ import java.util.List;
  *
  * <p>The settings are read at the start, before the MasterKey is loaded, so
  * they are not checked when they are read, but together, by {@link #holds},
- * once the key is there. What fails isn't used: at the start the stone isn't
- * ready, and a stone which runs keeps the settings it has.</p>
+ * once the key is there, and the memory of the stone is then set from the
+ * rows which were checked (the start, and an unlock by request). What fails
+ * isn't used: at the start the stone isn't ready, and a stone which runs
+ * keeps the settings it has.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

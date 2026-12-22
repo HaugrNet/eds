@@ -682,6 +682,10 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** Begins the rotation of the Circle Secret, as the job does, with the secrets an administrator's request hands over. */
     private RotationManager.Rotation rotationOf(final String circleId) {
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         request.setAction(Action.ROTATE);
         request.setCircleId(circleId);

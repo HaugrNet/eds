@@ -849,6 +849,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final String circleId = circleWithRowOfTheStoneAdministrator("rotation asked for by a removed row");
         final long internalId = circleIdOf(circleId);
         CircleRotations.forget(internalId);
+        makeAskable(circleId);
 
         final ProcessCircleResponse rotated = whileTheHolderChanges(circleId, remove(circleId, idOfAccountNamed(Constants.ADMIN_ACCOUNT)),
                 em -> circleRequest(em, Action.ROTATE, circleId));
@@ -857,6 +858,14 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final boolean due = inOwnTransaction(em -> new CommonDao(em).find(CircleEntity.class, circleId).isRotationDue(Utilities.newDate()));
         assertTrue(due);
         assertNull(CircleRotations.pending(internalId), "Nothing is handed over: the Stone Administrator has no row to unwrap the secret from.");
+    }
+
+    /** Makes a request to rotate the Circle be acted on, in a transaction of its own. */
+    private static void makeAskable(final String circleId) {
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
     }
 
     /** A Circle of member1, in which the Stone Administrator has a row at the lowest level, committed. */

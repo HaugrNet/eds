@@ -853,7 +853,7 @@ The columns for failed logins, the lock and the display of a Member are not seal
 
 Each Circle has a Circle Secret, which its Data Objects are encrypted with. It is
 rotated when a Trustee leaves or is removed (also when their account is deleted),
-when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`), and a
+when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`; it does nothing for a Circle which is due, whose rotation is under way, or whose secret is less than 10 minutes old), and a
 period after the last rotation: the Circle gets a new secret, and its Data Objects
 are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
@@ -2024,7 +2024,7 @@ What is shared, and how:
 | Sessions, accounts, Circles, files, the counts of failed passphrases | In the database, as for one stone: a Session made on one stone is good on every other |
 | What the socket tells (entries, signals, who is present, access which ends) | Told to the connections of the stone which made the change, and over the database's channel (`LISTEN`/`NOTIFY`) to the others, which tell theirs. The messages are sealed with a key derived from the MasterKey, so they can't be read or made without it, and they hold no key, token or passphrase |
 | The settings | A change on one stone is told to the others, which read the settings again; a read and a request which changes nothing tell nobody |
-| A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it |
+| A rotation of a Circle Secret | Claimed in the database before a stone starts it; one stone runs it, the others leave it; a stone runs at most 3 rotations at once |
 | The sanity job | Runs on one stone at a time |
 
 **Connections of the database.** A stone holds two from the pool all the time (one which
@@ -2594,7 +2594,9 @@ The two lines are the gate of rule 8 of the rules of every fix in `accessories/d
 run of 16 users with the default pool.
 
 Sixteen users work at once in six rooms (for 30 minutes if no duration is given), with the Stone Administrator
-making changes and a Circle Secret rotated meanwhile; afterwards the test downloads
+making changes; a Circle Secret is rotated meanwhile, by the administrator's request once the rooms are
+11 minutes old (a younger one is not rotated by request, so a shorter run has the rotations of the churn only), and
+by the users who are removed; afterwards the test downloads
 every file and compares it with what was uploaded, and fails if any request failed, the
 stone's log has an ERROR, or the stored bytes of a Circle differ from the parts of its
 objects (the stone gathers its inventory every minute for the run, and one sample must

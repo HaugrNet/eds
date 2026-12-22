@@ -25,6 +25,7 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.Persistence;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -284,6 +285,7 @@ final class StoredBytesTest extends DatabaseSetup {
         assertTrue(bean.processData(prepareAddDataRequest(MEMBER_1, circleId, "two", 70_000)).isOk());
         final long before = storedBytesOf(circleId);
 
+        age(circleId, Duration.ofMinutes(11));
         final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         rotate.setAction(Action.ROTATE);
         rotate.setCircleId(circleId);

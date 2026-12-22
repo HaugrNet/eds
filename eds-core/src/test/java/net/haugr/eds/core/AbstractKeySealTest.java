@@ -174,6 +174,10 @@ abstract class AbstractKeySealTest extends DatabaseSetup {
 
     /** The rotation of the Circle is asked for, which offers the secrets of its administrator at once. */
     private CircleRotations.Handoff asked(final String circleId, final long circle) {
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         request.setAction(Action.ROTATE);
         request.setCircleId(circleId);

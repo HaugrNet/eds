@@ -41,6 +41,8 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
@@ -262,6 +264,8 @@ final class TwoStonesIT {
                 "a setting changed on one stone is seen on the other");
 
         // A rotation which one stone runs isn't started by the other: Bob reads the file through the second while it runs.
+        // A request does nothing for a Circle Secret less than 10 minutes old, so its date is set back first.
+        makeOld(url, circleId);
         expect(request(a, alice, "PUT", "/circles/" + circleId + "/rotation", null), "rotate");
         for (int i = 0; i < 4; i++) {
             final HttpResponse<byte[]> read = request(b, bob, "GET", "/data/" + dataId + "/content", null);
@@ -354,6 +358,17 @@ final class TwoStonesIT {
         try (Connection connection = DriverManager.getConnection(server, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
              Statement statement = connection.createStatement()) {
             statement.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
+        }
+    }
+
+    /** Sets the date of the Circle Secret of the Circle back by 11 minutes, as a database writer does. */
+    private static void makeOld(final String url, final String circleId) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(url, System.getenv("EDS_DB_USERNAME"), System.getenv("EDS_DB_PASSWORD"));
+             PreparedStatement statement = connection.prepareStatement("UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
+                     + "(SELECT id FROM eds_circles WHERE external_id = ?)")) {
+            statement.setObject(1, LocalDateTime.now(ZoneOffset.UTC).minusMinutes(11));
+            statement.setString(2, circleId);
+            assertEquals(1, statement.executeUpdate(), "the Circle has one active secret");
         }
     }
 

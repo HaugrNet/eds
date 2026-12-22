@@ -285,6 +285,10 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
 
     /** Starts a rotation of the Circle: the new secret is there, the content still on the retiring one. */
     private static RotationManager.Rotation beginRotation(final Target target, final Settings settings) {
+        inOwnTransaction(em -> {
+            askable(em, target.externalId());
+            return null;
+        });
         final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         request.setAction(Action.ROTATE);
         request.setCircleId(target.externalId());

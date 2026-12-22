@@ -23,15 +23,21 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import io.quarkus.agroal.DataSource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
+import jakarta.inject.Inject;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.Base64;
 import java.util.SplittableRandom;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.Utilities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +58,12 @@ final class EdsRotationTest {
     private static final String MEMBER_CREDENTIAL = encode("rotation member pjvgr.yxupm-37i23.8kq4h_9s");
     private static final String CONTENT = "/data/{dataId}/content";
     private static final long WAIT_MILLIS = 60_000;
+    private static final String AGE_ACTIVE_KEY = "UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
+            + "(SELECT id FROM eds_circles WHERE external_id = ?)";
+
+    @Inject
+    @DataSource("h2")
+    javax.sql.DataSource database;
 
     @BeforeEach
     void apiRoot() {
@@ -92,7 +104,7 @@ final class EdsRotationTest {
     }
 
     @Test
-    void testRotationAskedFor() throws InterruptedException {
+    void testRotationAskedFor() throws InterruptedException, SQLException {
         final String ownerId = member("asking-owner");
         final String strangerId = member("asking-stranger");
         final String owner = login("asking-owner", MEMBER_CREDENTIAL);
@@ -103,7 +115,9 @@ final class EdsRotationTest {
                 .then().statusCode(200).extract().path("dataId");
         final String madeBefore = read(owner, circleId).getString("circles[0].secretRotated");
 
-        // A Circle administrator asks; the rotation starts with their secret.
+        // A Circle administrator asks; the rotation starts with their secret. A request does nothing for a Circle
+        // Secret less than 10 minutes old, so the Circle Secret of the Circle which was just made is made older.
+        makeOld(circleId);
         as(owner).when().put("/circles/{circleId}/rotation", circleId)
                 .then().statusCode(200).body("returnCode", equalTo(200));
         waitForRotation(owner, circleId, madeBefore);
@@ -119,6 +133,17 @@ final class EdsRotationTest {
         PassphraseActs.deleteCircle("asking-owner", MEMBER_CREDENTIAL, circleId);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, strangerId);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, ownerId);
+    }
+
+    /** Sets the date of the Circle Secret back by 11 minutes, as a database writer does. */
+    private void makeOld(final String circleId) throws SQLException {
+        try (Connection connection = database.getConnection(); PreparedStatement statement = connection.prepareStatement(AGE_ACTIVE_KEY)) {
+            statement.setObject(1, Utilities.newDate().minusMinutes(11));
+            statement.setString(2, circleId);
+            if (statement.executeUpdate() != 1) {
+                throw new IllegalStateException("The Circle has no active secret: " + circleId);
+            }
+        }
     }
 
     /**

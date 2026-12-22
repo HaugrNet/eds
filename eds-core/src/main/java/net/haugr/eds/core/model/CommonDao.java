@@ -557,7 +557,8 @@ public class CommonDao {
      * as they were. What this transaction has to write is written first; the row is read anew under the lock.
      *
      * <p>The removal of a stored source, the manifest step of the MasterKey replacement and the start mode take it
-     * too. It comes after the own Member row, which a change of the settings holds first (the manifest step holds
+     * too, and so does a stone which reads the settings again (alone, and with a limit on its wait). It comes
+     * after the own Member row, which a change of the settings holds first (the manifest step holds
      * no Member row; the start mode takes it after the Member rows it wrote), and is a leaf: the transaction takes
      * no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
      *

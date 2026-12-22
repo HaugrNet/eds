@@ -33,7 +33,6 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
-import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.Member;
 import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.dtos.TrusteeSecret;
@@ -522,8 +521,8 @@ abstract class AbstractPqcSizesTest extends DatabaseSetup {
     }
 
     private String circleKeyOf(final String account, final String circleId) {
-        final Circle circle = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(prepareRequest(FetchCircleRequest.class, account)))
-                .getCircles().stream().filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow();
-        return circle.getCircleKey();
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, account);
+        request.setCircleId(circleId);
+        return inOwnTransaction(em -> prepareManagementBean(em, settings).fetchCircles(request)).getCircles().getFirst().getCircleKey();
     }
 }

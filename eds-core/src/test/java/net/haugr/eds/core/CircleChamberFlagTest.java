@@ -72,11 +72,13 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         // The Trustee: the kind and the shared value.
         final Circle own = circleOf(bean, MEMBER_1, created.getCircleId());
         assertTrue(own.isChamber());
-        assertEquals(chamber(1), own.getCircleKey());
+        assertNull(own.getCircleKey(), "A list carries no shared value.");
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, created.getCircleId()).getCircleKey());
         // The Stone Administrator, who is no Trustee: the kind, not the value.
         final Circle administrators = circleOf(bean, Constants.ADMIN_ACCOUNT, created.getCircleId());
         assertTrue(administrators.isChamber());
         assertNull(administrators.getCircleKey());
+        assertNull(singleOf(bean, Constants.ADMIN_ACCOUNT, created.getCircleId()).getCircleKey());
 
         // Another Member who sees the Circle without being in it.
         final Settings showAll = newSettings();
@@ -84,6 +86,9 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         final Circle other = circleOf(prepareManagementBean(showAll), MEMBER_4, created.getCircleId());
         assertTrue(other.isChamber());
         assertNull(other.getCircleKey());
+        final Circle otherAlone = singleOf(prepareManagementBean(showAll), MEMBER_4, created.getCircleId());
+        assertTrue(otherAlone.isChamber());
+        assertNull(otherAlone.getCircleKey());
     }
 
     @Test
@@ -140,7 +145,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         // The next version too: 4294967298 is not 2, and nothing is stored.
         final String id = bean.processCircle(create(MEMBER_1, "exact", true, chamber(1))).getCircleId();
         assertEquals(INVALID, bean.processTrustee(secrets(MEMBER_1, id, SECRET_1, "{\"e2e\":1,\"version\":4294967298}")).getReturnCode());
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
     }
 
     /** A key given twice is read as JavaScript reads it: the last one counts (Parsson); pinned, so a change of parser is noticed. */
@@ -168,7 +173,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         final String id = bean.processCircle(create(MEMBER_1, "no admin secrets", true, chamber(1))).getCircleId();
 
         assertEquals(ILLEGAL, bean.processTrustee(secrets(Constants.ADMIN_ACCOUNT, id, SECRET_1, chamber(2))).getReturnCode());
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
     }
 
     /** The window of option B: a chamber with its value, one Trustee and no secret; it reads, and the first secret may still follow. */
@@ -178,7 +183,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         final String id = bean.processCircle(create(MEMBER_1, "unfinished", true, chamber(1))).getCircleId();
 
         assertNull(secretOf(bean, MEMBER_1, id));
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
         // A stale belief is refused, the first secret with keyVersion 1 is taken, and so is a repeat of it.
         final ProcessTrusteeRequest stale = secrets(MEMBER_1, id, SECRET_1, null);
         stale.setKeyVersion(0);
@@ -238,7 +243,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         assertEquals(ILLEGAL, bean.processCircle(update(MEMBER_1, chamberId, null, "")).getReturnCode());
 
         assertNull(circleOf(bean, MEMBER_1, CIRCLE_1_ID).getCircleKey());
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, chamberId).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, chamberId).getCircleKey());
         // A rename goes on as before.
         final ProcessCircleRequest rename = update(MEMBER_1, chamberId, null, null);
         rename.setCircleName("renamed chamber");
@@ -279,11 +284,11 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         assertEquals(PRECONDITION, bean.processTrustee(secrets(MEMBER_1, id, SECRET_1, chamber(5))).getReturnCode());
         // The stored version with another value.
         assertEquals(PRECONDITION, bean.processTrustee(secrets(MEMBER_1, id, SECRET_1, "{\"e2e\":1,\"version\":1,\"other\":true}")).getReturnCode());
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
 
         // The next version, secrets and value together.
         assertTrue(bean.processTrustee(secrets(MEMBER_1, id, SECRET_2, chamber(2))).isOk());
-        assertEquals(chamber(2), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(2), singleOf(bean, MEMBER_1, id).getCircleKey());
         assertEquals(SECRET_2, secretOf(bean, MEMBER_1, id));
         // And never down.
         assertEquals(PRECONDITION, bean.processTrustee(secrets(MEMBER_1, id, SECRET_1, chamber(1))).getReturnCode());
@@ -304,7 +309,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         versioned.setKeyVersion(1);
         assertEquals(INVALID, bean.processTrustee(versioned).getReturnCode());
 
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
         assertNull(secretOf(bean, MEMBER_1, id));
     }
 
@@ -325,7 +330,7 @@ final class CircleChamberFlagTest extends DatabaseSetup {
         final ProcessTrusteeResponse response = bean.processTrustee(one);
         assertTrue(response.isOk(), response.getReturnMessage());
         assertEquals(SECRET_1, secretOf(bean, MEMBER_1, id));
-        assertEquals(chamber(1), circleOf(bean, MEMBER_1, id).getCircleKey());
+        assertEquals(chamber(1), singleOf(bean, MEMBER_1, id).getCircleKey());
     }
 
     @Test
@@ -386,6 +391,15 @@ final class CircleChamberFlagTest extends DatabaseSetup {
 
     private static Circle circleOf(final ManagementBean bean, final String account, final String circleId) {
         return circles(bean, account).stream().filter(circle -> circleId.equals(circle.getCircleId())).findFirst().orElseThrow();
+    }
+
+    /** The answer for one Circle, which carries the shared value to a Trustee. */
+    private static Circle singleOf(final ManagementBean bean, final String account, final String circleId) {
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, account);
+        request.setCircleId(circleId);
+        final FetchCircleResponse response = bean.fetchCircles(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        return response.getCircles().getFirst();
     }
 
     /** The secret of member1 in the Circle, as member1 reads it; null if there is none. */

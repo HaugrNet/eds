@@ -167,6 +167,14 @@ final class EdsResourceApiTest {
                 .body("circles[0].chamber", equalTo(true)).body("circles[0].circleKey", equalTo(one));
         as(owner).when().get("/circles/{circleId}", roomId).then().statusCode(200)
                 .body("circles[0].chamber", equalTo(false)).body("circles[0].circleKey", nullValue());
+        // A list carries no shared value, only the answer for one Circle does; a malformed id is refused.
+        as(owner).when().get("/circles").then().statusCode(200)
+                .body("circles.find { it.circleId == '" + chamberId + "' }.chamber", equalTo(true))
+                .body("circles.find { it.circleId == '" + chamberId + "' }.circleKey", nullValue());
+        as(owner).when().get("/circles/{circleId}", "not-an-id").then().statusCode(invalid);
+        // An upper-case id answers the Circle like the lower-case one; an unknown id answers as a Circle the requester may not see.
+        as(owner).when().get("/circles/{circleId}", chamberId.toUpperCase()).then().statusCode(200)
+                .body("circles[0].circleId", equalTo(chamberId)).body("circles[0].circleKey", equalTo(one));
 
         // The kind never changes, and an update carries no shared value.
         as(owner).body("{\"chamber\": false}").when().put("/circles/{circleId}", chamberId).then().statusCode(illegal);
@@ -259,6 +267,11 @@ final class EdsResourceApiTest {
         as(other).when().get("/circles/{circleId}/trustees", ownCircleId)
                 .then().statusCode(200).body("trustees.memberId", hasItem(otherId)).body("trustees.size()", equalTo(1));
         as(other).when().put("/circles/{circleId}/rotation", ownCircleId).then().statusCode(200);
+        // A Circle the requester may not see answers as an unknown one does.
+        final int notFound = ReturnCode.IDENTIFICATION_WARNING.getHttpCode();
+        final String owner = login("resource-owner", MEMBER_CREDENTIAL);
+        as(owner).when().get("/circles/{circleId}", ownCircleId).then().statusCode(notFound).body("returnCode", equalTo(notFound));
+        as(owner).when().get("/circles/{circleId}", UNKNOWN_ID).then().statusCode(notFound).body("returnCode", equalTo(notFound));
         PassphraseActs.deleteCircle("resource-other", MEMBER_CREDENTIAL, ownCircleId);
     }
 

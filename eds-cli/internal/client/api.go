@@ -303,7 +303,7 @@ func (c *Client) MyTrustees(ctx context.Context, token string) ([]Trustee, error
 }
 
 // Circles lists the rooms the account may see; the Stone Administrator
-// sees all.
+// sees all. The rows carry the flag `chamber`, not the shared value.
 func (c *Client) Circles(ctx context.Context, token string) ([]Circle, error) {
 	out := &FetchCircleResponse{}
 	err := c.call(ctx, OpCircles, token, nil, out, &out.Envelope)

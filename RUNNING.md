@@ -857,7 +857,7 @@ when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`; it 
 period after the last rotation: the Circle gets a new secret, and its Data Objects
 are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
-starts at the next request of a Trustee which reads the Circle's secret; a Circle
+starts at the next request of a Trustee which reads the Circle's secret (an idle chamber which became due, after a removal or a leaving, is no longer started by a Member's list of Circles but by the first fetch of that Circle alone or any content or feature use of it, as for a room); a Circle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
 its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). Pending invitations into a Circle are deleted when its secret is rotated, and at once when a Trustee is removed or leaves, an Administrator of the Circle is lowered below Administrator, or a Member of the Circle is deleted or invalidated (the other Administrators then issue theirs again).
 An object which failed its check keeps the rotation of its Circle from ending until it is deleted or replaced; `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
@@ -2758,7 +2758,7 @@ writes and reads them.
 | A Member's public key | `publicKey` of the account | the Member | everyone who sees the Member |
 | A Member's vault | `vault` of the account | the Member | the Member only |
 | Whether a Circle is a chamber | `chamber` of the Circle | the request which creates it, never again | everyone who sees the Circle |
-| A chamber's shared value | `circleKey` of the Circle | its creator (version 1), then its administrators | its Trustees |
+| A chamber's shared value | `circleKey` of the Circle | its creator (version 1), then its administrators | its Trustees, in the answer for one Circle |
 | A Member's secret in a Circle | `secret` of the Trustee | the Member, or an administrator of the Circle | the Member, and the administrators of the Circle |
 
 A Circle is made a room or a chamber in the request which creates it (`chamber` true; left out it is a room),
@@ -3108,7 +3108,7 @@ below); `tolk status --watch` is the line-by-line live view.
   content. `tolk rooms` lists one like any other room; what would read or change what is in it, that is `send`,
   `get`, `ls`, `mkdir`, `mv`, `cp` and `rm`, it
   refuses with exit code 7 (use Rune) if the stone says the room is a chamber (its `chamber` flag) or gives a
-  shared value for it: either is enough. Tolk makes, joins and administers no chamber and no room
+  shared value for it in the answer for that room (a list carries none): either is enough. Tolk makes, joins and administers no chamber and no room
   (`tolk help chambers`). A chamber which the stone presents with neither mark is not recognised. Files
   `device-*.bin` in the configuration directory, which an earlier Tolk kept, are no longer read and can be
   deleted. `tolk help chambers` tells the rest.

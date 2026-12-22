@@ -1749,6 +1749,14 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         return externalKey;
     }
 
+    /**
+     * Opens the shared value of the Circle of the Trustee, which costs one
+     * unwrap of the Circle Secret for a chamber, so no list of Circles asks for
+     * it.
+     *
+     * @param trustee The Trustee record of the requester
+     * @return The shared value, null if the Circle has none
+     */
     protected final String decryptExternalKey(final TrusteeEntity trustee) {
         final byte[] encryptedKey = trustee.getCircle().getCircleKey();
         String externalKey = null;
@@ -1787,7 +1795,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * Converts a Circle Entity to a Circle DTO.
      *
      * @param entity    Circle Entity
-     * @param circleKey Optional Circle Key
+     * @param circleKey Optional Circle Key, null in a list
      * @return Circle DTO
      */
     protected static Circle convert(final CircleEntity entity, final String circleKey) {

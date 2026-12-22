@@ -555,7 +555,8 @@ as an exception, with chambers; it does not read or write a chamber's files, and
   Rune; nothing is written. With `--output json` the error carries a `reason`: `chamber`, or `unknown` when Tolk has no
   row of the stone for the room and cannot tell (a room Tolk cannot tell about is refused too). Tolk recognises a
   chamber by the stone's flag `chamber` of the Circle row or by a non-empty `circleKey`, either is enough (a false flag
-  with a shared value is refused too), the row being joined to the Trustees by the Circle ID; if the row is not there it
+  with a shared value is refused too; the list of rooms carries no shared value, so only the stone's flag marks a room there,
+  and the single row read before `send` and `cp` still sees the value), the row being joined to the Trustees by the Circle ID; if the row is not there it
   refuses (it fails closed). A command with several targets refuses the chamber ones, goes on with the rest, and exits
   with 7 at the end if every failure was a refusal, else with 1; `stone:*` expands to every room the account is in, chambers included, and reports each chamber as
   a refused target (exit code 7), the other rooms being processed. A member with READ only gets exit code 6 ("you can
@@ -569,7 +570,7 @@ as an exception, with chambers; it does not read or write a chamber's files, and
   no memory of which rooms it saw as chambers. `send` and `cp` read the destination room's own row once before a name is
   sent and refuse it unless it is plain, so a row which says chamber at that moment is refused even if the list said
   room (a room never becomes a chamber, since the kind is chosen when the Circle is made and the stone keeps it);
-  `mkdir`, `rename` and `mv` rely on the list. Tolk has no key storage, so on a computer without a browser nothing keeps
+  `mkdir`, `rename` and `mv` rely on the list. The list carries the flag only, so on those paths, on the read commands and on a destination the account may only read, a room is a chamber only if the stone's flag says so: a stone which sets the flag false and gives a shared value is refused by `send` and `cp` to a room the account may write in, and not on the other paths. Tolk has no key storage, so on a computer without a browser nothing keeps
   the keys of a chamber.
 
 ## Text, addresses and files from outside

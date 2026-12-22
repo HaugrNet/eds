@@ -378,8 +378,8 @@ and decide every text, time and date of Rune.
   bars a stronger one (16 %) with a line of the accent on top and "E2E" as a pill, so it is not told by colour
   alone; the room's name in the header and in the list of rooms has the pill "Chamber". A room stays neutral, and
   the rooms pane looks the same for both. The strengths are one block in `styles.css`. The mark comes from the
-  stone's flag `Circle.chamber`, which the lists of Circles carry for every Circle: a chamber is a Circle with
-  the flag, or a shared value of the convention, or one this device remembers, and the states `stripped` and
+  stone's flag `Circle.chamber`, which the lists of Circles carry for every Circle (they carry no shared value): a chamber is a Circle with
+  the flag, or one whose own answer (`GET /circles/{circleId}`) has a shared value of the convention, or one this device remembers, and the states `stripped` and
   `viewing` count as chambers (`E2E.md`, "The kind of a Circle").
 - **What the hints of a chamber say**: who can read it, not that the stone cannot. "E2E" on a pane: "Chat:
   end-to-end encrypted in this chamber. Only its members can read the content, with the key of the chamber on
@@ -483,7 +483,7 @@ are there.
   1), the second sets the creator's own secret with `keyVersion` 1. If the second does not arrive, the chamber
   exists, holds nothing and has no secret for its creator: Rune offers "Delete this unfinished chamber" (it asks
   for the passphrase, as the stone's delete takes it) and, in the same session, tries the secret again.
-- **`open` reads the flag and the shared value, and a disagreement is never a plain room.** The flag and a shared
+- **`open` reads the flag and the shared value (from the answer for one Circle), and a disagreement is never a plain room.** The flag and a shared
   value of the convention: `ready`, `behind`, `waiting` or `locked` as the keys allow. The flag and no usable shared
   value: `stripped` for a Member who is a Trustee, `viewing` for one who is not (the Stone Administrator, who never
   gets the value): reading, no writing. No flag and a shared value: `stripped`. Neither: a room, unless this device

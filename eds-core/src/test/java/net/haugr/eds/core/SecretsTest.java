@@ -210,8 +210,8 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(SECRET_2, secretOf(bean, MEMBER_2, id, MEMBER_2_ID));
         assertEquals(SECRET_3, secretOf(bean, MEMBER_3, id, MEMBER_3_ID));
         final FetchCircleRequest fetch = prepareRequest(FetchCircleRequest.class, MEMBER_3);
-        assertEquals(chamber(2), bean.fetchCircles(fetch).getCircles().stream()
-                .filter(circle -> id.equals(circle.getCircleId())).findFirst().orElseThrow().getCircleKey());
+        fetch.setCircleId(id);
+        assertEquals(chamber(2), bean.fetchCircles(fetch).getCircles().getFirst().getCircleKey());
     }
 
     /**

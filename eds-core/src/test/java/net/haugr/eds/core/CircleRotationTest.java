@@ -57,6 +57,7 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -65,6 +66,7 @@ import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.FetchMemberResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -1087,8 +1089,8 @@ final class CircleRotationTest extends DatabaseSetup {
         assertTrue(bean.processCircle(rotateRequest(MEMBER_1, room)).isOk());
         rotate(room);
 
-        assertEquals(SHARED_VALUE_2, listed(MEMBER_2, room).getCircleKey());
-        assertTrue(listed(MEMBER_2, room).isChamber());
+        assertEquals(SHARED_VALUE_2, listedOne(MEMBER_2, room).getCircleKey());
+        assertTrue(listedOne(MEMBER_2, room).isChamber());
         final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
         fetch.setCircleId(room);
         final List<Trustee> listed = bean.fetchTrustees(fetch).getTrustees();
@@ -1126,7 +1128,7 @@ final class CircleRotationTest extends DatabaseSetup {
         assertTrue(bean.processCircle(rotateRequest(MEMBER_1, room)).isOk());
         rotate(room);
 
-        assertEquals(shared, listed(MEMBER_2, room).getCircleKey());
+        assertEquals(shared, listedOne(MEMBER_2, room).getCircleKey());
         final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
         fetch.setCircleId(room);
         final List<Trustee> listed = bean.fetchTrustees(fetch).getTrustees();
@@ -1456,6 +1458,114 @@ final class CircleRotationTest extends DatabaseSetup {
         return new Failed(room, damaged, intact);
     }
 
+    // =========================================================================
+    // A list unwraps no Circle Secret, one Circle does
+    // =========================================================================
+
+    @Test
+    void testAListUnwrapsNoCircleSecretOfAChamber() {
+        final List<String> chambers = dueChambers("testAListUnwrapsNoCircleSecretOfAChamber");
+
+        final FetchCircleResponse response = bean().fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1));
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        for (final String chamber : chambers) {
+            assertFalse(offered(chamber));
+            final Circle circle = response.getCircles().stream().filter(c -> chamber.equals(c.getCircleId())).findFirst().orElseThrow();
+            assertNull(circle.getCircleKey());
+            assertTrue(circle.isChamber());
+        }
+    }
+
+    @Test
+    void testTheListOfTheStoneAdministratorAndOfAShowAllMemberUnwrapsNoCircleSecret() {
+        final List<String> chambers = dueChambers("testTheListOfTheStoneAdministratorAndOfAShowAllMemberUnwrapsNoCircleSecret");
+        final Settings showAll = newSettings();
+        showAll.set(StandardSetting.SHOW_CIRCLES.getKey(), "true");
+
+        assertTrue(bean().fetchCircles(prepareRequest(FetchCircleRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        assertTrue(prepareManagementBean(showAll).fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_1)).isOk());
+        assertTrue(prepareManagementBean(showAll).fetchCircles(prepareRequest(FetchCircleRequest.class, MEMBER_4)).isOk());
+
+        for (final String chamber : chambers) {
+            assertFalse(offered(chamber));
+        }
+    }
+
+    @Test
+    void testTheAnswerAboutTheMemberUnwrapsNoCircleSecret() {
+        final List<String> chambers = dueChambers("testTheAnswerAboutTheMemberUnwrapsNoCircleSecret");
+
+        for (final String memberId : List.of(MEMBER_1_ID, MEMBER_2_ID)) {
+            final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, MEMBER_1);
+            request.setMemberId(memberId);
+            final FetchMemberResponse response = bean().fetchMembers(request);
+
+            assertTrue(response.isOk(), response.getReturnMessage());
+            assertTrue(response.getCircles().stream().anyMatch(c -> chambers.contains(c.getCircleId())));
+            assertTrue(response.getCircles().stream().allMatch(c -> c.getCircleKey() == null));
+        }
+        for (final String chamber : chambers) {
+            assertFalse(offered(chamber));
+        }
+    }
+
+    @Test
+    void testOneCircleCarriesItsSharedValueAndUnwrapsOnlyThatOne() {
+        final List<String> chambers = dueChambers("testOneCircleCarriesItsSharedValueAndUnwrapsOnlyThatOne");
+
+        final Circle circle = listedOne(MEMBER_1, chambers.get(1));
+
+        assertEquals(SHARED_VALUE_1, circle.getCircleKey());
+        assertTrue(circle.isChamber());
+        assertTrue(offered(chambers.get(1)));
+        assertFalse(offered(chambers.get(0)));
+        assertFalse(offered(chambers.get(2)));
+    }
+
+    @Test
+    void testOneCircleForAMemberWhoIsNoTrusteeHasNoValue() {
+        final String chamber = chamberRoom("testOneCircleForAMemberWhoIsNoTrusteeHasNoValue");
+        final FetchCircleRequest asked = prepareRequest(FetchCircleRequest.class, MEMBER_4);
+        asked.setCircleId(chamber);
+
+        final FetchCircleResponse refused = bean().fetchCircles(asked);
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals("No Circle could be found with the given Id.", refused.getReturnMessage());
+
+        final Settings showAll = newSettings();
+        showAll.set(StandardSetting.SHOW_CIRCLES.getKey(), "true");
+        assertFlagOnly(prepareManagementBean(showAll), MEMBER_4, chamber);
+        assertFlagOnly(bean(), Constants.ADMIN_ACCOUNT, chamber);
+
+        final FetchCircleRequest unknown = prepareRequest(FetchCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        unknown.setCircleId(UUID.randomUUID().toString());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean().fetchCircles(unknown).getReturnCode());
+    }
+
+    private static void assertFlagOnly(final ManagementBean seeing, final String account, final String chamber) {
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, account);
+        request.setCircleId(chamber);
+        final FetchCircleResponse response = seeing.fetchCircles(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(1, response.getCircles().size());
+        assertTrue(response.getCircles().getFirst().isChamber());
+        assertNull(response.getCircles().getFirst().getCircleKey());
+    }
+
+    /** Three chambers of member1, each with a due rotation and no offer. */
+    private List<String> dueChambers(final String name) {
+        final List<String> chambers = new ArrayList<>(3);
+        for (int i = 1; i <= 3; i++) {
+            final String chamber = chamberRoom(name + i);
+            setDue(chamber, Utilities.newDate().minusMinutes(1));
+            CircleRotations.forget(circle(chamber).getId());
+            chambers.add(chamber);
+        }
+        return chambers;
+    }
+
     private ManagementBean bean() {
         return prepareManagementBean(mine);
     }
@@ -1579,6 +1689,16 @@ final class CircleRotationTest extends DatabaseSetup {
         final FetchCircleResponse response = bean().fetchCircles(prepareRequest(FetchCircleRequest.class, account));
         assertTrue(response.isOk(), response.getReturnMessage());
         return response.getCircles().stream().filter(c -> circleId.equals(c.getCircleId())).findFirst().orElseThrow();
+    }
+
+    /** The answer for one Circle, which is the one which carries the shared value. */
+    private Circle listedOne(final String account, final String circleId) {
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, account);
+        request.setCircleId(circleId);
+        final FetchCircleResponse response = bean().fetchCircles(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(1, response.getCircles().size());
+        return response.getCircles().getFirst();
     }
 
     private TrusteeEntity member3(final String circleId) {

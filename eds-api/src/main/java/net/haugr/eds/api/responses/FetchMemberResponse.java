@@ -43,7 +43,8 @@ import java.util.List;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder({ Constants.FIELD_MEMBERS, Constants.FIELD_CIRCLES })
-@Schema(description = "The Members found. When fetching one Member, circles lists the Circles both Members share; otherwise the Circles visible to the requesting Member.")
+@Schema(description = "The Members found. When fetching one Member, circles lists the Circles both Members share; otherwise the Circles visible to the requesting Member. "
+        + "The Circles carry no shared value.")
 public final class FetchMemberResponse extends EDSResponse {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */

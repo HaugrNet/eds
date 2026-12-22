@@ -38,7 +38,7 @@ import java.util.List;
  * @since EDS 1.0
  */
 @JsonbPropertyOrder(Constants.FIELD_CIRCLES)
-@Schema(description = "The Circles visible to the requesting Member.")
+@Schema(description = "The Circles visible to the requesting Member, or the one Circle asked for. A list carries no shared value.")
 public final class FetchCircleResponse extends EDSResponse {
 
     /** {@link Constants#SERIAL_VERSION_UID}. */

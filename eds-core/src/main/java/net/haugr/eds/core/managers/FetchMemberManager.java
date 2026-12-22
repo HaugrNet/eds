@@ -189,11 +189,18 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
         return convertCircles(circles);
     }
 
+    /**
+     * Converts the Circles of the Trustee records. The Circles carry no shared
+     * value, it is read with fetchCircles for one Circle, so no Circle Secret
+     * is opened here.
+     *
+     * @param trustees The Trustee records
+     * @return The Circles
+     */
     private List<Circle> convertCircles(final Collection<TrusteeEntity> trustees) {
         final List<Circle> circles = new ArrayList<>(trustees.size());
         for (final TrusteeEntity trustee : trustees) {
-            final String externalKey = decryptExternalKey(trustee);
-            circles.add(convert(trustee.getCircle(), externalKey));
+            circles.add(convert(trustee.getCircle(), null));
         }
 
         return circles;

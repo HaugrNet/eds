@@ -79,13 +79,15 @@ public final class Circle implements Serializable {
     @JsonbProperty(value = Constants.FIELD_CHAMBER)
     private boolean chamber = false;
 
-    // The Circle Key is an optional value which may or may not be provided,
-    // hence it is only stored but not used for anything. For the same reason,
+    // The Circle Key is an optional value which may or may not be provided
+    // (only in the answer for one Circle, never in a list), hence it is only
+    // stored but not used for anything. For the same reason,
     // it is not used as part of the Standard Object methods, #equals(),
     // #hashCode() and #toString().
     /** Circle Key. */
     @Schema(description = "The shared value of a chamber (the key material of the clients' end-to-end encryption, JSON of the convention), "
-            + "null for a room. EDS stores it encrypted and returns it only to the Circle's Trustees.",
+            + "null for a room. EDS stores it encrypted and returns it only to the Circle's Trustees, "
+            + "and only in the answer for one Circle (fetchCircles with circleId, GET /circles/{circleId}); a list of Circles carries null.",
             maxLength = Constants.MAX_CIRCLE_KEY_LENGTH)
     @JsonbProperty(value = Constants.FIELD_CIRCLE_KEY)
     @JsonbNillable

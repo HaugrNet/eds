@@ -104,7 +104,8 @@ final class AvatarTest extends DatabaseSetup {
         final Circle updated = circleOfMember5(bean, created.getCircleId());
         assertEquals("hearth", updated.getAvatar());
         assertEquals("Longship", updated.getCircleName());
-        assertEquals(externalKey, updated.getCircleKey());
+        assertNull(updated.getCircleKey());
+        assertEquals(externalKey, circleOfMember5Alone(bean, created.getCircleId()).getCircleKey());
 
         // The Trustee records carry it, for the own rooms of a Member.
         final FetchTrusteeRequest trustees = prepareRequest(FetchTrusteeRequest.class, MEMBER_5);
@@ -150,6 +151,14 @@ final class AvatarTest extends DatabaseSetup {
         final FetchTrusteeResponse response = bean.fetchTrustees(request);
         assertTrue(response.isOk(), response.getReturnMessage());
         return response.getTrustees().stream().filter(t -> MEMBER_1_ID.equals(t.getMemberId())).findFirst().orElseThrow();
+    }
+
+    private Circle circleOfMember5Alone(final ManagementBean bean, final String circleId) {
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_5);
+        request.setCircleId(circleId);
+        final FetchCircleResponse response = bean.fetchCircles(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        return response.getCircles().getFirst();
     }
 
     private Circle circleOfMember5(final ManagementBean bean, final String circleId) {

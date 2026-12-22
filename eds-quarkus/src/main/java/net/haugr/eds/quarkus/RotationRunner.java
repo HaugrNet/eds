@@ -39,7 +39,9 @@ import org.slf4j.LoggerFactory;
  * rotation is due or under way, the rotation runs on a thread of its own,
  * and the request goes on. The job starts when the request's transaction
  * has ended, so what the request writes with the secret it read is there
- * for the job to find. Each job re-encrypts several objects at a time, by
+ * for the job to find. The job takes the claim of the rotation as it starts,
+ * not when the secret is handed over, so a request which streams for long
+ * holds none. Each job re-encrypts several objects at a time, by
  * {@code eds.circle.secret.rotation.threads}.</p>
  *
  * @author Kim Jensen
@@ -86,11 +88,28 @@ public class RotationRunner {
 
     private void run(final Handoff handoff) {
         try {
-            jobs.execute(() -> rotationBean.rotate(handoff));
+            jobs.execute(() -> startJob(handoff));
         } catch (RejectedExecutionException e) {
             // The stone stops; the rotation continues after its start.
             LOGGER.debug("The rotation of the Circle {} isn't started, as the stone stops.", handoff.externalId(), e);
             CircleRotations.finished(handoff);
+        }
+    }
+
+    /**
+     * The first step of the job, on its own thread: the claim of the rotation, and the rotation if this stone got it.
+     * A claim which is refused leaves the Circle without a job, for the next offer; one which fails does too.
+     */
+    void startJob(final Handoff handoff) {
+        boolean claimed = false;
+        try {
+            claimed = CircleRotations.claim(handoff);
+        } catch (RuntimeException e) {
+            LOGGER.error("The rotation of the Circle Secret of the Circle {} isn't started: {}", handoff.externalId(), e.getMessage(), e);
+            CircleRotations.finished(handoff);
+        }
+        if (claimed) {
+            rotationBean.rotate(handoff);
         }
     }
 

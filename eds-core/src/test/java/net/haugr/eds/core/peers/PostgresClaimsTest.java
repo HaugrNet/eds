@@ -17,6 +17,7 @@
 package net.haugr.eds.core.peers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,12 +29,17 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.model.StoreTestDatabases;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 
@@ -163,6 +169,63 @@ final class PostgresClaimsTest {
         held.add(again);
         held.forEach(Claims.Claim::close);
         assertNotNull(stone.tryClaim(KIND, 121));
+    }
+
+    @Test
+    void testOffersWhichWaitForTheirRequestsLeaveThePlacesOfTheRotationsFree() {
+        final DataSource database = database();
+        final PostgresClaims stone = new PostgresClaims(database::getConnection);
+        final List<CircleRotations.Handoff> handed = new ArrayList<>();
+        final List<Claims.Claim> taken = new ArrayList<>();
+        final long offered = 9_100_000_000L;
+        final long others = 9_200_000_000L;
+        try {
+            Claims.install(stone);
+            // As the runner of the stone: it keeps each offer until the transaction of its request has ended.
+            CircleRotations.install(handed::add);
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                CircleRotations.offer(dueTrustee(offered + i), null, () -> null);
+            }
+            assertEquals(PostgresClaims.MAX_ROTATIONS, handed.size(), "each request handed its Circle over");
+
+            // The requests are still streaming: every place of the rotations is free for the Circles of others.
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                taken.add(stone.tryClaim(KIND, others + i));
+            }
+            assertFalse(taken.contains(null), "the offers which wait hold no place");
+
+            // A job which starts while the places are taken leaves its Circle; one which starts when a place is free has the rotation.
+            assertFalse(CircleRotations.claim(handed.getFirst()));
+            assertFalse(CircleRotations.isRunning(offered));
+            taken.removeFirst().close();
+            assertTrue(CircleRotations.claim(handed.get(1)));
+            assertNull(stone.tryClaim(KIND, others + PostgresClaims.MAX_ROTATIONS), "the job holds its place until it ends");
+            CircleRotations.finished(handed.get(1));
+            taken.add(stone.tryClaim(KIND, others + PostgresClaims.MAX_ROTATIONS));
+            assertNotNull(taken.getLast(), "the job gave its place back");
+        } finally {
+            CircleRotations.install(null);
+            for (int i = 0; i < PostgresClaims.MAX_ROTATIONS; i++) {
+                CircleRotations.forget(offered + i);
+            }
+            Claims.install(null);
+            taken.stream().filter(claim -> claim != null).forEach(Claims.Claim::close);
+        }
+    }
+
+    /** The Trustee row of a Circle whose rotation is due, as a request reads it: only what an offer looks at. */
+    private static TrusteeEntity dueTrustee(final long circleId) {
+        final CircleEntity circle = new CircleEntity();
+        circle.setId(circleId);
+        circle.setExternalId("claims-" + circleId);
+        circle.setRotateCircleKeyDue(LocalDateTime.now().minusYears(1));
+        final KeyEntity key = new KeyEntity();
+        key.setId(circleId);
+        final TrusteeEntity trustee = new TrusteeEntity();
+        trustee.setCircle(circle);
+        trustee.setKey(key);
+
+        return trustee;
     }
 
     @Test

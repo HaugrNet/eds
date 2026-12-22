@@ -39,16 +39,19 @@ import org.slf4j.LoggerFactory;
  * unwraps the secret of a Circle whose rotation is due, or which is being
  * rotated, it offers the secret here, and the runtime starts the rotation in
  * the background (eds-quarkus installs the runner). The rotation does not hold
- * the request up, but the claim of it is taken on the request's thread, by the
- * request which offers a Circle whose rotation is due or under way, and again
- * after 30 seconds while another stone has it: on PostgreSQL that is one
- * connection and two short statements, milliseconds, and the wait for it is
- * bounded (20 seconds) where the database does not answer; on H2 there is no
- * wait.</p>
+ * the request up. The Circle is kept for the job from the offer on, in the
+ * memory of this stone; the claim of the rotation in the database is taken by
+ * the job as it starts ({@link #claim}), on its own thread, so a request which
+ * streams for long holds no claim and no connection for it. While another
+ * stone has the claim, or no place for a claim is free, the Circle is left for
+ * 30 seconds: on PostgreSQL a claim is one connection and two short
+ * statements, milliseconds, and the wait for it is bounded (20 seconds) where
+ * the database does not answer; on H2 there is no wait.</p>
  *
  * <p>A Circle is rotated by one job of this stone at a time; an offer for a
  * Circle with a job is ignored. Without a runner (a test which runs the
- * rotation itself), offers are kept until they are taken.</p>
+ * rotation itself), offers are kept until they are taken, and no claim is
+ * taken for them unless the caller asks for it ({@link #claim}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -138,7 +141,8 @@ public final class CircleRotations {
         if ((underWay || circle.isRotationDue(now)) && !RUNNING.containsKey(circle.getId())) {
             final Handoff handoff = new Handoff(circle.getId(), circle.getExternalId(), trustee.getKey().getId(), current,
                     underWay ? trustee.getPreviousKey().getId() : null, underWay ? previous.get() : null);
-            if ((RUNNING.putIfAbsent(circle.getId(), handoff) == null) && claimed(circle.getId(), handoff, now)) {
+            // The Circle is kept for the job; the claim of the database is the job's first step, not the request's.
+            if (RUNNING.putIfAbsent(circle.getId(), handoff) == null) {
                 final Consumer<Handoff> start = RUNNER.get();
                 if (start != null) {
                     startJob(start, handoff);
@@ -149,7 +153,7 @@ public final class CircleRotations {
 
     /**
      * Starts the job. If the runner fails, the offer is undone (the Circle
-     * has no job, and the claim is let go of), as no job will end it. The
+     * has no job; no claim was taken yet), as no job will end it. The
      * failure is logged, and isn't passed on: the request which offered the
      * secret has what it needs, and the next request offers it again.
      */
@@ -160,6 +164,22 @@ public final class CircleRotations {
             LOGGER.error("The rotation of the Circle Secret of the Circle {} isn't started: {}", handoff.externalId(), e.getMessage(), e);
             finished(handoff);
         }
+    }
+
+    /**
+     * Claims the rotation of a Circle in the database for the job which starts
+     * now, with the offer it was given. The job calls it as its first step, on
+     * its own thread, when the request which offered the secret has ended: a
+     * claim holds a connection, and one of the few places a stone has for
+     * claims, which a request must not hold while it streams.
+     *
+     * @param handoff The offer the job has
+     * @return False if another stone has the rotation or no place for a claim
+     *         is free (the Circle then has no job, and is left for a while),
+     *         or if the offer is no longer the one this stone keeps for the Circle
+     */
+    public static boolean claim(final Handoff handoff) {
+        return handoff.equals(RUNNING.get(handoff.circleId())) && claimed(handoff.circleId(), handoff, Utilities.newDate());
     }
 
     /**

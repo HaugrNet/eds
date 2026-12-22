@@ -2420,7 +2420,7 @@ range is "The value for '<key>' must be from <min> to <max>."; a passphrase floo
 `eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
 for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
 value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
-behind, and neither `applyChanges` nor a reload sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
+behind, and neither `applyChanges` nor a reload sets a floor below what the memory has; the start and an unlock set it as it is stored). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
@@ -3536,7 +3536,10 @@ whole; it is locked explicitly, not by a write (a change of the value of a setti
 manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). A stone which reads
 the settings again (`SettingManager.reload`, told by another stone or after a gap) takes the row too, alone and
 exclusive, with no Member row before it and nothing after it, so the rows it reads have their place in the order
-of the commits. The wait of a writer for the row is
+of the commits. The start and the unlock by request, which set the memory of the stone from the rows
+(`MasterKeyManager.adoptSettings`), take the row as well before they read them: the start after the setup lock and what
+the start mode wrote, the unlock after the Member row of the Stone Administrator, and both lock or write nothing
+but settings rows after it (the removal of a stored source). The wait of a writer for the row is
 not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted
 writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers,
 with their Member hold) is left out of the count and waits as the database lets it, until the end of the
@@ -3560,6 +3563,7 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
 | `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
 | `RowResealer.reseal` (startup mode) | Members, ..., entries, then M (explicit, before any settings row is written), the settings last, then an UPDATE of M; a missing manifest takes no lock |
+| `MasterKeyManager.adoptSettings` (the start, the unlock by request) | at the start nothing but the setup lock and what the start mode took before; in the unlock m; then M (explicit, before it reads the rows), the S rows read anew, no write; a missing manifest takes no lock and fails the check |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
 
 So two writers which take the same two rows in opposite orders do not exist, on H2 or on PostgreSQL. A queued
@@ -3670,6 +3674,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the settings rows read anew, and what changed is decided against them, not against the memory of the stone; the passphrase floors read anew (a floor is only raised); a request with a map takes the lock also when it changes nothing, a read (an empty map) takes none |
 | `SettingManager` (a peer reload) | the settings manifest alone (exclusive, `lockSettings`) | the rows and their seals, before applying the snapshot |
+| `MasterKeyManager.adoptSettings` (the start, the unlock by request) | the settings manifest (exclusive, `lockSettings`), as the last lock: after the setup lock at the start, after the Member row in the unlock | the rows read anew and their seals, then the memory of the stone set from them, the passphrase floors as stored |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
@@ -3874,7 +3879,13 @@ stored source, the first setup, the manifest step of the replacement and the sta
 under the lock of the manifest row), so a deleted row cannot make a setting fall back to its default
 unseen. The settings are read before the MasterKey is loaded, so `SettingEntity` is not
 checked at its load: `SettingsSeal.holds` checks all rows and the names together right after
-the key is loaded (start, and the unlock by request, which locks again on a failure), before
+the key is loaded (start, and the unlock by request, which locks again on a failure), under the lock of
+the manifest row, and the memory of the stone is then set from the rows which were checked
+(`SettingManager.adoptStored`, called through `MasterKeyManager.adoptSettings`: every value as stored, the
+passphrase floors too, a setting which is not stored goes, `eds.is.ready` stays the stone's own), so
+what was read before the key is not used any longer; whether the sanity check runs at the start is
+decided before the key, from the rows as read. The unlock by request checks the rows first without the
+lock, before the work of a passphrase, and checks and sets them under the lock as its last step. `holds` also runs before
 a change of the settings, and when the settings are read again; a running stone keeps what it
 has. A tampered table makes the stone not ready (`eds.is.ready` set to false in memory), never the defaults.
 The first setup of the MasterKey writes the manifest first.

@@ -359,6 +359,21 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
         assertEquals(10, tables);
     }
 
+    /**
+     * The start and the unlock by request set the memory of the stone from the rows of the settings, and read them under
+     * the lock of the settings: while a change of the settings holds it, they wait, and then set what the change
+     * committed. Without the lock they read the rows as they were before the change, and set those after it.
+     */
+    @Test
+    void testTheStartAndTheUnlockWaitForTheSettingsAndSetWhatTheHolderCommitted() throws Exception {
+        final Settings mine = newSettings();
+
+        final boolean set = assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(em -> new MasterKeyManager(mine, em).adoptSettings());
+
+        assertTrue(set, "The settings hold, and are set.");
+        assertEquals("1", mine.get(RACE_KEY), "The memory holds what the change committed.");
+    }
+
     private <T> T assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(final Function<EntityManager, T> writer) throws Exception {
         final T answer;
         try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {

@@ -325,8 +325,9 @@ public class ManagementBean {
                 // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
                 RowResealer.reseal(entityManager);
             }
-            if (unlocked && !manager.settingsHold()) {
-                // The settings were read before the MasterKey was there. Not the defaults: the stone is not ready.
+            if (unlocked && !manager.adoptSettings()) {
+                // The settings were read before the MasterKey was there: they are read again under their lock, checked, and set
+                // from the rows which were checked. If they fail, not the defaults: the stone is not ready.
                 LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
                         + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
                 settings.set(StandardSetting.IS_READY, "false");

@@ -523,6 +523,19 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return SettingsSeal.holds(dao.findAllAscending(SettingEntity.class, "id"));
     }
 
+    /**
+     * Checks the settings of the database as {@link #settingsHold} does, under the lock of the settings, and sets the
+     * memory of the stone from the rows which were checked ({@code SettingManager.adoptStored}): what the stone read
+     * at its start, before the MasterKey was there, is not used any longer. It takes the lock of the settings, so it
+     * is called when the transaction locks or writes nothing but settings rows afterwards (PLAN.md, The order of the
+     * locks). The MasterKey must be loaded, or tried on this thread.
+     *
+     * @return True if the settings are what the stone sealed, and are set in its memory
+     */
+    public boolean adoptSettings() {
+        return new SettingManager(settings, dao).adoptStored();
+    }
+
     private static String findMasterKeyUrl() {
         String url = System.getenv(MASTERKEY_URL_ENV);
         if ((url == null) || url.isBlank()) {
@@ -816,7 +829,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             wipe(next);
         }
         if (!settingsHold()) {
-            // The settings were read before the key was there; they are not what the stone sealed.
+            // The settings were read before the key was there; they are not what the stone sealed. Checked here without their
+            // lock, before the work of a passphrase; they are checked again, and set, at the end.
             settings.set(StandardSetting.IS_READY, "false");
             throw new RecordIntegrityException();
         }
@@ -827,6 +841,12 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final byte[] recoveryCode = authenticateAdministrator(request);
         if (given != null) {
             checkGivenNext(given);
+        }
+        // Last, as it takes the lock of the settings, and only for a request which unlocks: the memory holds what was read
+        // before the key was there, and is set from the rows as they are checked now, under their lock.
+        if (!adoptSettings()) {
+            settings.set(StandardSetting.IS_READY, "false");
+            throw new RecordIntegrityException();
         }
         forgetStoredSource();
 

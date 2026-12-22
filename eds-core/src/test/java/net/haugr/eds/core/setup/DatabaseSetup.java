@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
@@ -41,9 +42,11 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
@@ -60,6 +63,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.ClaimCode;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
@@ -224,10 +228,46 @@ public class DatabaseSetup {
         return prepareManagementBean(entityManager, settings);
     }
 
-    protected ManagementBean prepareManagementBean(final EntityManager entityManager, final Settings settings) {
+    /**
+     * <p>The ManagementBean of the tests. The stone of the tests holds settings in its memory which its rows do not:
+     * the tests do not start it with the StartupBean, the fixture gives it fewer PBE iterations than the rows hold,
+     * and a test sets what it tests in the memory alone. An unlock sets the memory of a stone from its rows, as does
+     * the load of the MasterKey at the start, so this bean puts back what the memory held before, and a test goes on
+     * with the settings it made. Whether the stone is ready and the removal of a stored source of the MasterKey are
+     * left as the unlock made them.</p>
+     *
+     * <p>A test of what an unlock or a start does to the memory makes its own {@code new ManagementBean}.</p>
+     */
+    protected ManagementBean prepareManagementBean(final EntityManager entityManager, final Settings stone) {
         // The schema manager knows the database, which the version request
         // reports; H2 in memory here.
-        return new ManagementBean(entityManager, schemaManager, settings, null, null);
+        return new ManagementBean(entityManager, schemaManager, stone, null, null) {
+
+            @Override
+            public MasterKeyResponse masterKey(final MasterKeyRequest request) {
+                return keepingTheMemory(stone, () -> super.masterKey(request));
+            }
+
+            @Override
+            public boolean loadMasterKey() {
+                return keepingTheMemory(stone, super::loadMasterKey);
+            }
+        };
+    }
+
+    /** Runs an unlock, and puts back the settings which the memory of the stone held before it, see {@link #prepareManagementBean(EntityManager, Settings)}. */
+    protected static <T> T keepingTheMemory(final Settings stone, final Supplier<T> unlock) {
+        final Map<String, String> before = stone.get();
+        final T answer = unlock.get();
+        for (final Map.Entry<String, String> held : before.entrySet()) {
+            final String key = held.getKey();
+            final boolean ownOfTheUnlock = StandardSetting.IS_READY.getKey().equals(key) || MasterKeyManager.STORED_SOURCE.equals(key);
+            if (!ownOfTheUnlock && !held.getValue().equals(stone.get(key))) {
+                stone.set(key, held.getValue());
+            }
+        }
+
+        return answer;
     }
 
     protected ShareBean prepareShareBean() {

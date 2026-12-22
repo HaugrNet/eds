@@ -33,7 +33,6 @@ import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
-import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.Member;
 import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.dtos.TrusteeSecret;

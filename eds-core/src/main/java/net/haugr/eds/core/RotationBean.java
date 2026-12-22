@@ -63,7 +63,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An object which can't be re-encrypted, as its content failed its check,
  * is marked for the sanity check; the rotation then can't end, and keeps
- * the retiring secret, until it is deleted or replaced. An interrupted copy
+ * * the retiring secret, until it is deleted, replaced or read sound again
+ * (the fetch of a small object takes the mark back). An interrupted copy
  * is not a failed check: the job ends and the next one continues. A job
  * which ends early leaves everything in a state the next one continues
  * from.</p>
@@ -178,7 +179,7 @@ public class RotationBean {
         announceFeatures(rotation.externalId(), swept);
         if (outcome == RotationManager.Outcome.MORE) {
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} can't end yet: Data Objects are left on the retiring secret, "
-                    + "of which those which failed their check stay until they are deleted or replaced, or a write on it is still running, or the entries of Members who left "
+                    + "of which those which failed their check stay until they are deleted, replaced or read sound again, or a write on it is still running, or the entries of Members who left "
                     + "could not be removed. It is tried again in an hour.", rotation.externalId());
             CircleRotations.retryLater(rotation.circleId());
             return null;

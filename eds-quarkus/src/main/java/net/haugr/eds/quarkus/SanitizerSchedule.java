@@ -61,7 +61,8 @@ public class SanitizerSchedule {
      * MasterKey means the schema is in place. While EDS is locked there is also
      * nothing useful to sanitize, so the check is simply skipped until the next
      * hour. The initial Sanity check at startup is run separately, by
-     * {@code StartupBean}, after the schema and the MasterKey are ready.</p>
+     * {@code StartupBean}, if it is requested, after the schema is ready and the
+     * settings are loaded, whether or not the MasterKey is unlocked yet.</p>
      */
     @Scheduled(identity = "eds-sanitizer", every = "1h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void runSanitizing() {

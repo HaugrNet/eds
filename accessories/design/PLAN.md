@@ -1244,7 +1244,7 @@ does that work) and no fixed-IV MasterKey encryption.
   (`removeTrustee`, also a Trustee who leaves), the lowering of an Administrator's level (`alterTrustee`) and
   the deletion or invalidation of a Member (for each Circle of the Member, in `lockAndMarkCircles`) delete all
   pending invitations into the Circle at once, under the lock of the Circle, as the grants do not name their
-  issuer; the invitations of the other Administrators go with them and are issued again. A removal or a
+  issuer; the invitations of the other Administrators go with them. A removal or a
   leaving sets the rotation due, whose start deletes them anyway; the delete at once closes the time until it
   starts. A replacement of the MasterKey sets the expiry of the
   pending invitations to its take-over. After the expiry (`eds.invitation.timeout.hours`) the stone refuses the
@@ -1481,7 +1481,7 @@ finds (a `rotateCircle` does nothing then). A Circle has at most two secrets at 
 Member's row goes with both.
 
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
-skipped; the rotation then can't end and keeps the retiring secret until the object is deleted or replaced;
+skipped; the rotation then can't end and keeps the retiring secret until the object is deleted, replaced or read sound again;
 the Circle's next try waits an hour, instead of every request starting a job which fails again. A failure of
 the database (a deadlock, say) only makes the object wait for the next round. A job which ends in any other
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
@@ -3554,8 +3554,8 @@ replacement (no Member row, no other row before it) and for the start mode (it h
 before it takes the manifest, and takes nothing but settings rows after it). Every writer of the manifest which can run
 beside a request or a second stone takes the row first, before it reads the rows it seals: the change of the settings, the
 removal of a stored source, the manifest step of the MasterKey replacement (`renewManifest`) and the start mode
-(`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
-passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
+(`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no
+account. The row is chosen because every stone which passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
 manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). A stone which reads
 the settings again (`SettingManager.reload`, told by another stone or after a gap) takes the row too, alone and

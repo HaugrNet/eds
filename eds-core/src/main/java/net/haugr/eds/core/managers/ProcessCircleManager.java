@@ -400,7 +400,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         return CIRCLE_SECRET_OF + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
                 + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
-                + "they are deleted or replaced. Nothing was done. "
+                + "they are deleted, replaced or read sound again. Nothing was done. "
                 + "A rotation which is stuck is tried again at most once an hour.";
     }
 

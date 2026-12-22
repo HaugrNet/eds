@@ -2121,10 +2121,13 @@ Connections are held for as short a time as the work allows:
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also raised, once for each change into FAILED, when a download, a fetch of inline content or a rotation marks
-  a damaged object: a mark which was skipped, because the row was held or the content replaced, or failed, or
-  the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of sound content
-  takes back is taken off at the next run) and the health group
+  also raised, once for each change into FAILED, when the mark of a download, a fetch of inline content or a rotation
+  on a damaged object has committed (the fetch counts when the transaction of its request has committed,
+  `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced, or failed,
+  or was rolled back, or the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of
+  sound content takes back is taken off at the next run; a run adds to its count the marks which were counted since it
+  began to count (`SanityReport.marks`), so it never sets the total below what is committed, and a mark committed just
+  before its count can be in the total twice until the next run) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't

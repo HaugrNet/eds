@@ -242,9 +242,7 @@ abstract class AbstractMasterKeyCopyRaceTest extends DatabaseSetup {
     }
 
     private long stale(final int target) {
-        final Long stale = inTransaction(em -> new MasterKeyRotationManager(settings, em).stale(target));
-
-        return stale;
+        return inTransaction(em -> new MasterKeyRotationManager(settings, em).stale(target));
     }
 
     private byte[] read(final String dataId) {

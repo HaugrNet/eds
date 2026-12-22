@@ -317,6 +317,8 @@ public class ManagementBean {
      */
     public boolean loadMasterKey() {
         boolean unlocked = false;
+        // Whether the memory was set from the checked rows: a stone whose key is loaded never runs without that.
+        boolean adopted = false;
 
         try {
             final MasterKeyManager manager = masterKeyManager();
@@ -325,20 +327,29 @@ public class ManagementBean {
                 // The operator asked for it (RUNNING.md): once, at this start, with the MasterKey just loaded.
                 RowResealer.reseal(entityManager);
             }
-            if (unlocked && !manager.adoptSettings()) {
+            if (unlocked) {
                 // The settings were read before the MasterKey was there: they are read again under their lock, checked, and set
                 // from the rows which were checked. If they fail, not the defaults: the stone is not ready.
-                LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
-                        + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
-                settings.set(StandardSetting.IS_READY, "false");
-                MasterKey.getInstance().lock();
-                unlocked = false;
-            } else if (unlocked) {
-                manager.forgetStoredSource();
+                adopted = manager.adoptSettings();
+                if (adopted) {
+                    manager.forgetStoredSource();
+                } else {
+                    LOGGER.error("The settings in the database failed their seal, EDS is not ready. Look into the rows named in the log, "
+                            + "and seal them anew with the start mode in RUNNING.md if the change is yours.");
+                }
             }
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
             LOGGER.error("Loading the MasterKey failed: {}", e.getMessage(), e);
+        } finally {
+            if (unlocked && !adopted) {
+                // Also when the start mode or the read of the settings failed with an exception, whichever it was (a lock which
+                // was not given, a row which went): the key is loaded and the memory is what was read before it, so the key is
+                // locked again and the stone is not ready. An exception which is not caught above goes on to the caller.
+                settings.set(StandardSetting.IS_READY, "false");
+                MasterKey.getInstance().lock();
+                unlocked = false;
+            }
         }
 
         return unlocked;

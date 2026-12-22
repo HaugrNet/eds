@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
@@ -284,7 +285,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      * database changed them (PLAN.md, Several stones on one database): what is
      * stored is set, a standard setting which is no longer stored goes back to
      * its default, and one which isn't standard goes. A floor of a passphrase
-     * is only raised: a lower one which is stored counts from the next start.
+     * is only raised: a lower one which is stored counts from the next start,
+     * or from the unlock of a stone which is locked.
      * Whether EDS is ready is the stone's own, and stays. The rows are read
      * under the lock of the settings, so this has its place in the order of
      * the commits.
@@ -324,6 +326,28 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     }
 
     /**
+     * The settings as the database holds them, in a Settings of their own, if the rows are what the stone sealed: every
+     * value as it is stored, a standard setting which is not stored with its default, and whether EDS is ready as the
+     * memory of the stone has it. No lock is taken and the memory of the stone is not touched: this is for the
+     * request which unlocks a locked stone, which writes what it writes for an account with these, and sets the
+     * memory at its end ({@link #adoptStored}). The MasterKey must be loaded, or tried on this thread.
+     *
+     * @return The settings as stored, or null if the rows fail their seal
+     */
+    Settings checkedCopy() {
+        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
+        Settings copy = null;
+        if (SettingsSeal.holds(rows)) {
+            final Map<String, String> snapshot = snapshotOf(rows);
+            snapshot.remove(MasterKeyManager.STORED_SOURCE);
+            copy = Settings.independent();
+            snapshot.forEach(copy::set);
+        }
+
+        return copy;
+    }
+
+    /**
      * The rows of the settings, read under their lock and anew, also what the persistence context holds of them. The
      * wait for the lock is the one of every writer of the settings: this is the start or a request, not the thread
      * which delivers what the other stones say.
@@ -335,9 +359,10 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             rows = dao.findAllAscending(SettingEntity.class, "id");
             // A query does not overwrite what the persistence context holds of the rows.
             rows.forEach(dao::refresh);
-        } catch (RecordIntegrityException e) {
-            // A missing manifest must still reach the seal check and its alarm.
-            LOGGER.error("The settings manifest is missing.", e);
+        } catch (RecordIntegrityException | EntityNotFoundException e) {
+            // A missing manifest, or a row which went between the read and its refresh, must still reach the seal check
+            // and its alarm: no rows, so the names do not hold.
+            LOGGER.error("The settings manifest is missing, or a row of the settings went while they were read.", e);
             rows = List.of();
         }
 

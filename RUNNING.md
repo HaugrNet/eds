@@ -803,7 +803,7 @@ MasterKey is loaded, at the start or by an unlock with the MasterKey request, it
 what it checked, in place of what it read before (a locked stone runs on the rows as it read them until then, and
 whether the sanity check runs at the start is decided before the MasterKey is there). If the settings fail the check (a row which was changed, or one which was deleted), the stone
 is not ready and locks the MasterKey again, and the log says so. What it read stays in memory as it was read: it is
-not put back to the defaults, and it stays there until the stone is started again. If the settings fail the check when the stone reads them again while it
+not put back to the defaults. `eds.is.ready` stays false until the stone is started again; the other settings stay as read until a later unlock with the MasterKey request, or a start, finds rows which pass the check and sets them. If the settings fail the check when the stone reads them again while it
 runs, it keeps what it has.
 
 A seal has no freshness: it does not say that a row is the newest. Someone who can write to the database can put an older valid row back (a Member who was removed from a Circle, for example), as they can restore a whole older database; the seals do not catch that. Keep the database, its backups and its account out of reach (`SECURITY.md`, *What a database writer can still do*).
@@ -1132,7 +1132,7 @@ same test vectors), and a random passphrase near the floor is refused now and th
 of 15 random lower-case letters, by an accidental pattern). The Stone
 Administrator may raise both settings (to at most 128 characters and 128 bits) and may never
 set one below its current value, so never below the default either; a floor raised by mistake
-cannot be taken back with the settings request; the way back is yours as the operator of the host: edit the row with SQL and start the stone once with `EDS_RESEAL_ON_START=true` (see *Sealed rows and repairs*; the stone applies a floor out of its range as the nearest limit, so put back a value from 15 to 128 or 64 to 128), or restore a backup from before the raise. A running stone never lowers a floor it holds: with several stones on one database, start each of the others again as well, or it keeps the higher floor until its next start or unlock. A new value counts at once for every passphrase chosen
+cannot be taken back with the settings request; the way back is yours as the operator of the host: edit the row with SQL and start the stone once with `EDS_RESEAL_ON_START=true` (see *Sealed rows and repairs*; the stone applies a floor out of its range as the nearest limit, so put back a value from 15 to 128 or 64 to 128), or restore a backup from before the raise. A running stone never lowers a floor it holds: with several stones on one database, start each of the others again as well, or it keeps the higher floor until its next start (a stone which is locked also takes the stored floor when it is unlocked with the MasterKey request; a MasterKey request to a stone which is already unlocked lowers nothing). A new value counts at once for every passphrase chosen
 afterwards; an account which exists is not forced to change, and a Member who changes
 the passphrase later meets the raised floor. The refusal tells the numbers of the stone.
 

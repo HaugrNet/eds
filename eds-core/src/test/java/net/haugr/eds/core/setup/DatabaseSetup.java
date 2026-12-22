@@ -258,12 +258,17 @@ public class DatabaseSetup {
     /** Runs an unlock, and puts back the settings which the memory of the stone held before it, see {@link #prepareManagementBean(EntityManager, Settings)}. */
     protected static <T> T keepingTheMemory(final Settings stone, final Supplier<T> unlock) {
         final Map<String, String> before = stone.get();
-        final T answer = unlock.get();
-        for (final Map.Entry<String, String> held : before.entrySet()) {
-            final String key = held.getKey();
-            final boolean ownOfTheUnlock = StandardSetting.IS_READY.getKey().equals(key) || MasterKeyManager.STORED_SOURCE.equals(key);
-            if (!ownOfTheUnlock && !held.getValue().equals(stone.get(key))) {
-                stone.set(key, held.getValue());
+        final T answer;
+        try {
+            answer = unlock.get();
+        } finally {
+            // Also after an unlock which failed: one which fails late has set the memory already.
+            for (final Map.Entry<String, String> held : before.entrySet()) {
+                final String key = held.getKey();
+                final boolean ownOfTheUnlock = StandardSetting.IS_READY.getKey().equals(key) || MasterKeyManager.STORED_SOURCE.equals(key);
+                if (!ownOfTheUnlock && !held.getValue().equals(stone.get(key))) {
+                    stone.set(key, held.getValue());
+                }
             }
         }
 

@@ -209,27 +209,34 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertTrue(offered.isOk(), offered.getReturnMessage());
         final EDSResponse on = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).setCircleFeature(owner, circleId, ALBUM, FeatureState.ON));
         assertTrue(on.isOk(), on.getReturnMessage());
-        final EntryRequest photo = new EntryRequest();
-        photo.setKind("photo");
-        photo.setContent(Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]));
-        for (int i = 0; i < PHOTOS; i++) {
-            final EDSResponse added = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).addEntry(owner, circleId, ALBUM, photo));
-            assertTrue(added.isOk(), added.getReturnMessage());
+        try {
+            final EntryRequest photo = new EntryRequest();
+            photo.setKind("photo");
+            photo.setContent(Base64.getEncoder().encodeToString(new byte[PHOTO_BYTES]));
+            for (int i = 0; i < PHOTOS; i++) {
+                final EDSResponse added = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).addEntry(owner, circleId, ALBUM, photo));
+                assertTrue(added.isOk(), added.getReturnMessage());
+            }
+            assertTrue(sumOfParts(single(CIRCLE_ID, circleId)) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
+
+            final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all()));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals("The page is too large: the content of its 13 entries has more than 25165824 bytes; ask for fewer entries, or without the content.",
+                    refused.getReturnMessage());
+
+            final EntryResponse fewer = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().limit(5)));
+            assertTrue(fewer.isOk(), fewer.getReturnMessage());
+            assertEquals(5, fewer.getEntries().size());
+            fewer.getEntries().forEach(entry -> assertEquals(PHOTO_BYTES, Base64.getDecoder().decode(entry.getContent()).length, "the content of the photo at " + entry.getPosition()));
+            final EntryResponse bare = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().content(false)));
+            assertTrue(bare.isOk(), bare.getReturnMessage());
+            assertEquals(PHOTOS, bare.getEntries().size());
+        } finally {
+            // The database of the class is shared and commits: the content, the declaration and the Circle go again, whatever the test found.
+            inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).removeCircleFeature(owner, circleId, ALBUM));
+            inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).deleteFeature(admin, ALBUM));
+            inOwnTransaction(em -> deleteCircle(em, circleId));
         }
-        assertTrue(sumOfParts(single(CIRCLE_ID, circleId)) > Constants.MAX_ENTRY_PAGE_BYTES, "the content of the album is more than a page may hold");
-
-        final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all()));
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
-        assertEquals("The page is too large: the content of its 13 entries has more than 25165824 bytes; ask for fewer entries, or without the content.",
-                refused.getReturnMessage());
-
-        final EntryResponse fewer = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().limit(5)));
-        assertTrue(fewer.isOk(), fewer.getReturnMessage());
-        assertEquals(5, fewer.getEntries().size());
-        fewer.getEntries().forEach(entry -> assertEquals(PHOTO_BYTES, Base64.getDecoder().decode(entry.getContent()).length, "the content of the photo at " + entry.getPosition()));
-        final EntryResponse bare = inOwnTransaction(em -> new FeatureBean(em, settings, null, limit).entries(owner, circleId, ALBUM, EntryQuery.all().content(false)));
-        assertTrue(bare.isOk(), bare.getReturnMessage());
-        assertEquals(PHOTOS, bare.getEntries().size());
     }
 
     @Test
@@ -678,6 +685,14 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
 
         return response.getCircleId();
+    }
+
+    private ProcessCircleResponse deleteCircle(final EntityManager em, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(Action.DELETE);
+        request.setCircleId(circleId);
+
+        return prepareManagementBean(em, settings).processCircle(request);
     }
 
     private byte[] session(final String account) {

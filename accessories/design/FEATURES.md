@@ -259,6 +259,7 @@ mistyped rule is never silently no rule.
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
+| a page of entries with its content, whose content is over 24 MiB as stored | `VERIFICATION_WARNING` (406), "The page is too large: the content of its N entries has more than 25165824 bytes; ask for fewer entries, or without the content."; ask for fewer entries, or without the content |
 | a feature name or a declaration which is not valid, or one over 16384 characters | `VERIFICATION_WARNING` (406) |
 | in a chamber, content of an entry without the magic `EDSE` or under 70 bytes | `VERIFICATION_WARNING` (406) |
 | a signal over 32768 characters | `VERIFICATION_WARNING` (406) |

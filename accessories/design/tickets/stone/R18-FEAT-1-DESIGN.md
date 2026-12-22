@@ -48,8 +48,10 @@ not a fix of the listing. Not chosen; named as an owner question. A is correct w
 - **Where.** `FeatureManager.entries` reads the page through a new private `page(entities, circleId, circleSecret, withContent)`: when the content is asked for, it calls the
   new `DataDao.findStoredLength(Collection<MetadataEntity>)` (`select sum(p.length) from DataEntity d join d.parts p where d.metadata in :metadata`, null taken as 0) and
   refuses when the sum is more than `Constants.MAX_ENTRY_PAGE_BYTES`; otherwise `convert` runs as before. One statement more for each page with content, none for a bare page.
-  Both paths share it: the socket's `list` calls the same method, so its own check (kept, for a connection limit which a small heap lowers, and for names and the fixed
-  share) now sees only pages which the listing let through.
+  Both paths share it: the socket's `list` calls the same method, so its own check is kept and now sees only pages which the listing let through. It can
+  still refuse such a page: it counts the frame (512 characters for each entry and the names on top of the Base64), so a page just under the bound, within the order of
+  100 KiB of stored bytes at 200 entries, passes the listing and is refused by the hub with its own text after it was built; and on a heap under 256 MiB the connection
+  limit is lower than 32 Mi characters, so there the hub's check is the one which binds. Both are bounded by the 24 MiB of the listing.
 - **The bound: 24 MiB (25,165,824 bytes) of stored content, a constant.** It is the socket's limit said in bytes: Base64 of 24 MiB is 32 Mi characters, what one connection
   may hold. So REST and the socket refuse practically the same pages, the "largest honest page" of `EdsSocketLimitTest` (24.5 MB) is still served, and 200 entries of the
   largest shipped kind (14 MB) are far inside. Stored bytes, not plaintext: that is what can be summed without reading; it is more than the plaintext by 44 + 16 for each 64 KiB.
@@ -81,10 +83,12 @@ the bare baseline: "fails on the baseline" is shown with the branch as it is and
 3. `FeaturesTest.testOnlyTheContentOfThePageCountsForItsSize` (H2): the page of the two small captions of the same feature is given. Passes on the baseline (guards that
    the measure is of the page, not of the feature).
 4. `AbstractFeatureRaceTest.testAPageWithMoreContentThanAPageMayHoldIsRefusedAndASmallerOneIsRead` (`FeatureRaceH2Test`, `FeatureRacePostgresTest`; a database which commits):
-   refused with the exact text, `limit` 5 and the bare page are given. **Fails on the baseline.** It is what runs the measuring statement on PostgreSQL.
+   refused with the exact text, `limit` 5 and the bare page are given. **Fails on the baseline.** It is what runs the measuring statement on PostgreSQL. The test removes
+   the feature from its Circle (with the 26 MiB), the declaration and the Circle in a `finally`, as the database of the class is shared and commits.
 5. `SocketHubTest.testAPageWithMoreContentThanAPageMayHoldIsRefusedByTheListingAndTheConnectionReadsOn`: `LIST` answers `ERROR` with the `ref`, `VERIFICATION_WARNING` and the
    **listing's** text; the connection then reads the bare page and a page of two. **Fails on the baseline** by the text only: there the hub refuses the same page with its own
-   text, after it was built. (That the content is not loaded is what criterion 1's code path proves; no test counts loads.)
+   text, after it was built. That the content is not loaded is asserted in criterion 1: the load count of `DataEntity` (Hibernate statistics) is 0 for the refused page
+   while the entries of the page were loaded, and criterion 2 shows the same counter at 5 for the page of five, so the counter sees the loads of a page.
 6. `EdsEntryPageTest` (eds-quarkus, the running stone, REST): `GET .../entries` is 406 with the return code and the exact text; `?limit=5`, `?content=false` and one entry by
    its id are 200. **Fails on the baseline** (200 with 13 entries).
 7. Unchanged and green: `EdsSocketLimitTest` (the page of 100 x 245,000 bytes is still served: the bound must not be under 24.6 MB), `FeaturesLargeTest`, the other

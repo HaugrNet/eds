@@ -391,6 +391,7 @@ caller can correct, 5xx an error of the stone):
 | 404 | `IDENTIFICATION_WARNING` | 404 | a Member, Circle, Trustee, Data Object, Folder or Data Type does not exist or is not visible; a name is already in use (new Member, Circle, Data Object) |
 | 405 | `ILLEGAL_ACTION` | 405 | not allowed in this situation (copy a folder, change the Stone Administrator, change or delete a default Data Type, a MasterKey other than its own) |
 | 406 | `VERIFICATION_WARNING` | 406 | the request failed validation; `returnMessage` lists the fields |
+| 406 | `VERIFICATION_WARNING` | 406 | a page of entries asked with its content, whose content is over 24 MiB as stored: `returnMessage` lists no field, it is "The page is too large: the content of its N entries has more than 25165824 bytes; ask for fewer entries, or without the content."; the client asks for fewer entries, or for the page without the content |
 | 409 | `INTEGRITY_WARNING` | 409 | the action would break the data structure (a folder which is not empty, an unknown Data Type or folder) |
 | 412 | `PRECONDITION_FAILED` | 412 | `If-Match` doesn't match the ETag, or `If-None-Match: *` was sent and the content exists; the `keyVersion` of a secrets request isn't the Circle's |
 | 413 | `CONTENT_TOO_LARGE` | 413 | content over `eds.stream.max.object.size`, `data` over `eds.data.max.inline.size`, a thumbnail over 262144 bytes |
@@ -2016,7 +2017,12 @@ Connections are held for as short a time as the work allows:
   (`FeatureManager.page`; FEATURES.md, "The bytes of a page"), so the memory of a listing
   is bounded by that and not by 200 times the largest kind. The measure and the load are
   two statements at READ COMMITTED: content which grows between them is loaded as it then
-  is, each entry within the `size` of its kind.
+  is, each entry within the `size` of its kind. The page can then exceed the bound by the
+  writes which commit in that window: at most the writes the stone has going at once
+  (`WriteLimit`), each up to the `size` of its kind, which is at most
+  `eds.data.max.inline.size` (10 MiB, 64 MiB where the setting is raised to its most). At
+  the bound a listing holds its content in several copies, roughly four times (the stored
+  parts, the decrypted content, its Base64 and the body or frame written from it).
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the

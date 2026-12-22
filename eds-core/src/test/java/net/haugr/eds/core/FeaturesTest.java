@@ -1178,10 +1178,15 @@ final class FeaturesTest extends DatabaseSetup {
 
         // The page of all of it, and the page of the photos alone, in either order.
         final String message = "The page is too large: the content of its %d entries has more than 25165824 bytes; ask for fewer entries, or without the content.";
-        final EntryResponse all = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all());
+        final EntryResponse[] answered = new EntryResponse[1];
+        final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all()));
+        final EntryResponse all = answered[0];
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), all.getReturnCode());
         assertEquals(message.formatted(PHOTOS + 2), all.getReturnMessage());
         assertTrue(all.getEntries().isEmpty());
+        // The page was found and measured, and none of its content was read.
+        assertEquals(PHOTOS + 2, loads[0], "the entries which were loaded for the refused page");
+        assertEquals(0, loads[1], "the content which was loaded for the refused page");
         final EntryResponse photos = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").oldestFirst(true).limit(Constants.MAX_ENTRY_PAGE));
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), photos.getReturnCode());
         assertEquals(message.formatted(PHOTOS), photos.getReturnMessage());
@@ -1195,8 +1200,12 @@ final class FeaturesTest extends DatabaseSetup {
         final byte[] photo = new byte[PHOTO_BYTES];
 
         // Fewer entries: the page is given, each entry with its content.
-        final EntryResponse fewer = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").limit(5));
+        final EntryResponse[] answered = new EntryResponse[1];
+        final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind("photo").limit(5)));
+        final EntryResponse fewer = answered[0];
         assertEquals(List.of(13L, 12L, 11L, 10L, 9L), positions(fewer));
+        assertEquals(5, loads[0], "the entries which were loaded for the page of five");
+        assertEquals(5, loads[1], "the content which was loaded for the page of five");
         fewer.getEntries().forEach(entry -> assertArrayEquals(photo, Base64.getDecoder().decode(entry.getContent()), "the content of the photo at " + entry.getPosition()));
         // Without the content: the page of all entries is given, and an entry is read by itself.
         final EntryResponse bare = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().content(false));
@@ -1536,6 +1545,21 @@ final class FeaturesTest extends DatabaseSetup {
         body.setName(name);
         body.setContent((text != null) ? Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)) : null);
         return body;
+    }
+
+    /** The entries and the content (the rows of {@code DataEntity}) which a request loads, by the statistics of Hibernate. */
+    private long[] loadsOf(final Runnable request) {
+        final org.hibernate.stat.Statistics statistics = entityManager.getEntityManagerFactory()
+                .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.clear();
+        statistics.setStatisticsEnabled(true);
+        try {
+            request.run();
+            return new long[]{statistics.getEntityStatistics(EntryEntity.class.getName()).getLoadCount(),
+                    statistics.getEntityStatistics(DataEntity.class.getName()).getLoadCount()};
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     private static String text(final Entry entry) {

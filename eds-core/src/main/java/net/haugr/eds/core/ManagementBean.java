@@ -290,9 +290,11 @@ public class ManagementBean {
             return response;
         });
         if (answer.isOk()) {
-            // This stone sets them once this is committed, and the other stones of the database read them again.
+            // A request can refresh this stone's memory without changing a row for the others.
             SettingsSharing.afterCommit(transactions, manager::applyChanges);
-            SettingsSharing.changed(transactions);
+            if (manager.hasStoredChanges()) {
+                SettingsSharing.changed(transactions);
+            }
         }
 
         return answer;

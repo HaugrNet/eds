@@ -516,7 +516,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 | `POST /circles/createCircle` | any Member | `circleName` (unique, ignoring case), optional `chamber` (true for a chamber, final) with the `circleKey` of version 1 for a chamber and none for a room, optional `secret`; the creator is the first Circle administrator, or the Member `memberId` named by the Stone Administrator, who must have chosen a passphrase (`ILLEGAL_ACTION` otherwise); a chamber is made only by its own first administrator (a request which names another Member is `ILLEGAL_ACTION`, and the Stone Administrator, who has no keys, cannot make one) |
 | `POST /circles/updateCircle` | a Circle administrator or an administrator | name, avatar; no `circleKey` (any value is `ILLEGAL_ACTION`: the shared value of a chamber is set with the secrets), `chamber` only as the Circle's own kind |
 | `POST /circles/deleteCircle` | the same, with the passphrase | deletes keys, Trustees and Data Objects |
-| `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it (*Crypto* C6) |
+| `POST /circles/rotateCircle` | the same | sets the rotation of the Circle Secret due and starts it, unless one is due, under way or the secret is less than 10 minutes old (then nothing is done) (*Crypto* C6) |
 | `POST /circles/fetchCircles` | any Member | the Member's Circles (a list carries no shared value); with `circleId`: that one Circle, with its shared value for a Trustee; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
 | `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`); lowering an Administrator's level deletes the pending invitations into the Circle |
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated and the pending invitations into the Circle are deleted at once |
@@ -1338,13 +1338,16 @@ rotation is due once that time has passed.
 - The start of a rotation sets it to now + the period: it uses up the request which asked for it, so a
   rotation asked for runs once.
 - The end of a rotation sets it to now + the period, as the last step, unless a request set it after this
-  rotation started (a removal, a deletion of an account, an administrator's ROTATE): then it stays and the
+  rotation started (a removal, a deletion of an account): then it stays and the
   next rotation follows ("Removed during a rotation").
 - With the period 0 the periodic rotation is off: the timestamp is null except after a removal. A changed
   period applies to a Circle from its next rotation on.
 - A Circle administrator asks for one (`PUT /circles/{circleId}/rotation`, JSON twin `POST
   /circles/rotateCircle`, action `ROTATE`; the Stone Administrator may too, and only sets it due), which sets
-  it to now. With a RETIRING secret no rotation starts; the date stays set and `end` finds it.
+  it to now, unless the Circle is already due, has a RETIRING secret, or its ACTIVE secret was made less than
+  10 minutes ago (the key's `added`): then the request does nothing and the date is not touched. So a request
+  can't keep a rotation going, and a Member can't hold a claim by asking in a loop. An ask which does nothing
+  hands no secret over; the next Trustee read does it.
 
 **When it runs.** The time passing makes a rotation due; it doesn't start it. The stone alone can't read a
 Circle Secret (§3); only a Trustee's request unwraps it. So a due rotation **starts in the background at
@@ -1354,8 +1357,12 @@ someone does: its data then waits under the old secret, which nobody can read ei
 up. `AbstractManager.unwrapCircleKey` offers the unwrapped secrets to `rotation.CircleRotations`; the
 runner (`eds-quarkus` `RotationRunner`) starts the job (`RotationBean`) on a virtual thread **when the
 request's transaction has ended** (the request which handed the secret over writes with the old one until
-then). One job per Circle at a time on a stone; with several stones on one database the stone which has the
-job keeps it (*Several stones on one database*).
+then). From the offer on the Circle is kept for that job in the stone's memory only; the claim of the
+rotation in the database, and its connection, is taken by the job as it starts (`CircleRotations.claim`),
+so an upload which hands the secret over holds neither while its body arrives. The rotation of that Circle
+waits for the upload, at most `eds.stream.transaction.timeout.seconds`. One job per Circle at a time on a
+stone; with several stones on one database the stone which has the job keeps it (*Several stones on one
+database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle
@@ -1468,8 +1475,8 @@ job continues at the next unwrapping request of a Trustee, with both secrets fro
 **Removed during a rotation.** A rotation that becomes due again (another Trustee removed) follows when this
 one ends: the job has the new secret and starts the next rotation with it at once (`Outcome.AGAIN`). The start
 of a rotation uses up the request which asked for it (it sets the date of the next regular rotation), so a
-rotation asked for runs once; a request which comes after the start sets the date to now, which is what `end`
-finds. A Circle has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row
+rotation asked for runs once; a removal or a deleted account which comes after the start sets the date to now, which is what `end`
+finds (a `rotateCircle` does nothing then). A Circle has at most two secrets at a time, so the retiring secret is kept in the Trustee's own row
 (many queries join the Trustee rows; a second row per Member would give each of them duplicates). A removed
 Member's row goes with both.
 
@@ -1480,7 +1487,7 @@ the database (a deadlock, say) only makes the object wait for the next round. A 
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
-While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time): the due date stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` then answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
@@ -1705,6 +1712,18 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   of larger content (checked from the stored length and the header, without reading
   it) returns the metadata without `data` and `CONTENT_TOO_LARGE`, and the client
   downloads it from the content endpoint.
+  The fetch holds no row, so an upload may replace the content after it was measured: the
+  content is then read by one statement which also bounds its stored length by the length
+  which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
+  it was checked. That statement also reads nothing for a Data Object which was deleted, or
+  whose Circle the Member was taken out of, since the request found it; so when nothing was
+  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
+  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
+  "No information could be found for the given Id."). Else the content has grown: it is
+  measured again and answered for what it is now (content which has become shorter is read
+  and answered at once), and after five such replacements in a row the fetch is answered
+  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
+  which had no content when it was looked for is answered without `data`, and none is read.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
@@ -1764,7 +1783,8 @@ parts are not the chunks of the format (*Crypto* §4).
 - **Small data through JPA.** `DataEntity.getData()`/`setData()` stay for data small
   enough for memory (the JSON path, thumbnails, entries of features): the parts are
   an element collection (`DataPart`), read when the data is asked for and replaced
-  as a whole when it is set.
+  as a whole when it is set. The fetch of inline content reads them only up to the stored
+  length it measured (*JSON path*).
 - **What still differs between databases**, and needs a script each: the type names
   `BYTEA` and `TEXT`, and identity columns. In code: the advisory lock which lets one
   stone create the schema (`pg_advisory_xact_lock`) and the snapshot of a download
@@ -2104,10 +2124,13 @@ Connections are held for as short a time as the work allows:
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also raised, once for each change into FAILED, when a download, a fetch of inline content or a rotation marks
-  a damaged object: a mark which was skipped, because the row was held or the content replaced, or failed, or
-  the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of sound content
-  takes back is taken off at the next run) and the health group
+  also raised, once for each change into FAILED, when the mark of a download, a fetch of inline content or a rotation
+  on a damaged object has committed (the fetch counts when the transaction of its request has committed,
+  `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced, or failed,
+  or was rolled back, or the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of
+  sound content takes back is taken off at the next run; a run adds to its count the marks which were counted since it
+  began to count (`SanityReport.marks`), so it never sets the total below what is committed, and a mark committed just
+  before its count can be in the total twice until the next run) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't
@@ -2404,10 +2427,22 @@ range is "The value for '<key>' must be from <min> to <max>."; a passphrase floo
 `eds.passphrase.min.entropy.bits`) below its stored value is refused as a whole, before any row is written, with "The value
 for '<key>' must be at least <stored>: a floor of the stone is only raised, never lowered; use <stored> to <max>." (the stored
 value is what the stone applies, `Settings.bounded`, read anew under the lock of the settings; the memory of a stone may be
-behind, and `applyChanges` never sets a floor below what the memory has). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
+behind, and neither `applyChanges` nor a reload sets a floor below what the memory has; the start and an unlock set it as it is stored). A request with a map takes the lock of the settings first (also when every value equals the stored one) and decides what it changes against the rows as the database holds them, not against the memory of the stone, so a value which the stone remembers but another stone has changed is written, and a floor lower than the stored one is refused although the stone remembers it; the answer then shows the stored settings with what the request wrote, and a value equal to the stored one writes no row and renews no seal. The answer always holds all
 settings and `allowedValues` for those with a fixed set. The change applies to everything
 afterwards and is read by the other stones of a database (*Several stones on one
 database*). The rows are sealed (*Authenticated rows*).
+
+Each stone orders its local updates under the database lock of the settings. A write publishes
+the complete settings after commit, including changes to other keys from earlier commits.
+A peer reload takes the same lock and publishes the checked rows immediately, and so do the start and the request
+which unlocks a locked stone or sets its MasterKey up (`MasterKeyManager.adoptSettings`), under the same lock and
+before their transaction commits: they write no value of a setting, so what they publish is what is committed, and it
+stays if their transaction is rolled back afterwards. Once a newer
+snapshot is in memory, an older callback has no effect. A rollback of a write publishes nothing.
+The order is local to the running stone. Readiness stays local and a read request takes no settings lock.
+A reload raises a passphrase floor and never lowers it: a lower floor which is stored counts from the next start
+of the stone, or from the next unlock of a stone which is locked. A reload which waits for the lock longer than the lock timeout is given up, and the stone keeps
+its settings until the next message, gap or start.
 
 | Setting | Default | Range / values | Meaning |
 |---|---|---|---|
@@ -2529,7 +2564,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   chamber, `external_key`); `avatar`. A Member lists their own Circles by name unless
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
-  Secret rotated now (*Crypto* C6): with an administrator's request it starts at once, with
+  Secret rotated now, unless one is due, under way, or the secret is less than 10 minutes old (*Crypto* C6): with an administrator's request it starts at once, with
   the Stone Administrator's at the next request of a Trustee which reads the secret. A
   Circle tells `secretRotated`, `rotationDue` and the `rotation` under way.
 - **Trustees**: `addTrustee` and `alterTrustee` need `ADMIN` in the Circle (the Circle
@@ -2932,7 +2967,7 @@ what is done with it:
 | The access version of each Circle, and of everyone, which makes a connection be checked again | The change of the access is sent as well; each stone raises its own versions |
 | Who is present in a Circle, and the signals | Presence is told by each stone for its connections, and the others add it to theirs; a signal is sent as it is |
 | The rotations running (`CircleRotations`) | A stone claims a Circle's rotation in the database before it starts one (below); one which fails to get the claim leaves it to the stone which has it. The wait of an hour after a rotation which could not end is sent to the others |
-| The settings (`Settings`) | A change of a setting is set in the memory of the stone which got it once it has committed, and sent; the others read the settings again |
+| The settings (`Settings`) | A request that writes or deletes settings tells the other stones once after commit to read them again. Reads and unchanged requests tell nobody, even when the requesting stone refreshes its own memory. |
 | The status keys found valid (`StatusBean`, kept 60 s) | A withdrawn key is dropped at once from the cache of the stone which withdraws it, and its hash (not the key) is sent after the commit, so the others drop it; a stone which was cut off drops the whole cache. The database has the truth |
 | The MasterKeys loaded (`MasterKey`) | A version added, taken over or retired is announced; each stone also looks at the database once a minute (*Replacing the MasterKey*, "Other stones") |
 | The sanity job | It runs on one stone at a time (a claim); each stone's status shows what it did itself |
@@ -3321,13 +3356,13 @@ the stone is locked).
 
 **The answer of a request which loses a race.** The check before the write is the answer to
 nearly every request; the constraint is the backstop for the one which was beside it. The
-write is made at once (`CommonDao.saveChecked`, `flushChecked`), and a unique constraint or
+write is made at once (`CommonDao.saveChecked`, `saveCheckedByConstraint`, `flushChecked`), and a unique constraint or
 foreign key which the database refuses is the answer the check gives: a name taken is
 `IDENTIFICATION_WARNING` ("Another record with the same name already exists." for add, copy
 and move; the rename's own text for a rename; the feature folder's `ILLEGAL_ACTION`; for a
 Circle "A Circle with the requested name exists already, or has a name which looks like it."), an account name the same code
 each path answers (create: `IDENTIFICATION_WARNING`; invite and rename: `CONSTRAINT_ERROR`),
-a folder which was deleted meanwhile `IDENTIFICATION_WARNING`, and a folder with something
+a folder, a Data Type or a Circle which was deleted meanwhile `IDENTIFICATION_WARNING` (the text says which: the database's constraint is read from the text of its failure, `CommonDao.saveCheckedByConstraint`), and a folder with something
 added meanwhile `INTEGRITY_WARNING` (not empty). A second content row, or a second
 thumbnail, is `PRECONDITION_FAILED`. A copy or move into a folder where the name is taken is
 refused as an add is.
@@ -3440,7 +3475,8 @@ lost). The rules:
 - **The update of a Data Object or folder** (`ProcessDataManager`) locks the row (after the content rows, if it has data) and reads it
   anew before it derives what it does not change, so a rename, move or media type committed while it waited is kept
   and its name, Name Key and folder checks see the row as it is; an object deleted meanwhile is answered
-  IDENTIFICATION_WARNING. On PostgreSQL this lock waits for an open insert into the folder (the key share of the
+  IDENTIFICATION_WARNING. A copy of a Data Object takes no lock on its row: it reads the row anew once it holds the content row
+  (`copyDataToTargetCircle`, below), so the name and the media type it writes are not those it read before it waited. On PostgreSQL the lock of the update waits for an open insert into the folder (the key share of the
   child) also for an update of a folder which changes none of name, Name Key and parent, which took no such wait
   before; past the lock timeout it is answered busy, and a retry succeeds.
 - The writes of the Circle's `external_key`: creation, a new key (`alterSecrets`; `updateCircle` takes none) and the
@@ -3507,12 +3543,24 @@ removal of a stored source, the manifest step of the MasterKey replacement (`ren
 (`RowResealer`); the first setup alone does not, as it runs under the setup lock on a database which has no account. The row is chosen because every stone which
 passes the seal check has it, no request may name it, and the seal of the names stands for the settings as a
 whole; it is locked explicitly, not by a write (a change of the value of a setting leaves the names, and so the
-manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). The wait for it is
+manifest, as it was). Under it the passphrase floors are read anew (a floor is only raised). A stone which reads
+the settings again (`SettingManager.reload`, told by another stone or after a gap) takes the row too, alone and
+exclusive, with no Member row before it and nothing after it, so the rows it reads have their place in the order
+of the commits. The start and the unlock by request, which set the memory of the stone from the rows
+(`MasterKeyManager.adoptSettings`), take the row as well before they read them: the start after the setup lock and what
+the start mode wrote, the unlock after the Member row of the Stone Administrator (the first setup by request after
+the setup lock and the Member row of the first account), and all lock or write nothing
+but settings rows after it (the removal of a stored source). Their wait for the row is not bounded either: the start
+waits inside its one attempt, and a request which unlocks waits while it holds a place for a passphrase and a
+connection, until whoever holds the row ends the transaction. If this wait is bounded later, the timeout must end as
+a failed check does, with the stone locked and not ready, never with the settings which were read before the key. The wait of a writer for the row is
 not bounded by `eds.db.lock.timeout`: that limit (`LockTimeout`, set by `WriteLimit`) belongs to the counted
 writers, and the work of the Stone Administrator on the stone itself (`SettingManager`, the MasterKey managers,
 with their Member hold) is left out of the count and waits as the database lets it, until the end of the
 transaction of whoever holds the row, a few statements; `lockSettings` asks `guarded()` as every lock helper
-does, which is a no-op for a manager without the limit.
+does, which is a no-op for a manager without the limit. The reload is the exception: it sets the limit itself, as
+it runs on the one thread which delivers what the other stones say, and what they say next waits behind it for
+that long at the most.
 
 The invariant: no transaction takes the settings manifest row and then writes or locks a Member, Circle,
 Trustee or stored-bytes row; every transaction which takes both takes the Member row first (the start mode, which has written
@@ -3522,12 +3570,14 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | Writer | Takes, in order |
 |---|---|
 | `SettingManager` change | m (exclusive on H2, shared on PostgreSQL), then M (explicit), then S rows, then an UPDATE of M only if a name was added or removed |
+| `SettingManager.reload` | M alone (explicit, with the lock timeout as the limit of the wait), then the rows are read; nothing is written |
 | `MasterKeyManager` first setup | the setup lock, INSERT of M, then the Member insert; on a fresh database no settings request exists |
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
 | `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
 | `RowResealer.reseal` (startup mode) | Members, ..., entries, then M (explicit, before any settings row is written), the settings last, then an UPDATE of M; a missing manifest takes no lock |
+| `MasterKeyManager.adoptSettings` (the start, the unlock and the first setup by request) | at the start nothing but the setup lock and what the start mode took before; in the unlock m; then M (explicit, before it reads the rows), the S rows read anew, no write; a missing manifest takes no lock and fails the check |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
 
 So two writers which take the same two rows in opposite orders do not exist, on H2 or on PostgreSQL. A queued
@@ -3575,7 +3625,15 @@ an upload streams longer; copies of one object run one after the other (H2 has n
 Circle waits for a large copy.
 
 **A copy or move** holds the source's content row while it reads it, and reads its secret from that row (the
-rotation could otherwise replace content and secret between two reads). It then reads the source Trustee row
+rotation could otherwise replace content and secret between two reads). With the row held it reads the row of the
+Data Object anew before it takes its name and media type (the copy takes no lock on that row; the move holds it
+already, exclusive, from `processMoveData`): whoever replaces the content takes the
+content row first, so the name, the media type and the content which are copied are of one committed version. A
+copy of a Data Object without content holds no row (a move holds the row of the Data Object, which the writer of a
+first content takes), so it is looked at once more after that read (content is never taken from
+a Data Object again, so if there is still none, there was none when the row was read; content which has come is
+held and the row read once more); one which was deleted meanwhile is answered IDENTIFICATION_WARNING. A name which is
+taken in the target is so refused after the wait for the content row, not before it. It then reads the source Trustee row
 again, without a lock; a row which a removal of the Member deleted while the copy waited for the content ends
 the copy with `NO_LONGER_PERMITTED`, and no lock is added. A copy takes the content row before it adds its own
 row, which holds a key share of the folder (4): added first, it would wait for the row while the delete of a
@@ -3629,6 +3687,8 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the settings rows read anew, and what changed is decided against them, not against the memory of the stone; the passphrase floors read anew (a floor is only raised); a request with a map takes the lock also when it changes nothing, a read (an empty map) takes none |
+| `SettingManager` (a peer reload) | the settings manifest alone (exclusive, `lockSettings`) | the rows and their seals, before applying the snapshot |
+| `MasterKeyManager.adoptSettings` (the start, the unlock and the first setup by request) | the settings manifest (exclusive, `lockSettings`), as the last lock: after the setup lock at the start, after the Member row in the unlock and in the first setup | the rows read anew and their seals, then the memory of the stone set from them, the passphrase floors as stored |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
@@ -3833,7 +3893,25 @@ stored source, the first setup, the manifest step of the replacement and the sta
 under the lock of the manifest row), so a deleted row cannot make a setting fall back to its default
 unseen. The settings are read before the MasterKey is loaded, so `SettingEntity` is not
 checked at its load: `SettingsSeal.holds` checks all rows and the names together right after
-the key is loaded (start, and the unlock by request, which locks again on a failure), before
+the key is loaded (start, and the unlock by request, which locks again on a failure), under the lock of
+the manifest row, and the memory of the stone is then set from the rows which were checked
+(`SettingManager.adoptStored`, called through `MasterKeyManager.adoptSettings`: every value as stored, the
+passphrase floors too, a setting which is not stored goes, `eds.is.ready` stays the stone's own), so
+what was read before the key is not used any longer; whether the sanity check runs at the start is
+decided before the key, from the rows as read. The unlock by request checks the rows first without the
+lock, before the work of a passphrase, and checks and sets them under the lock as its last step. Between the two it
+authenticates the Stone Administrator, and what that writes for an account (the new passphrase after a recovery
+code, the first account of a stone without accounts, a recovery code) is written with a copy of the rows which the
+first check passed (`SettingManager.checkedCopy`, read through `MasterKeyManager.onStoredSettings`): the iterations,
+the algorithms, the passphrase floors and whether recovery codes are on are the stored ones, not those in memory,
+which is left untouched until the last step. The first setup by request does the same after it wrote the manifest:
+the first account with the copy, the memory set last. The read of the settings at the start which fails with
+anything (a row which fails, a lock which is not given, a row which went meanwhile) leaves the key locked and the
+stone not ready (`ManagementBean.loadMasterKey`). The copy is read without the lock and the memory is set under it, so if
+another stone changes the settings between the two, the account of that unlock is written with the older values (the
+iterations, the floors and with them the strength rule for the new passphrase) while the memory is then set from the
+newer ones. That is one account at most, and only when a second stone changes settings during the unlock of a locked
+stone; it is accepted. `holds` also runs before
 a change of the settings, and when the settings are read again; a running stone keeps what it
 has. A tampered table makes the stone not ready (`eds.is.ready` set to false in memory), never the defaults.
 The first setup of the MasterKey writes the manifest first.
@@ -4121,6 +4199,15 @@ finds it once its stone switches (within about a minute of the flip; the user lo
 retirement removes the row. Not chosen: a lock which holds every login against the flip (it makes
 requests wait, and a stone which does not know yet still writes the old version), and the writer
 checking its version at the commit (a second mechanism for one table).
+
+**A copy which lasts through the replacement.** A copy or move of large content makes the row of its new Data
+Object, and seals it, before the content is copied, and the job sees no row which is not committed; the request
+may last as long as a stream (`eds.stream.transaction.timeout.seconds`). So it seals that row again as it ends,
+after its last wait (`ProcessDataManager.perform`), with the version which seals what is written then: a copy
+which was open during the whole replacement commits a row of the new version. A row which a copy committed with
+the old version, as it ended before the stone wrote the new one, is found by the sealing like any other row (the
+first pass, or the pass after the take-over). A seal of the same version is the same text, and nothing is
+written. A copy which ends while the stone is locked fails and is rolled back.
 
 What stays: a login whose transaction sealed its Session with the old version and commits only after the
 retirement (more than the 90 s after the flip) leaves a Session which does not open; that user is asked to

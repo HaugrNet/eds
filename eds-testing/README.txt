@@ -67,8 +67,9 @@ streamed, ranges, download tokens, thumbnails, new content with If-Match,
 rename, copy, move, delete, folders); reading rooms, members, trustees and
 features; avatars, logging out and in, a new passphrase. Meanwhile the System
 Administrator makes and removes users and rooms, gives, lowers and takes
-access, invites, has the Circle Secret of a shared room rotated (one at
-once, then one each eds.load.rotate.every), and works with Data Types,
+access, invites, has the Circle Secret of a shared room rotated (the first when
+the rooms are 11 minutes old, a younger one is not rotated by request, then one each
+eds.load.rotate.every), and works with Data Types,
 features, status keys, the settings and the sanity check. As Rune and Tolk
 do, a user counts the messages after the position its last receipt read up
 to, not all of a room's.
@@ -109,7 +110,8 @@ The size of a run is set with system properties (see LoadSettings):
   eds.load.think.millis   longest pause between two actions, 0 for none (20)
   eds.load.content.max    largest common upload (1 MiB); one in 50 is 4-6 MiB
   eds.load.held.max       content a user keeps before deleting (24 MiB)
-  eds.load.rotate.every   a room's Circle Secret rotated each period (PT20M);
+  eds.load.rotate.every   a room's Circle Secret rotated each period (PT20M), the
+                          first once the rooms are 11 minutes old;
                           a stone rotates each Circle once a year by default
   eds.load.churn          the administrator's changes meanwhile (true)
   eds.load.cleanup        delete the test's users and rooms at the end (true)

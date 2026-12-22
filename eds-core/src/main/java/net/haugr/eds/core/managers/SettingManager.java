@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.NameRule;
 import net.haugr.eds.api.common.ReturnCode;
@@ -41,6 +42,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Origins;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
@@ -71,8 +73,10 @@ import org.slf4j.LoggerFactory;
  * error will occur.</p>
  *
  * <p>The settings in the memory of the stone are not changed by
- * {@link #perform}: it only notes what it wrote, as the transaction may not
- * commit. The caller sets them with {@link #applyChanges()} once it has.</p>
+ * {@link #perform}: it only prepares the settings as they are stored with
+ * what it wrote, and takes their place in the order of the commits, as the
+ * transaction may not commit. The caller sets them with
+ * {@link #applyChanges()} once it has.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -96,13 +100,28 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             StandardSetting.PASSPHRASE_MIN_LENGTH, new Bounds(Settings.MIN_PASSPHRASE_LENGTH, Settings.MAX_PASSPHRASE_LENGTH),
             StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, new Bounds(Settings.MIN_PASSPHRASE_ENTROPY_BITS, Settings.MAX_PASSPHRASE_ENTROPY_BITS));
 
-    /** What the request wrote, to be set in the memory of the stone when its transaction commits. */
+    /** Sets the settings of this request in the memory of the stone, in the order of the commits; null when it wrote nothing. */
+    private Runnable publication;
+
+    /** What the request wrote: shown in its answer, and part of what is set in the memory of the stone when its transaction commits. */
     private final Map<String, String> toSet = new HashMap<>();
-    /** What the request deleted, to be removed from the memory of the stone when its transaction commits. */
+    /** What the request deleted: not shown in its answer, and removed from the memory of the stone when its transaction commits. */
     private final Set<String> toRemove = new HashSet<>();
+
+    private boolean storedChanges;
 
     public SettingManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
+    }
+
+    /** For the manager of the MasterKey, which sets the settings in its own transaction, with its own DAO. */
+    SettingManager(final Settings settings, final CommonDao dao) {
+        super(settings, dao);
+    }
+
+    /** Whether the request wrote or deleted a row. Refreshing this stone's memory alone changes no row. */
+    public boolean hasStoredChanges() {
+        return storedChanges;
     }
 
     /**
@@ -156,44 +175,62 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             changedEntries.forEach(SettingManager::checkStandardSetting);
             checkFloorsNotLowered(changedEntries);
             processCheckedSettings(changedEntries);
-            if (!changedEntries.isEmpty()) {
+            storedChanges = !changedEntries.isEmpty();
+            if (storedChanges) {
                 // A row added or taken away changes the names which are sealed.
                 SettingsSeal.renew(dao);
             }
-            noteStoredSettings(requested.keySet(), stored);
         }
 
         // All corrections have been made, now we can destroy the credentials
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final SettingResponse response = new SettingResponse();
-        response.setSettings(shown(stored));
+        final Map<String, String> snapshot = shown(stored);
+        response.setSettings(snapshot);
+        if (stored != null) {
+            // A later commit may publish first. Its snapshot includes the earlier commit's other keys too.
+            publication = settings.orderedUpdate(() -> publish(snapshot, true));
+        }
         response.setAllowedValues(allowedValues());
 
         return response;
     }
 
     /**
-     * Sets in the memory of the stone what the request wrote, and removes what it deleted. To be called when the
-     * transaction of the request has committed; it must not throw there.
+     * Sets in the memory of the stone the settings as the request left them stored, unless a later commit or a
+     * reload has set its own already. To be called when the transaction of the request has committed; it must
+     * not throw there.
      */
     public void applyChanges() {
-        toRemove.forEach(settings::remove);
-        toSet.forEach(this::setInMemory);
-        toRemove.clear();
-        toSet.clear();
+        if (publication != null) {
+            publication.run();
+            publication = null;
+        }
     }
 
     /**
-     * Two requests which committed one after the other may set their memory in the other order, as each does it in
-     * its own thread: a floor is never set below what the memory has, so it does not end below the stored one.
+     * Sets the memory of the stone to the snapshot: what the snapshot does not hold goes.
+     *
+     * @param snapshot         The settings as they are stored
+     * @param floorsOnlyRaised True for a stone which runs on checked settings (a change, a reload): a floor of a passphrase is
+     *                         only raised; false where the memory was never checked (the start, an unlock): it is set as stored
      */
-    private void setInMemory(final String key, final String value) {
-        final StandardSetting floor = StandardSetting.find(key);
-        if ((floor != null) && FLOORS.contains(floor)) {
-            final Bounds bounds = BOUNDS.get(floor);
-            settings.raise(floor, value, bounds.lowest(), bounds.highest());
-        } else {
+    private void publish(final Map<String, String> snapshot, final boolean floorsOnlyRaised) {
+        for (final String key : settings.keys()) {
+            if (!snapshot.containsKey(key)) {
+                settings.remove(key);
+            }
+        }
+        snapshot.forEach((key, value) -> setInMemory(key, value, floorsOnlyRaised));
+    }
+
+    private void setInMemory(final String key, final String value, final boolean floorsOnlyRaised) {
+        final StandardSetting setting = StandardSetting.find(key);
+        if (floorsOnlyRaised && (setting != null) && FLOORS.contains(setting)) {
+            final Bounds bounds = BOUNDS.get(setting);
+            settings.raise(setting, value, bounds.lowest(), bounds.highest());
+        } else if (setting != StandardSetting.IS_READY) {
             settings.set(key, value);
         }
     }
@@ -247,31 +284,117 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      * Reads the settings from the database again, as another stone of the
      * database changed them (PLAN.md, Several stones on one database): what is
      * stored is set, a standard setting which is no longer stored goes back to
-     * its default, and one which isn't standard goes. Whether EDS is ready is
-     * the stone's own, and stays.
+     * its default, and one which isn't standard goes. A floor of a passphrase
+     * is only raised: a lower one which is stored counts from the next start,
+     * or from the unlock of a stone which is locked.
+     * Whether EDS is ready is the stone's own, and stays. The rows are read
+     * under the lock of the settings, so this has its place in the order of
+     * the commits.
      */
     public void reload() {
-        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
-        if (!SettingsSeal.holds(rows)) {
-            // A running stone is never made weaker by what somebody wrote to the database: it keeps what it has.
+        final List<SettingEntity> rows = reloadRows();
+        if (SettingsSeal.holds(rows)) {
+            final Map<String, String> snapshot = snapshotOf(rows);
+            settings.orderedUpdate(() -> publish(snapshot, true)).run();
+        } else {
             LOGGER.error("The settings in the database failed their seal, the stone keeps the settings it has.");
-            return;
         }
-        final Map<String, SettingEntity> stored = convertSettings(rows);
-        for (final StandardSetting setting : StandardSetting.values()) {
-            if ((setting != StandardSetting.IS_READY) && !stored.containsKey(setting.getKey())) {
-                settings.set(setting, setting.getValue());
-            }
+    }
+
+    /**
+     * Sets the memory of the stone from the settings of the database, where the memory holds what was read before
+     * the MasterKey was there and was never checked: at the start, once the key is loaded, and at an unlock by
+     * request. The rows are read under the lock of the settings, so this has its place in the order of the commits,
+     * they are checked, and the rows which were checked are the ones which are set: every value as it is stored, a
+     * floor of a passphrase too (lower or higher than the memory has it), as a start sets it; a standard setting
+     * which is not stored has its default, and one which isn't standard and isn't stored goes. The source of the
+     * MasterKey which an older stone stored is no setting of the memory. Whether EDS is ready is the stone's own, and
+     * stays. Nothing is set if the rows fail their seal. The MasterKey must be loaded, or tried on this thread.
+     *
+     * @return True if the settings are what the stone sealed, and are set
+     */
+    boolean adoptStored() {
+        final List<SettingEntity> rows = lockedRows();
+        final boolean hold = SettingsSeal.holds(rows);
+        if (hold) {
+            final Map<String, String> snapshot = snapshotOf(rows);
+            snapshot.remove(MasterKeyManager.STORED_SOURCE);
+            settings.orderedUpdate(() -> publish(snapshot, false)).run();
         }
-        for (final String key : settings.keys()) {
-            if (!stored.containsKey(key) && (StandardSetting.find(key) == null)) {
-                settings.remove(key);
-            }
+
+        return hold;
+    }
+
+    /**
+     * The settings as the database holds them, in a Settings of their own, if the rows are what the stone sealed: every
+     * value as it is stored, a standard setting which is not stored with its default, and whether EDS is ready as the
+     * memory of the stone has it. No lock is taken and the memory of the stone is not touched: this is for the
+     * request which unlocks a locked stone, which writes what it writes for an account with these, and sets the
+     * memory at its end ({@link #adoptStored}). The MasterKey must be loaded, or tried on this thread.
+     *
+     * @return The settings as stored, or null if the rows fail their seal
+     */
+    Settings checkedCopy() {
+        final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
+        Settings copy = null;
+        if (SettingsSeal.holds(rows)) {
+            final Map<String, String> snapshot = snapshotOf(rows);
+            snapshot.remove(MasterKeyManager.STORED_SOURCE);
+            copy = Settings.independent();
+            snapshot.forEach(copy::set);
         }
-        for (final SettingEntity entity : stored.values()) {
-            if (!StandardSetting.IS_READY.getKey().equals(entity.getName())) {
-                settings.set(entity.getName(), entity.getSetting());
-            }
+
+        return copy;
+    }
+
+    /**
+     * The rows of the settings, read under their lock and anew, also what the persistence context holds of them. The
+     * wait for the lock is the one of every writer of the settings: this is the start or a request, not the thread
+     * which delivers what the other stones say.
+     */
+    private List<SettingEntity> lockedRows() {
+        List<SettingEntity> rows;
+        try {
+            dao.lockSettings();
+            rows = dao.findAllAscending(SettingEntity.class, "id");
+            // A query does not overwrite what the persistence context holds of the rows.
+            rows.forEach(dao::refresh);
+        } catch (RecordIntegrityException | EntityNotFoundException e) {
+            // A missing manifest, or a row which went between the read and its refresh, must still reach the seal check
+            // and its alarm: no rows, so the names do not hold.
+            LOGGER.error("The settings manifest is missing, or a row of the settings went while they were read.", e);
+            rows = List.of();
+        }
+
+        return rows;
+    }
+
+    private List<SettingEntity> reloadRows() {
+        List<SettingEntity> rows;
+        // The wait for the lock is limited, as that of a counted write is: this runs on the thread which delivers what the
+        // other stones say, and one which holds the lock for long (the start mode) must not hold that thread. A wait
+        // which ends at the limit fails the transaction; the caller logs it, and the stone keeps the settings it has.
+        final long previous = dao.limitLockWait(LockTimeout.millis());
+        try {
+            dao.lockSettings();
+            rows = dao.findAllAscending(SettingEntity.class, "id");
+        } catch (RecordIntegrityException e) {
+            // A missing manifest must still reach the seal check and its alarm.
+            LOGGER.error("The settings manifest is missing.", e);
+            rows = List.of();
+        } finally {
+            putBack(previous);
+        }
+
+        return rows;
+    }
+
+    /** Puts the limit back where the database keeps it for the connection; the failure of it must not hide what failed. */
+    private void putBack(final long previous) {
+        try {
+            dao.restoreLockWait(previous);
+        } catch (RuntimeException e) {
+            LOGGER.debug("The limit on the wait for a lock could not be put back.", e);
         }
     }
 
@@ -336,35 +459,28 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
     private Map<String, String> storedSettings() {
         final List<SettingEntity> rows = dao.findAllAscending(SettingEntity.class, "id");
         rows.forEach(dao::refresh);
+        if (!SettingsSeal.holds(rows)) {
+            throw new RecordIntegrityException();
+        }
+        final Map<String, String> stored = snapshotOf(rows);
+        stored.remove(MasterKeyManager.STORED_SOURCE);
+
+        return stored;
+    }
+
+    private Map<String, String> snapshotOf(final List<SettingEntity> rows) {
         final Map<String, String> map = new HashMap<>();
         for (final StandardSetting setting : StandardSetting.values()) {
             map.put(setting.getKey(), (setting == StandardSetting.IS_READY) ? settings.get(setting.getKey()) : setting.getValue());
         }
         for (final SettingEntity row : rows) {
             final String name = row.getName();
-            if (!SettingsSeal.isManifest(name) && !MasterKeyManager.STORED_SOURCE.equals(name) && !StandardSetting.IS_READY.getKey().equals(name)) {
+            if (!SettingsSeal.isManifest(name) && !StandardSetting.IS_READY.getKey().equals(name)) {
                 map.put(name, row.getSetting());
             }
         }
 
         return map;
-    }
-
-    /**
-     * Notes what is stored for the keys of the request and the stone has otherwise, to be set in its memory when the
-     * transaction commits. What the request wrote or deleted is already noted.
-     */
-    private void noteStoredSettings(final Set<String> keys, final Map<String, String> stored) {
-        for (final String key : keys) {
-            final String value = stored.get(key);
-            if (!toSet.containsKey(key) && !toRemove.contains(key) && !Objects.equals(settings.get(key), value)) {
-                if (value != null) {
-                    toSet.put(key, value);
-                } else {
-                    toRemove.add(key);
-                }
-            }
-        }
     }
 
     private void processCheckedSettings(final Map<String, String> changedEntries) {
@@ -685,12 +801,8 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
      * @return Their keys and values
      */
     public static Map<String, String> convert(final Settings settings) {
-        final Map<String, String> map = new ConcurrentHashMap<>(16);
-        for (final String key : settings.keys()) {
-            if (!MasterKeyManager.STORED_SOURCE.equals(key)) {
-                map.put(key, settings.get(key));
-            }
-        }
+        final Map<String, String> map = settings.get();
+        map.remove(MasterKeyManager.STORED_SOURCE);
 
         return map;
     }

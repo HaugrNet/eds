@@ -20,15 +20,18 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import org.hibernate.FlushMode;
@@ -266,7 +269,8 @@ public class CommonDao {
      * moment is the same answer as the check of the name before it. The
      * check before is the answer to almost every request; this is for the one
      * which lost the race. Any other failure of the database goes on as it
-     * was.
+     * was. See {@link #saveCheckedByConstraint} for a caller which must tell
+     * the foreign keys apart.
      *
      * @param entity    The entity to save
      * @param unique    The refusal for a unique constraint, or null to let it go on
@@ -280,6 +284,30 @@ public class CommonDao {
             return saved;
         } catch (PersistenceException e) {
             throw refusal(e, unique, reference);
+        }
+    }
+
+    /**
+     * Saves an entity as {@link #saveChecked} does, for a caller whose row has
+     * more than one foreign key and who must tell them apart. The refusal for
+     * a foreign key is made from the text of the database's failure, in lower
+     * case, which names the constraint; the caller looks for the name of a
+     * constraint of its own table in it. It is a name of its own, and not
+     * an overload of {@code saveChecked}, because callers pass a literal null
+     * as the refusal for a foreign key, which an overload would make ambiguous.
+     *
+     * @param entity    The entity to save
+     * @param unique    The refusal for a unique constraint, or null to let it go on
+     * @param reference The refusal for a foreign key, given the lower case text of the failure, or null to let it go on
+     * @return The saved entity
+     */
+    public EDSEntity saveCheckedByConstraint(final EDSEntity entity, final Supplier<? extends RuntimeException> unique, final Function<String, ? extends RuntimeException> reference) {
+        try {
+            final EDSEntity saved = save(entity);
+            entityManager.flush();
+            return saved;
+        } catch (PersistenceException e) {
+            throw refusalByConstraint(e, unique, reference);
         }
     }
 
@@ -305,30 +333,60 @@ public class CommonDao {
      * busy answer is for) is let through as it is.
      */
     static RuntimeException refusal(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Supplier<? extends RuntimeException> reference) {
-        final String state = sqlState(failure);
-        if (state == null) {
-            return failure;
-        }
-        if ((unique != null) && UNIQUE_VIOLATION.equals(state)) {
-            return unique.get();
-        }
-        if ((reference != null) && REFERENCE_VIOLATIONS.contains(state)) {
-            return reference.get();
+        final Function<String, ? extends RuntimeException> byText;
+        if (reference == null) {
+            byText = null;
+        } else {
+            byText = text -> reference.get();
         }
 
-        return failure;
+        return refusalByConstraint(failure, unique, byText);
     }
 
-    private static String sqlState(final Throwable failure) {
+    /**
+     * The refusal for a failure of a checked write, where the refusal for a
+     * foreign key is given the lower case text of the failure, or the failure
+     * itself. The one place which reads the SQL state.
+     */
+    static RuntimeException refusalByConstraint(final PersistenceException failure, final Supplier<? extends RuntimeException> unique, final Function<String, ? extends RuntimeException> reference) {
+        final SQLException sql = firstSqlException(failure);
+        final RuntimeException refusal;
+        if ((sql == null) || (sql.getSQLState() == null)) {
+            refusal = failure;
+        } else if ((unique != null) && UNIQUE_VIOLATION.equals(sql.getSQLState())) {
+            refusal = unique.get();
+        } else if ((reference != null) && REFERENCE_VIOLATIONS.contains(sql.getSQLState())) {
+            refusal = reference.apply(textOf(sql));
+        } else {
+            refusal = failure;
+        }
+
+        return refusal;
+    }
+
+    private static String textOf(final SQLException sql) {
+        final String message = sql.getMessage();
+        final String text;
+        if (message == null) {
+            text = "";
+        } else {
+            text = message.toLowerCase(Locale.ROOT);
+        }
+
+        return text;
+    }
+
+    private static SQLException firstSqlException(final Throwable failure) {
         Throwable cause = failure;
-        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
+        SQLException found = null;
+        for (int depth = 0; (found == null) && (cause != null) && (depth < MAX_CAUSES); depth++) {
             if (cause instanceof SQLException sql) {
-                return sql.getSQLState();
+                found = sql;
             }
             cause = cause.getCause();
         }
 
-        return null;
+        return found;
     }
 
     /**
@@ -499,7 +557,8 @@ public class CommonDao {
      * as they were. What this transaction has to write is written first; the row is read anew under the lock.
      *
      * <p>The removal of a stored source, the manifest step of the MasterKey replacement and the start mode take it
-     * too. It comes after the own Member row, which a change of the settings holds first (the manifest step holds
+     * too, and so does a stone which reads the settings again (alone, and with a limit on its wait). It comes
+     * after the own Member row, which a change of the settings holds first (the manifest step holds
      * no Member row; the start mode takes it after the Member rows it wrote), and is a leaf: the transaction takes
      * no Circle, Trustee or stored-bytes row after it (PLAN.md, The order of the locks).</p>
      *
@@ -681,7 +740,7 @@ public class CommonDao {
     public void lockCircles(final Collection<CircleEntity> circles) {
         guarded("lockCircles");
         circles.stream()
-                .collect(java.util.stream.Collectors.toMap(CircleEntity::getId, java.util.function.Function.identity(), (a, b) -> a, TreeMap::new))
+                .collect(Collectors.toMap(CircleEntity::getId, Function.identity(), (a, b) -> a, TreeMap::new))
                 .values()
                 .forEach(circle -> {
                     entityManager.flush();

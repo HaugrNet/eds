@@ -114,8 +114,10 @@ public class SanitizerBean {
         final boolean enabled = manager.isEnabled();
         final Counts counts = enabled ? checkAll(timeout) : new Counts();
 
+        // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
+        final long marks = SanityReport.marks();
         final long failedTotal = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
-        SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal);
+        SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal, marks);
         LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed; {} could not be resolved and are left for the next run.",
                 counts.flawed, counts.checked, failedTotal, counts.unresolved);
     }

@@ -29,6 +29,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Base64;
@@ -298,6 +299,7 @@ final class MediaTest extends DatabaseSetup {
         final String token = bean.downloadToken(copy(session), dataId).getToken();
         assertTrue(bean.prepareContentWithToken(token, dataId, null, null).isOk());
 
+        age(circleId, Duration.ofMinutes(11));
         final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
         rotate.setAction(Action.ROTATE);
         rotate.setCircleId(circleId);

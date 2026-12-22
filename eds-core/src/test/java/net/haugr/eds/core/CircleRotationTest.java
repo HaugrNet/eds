@@ -28,14 +28,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import java.util.UUID;
@@ -106,6 +110,8 @@ import org.junit.jupiter.api.Test;
  */
 final class CircleRotationTest extends DatabaseSetup {
 
+    /** A Circle Secret of this age is old enough to be rotated by request. */
+    private static final Duration OLD = Duration.ofMinutes(11);
     private static final String BOARD = "board";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
@@ -375,17 +381,28 @@ final class CircleRotationTest extends DatabaseSetup {
                 return null;
             });
             assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
-            assertNull(CircleRotations.pending(id), "The rotation is the other stone's.");
+            final CircleRotations.Handoff refused = CircleRotations.pending(id);
+            assertNotNull(refused, "The Circle is kept for the job, which asks for the claim as it starts.");
+            assertEquals(0, asked.get(), "The request asks for no claim.");
+            assertFalse(CircleRotations.claim(refused), "The rotation is the other stone's.");
+            assertEquals(1, asked.get());
+            assertNull(CircleRotations.pending(id), "The Circle has no job here.");
             assertFalse(CircleRotations.isRunning(id));
+            askableAgain(room);
             assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
+            assertNull(CircleRotations.pending(id), "The Circle is left to the other stone for a while.");
+            assertFalse(CircleRotations.claim(refused), "An offer which the stone no longer keeps claims nothing.");
             assertEquals(1, asked.get(), "The claim isn't asked for again within the pause.");
 
             // The pause ends, and the other stone is gone: this stone claims the rotation, and lets go when it ends.
             CircleRotations.forget(id);
             Claims.install((kind, circleId) -> letGo::incrementAndGet);
+            askableAgain(room);
             assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
             final CircleRotations.Handoff handoff = CircleRotations.pending(id);
             assertNotNull(handoff);
+            assertTrue(CircleRotations.claim(handoff), "The job claims the rotation as it starts.");
+            assertTrue(CircleRotations.isRunning(id));
             assertEquals(0, letGo.get(), "The claim is held while the rotation runs.");
             CircleRotations.finished(handoff);
             assertEquals(1, letGo.get());
@@ -415,15 +432,89 @@ final class CircleRotationTest extends DatabaseSetup {
             });
             assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk(), "The request isn't failed by the runner.");
             assertEquals(1, started.get());
-            assertEquals(1, claimed.get());
-            assertEquals(1, letGo.get(), "The claim is let go of, as no job holds it.");
+            assertEquals(0, claimed.get(), "No claim is taken before the job starts.");
+            assertEquals(0, letGo.get());
             assertFalse(CircleRotations.isRunning(id), "The Circle has no job, so the next offer can start one.");
 
             // The next request offers again, and starts a job which works.
             CircleRotations.install(_ -> started.incrementAndGet());
+            askableAgain(room);
             assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
             assertEquals(2, started.get());
             assertTrue(CircleRotations.isRunning(id));
+            assertEquals(0, claimed.get(), "The request takes no claim: the job does, as it starts.");
+        } finally {
+            CircleRotations.install(null);
+            Claims.install(null);
+            CircleRotations.forget(id);
+        }
+    }
+
+    @Test
+    void testAnUploadWhichFindsTheRotationDueHoldsNoClaimWhileItsBodyArrives() throws IOException {
+        final String room = room("testAnUploadWhichFindsTheRotationDueHoldsNoClaim");
+        final ProcessDataResponse registered = share().processData(prepareAddDataRequest(MEMBER_2, room, "streamed", 0));
+        assertTrue(registered.isOk(), registered.getReturnMessage());
+        final byte[] token = session(MEMBER_2);
+        final long id = circle(room).getId();
+        // Due, by the removal of a Trustee; nothing is offered yet.
+        assertTrue(bean().processTrustee(remove(MEMBER_1, room, MEMBER_3_ID)).isOk());
+        assertTrue(circle(room).isRotationDue(Utilities.newDate()));
+        assertFalse(CircleRotations.isRunning(id));
+
+        final AtomicInteger asked = new AtomicInteger();
+        final AtomicInteger letGo = new AtomicInteger();
+        final List<CircleRotations.Handoff> handed = new ArrayList<>();
+        final AtomicInteger reads = new AtomicInteger();
+        final AtomicInteger askedWhileRead = new AtomicInteger();
+        final AtomicInteger handedBeforeTheBody = new AtomicInteger(-1);
+        final AtomicBoolean keptWhileRead = new AtomicBoolean(true);
+        final byte[] content = generateData(20_000);
+        // The body of the request, which notes at each byte what the stone holds for the rotation while it arrives.
+        try (InputStream body = new InputStream() {
+            private int at;
+
+            @Override
+            public int read() {
+                if (reads.getAndIncrement() == 0) {
+                    handedBeforeTheBody.set(handed.size());
+                }
+                askedWhileRead.accumulateAndGet(asked.get(), Math::max);
+                if (!CircleRotations.isRunning(id)) {
+                    keptWhileRead.set(false);
+                }
+                final int next;
+                if (at < content.length) {
+                    next = content[at] & 0xFF;
+                    at++;
+                } else {
+                    next = -1;
+                }
+                return next;
+            }
+        }) {
+            Claims.install((kind, circleId) -> {
+                asked.incrementAndGet();
+                return letGo::incrementAndGet;
+            });
+            // As the runner of the stone: it keeps the offer until the transaction of the request has ended.
+            CircleRotations.install(handed::add);
+            final ProcessDataResponse uploaded = share().uploadContent(token, registered.getDataId(), body, content.length, null);
+            assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
+            assertTrue(reads.get() >= content.length, "The body was read.");
+            assertEquals(1, handedBeforeTheBody.get(), "The upload handed the secret over before its body was read.");
+            assertEquals(1, handed.size());
+            assertTrue(keptWhileRead.get(), "The Circle is kept for the job while the body arrives.");
+            assertEquals(0, askedWhileRead.get(), "No claim is asked for while the body arrives.");
+            assertEquals(0, asked.get(), "The upload has taken no claim.");
+
+            // The transaction of the upload has ended: the job starts, and claims the rotation.
+            assertTrue(CircleRotations.claim(handed.getFirst()));
+            assertEquals(1, asked.get());
+            assertEquals(0, letGo.get(), "The claim is held while the rotation runs.");
+            CircleRotations.finished(handed.getFirst());
+            assertEquals(1, letGo.get());
+            assertFalse(CircleRotations.isRunning(id));
         } finally {
             CircleRotations.install(null);
             Claims.install(null);
@@ -475,17 +566,19 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
-    void testASecondRequestDuringTheRotationRotatesAgain() {
-        final String room = room("testASecondRequestDuringTheRotationRotatesAgain");
+    void testASecondRequestDuringTheRotationDoesNotRotateAgain() {
+        final String room = room("testASecondRequestDuringTheRotationDoesNotRotateAgain");
         final Stored stored = add(MEMBER_1, room, "twice", 100);
         final RotationManager.Rotation rotation = begin(room);
 
-        // Asked for again after the start: the job takes up the rotation under way, and another follows.
-        assertTrue(bean().processCircle(rotateRequest(admin(room), room)).isOk());
-        rotate(room);
+        // Asked for again after the start: nothing is done, so no other rotation follows the one under way.
+        final ProcessCircleResponse asked = bean().processCircle(rotateRequest(admin(room), room));
+        assertTrue(asked.getReturnMessage().contains("has not ended"), asked.getReturnMessage());
+        assertTrue(circle(room).getRotateCircleKeyDue().isAfter(Utilities.newDate().plusDays(364)));
+        new RotationBean(entityManager, mine, null).rotate(handoff(rotation));
 
         final KeyEntity active = activeKey(room);
-        assertNotEquals(rotation.keyId(), active.getId());
+        assertEquals(rotation.keyId(), active.getId());
         assertEquals(List.of(active.getId()), keyIds(room));
         assertTrue(circle(room).getRotateCircleKeyDue().isAfter(Utilities.newDate().plusDays(364)));
         assertArrayEquals(stored.bytes(), read(MEMBER_2, stored.dataId()));
@@ -596,7 +689,7 @@ final class CircleRotationTest extends DatabaseSetup {
             assertFalse(asked.getReturnMessage().contains("is being rotated"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("has not ended"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check"), asked.getReturnMessage());
-            assertTrue(asked.getReturnMessage().contains("This request is kept"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("Nothing was done"), asked.getReturnMessage());
             assertEquals(2, keyIds(room).size());
 
             // The Stone Administrator is told the same.
@@ -615,12 +708,13 @@ final class CircleRotationTest extends DatabaseSetup {
         try {
             final String first = bean().processCircle(rotateRequest(MEMBER_1, room)).getReturnMessage();
             final List<Long> keys = keyIds(room);
+            final LocalDateTime due = circle(room).getRotateCircleKeyDue();
             for (int ask = 0; ask < 2; ask++) {
                 final ProcessCircleResponse again = bean().processCircle(rotateRequest(MEMBER_1, room));
                 assertTrue(again.isOk(), again.getReturnMessage());
                 assertEquals(first, again.getReturnMessage());
                 assertEquals(keys, keyIds(room));
-                assertTrue(circle(room).isRotationDue(Utilities.newDate()));
+                assertEquals(due, circle(room).getRotateCircleKeyDue());
                 assertFalse(offered(room));
             }
             assertTrue(first.contains("left on the previous secret: 1, of which 1 failed their check"), first);
@@ -647,16 +741,17 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
-    void testTheRequestKeptAtTheEndStartsTheNextRotation() {
-        final Failed failed = roomWithAFailedObject("testTheRequestKeptAtTheEndStartsTheNextRotation");
+    void testARemovalDuringAStuckRotationStartsTheNextRotationAtTheEnd() {
+        final Failed failed = roomWithAFailedObject("testARemovalDuringAStuckRotationStartsTheNextRotationAtTheEnd");
         final String room = failed.room();
         try {
             final ProcessCircleResponse asked = bean().processCircle(rotateRequest(MEMBER_1, room));
-            assertTrue(asked.getReturnMessage().contains("This request is kept"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("Nothing was done"), asked.getReturnMessage());
+            assertTrue(bean().processTrustee(remove(MEMBER_1, room, MEMBER_3_ID)).isOk());
             final List<Long> keys = keyIds(room);
             assertEquals(2, keys.size());
 
-            // Once the damaged object is gone, and the wait is over, the rotation ends and the one asked for follows it.
+            // Once the damaged object is gone, and the wait is over, the rotation ends and the one the removal made due follows it.
             final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
             delete.setAction(Action.DELETE);
             delete.setDataId(failed.damaged().dataId());
@@ -837,6 +932,7 @@ final class CircleRotationTest extends DatabaseSetup {
         try (Response response = service().downloadContent(stored.dataId(), authorization(MEMBER_3), "bytes=65000-65999", null, null)) {
             assertEquals(206, response.getStatus());
             for (int i = 0; i < 2; i++) {
+                askableAgain(room);
                 assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
                 rotate(room);
             }
@@ -1377,12 +1473,14 @@ final class CircleRotationTest extends DatabaseSetup {
 
     /**
      * A room of this test: member1 administers it, member2 writes and
-     * member3 reads.
+     * member3 reads. Its Circle Secret is made old enough to be rotated by request: a request does nothing for
+     * a secret less than 10 minutes old.
      */
     private String room(final String name) {
         final String circleId = createCircle(MEMBER_1, name);
         addTrustee(circleId, MEMBER_2_ID, TrustLevel.WRITE);
         addTrustee(circleId, MEMBER_3_ID, TrustLevel.READ);
+        age(circleId, OLD);
         return circleId;
     }
 
@@ -1426,6 +1524,7 @@ final class CircleRotationTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
         addTrustee(response.getCircleId(), MEMBER_2_ID, TrustLevel.WRITE);
         addTrustee(response.getCircleId(), MEMBER_3_ID, TrustLevel.READ);
+        age(response.getCircleId(), OLD);
         return response.getCircleId();
     }
 
@@ -1496,6 +1595,12 @@ final class CircleRotationTest extends DatabaseSetup {
         return dao.find(CircleEntity.class, externalId);
     }
 
+    /** Puts the Circle back as it was before the request: not due, and a secret old enough, so another request is acted on. */
+    private void askableAgain(final String circleId) {
+        setDue(circleId, null);
+        age(circleId, OLD);
+    }
+
     private void setDue(final String circleId, final LocalDateTime due) {
         final CircleEntity circle = circle(circleId);
         circle.setRotateCircleKeyDue(due);
@@ -1517,6 +1622,7 @@ final class CircleRotationTest extends DatabaseSetup {
      * as the stop of the stone does; returns the handoff, and leaves the flag of the thread cleared.
      */
     private CircleRotations.Handoff interruptedRotation(final String circleId) {
+        age(circleId, OLD);
         assertTrue(bean().processCircle(rotateRequest(MEMBER_1, circleId)).isOk());
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         assertNotNull(handoff);
@@ -1545,6 +1651,7 @@ final class CircleRotationTest extends DatabaseSetup {
 
     /** Starts a rotation of the Circle, without re-encrypting anything yet. */
     private RotationManager.Rotation begin(final String circleId) {
+        age(circleId, OLD);
         assertTrue(bean().processCircle(rotateRequest(admin(circleId), circleId)).isOk());
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         assertNotNull(handoff);

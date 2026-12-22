@@ -16,6 +16,8 @@
  */
 package net.haugr.eds.core.managers;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
@@ -53,6 +55,9 @@ import net.haugr.eds.core.model.entities.TrusteeEntity;
  */
 public final class ProcessCircleManager extends AbstractManager<TrusteeDao, ProcessCircleResponse, ProcessCircleRequest> {
 
+    /** A request to rotate a Circle Secret does nothing while the secret is younger than this. */
+    private static final Duration ROTATION_COOLDOWN = Duration.ofMinutes(10);
+    private static final String CIRCLE_SECRET_OF = "The Circle Secret of the ";
 
     public ProcessCircleManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new TrusteeDao(entityManager));
@@ -322,15 +327,20 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     }
 
     /**
-     * <p>Rotates the Circle Secret now (PLAN.md, Crypto C6): the rotation is
-     * set due, and starts in the background with the secret of the
+     * <p>Rotates the Circle Secret now (PLAN.md, Crypto C6), unless that is
+     * not needed (see below): the rotation is set due, and starts in the background with the secret of the
      * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
      *
-     * <p>If a rotation is under way which has not ended, none starts; the
-     * answer says so, with the objects left and those which failed their
-     * check. The due date is set all the same, and the next rotation follows
-     * the end.</p>
+     * <p>Nothing is done, and the answer says so, in three cases, which are
+     * read under the lock of the Circle: the rotation under way has not ended
+     * (a RETIRING secret exists; the answer has the objects left and those
+     * which failed their check), the Circle is due already, or its Circle
+     * Secret was made less than 10 minutes ago ({@code ROTATION_COOLDOWN}). Then the due
+     * date is not touched and no secret is handed over: a rotation which is
+     * due, or stopped under way, goes on at the next request of a Trustee
+     * which reads the Circle's secret. The Stone Administrator is no
+     * exception.</p>
      *
      * @param request Request Object with the ID of the Circle
      * @return Response Object
@@ -356,17 +366,27 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // or another has started, the old answer is the true one.
         final KeyEntity retiringNow = (retiringBefore != null) ? rotations.findKey(entity, Status.RETIRING) : null;
         final boolean stillRetiring = (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
-        final String answer = stillRetiring
-                ? rotationNotEnded(entity, left, failed)
-                : ("The Circle Secret of the " + theCircle(entity).substring(4) + " is being rotated.");
-        entity.setRotateCircleKeyDue(Utilities.newDate());
-        dao.save(entity);
-        for (final TrusteeEntity trustee : trustees) {
-            // Read anew too: a rotation re-wrapped the secret for it. A row removed while
-            // this waited for the Circle has none to hand over; the rotation starts at the next request of a Trustee.
-            // Unwrapping hands the secret to the rotation.
-            if (Objects.equals(trustee.getCircle().getId(), entity.getId()) && dao.holdTrusteeIfThere(trustee)) {
-                unwrapCircleKey(trustee);
+        final LocalDateTime now = Utilities.newDate();
+        final KeyEntity active = rotations.findKey(entity, Status.ACTIVE);
+        final String circle = theCircle(entity).substring(4);
+        final String answer;
+        if (stillRetiring) {
+            answer = rotationNotEnded(entity, left, failed);
+        } else if (entity.isRotationDue(now)) {
+            answer = CIRCLE_SECRET_OF + circle + " is due already: nothing was done, it is rotated at the next request of a Trustee which reads it.";
+        } else if ((active != null) && active.getAdded().isAfter(now.minus(ROTATION_COOLDOWN))) {
+            answer = CIRCLE_SECRET_OF + circle + " was made less than " + ROTATION_COOLDOWN.toMinutes() + " minutes ago: nothing was done.";
+        } else {
+            answer = CIRCLE_SECRET_OF + circle + " is being rotated.";
+            entity.setRotateCircleKeyDue(now);
+            dao.save(entity);
+            for (final TrusteeEntity trustee : trustees) {
+                // Read anew too: a rotation re-wrapped the secret for it. A row removed while
+                // this waited for the Circle has none to hand over; the rotation starts at the next request of a Trustee.
+                // Unwrapping hands the secret to the rotation.
+                if (Objects.equals(trustee.getCircle().getId(), entity.getId()) && dao.holdTrusteeIfThere(trustee)) {
+                    unwrapCircleKey(trustee);
+                }
             }
         }
 
@@ -377,11 +397,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * The answer to a rotation asked while another has not ended, with the counts taken for its retiring secret.
      */
     private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
-        return "The Circle Secret of the " + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
+        return CIRCLE_SECRET_OF + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
                 + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
-                + "they are deleted or replaced. This request is kept: the next rotation starts when the one under way has ended "
-                + "(a rotation which is stuck is tried again at most once an hour).";
+                + "they are deleted or replaced. Nothing was done. "
+                + "A rotation which is stuck is tried again at most once an hour.";
     }
 
     /**

@@ -121,7 +121,8 @@ final class MasterKeyFirstSetupLockTest extends DatabaseSetup {
         final OtherStoneFirst stone = emptyStone(TEST_MASTERKEY_SECRET);
         final MasterKeyManager manager = managerOn(stone);
 
-        assertEquals(ReturnCode.SUCCESS.getCode(), manager.perform(request(TEST_MASTERKEY_SECRET)).getReturnCode());
+        // The unlock sets the memory of the stone from the rows: what the tests hold in memory only is put back.
+        assertEquals(ReturnCode.SUCCESS.getCode(), keepingTheMemory(settings, () -> manager.perform(request(TEST_MASTERKEY_SECRET))).getReturnCode());
 
         assertEquals(1, stone.locked.get(), "the first setup takes the lock");
         assertEquals(1, storedVersions(), "no second version 1");

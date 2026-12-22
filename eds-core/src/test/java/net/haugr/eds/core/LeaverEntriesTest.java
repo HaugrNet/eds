@@ -170,6 +170,7 @@ final class LeaverEntriesTest extends DatabaseSetup {
         assertNull(told.events.getFirst().entry());
 
         // Run again, it finds nothing and tells nothing.
+        askable(scene.room());
         assertTrue(bean().processCircle(rotateRequest(MEMBER_1, scene.room())).isOk());
         rotate(scene.room());
         assertOnlyTheLeaversPinsAreGone(scene, before);
@@ -654,8 +655,16 @@ final class LeaverEntriesTest extends DatabaseSetup {
         entityManager.clear();
     }
 
+    /** Puts the Circle as a request to rotate it is acted on: not due (a removal made it due), and a secret old enough. */
+    private void askable(final String room) {
+        entityManager.flush();
+        askable(entityManager, room);
+        entityManager.clear();
+    }
+
     /** Starts a rotation of the Circle, without re-encrypting anything yet. */
     private RotationManager.Rotation begin(final String room) {
+        askable(room);
         assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
         final CircleRotations.Handoff handoff = pending(room);
         final RotationManager.Rotation rotation = new RotationManager(mine, entityManager, null).begin(handoff);

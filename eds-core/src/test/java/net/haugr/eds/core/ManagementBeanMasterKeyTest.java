@@ -1188,7 +1188,15 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
     }
 
     private ManagementBean beanWithAttempts(final AuthLimitBean attempts) {
-        return new ManagementBean(entityManager, schemaManager, settings, null, null, attempts);
+        // An unlock sets the memory of the stone from the rows: what the tests hold in memory only is put back, as the
+        // bean of the fixture does.
+        return new ManagementBean(entityManager, schemaManager, settings, null, null, attempts) {
+
+            @Override
+            public MasterKeyResponse masterKey(final MasterKeyRequest request) {
+                return keepingTheMemory(settings, () -> super.masterKey(request));
+            }
+        };
     }
 
     private static boolean unlockedForAnotherThread() {
@@ -1314,5 +1322,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
 
     private void deleteMasterKeyRecords() {
         entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
+        // A database without a MasterKey has no settings stored either: those of the test data are sealed with the key of
+        // the test, and a first setup checks the rows which are there with its own key before it sets the memory from them.
+        entityManager.createQuery("delete from SettingEntity").executeUpdate();
     }
 }

@@ -116,10 +116,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /** How the log names the Stone Administrator when no row of the stone is it. */
     private static final String STONE_ADMINISTRATOR = "stone_administrator";
 
-    /** The Settings. */
-    protected final Settings settings;
-    /** The Crypto Library. */
-    protected final Crypto crypto;
+    /** The Settings which the request reads: those of the stone, unless {@link #readSettingsFrom} gave others for a while. */
+    protected Settings settings;
+    /** The Crypto Library, which reads the same Settings. */
+    protected Crypto crypto;
     /** The DAO Library. */
     protected final D dao;
     /** List of Trustees. */
@@ -186,6 +186,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         this.crypto = new Crypto(settings);
         this.settings = settings;
         this.dao = dao;
+    }
+
+    /**
+     * Makes the manager read its settings from another Settings from now on, the Crypto Library too. For the unlock of
+     * a locked stone, whose memory holds settings which were read before the MasterKey was there: what it writes for
+     * an account is written with the settings as the rows hold them, which were checked, while the memory of the stone
+     * is left as it is until the request has unlocked it. The caller keeps the Settings and the Crypto Library it had,
+     * and puts those objects back itself.
+     *
+     * @param source The Settings to read from
+     */
+    protected final void readSettingsFrom(final Settings source) {
+        this.settings = source;
+        this.crypto = new Crypto(source);
     }
 
     /**

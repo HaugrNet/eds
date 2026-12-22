@@ -18,6 +18,8 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -42,11 +44,13 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.SettingManager;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.RowResealer;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
@@ -355,6 +359,21 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
         assertEquals(10, tables);
     }
 
+    /**
+     * The start and the unlock by request set the memory of the stone from the rows of the settings, and read them under
+     * the lock of the settings: while a change of the settings holds it, they wait, and then set what the change
+     * committed. Without the lock they read the rows as they were before the change, and set those after it.
+     */
+    @Test
+    void testTheStartAndTheUnlockWaitForTheSettingsAndSetWhatTheHolderCommitted() throws Exception {
+        final Settings mine = newSettings();
+
+        final boolean set = assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(em -> new MasterKeyManager(mine, em).adoptSettings());
+
+        assertTrue(set, "The settings hold, and are set.");
+        assertEquals("1", mine.get(RACE_KEY), "The memory holds what the change committed.");
+    }
+
     private <T> T assertTheWriterOfTheManifestSealsWhatTheHolderCommitted(final Function<EntityManager, T> writer) throws Exception {
         final T answer;
         try (EntityManager first = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
@@ -459,12 +478,101 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
         setFloors("30", "64");
         final Settings memory = newSettings();
 
-        final SettingManager lower = changedAndCommitted(memory, "36");
-        final SettingManager higher = changedAndCommitted(memory, "40");
+        final SettingManager lower = committed(memory, Map.of(LENGTH_KEY, "36"));
+        final SettingManager higher = committed(memory, Map.of(LENGTH_KEY, "40"));
         higher.applyChanges();
         lower.applyChanges();
 
         assertEquals(40, memory.getPassphraseMinLength());
+    }
+
+    @Test
+    void testReversedCallbacksKeepTheLastTimeoutAndTheIndependentChange() throws SQLException {
+        final Settings memory = newSettings();
+        final String key = StandardSetting.SESSION_TIMEOUT.getKey();
+        final String original = stored(key);
+        try {
+            final SettingManager first = committed(memory, Map.of(key, "124", RACE_KEY, "kept"));
+            final SettingManager last = committed(memory, Map.of(key, "123"));
+            last.applyChanges();
+            first.applyChanges();
+
+            assertEquals("123", stored(key));
+            assertEquals(123, memory.getSessionTimeout());
+            assertEquals("kept", memory.get(RACE_KEY));
+            final SettingResponse read = inOwnTransaction(em -> prepareManagementBean(em, memory).settings(request(Map.of())));
+            assertTrue(read.isOk(), read.getReturnMessage());
+            assertEquals("123", read.getSettings().get(key));
+        } finally {
+            committed(memory, Map.of(key, original)).applyChanges();
+        }
+    }
+
+    @Test
+    void testALateCallbackDoesNotRestoreADeletedSetting() {
+        final Settings memory = newSettings();
+        final SettingManager first = committed(memory, Map.of(RACE_KEY, "gone"));
+        committed(memory, Map.of(RACE_KEY, "")).applyChanges();
+        first.applyChanges();
+
+        assertNull(memory.get(RACE_KEY));
+    }
+
+    @Test
+    void testAReloadSupersedesAnEarlierCommitAwaitingItsCallback() {
+        final Settings memory = newSettings();
+        final SettingManager first = committed(memory, Map.of(RACE_KEY, "old"));
+        committed(newSettings(), Map.of(RACE_KEY, "new")).applyChanges();
+        inTransaction(em -> {
+            new SettingManager(memory, em).reload();
+            return memory;
+        });
+        first.applyChanges();
+
+        assertEquals("new", memory.get(RACE_KEY));
+    }
+
+    /** A stone which reads the settings again takes a higher floor, and keeps its own when the stored one is lower. */
+    @Test
+    void testAReloadRaisesAFloorAndNeverLowersIt() {
+        final Settings memory = newSettings();
+        setFloors("40", "64");
+        reloaded(memory);
+        assertEquals(40, memory.getPassphraseMinLength());
+
+        setFloors("30", "64");
+        reloaded(memory);
+
+        assertEquals(40, memory.getPassphraseMinLength());
+    }
+
+    /** A reload does not wait for the lock of the settings longer than the lock timeout, and leaves the memory as it is. */
+    @Test
+    void testAReloadGivesUpOnAHeldLockAfterTheLockTimeout() {
+        final Settings memory = newSettings();
+        committed(newSettings(), Map.of(RACE_KEY, "unread")).applyChanges();
+        System.setProperty(LockTimeout.PROPERTY, "300");
+        try (EntityManager holder = own.createEntityManager()) {
+            holder.getTransaction().begin();
+            new CommonDao(holder).lockSettings();
+
+            assertThrows(RuntimeException.class, () -> reloaded(memory));
+
+            holder.getTransaction().rollback();
+        } finally {
+            System.clearProperty(LockTimeout.PROPERTY);
+        }
+        assertNull(memory.get(RACE_KEY));
+
+        reloaded(memory);
+        assertEquals("unread", memory.get(RACE_KEY));
+    }
+
+    private static void reloaded(final Settings memory) {
+        inTransaction(em -> {
+            new SettingManager(memory, em).reload();
+            return memory;
+        });
     }
 
     // =========================================================================
@@ -472,12 +580,12 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     // =========================================================================
 
     /** A request of the manager itself, in a transaction of its own, which commits; its memory is not set yet. */
-    private static SettingManager changedAndCommitted(final Settings memory, final String value) {
+    private static SettingManager committed(final Settings memory, final Map<String, String> values) {
         try (EntityManager em = own.createEntityManager()) {
             em.getTransaction().begin();
             final SettingManager manager = new SettingManager(memory, em);
             manager.limitAttempts(new AuthLimitBean(em, memory));
-            assertTrue(manager.perform(change(LENGTH_KEY, value)).isOk());
+            assertTrue(manager.perform(request(values)).isOk());
             em.getTransaction().commit();
 
             return manager;

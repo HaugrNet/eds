@@ -154,7 +154,7 @@ public final class GenerateTestData {
             names.add(setting.getKey());
             append(builder, "    (" + settingRow(++id, setting.getKey(), setting.getValue()) + "),");
         }
-        append(builder, "    (" + settingRow(++id, SettingsSeal.MANIFEST, SettingsSeal.manifestOf(names)) + ");");
+        append(builder, "    (" + settingRow(id + 1, SettingsSeal.MANIFEST, SettingsSeal.manifestOf(names)) + ");");
     }
 
     private void createAndAppendMember(final StringBuilder builder, final String externalId, final String name, final MemberKeyPair keyPair, final MemberRole role, final char delimiter) {

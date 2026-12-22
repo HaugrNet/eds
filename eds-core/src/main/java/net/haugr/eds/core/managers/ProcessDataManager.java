@@ -21,6 +21,7 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -64,11 +65,23 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     /** The answer for a folder which is gone, when something is made in it. */
     private static final String NO_FOLDER = "The folder is gone, it was deleted meanwhile.";
 
+    /** The answer for a Data Type which is gone, when a Data Object of it is made. */
+    private static final String NO_TYPE = "The Data Type was deleted meanwhile.";
+
+    /** The answer for a Circle which is gone, when something is made in it. */
+    private static final String NO_CIRCLE = "The Circle was deleted meanwhile.";
+
+    /** The foreign keys of the metadata table, in lower case: the text of the database's failure is lower cased before it is searched. */
+    private static final String DATATYPE_KEY = "metadata_datatype_fk";
+    private static final String CIRCLE_KEY = "metadata_circle_fk";
+
     /** The answer for the root folder of a Circle, which can't be renamed or deleted. */
     private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
 
     private final ConnectionSource readers;
     private String sourceCircleId = null;
+    /** The row of the Data Object which a copy or a move made, which is sealed again as the request ends. */
+    private MetadataEntity copied;
 
     public ProcessDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, null);
@@ -122,6 +135,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // still fits under the storage ceiling, with what other writes
         // committed meanwhile.
         confirmTrusteesAndWriteStoredBytes(dao);
+        // A copy may have copied content for long, and the row of the new Data Object was sealed when it was made. It is
+        // sealed again here, after the last wait of the request, with the MasterKey version which seals what is written
+        // now: a replacement of the MasterKey which ran meanwhile then finds no row of the version it let go of. A seal
+        // of the same version is the same text, and nothing is written.
+        if (copied != null) {
+            copied.reseal();
+        }
 
         return response;
     }
@@ -348,18 +368,20 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      */
     private String copyDataToTargetCircle(final TrusteeEntity trustee, final MetadataEntity oldMetadataEntity, final ProcessDataRequest request, final boolean addsContent) {
         final MetadataEntity folder = findParent(request.getTargetCircleId(), request.getTargetFolderId());
+        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
+        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
+        // the rows of the Data Objects and folders, which this adds to and holds a key share of. With the content held, the row
+        // of the Data Object is read anew: the name and the media type below are those committed with the content which is copied.
+        final SourceContent locked = lockSourceAndReadAnew(oldMetadataEntity);
         // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
         final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
-        FeatureFolder.refuseIf(FeatureFolder.isFeatureFolder(dao, folder));
         // A name which is taken in the target folder is refused as ADD refuses it.
         checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
-        // The content row of the source before the row which is added: the delete of a Circle takes the content rows, and then
-        // the rows of the Data Objects and folders, which this adds to and holds a key share of.
-        final SourceContent locked = lockSourceContent(oldMetadataEntity);
         final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
+        copied = metadataEntity;
         if (locked != null) {
             final long sourceId = locked.id();
             final long sourceKeyId = locked.keyId();
@@ -403,6 +425,46 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     /** The content row of a Data Object, held, and the key row of the secret it is on. */
     private record SourceContent(long id, long keyId) {
+    }
+
+    /**
+     * Holds the content of the Data Object ({@link #lockSourceContent}) and then reads its row anew, without a lock. Whoever
+     * replaces the content takes the content row before it changes the name or the media type, so what is read once the row is
+     * held was committed with the content which is copied; what was read before may be older than the content. A Data Object
+     * without content holds nothing, so it is looked at once more after the read: content is never taken from a Data Object
+     * again, so if there is still none, there was none when the row was read; content which has come is held, and the row
+     * read once more.
+     *
+     * @param object The Data Object to copy, which is read anew
+     * @return The content row, or null if the Data Object has no content
+     * @throws EDSException If the Data Object or its content was deleted meanwhile
+     */
+    private SourceContent lockSourceAndReadAnew(final MetadataEntity object) {
+        SourceContent locked = lockSourceContent(object);
+        readAnew(object);
+        if (locked == null) {
+            locked = lockSourceContent(object);
+            if (locked != null) {
+                readAnew(object);
+            }
+        }
+
+        return locked;
+    }
+
+    /**
+     * Reads the row of the Data Object anew, without a lock. A row which was deleted meanwhile ends the request, with the
+     * answer of a request which waited for the row: the transaction can't go on after the failed read.
+     *
+     * @param object The Data Object, as read before
+     * @throws EDSException If the Data Object was deleted meanwhile
+     */
+    private void readAnew(final MetadataEntity object) {
+        try {
+            dao.refresh(object);
+        } catch (EntityNotFoundException e) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.", e);
+        }
     }
 
     /**
@@ -556,12 +618,36 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         entity.setParentId(parentId);
         entity.setType(dataType);
         // Written at once, so a name which another request took at the same
-        // moment, or a folder which was deleted meanwhile, is answered as the
-        // checks before answer it, and not as an error of the database.
-        dao.saveChecked(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
-                () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER));
+        // moment, or a folder, a Data Type or a Circle which was deleted
+        // meanwhile, is answered with a warning which says what it was, and not
+        // as an error of the database: the name and the folder as the checks
+        // before answer them, the Data Type and the Circle with the same code
+        // and a text of their own.
+        dao.saveCheckedByConstraint(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
+                violated -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, gone(violated)));
 
         return entity;
+    }
+
+    /**
+     * What is gone, by the foreign key which the database says was violated.
+     * The row has no other key than these three, so what names neither the
+     * Data Type nor the Circle is the folder.
+     *
+     * @param violated The lower case text of the database's failure
+     * @return The answer
+     */
+    static String gone(final String violated) {
+        final String text;
+        if (violated.contains(DATATYPE_KEY)) {
+            text = NO_TYPE;
+        } else if (violated.contains(CIRCLE_KEY)) {
+            text = NO_CIRCLE;
+        } else {
+            text = NO_FOLDER;
+        }
+
+        return text;
     }
 
     /**

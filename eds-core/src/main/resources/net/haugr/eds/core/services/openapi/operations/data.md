@@ -1,6 +1,6 @@
 ## POST /data/addData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The name is already used in the folder, ignoring case (also by a request which was just before this one), or `folderId` isn't a folder, or was deleted meanwhile.
+- IDENTIFICATION_WARNING: The name is already used in the folder, ignoring case (also by a request which was just before this one), or `folderId` isn't a folder, or was deleted meanwhile (the answer says "The folder is gone, it was deleted meanwhile."), or the Data Type or the Circle was deleted meanwhile (the answer says "The Data Type was deleted meanwhile." or "The Circle was deleted meanwhile."; a Data Type which does not exist at the start is INTEGRITY_WARNING, below).
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - ILLEGAL_ACTION: The Circle is a chamber and `data` is sent, an empty one too (for a folder it is ignored, as before): content of a chamber is sealed by its client for the ID of its Data Object, which this request makes, so register the Data Object without `data`, then upload its content with `PUT /data/{dataId}/content`. This is answered after the answers for a taken name, a missing folder and a taken Name Key, which come first.
 - INTEGRITY_WARNING: The Data Type doesn't exist.
@@ -43,7 +43,7 @@ Requires the trust level `WRITE` in the Circle.
 
 ## POST /data/copyData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
@@ -64,7 +64,7 @@ content is never held in memory. Returns the copy's ID in `dataId`.
 
 ## POST /data/moveData
 permission: PROCESS_DATA
-- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists.").
+- IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INTEGRITY_ERROR: The stored content of the Data Object is damaged.
@@ -102,6 +102,7 @@ permission: FETCH_DATA
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or a `dataName` without a `dataId` matches more than one Data Object or folder which the requester may read (in other Circles, or in other folders); nothing is chosen and nothing is returned. Give the `dataId` of the one wanted, or the `circleId` if the matches are in different Circles.
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
+- SERVICE_BUSY: The content of the Data Object was replaced by longer content, five times in a row, each time between the check of its size and its read. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second.
 
 **Fields** (one of `circleId`, `dataId` or `dataName` is required):
 

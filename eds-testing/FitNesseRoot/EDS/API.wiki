@@ -1026,14 +1026,15 @@ version 1), and the Circle tells it. A room has no shared value: ''405''. A cham
 
 The rotation of the Circle Secret of circle1, which user1 started in the Data section, runs in the background; the Circle tells it
 (''secretRotated'', ''rotationDue'' and ''rotation'' with its progress). When it has ended, the Data Objects read as before. A Circle
-administrator has the secret of circle2 rotated now: ${REST_ROOT}/circles/{circleId}/rotation (PUT). The Stone Administrator
-may ask too, but isn't a Trustee, so that rotation would start at the next request of a Trustee.
+administrator asks to have the secret of circle2 rotated now: ${REST_ROOT}/circles/{circleId}/rotation (PUT). circle2 was made in this
+run, so its secret is less than 10 minutes old: the answer is ''SUCCESS'' and nothing is rotated (a Circle which is due, or whose rotation
+is under way, is answered the same way). The Stone Administrator may ask too, but isn't a Trustee, so a rotation which that request sets
+due would start at the next request of a Trustee.
 
 |resources                                                                                        |
 |credential   |operation        |circle id |status?|return code?             |rotation due?|rotated?|
 |user1_session|waitForRotation  |circle1_id|200    |${SUCCESS}               |set          |true    |
 |user1_session|putCircleRotation|circle2_id|200    |${SUCCESS}               |null         |null    |
-|user1_session|waitForRotation  |circle2_id|200    |${SUCCESS}               |set          |true    |
 |null         |putCircleRotation|circle2_id|401    |${AUTHENTICATION_WARNING}|null         |null    |
 
 |fetch data                                                                                                                                                           |

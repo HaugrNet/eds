@@ -16,6 +16,8 @@
  */
 package net.haugr.eds.core.setup;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
 import java.util.HashMap;
@@ -25,10 +27,12 @@ import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationTargetException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
@@ -40,10 +44,13 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
@@ -60,6 +67,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.ClaimCode;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
@@ -115,6 +123,9 @@ public class DatabaseSetup {
 
     // The PBE iterations should be at least 600.000, but as this is slow, for testing, we use
     // a lower number. If changed, please re-generate the test data!
+    /** Sets the date a Circle Secret was made: a request to rotate a young one does nothing, so the tests make it older. */
+    private static final String AGE_ACTIVE_KEY = "UPDATE eds_keys SET added = ? WHERE status = 'ACTIVE' AND circle_id = "
+            + "(SELECT id FROM eds_circles WHERE external_id = ?)";
     private static final String TEST_PBE_ITERATIONS = "1024";
     // The iterations which the test data stores for the setting, as the settings of the database are not those of the test stone.
     private static final String STORED_PBE_ITERATIONS = "210000";
@@ -207,6 +218,51 @@ public class DatabaseSetup {
         entityManager.clear();
     }
 
+    /**
+     * Makes the Circle Secret of the Circle look as old as given, by the date it was made: a request to rotate a
+     * Circle which was made a moment ago does nothing (a Circle Secret is rotated by request once it is 10 minutes
+     * old). The date of a row is not set by the entity, so a statement of a database writer sets it; the persistence
+     * context is let go of, as it holds the old row.
+     *
+     * @param circleExternalId The ID of the Circle
+     * @param by How old the Circle Secret is made
+     */
+    protected void age(final String circleExternalId, final Duration by) {
+        entityManager.flush();
+        age(entityManager, circleExternalId, by);
+        entityManager.clear();
+    }
+
+    /**
+     * As above, for a test which runs the request in an own transaction: the statement is run in the transaction of the
+     * given EntityManager, which is neither flushed nor cleared.
+     *
+     * @param em The EntityManager whose transaction is used
+     * @param circleExternalId The ID of the Circle
+     * @param by How old the Circle Secret is made
+     */
+    protected static void age(final EntityManager em, final String circleExternalId, final Duration by) {
+        assertEquals(1, em.createNativeQuery(AGE_ACTIVE_KEY).setParameter(1, Utilities.newDate().minus(by))
+                .setParameter(2, circleExternalId).executeUpdate(), "the Circle has one active secret");
+    }
+
+    /**
+     * Makes a request to rotate the Circle be acted on: the Circle Secret is made old enough, and the Circle is not
+     * due (a request does nothing for a Circle which is due). For a test which runs the request in an own
+     * transaction.
+     *
+     * @param em The EntityManager whose transaction is used
+     * @param circleExternalId The ID of the Circle
+     */
+    protected static void askable(final EntityManager em, final String circleExternalId) {
+        final CommonDao circles = new CommonDao(em);
+        final CircleEntity circle = circles.find(CircleEntity.class, circleExternalId);
+        circle.setRotateCircleKeyDue(null);
+        circles.save(circle);
+        em.flush();
+        age(em, circleExternalId, Duration.ofMinutes(11));
+    }
+
     /** Derives a MasterKey as the test data has it: the salt and the few iterations of the tests, so a test isn't slowed by the stretch. */
     protected static MasterKey.Material deriveTestKey(final byte[] secret) {
         return MasterKey.derive(secret, testKdfSalt(), TEST_KDF_ITERATIONS);
@@ -224,10 +280,51 @@ public class DatabaseSetup {
         return prepareManagementBean(entityManager, settings);
     }
 
-    protected ManagementBean prepareManagementBean(final EntityManager entityManager, final Settings settings) {
+    /**
+     * <p>The ManagementBean of the tests. The stone of the tests holds settings in its memory which its rows do not:
+     * the tests do not start it with the StartupBean, the fixture gives it fewer PBE iterations than the rows hold,
+     * and a test sets what it tests in the memory alone. An unlock sets the memory of a stone from its rows, as does
+     * the load of the MasterKey at the start, so this bean puts back what the memory held before, and a test goes on
+     * with the settings it made. Whether the stone is ready and the removal of a stored source of the MasterKey are
+     * left as the unlock made them.</p>
+     *
+     * <p>A test of what an unlock or a start does to the memory makes its own {@code new ManagementBean}.</p>
+     */
+    protected ManagementBean prepareManagementBean(final EntityManager entityManager, final Settings stone) {
         // The schema manager knows the database, which the version request
         // reports; H2 in memory here.
-        return new ManagementBean(entityManager, schemaManager, settings, null, null);
+        return new ManagementBean(entityManager, schemaManager, stone, null, null) {
+
+            @Override
+            public MasterKeyResponse masterKey(final MasterKeyRequest request) {
+                return keepingTheMemory(stone, () -> super.masterKey(request));
+            }
+
+            @Override
+            public boolean loadMasterKey() {
+                return keepingTheMemory(stone, super::loadMasterKey);
+            }
+        };
+    }
+
+    /** Runs an unlock, and puts back the settings which the memory of the stone held before it, see {@link #prepareManagementBean(EntityManager, Settings)}. */
+    protected static <T> T keepingTheMemory(final Settings stone, final Supplier<T> unlock) {
+        final Map<String, String> before = stone.get();
+        final T answer;
+        try {
+            answer = unlock.get();
+        } finally {
+            // Also after an unlock which failed: one which fails late has set the memory already.
+            for (final Map.Entry<String, String> held : before.entrySet()) {
+                final String key = held.getKey();
+                final boolean ownOfTheUnlock = StandardSetting.IS_READY.getKey().equals(key) || MasterKeyManager.STORED_SOURCE.equals(key);
+                if (!ownOfTheUnlock && !held.getValue().equals(stone.get(key))) {
+                    stone.set(key, held.getValue());
+                }
+            }
+        }
+
+        return answer;
     }
 
     protected ShareBean prepareShareBean() {

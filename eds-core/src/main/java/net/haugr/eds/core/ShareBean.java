@@ -57,6 +57,7 @@ import net.haugr.eds.core.managers.DownloadGrant;
 import net.haugr.eds.core.managers.MediaManager;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.RateFloor;
@@ -503,6 +504,10 @@ public class ShareBean {
             manager.limitAttempts(authLimit);
             manager.limitWrites(writes);
             response = manager.perform(request);
+            if (manager.markedFailed()) {
+                // Counted when the mark has committed, so a rollback leaves no count, and at once where there is no transaction.
+                SettingsSharing.afterCommit(transactions, SanityReport::contentFailed);
+            }
         } catch (EDSException e) {
             response = failed(e, FetchDataResponse::new);
         }

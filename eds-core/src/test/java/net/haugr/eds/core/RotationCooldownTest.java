@@ -184,6 +184,7 @@ final class RotationCooldownTest extends RotationFixture {
         remove.setMemberId(MEMBER_3_ID);
         assertTrue(bean().processTrustee(remove).isOk());
 
+        entityManager.flush();
         entityManager.clear();
         assertTrue(circle(room).isRotationDue(Utilities.newDate()));
         assertTrue(read(MEMBER_2, dataId).isOk());

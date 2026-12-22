@@ -932,6 +932,7 @@ final class CircleRotationTest extends DatabaseSetup {
         try (Response response = service().downloadContent(stored.dataId(), authorization(MEMBER_3), "bytes=65000-65999", null, null)) {
             assertEquals(206, response.getStatus());
             for (int i = 0; i < 2; i++) {
+                askableAgain(room);
                 assertTrue(bean().processCircle(rotateRequest(MEMBER_1, room)).isOk());
                 rotate(room);
             }
@@ -1523,6 +1524,7 @@ final class CircleRotationTest extends DatabaseSetup {
         assertTrue(response.isOk(), response.getReturnMessage());
         addTrustee(response.getCircleId(), MEMBER_2_ID, TrustLevel.WRITE);
         addTrustee(response.getCircleId(), MEMBER_3_ID, TrustLevel.READ);
+        age(response.getCircleId(), OLD);
         return response.getCircleId();
     }
 

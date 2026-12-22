@@ -143,12 +143,10 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
     }
 
     private List<Circle> fetchOneCircle(final String circleId) {
-        TrusteeEntity own = null;
-        for (final TrusteeEntity trustee : trustees) {
-            if (circleId.equals(trustee.getCircle().getExternalId())) {
-                own = trustee;
-            }
-        }
+        final TrusteeEntity own = trustees.stream()
+                .filter(trustee -> circleId.equals(trustee.getCircle().getExternalId()))
+                .findFirst()
+                .orElse(null);
 
         final CircleEntity entity;
         if (own != null) {

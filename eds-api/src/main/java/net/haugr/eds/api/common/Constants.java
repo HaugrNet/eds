@@ -339,6 +339,8 @@ public final class Constants {
     public static final int MAX_DECLARATION_LENGTH = 16384;
     /** Max number of entries in one listing. */
     public static final int MAX_ENTRY_PAGE = 200;
+    /** Max bytes of the content of the entries in one listing, as the content is stored (encrypted): 16 MiB. */
+    public static final long MAX_ENTRY_PAGE_BYTES = 16L * 1024 * 1024;
     /** Entry TypeName: the Data Type of the entries of the features of a Circle (FEATURES.md). */
     public static final String ENTRY_TYPENAME = "entry";
     /** Field :: Ref, which a client gives a frame, and gets back with the answer. */

@@ -26,6 +26,7 @@ import org.hibernate.jpa.HibernateHints;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.Utilities;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -50,6 +51,14 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
 public class DataDao extends CommonDao {
 
     private static final String METADATA = "metadata";
+    // The stored length of the content of the page is the sum of the part_length column, as it is for the stored bytes of a Circle.
+    // The left join gives the content only while the sum is within the bound, so the statement measures and loads from one snapshot.
+    private static final String ENTRY_PAGE = """
+            select page.stored, d
+            from (select coalesce(sum(p.length), 0) as stored
+                  from DataEntity e join e.parts p where e.metadata in :metadata) page
+            left join DataEntity d on page.stored <= :maximum and d.metadata in :metadata
+            left join fetch d.parts""";
     private static final String SELECT_FREE = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED";
     private static final String SELECT_FREE_NOT_FAILED = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? AND sanity_status <> ? FOR UPDATE SKIP LOCKED";
 
@@ -279,22 +288,50 @@ public class DataDao extends CommonDao {
 
     /**
      * The content of each of the given Metadata, with its parts, in one
-     * query. For a read only, what isn't in the persistence context yet is
-     * loaded read-only: no copy is kept to compare at the flush.
+     * query.
      *
      * @param metadata The Metadata
-     * @param onlyRead Whether the content is only read in this transaction
      * @return The content found, by the internal ID of its Metadata
      */
-    public Map<Long, DataEntity> findDataByMetadata(final Collection<MetadataEntity> metadata, final boolean onlyRead) {
+    public Map<Long, DataEntity> findDataByMetadata(final Collection<MetadataEntity> metadata) {
         final Map<Long, DataEntity> found = HashMap.newHashMap(metadata.size());
         if (!metadata.isEmpty()) {
             for (final DataEntity data : entityManager.createQuery(
                             "select distinct d from DataEntity d left join fetch d.parts where d.metadata in :metadata", DataEntity.class)
                     .setParameter(METADATA, metadata)
-                    .setHint(HibernateHints.HINT_READ_ONLY, onlyRead)
                     .getResultList()) {
                 found.put(data.getMetadata().getId(), data);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * The content of each of the given Metadata, the entries of one page of a listing, with its parts, loaded read-only.
+     * The stored length of all of it together is measured and the content is read by one statement, which reads the content
+     * only if the length is within {@link Constants#MAX_ENTRY_PAGE_BYTES}: the length which was measured is the length of
+     * what is loaded, whatever is written meanwhile, and a page which is too large is refused before any of its content
+     * is read.
+     *
+     * @param metadata The Metadata of the entries of the page
+     * @return The content found, by the internal ID of its Metadata
+     * @throws EDSException With CONTENT_TOO_LARGE if the content of the page is more than the bound
+     */
+    public Map<Long, DataEntity> findEntryPageContent(final Collection<MetadataEntity> metadata) {
+        final Map<Long, DataEntity> found = HashMap.newHashMap(metadata.size());
+        if (!metadata.isEmpty()) {
+            for (final Object[] row : entityManager.createQuery(ENTRY_PAGE, Object[].class)
+                    .setParameter(METADATA, metadata)
+                    .setParameter("maximum", Constants.MAX_ENTRY_PAGE_BYTES)
+                    .setHint(HibernateHints.HINT_READ_ONLY, true)
+                    .getResultList()) {
+                if (((Number) row[0]).longValue() > Constants.MAX_ENTRY_PAGE_BYTES) {
+                    throw new EDSException(ReturnCode.CONTENT_TOO_LARGE, "The page is too large: its content is more than "
+                            + (Constants.MAX_ENTRY_PAGE_BYTES / (1024 * 1024)) + " MiB as it is stored; ask for fewer entries, or without the content.");
+                }
+                if (row[1] instanceof DataEntity data) {
+                    found.put(data.getMetadata().getId(), data);
+                }
             }
         }
         return found;

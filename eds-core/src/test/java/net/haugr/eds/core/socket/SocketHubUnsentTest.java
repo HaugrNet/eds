@@ -679,7 +679,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         writer.tell(frame("LIST", "\"feature\":\"fast\",\"limit\":9,\"ref\":\"over\""));
         final JsonObject over = writer.expect("ERROR");
         assertEquals("over", over.getString("ref"));
-        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), over.getInt("returnCode"));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), over.getInt("returnCode"));
         assertTrue(over.getString("returnMessage").contains("too large"), over.toString());
 
         // The connection was not closed: the next page is answered.

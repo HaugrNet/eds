@@ -195,8 +195,10 @@ public class CircleFeatureService {
             @Parameter(description = "Only entries after this position.") @QueryParam("after") final Long after,
             @Parameter(description = "Only entries before this position.") @QueryParam("before") final Long before,
             @Parameter(description = "True for the oldest first; the newest come first otherwise.") @QueryParam("oldestFirst") final Boolean oldestFirst,
-            @Parameter(description = "The most entries to return, 1 to 200; 50 without it.") @QueryParam("limit") final Integer limit,
-            @Parameter(description = "False to leave the content of the entries out.") @QueryParam(Constants.FIELD_CONTENT) final Boolean content) {
+            @Parameter(description = "The most entries to return, 1 to 200; 50 without it. With the content, a page whose entries have more than 16 MiB of it as it is stored is refused.")
+            @QueryParam("limit") final Integer limit,
+            @Parameter(description = "False to leave the content of the entries out; such a page has no bound of bytes.")
+            @QueryParam(Constants.FIELD_CONTENT) final Boolean content) {
         return CommonService.runResourceRequest(settings, authorization, new Authentication(),
                 r -> featureBean.entries(r.getCredential(), circleId, feature, EntryQuery.all().kind(kind).about(about).namePrefix(name)
                         .after(after).before(before).oldestFirst(oldestFirst).limit(limit).content(content)),

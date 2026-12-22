@@ -1200,9 +1200,13 @@ public class SocketHub {
         final EntryQuery query = EntryQuery.all().kind(frame.getKind()).about(about).namePrefix(frame.getName())
                 .after(frame.getAfter()).before(frame.getBefore()).oldestFirst(frame.getOldestFirst())
                 .limit(frame.getLimit()).content(!Boolean.TRUE.equals(frame.getBare()));
+        // The listing refuses a page whose content is more than a page may hold, before it reads any of it
+        // (CONTENT_TOO_LARGE). The page it gives is counted here as the frame it becomes, with the names and a fixed
+        // share for each entry, against what this connection may hold, which a small heap lowers: the same remedy,
+        // the same code.
         final EntryResponse found = checked(features.entries(client.token(), circleId, feature(frame), query));
         if (pageCharacters(found.getEntries()) > unsent.connectionLimit()) {
-            throw new EDSException(ReturnCode.VERIFICATION_WARNING,
+            throw new EDSException(ReturnCode.CONTENT_TOO_LARGE,
                     "The page is too large; ask for fewer entries, or without the content.");
         }
 

@@ -655,7 +655,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         // The page is read without a flush before each query, and with one
         // query for what all its entries are about, one for their authors and
-        // one for their content.
+        // one for their content. A page is bounded by the number of its entries
+        // and, with the content, by its stored bytes: the content is measured
+        // and read by the same statement, which reads none of it above the
+        // bound and refuses the page (CONTENT_TOO_LARGE).
         final boolean withContent = query.content();
         final SecretEDSKey secret = circleSecret;
         final EntryResponse response = new EntryResponse();
@@ -1231,7 +1234,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @param circleId      ID of the Circle
      * @param circleSecret  The current Circle Secret
      * @param withContent   Whether the content is given
-     * @param onlyRead      Whether the content is only read here: it leaves
+     * @param onlyRead      Whether this is a page of a listing: its content is
+     *                      read only, bounded by its stored bytes, and leaves
      *                      the persistence context afterwards, so it isn't
      *                      checked for changes at the commit
      * @return The entries, in the same order
@@ -1245,9 +1249,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             authors.add(EntrySeals.openAuthor(circleSecret, this::retiringSecret, circleId, entity));
         }
         final Map<String, String> names = dao.findMemberNames(authors.stream().filter(Objects::nonNull).collect(Collectors.toSet()));
-        final Map<Long, DataEntity> contents = withContent
-                ? dao.findDataByMetadata(entities.stream().map(EntryEntity::getMetadata).toList(), onlyRead)
-                : Map.of();
+        final Map<Long, DataEntity> contents;
+        if (withContent) {
+            final List<MetadataEntity> selected = entities.stream().map(EntryEntity::getMetadata).toList();
+            contents = onlyRead ? dao.findEntryPageContent(selected) : dao.findDataByMetadata(selected);
+        } else {
+            contents = Map.of();
+        }
 
         final List<Entry> entries = new ArrayList<>(entities.size());
         for (int i = 0; i < entities.size(); i++) {

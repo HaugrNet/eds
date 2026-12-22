@@ -93,7 +93,7 @@ For each: is the claim still true, who can trigger it, the smallest fix, the cos
   big page without `bare`. Rune's own calls ask small pages (`chat.ts:230` asks one entry), so it is rare in practice.
 - **Smallest fix.** In `list()` (and `get` for one entry, which cannot exceed one entry), after the query and before
   `client.send`, add the content lengths; if the page would be over half of the connection limit (`unsent.connectionLimit()`),
-  answer with an error frame (`VERIFICATION_WARNING`, "The page is too large; ask for fewer entries or without the
+  answer with an error frame (`VERIFICATION_WARNING` then, `CONTENT_TOO_LARGE` now, "The page is too large; ask for fewer entries or without the
   content") instead of the page. About 15 lines in `SocketHub.list` plus a small helper; no new setting (the limit is the
   one in force); no API or contract change (an error frame already exists; the text is new); hot path: one sum over the
   page which is being serialized anyway.

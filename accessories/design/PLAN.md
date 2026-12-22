@@ -4167,6 +4167,15 @@ retirement removes the row. Not chosen: a lock which holds every login against t
 requests wait, and a stone which does not know yet still writes the old version), and the writer
 checking its version at the commit (a second mechanism for one table).
 
+**A copy which lasts through the replacement.** A copy or move of large content makes the row of its new Data
+Object, and seals it, before the content is copied, and the job sees no row which is not committed; the request
+may last as long as a stream (`eds.stream.transaction.timeout.seconds`). So it seals that row again as it ends,
+after its last wait (`ProcessDataManager.perform`), with the version which seals what is written then: a copy
+which was open during the whole replacement commits a row of the new version. A row which a copy committed with
+the old version, as it ended before the stone wrote the new one, is found by the sealing like any other row (the
+first pass, or the pass after the take-over). A seal of the same version is the same text, and nothing is
+written. A copy which ends while the stone is locked fails and is rolled back.
+
 What stays: a login whose transaction sealed its Session with the old version and commits only after the
 retirement (more than the 90 s after the flip) leaves a Session which does not open; that user is asked to
 log in again, as for any Session which does not open. A login on a stone which had not switched but already

@@ -80,6 +80,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     private final ConnectionSource readers;
     private String sourceCircleId = null;
+    /** The row of the Data Object which a copy or a move made, which is sealed again as the request ends. */
+    private MetadataEntity copied;
 
     public ProcessDataManager(final Settings settings, final EntityManager entityManager) {
         this(settings, entityManager, null);
@@ -133,6 +135,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // still fits under the storage ceiling, with what other writes
         // committed meanwhile.
         confirmTrusteesAndWriteStoredBytes(dao);
+        // A copy may have copied content for long, and the row of the new Data Object was sealed when it was made. It is
+        // sealed again here, after the last wait of the request, with the MasterKey version which seals what is written
+        // now: a replacement of the MasterKey which ran meanwhile then finds no row of the version it let go of. A seal
+        // of the same version is the same text, and nothing is written.
+        if (copied != null) {
+            copied.reseal();
+        }
 
         return response;
     }
@@ -372,6 +381,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
         final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
+        copied = metadataEntity;
         if (locked != null) {
             final long sourceId = locked.id();
             final long sourceKeyId = locked.keyId();

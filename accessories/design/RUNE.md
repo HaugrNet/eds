@@ -230,7 +230,7 @@ or an account recovery code in web storage: they are shown once.
 - **The invitation flow**: any member creates a room, and its administrators invite people.
   For a new name Rune shows a QR code and the link `<Rune's address>#invite=…`; the token (and,
   for a chamber, the invite secret) is in the fragment, so it never reaches a server or a log. The
-  invited person opens it, chooses a passphrase and is in the room at once (unless the pending invitations into the room were deleted meanwhile, by a rotation of its Circle Secret or by a removal, a lowering of an Administrator, or the deletion or invalidation of a Member of the room: the person then arrives without the room, and an administrator of the room adds the account; `inviteMember` with
+  invited person opens it, chooses a passphrase and is in the room at once (an invitation into a room whose Circle Secret is being rotated is refused with `ILLEGAL_ACTION` until the rotation has ended; unless the pending invitations into the room were deleted meanwhile, by a rotation of its Circle Secret or by a removal, a lowering of an Administrator, or the deletion or invalidation of a Member of the room: the person then arrives without the room, and an administrator of the room adds the account; `inviteMember` with
   `circleId`, `PLAN.md`, "Crypto"); for a chamber the keys are made as part of joining. An existing
   name is added at once. Rune takes an opened invitation out of the address immediately
   (`history.replaceState`) and keeps it in the page's memory only (`invitation.ts`), so the browser's

@@ -424,7 +424,10 @@ one is not done.
 5. **Code, tests and documents change in the same commit.** The documents must
    rebuild the stone.
 6. **Hard bans:** no swallowed or catch-all exception, no `Optional` in logic, no new
-   suppression without the owner's approval, no ticket id in code or documents.
+   suppression without the owner's approval, no ticket id in code or documents, no
+   `return` in the middle of a method (an if-else sets a result which is returned last;
+   `NoEarlyReturnTest` fails on a new one, the older ones are listed in
+   `allowed-early-returns.txt`, which only shrinks).
 7. **The quick Sonar analysis first.** The compiled code lists no issue before any
    broad test run.
 

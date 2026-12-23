@@ -197,7 +197,7 @@ final class SessionsTest extends DatabaseSetup {
     // Internal helper methods
     // =========================================================================
 
-    /** Other tests leave Sessions of a Member behind, and a Member has at most ten: a test which counts starts from none. */
+    /** Other tests leave Sessions of a Member behind, and a Member has by default at most ten: a test which counts starts from none. */
     private void removeSessions(final String account) {
         entityManager.createQuery("delete from SessionEntity s where s.member = :member")
                 .setParameter("member", dao.findMemberByName(account))

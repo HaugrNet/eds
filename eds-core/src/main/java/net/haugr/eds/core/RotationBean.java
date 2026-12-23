@@ -63,7 +63,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>An object which can't be re-encrypted, as its content failed its check,
  * is marked for the sanity check; the rotation then can't end, and keeps
- * * the retiring secret, until it is deleted, replaced or read sound again
+ * the retiring secret, until it is deleted, replaced or read sound again
  * (the fetch of a small object takes the mark back). An interrupted copy
  * is not a failed check: the job ends and the next one continues. A job
  * which ends early leaves everything in a state the next one continues

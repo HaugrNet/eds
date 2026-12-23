@@ -1240,7 +1240,10 @@ does that work) and no fixed-IV MasterKey encryption.
   keep. On acceptance the Secret is wrapped to the new Member's keys (a normal Trustee) and the row deleted;
   it goes with the invited Member or the Circle (foreign keys); the start of a rotation deletes the pending
   invitations into the Circle (they can't be sealed anew without the token), and a grant whose secret is no
-  longer the Circle's active one is dropped at acceptance. The removal of a Trustee from a Circle
+  longer the Circle's active one is dropped at acceptance. While a RETIRING secret exists no invitation of a new
+  name into the Circle is issued (`ILLEGAL_ACTION`, read under the lock of the Circle which the start of a rotation takes
+  too): a grant holds one secret, and the invited Member would get the new one only and could not read what is
+  still on the retiring one. An existing account is added at once with both secrets (`addToCircle`) and is not refused. The removal of a Trustee from a Circle
   (`removeTrustee`, also a Trustee who leaves), the lowering of an Administrator's level (`alterTrustee`) and
   the deletion or invalidation of a Member (for each Circle of the Member, in `lockAndMarkCircles`) delete all
   pending invitations into the Circle at once, under the lock of the Circle, as the grants do not name their
@@ -1446,7 +1449,7 @@ become fewer, and the end is put off until the longest of them has ended (it las
 up is repeated an hour later, and each attempt waits the 5 s again in its first round, so the end can come up to an hour
 after the write; a follow-up rotation which a leaving Trustee marked waits with it. The content such a write committed stays on
 the retiring secret until the next attempt re-encrypts it; reads choose the secret by `eds_data.key_id`, so
-nothing is unreadable meanwhile. A write which names the retiring key only after the end took the key row waits
+nothing is unreadable meanwhile, also for a Member who joins meanwhile: an invitation into the Circle is refused while the retiring secret exists, and `addTrustee` gives both secrets. A write which names the retiring key only after the end took the key row waits
 for the end at the key share, a few statements (the end wraps the Circle Secret for each Trustee), at most its
 own lock timeout, and then fails on the deleted key: answered busy at its start, before its body is read. H2 takes no such
 share and relies on the check of the Trustee row. The check runs for every `processData` action, so a rename

@@ -1655,6 +1655,54 @@ final class SocketHubTest extends DatabaseSetup {
     }
 
     @Test
+    void testAConnectionWhichItsClientClosedIsAbortedAfterTheGrace() throws InterruptedException {
+        // The client sent a Close frame and does not read the answer: the library keeps the channel, and the hub forces it shut.
+        final Peer peer = new Peer(true);
+        hub.open(peer);
+        final long start = System.nanoTime();
+        hub.closed(peer.id());
+
+        assertEquals(0, hub.connections());
+        assertEquals(1L, peer.aborted.getCount(), "The transport was forced shut before the grace.");
+        assertTrue(peer.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS), "The stone never aborted the connection, events: " + peer.events);
+        final long millis = TimeUnit.NANOSECONDS.toMillis(peer.abortedAt - start);
+        assertTrue(millis >= 150, "Aborted after " + millis + " ms, before the grace of 200 ms");
+        assertTrue(peer.abortOnVirtualThread.get(), "abort() ran on a platform thread");
+        Settle.settle(500);
+        // The hub did not close it: the client did, and the hub only forces the transport shut, once.
+        assertEquals(List.of("abort"), peer.events);
+        assertEquals(1, peer.aborts.get());
+    }
+
+    @Test
+    void testAConnectionWhichTheHubClosedIsAbortedOnceAlthoughTheLibraryAnnouncesItsClose() throws InterruptedException {
+        // After the hub's own close the library calls closed() too: the hub has removed the connection, so nothing is scheduled again.
+        final Peer peer = new Peer(false);
+        peer.stubborn = true;
+        hub.open(peer);
+        hub.tooBig(peer.id());
+        hub.closed(peer.id());
+
+        assertAborted(peer, SocketConnection.MESSAGE_TOO_BIG);
+        assertEquals(0, hub.connections());
+    }
+
+    @Test
+    void testTheForcedCloseOfAClosedConnectionLeavesAnotherOneAlone() throws InterruptedException {
+        final Peer gone = new Peer(true);
+        hub.open(gone);
+        hub.closed(gone.id());
+        final Peer other = new Peer(true);
+        hub.open(other);
+
+        assertTrue(gone.aborted.await(ABORT_WAIT_SECONDS, TimeUnit.SECONDS));
+        Settle.settle(300);
+        assertEquals(0, other.aborts.get());
+        assertEquals(1L, other.closed.getCount());
+        assertEquals(1, hub.connections());
+    }
+
+    @Test
     void testTheCloseTimeoutIsTwoSecondsBeforeAuthAndTheHubsAfter() throws InterruptedException {
         // T is 2 s before AUTH and the close timeout of the hub (10 s; 3 s here) after.
         assertEquals(2_000, SocketHub.PRE_AUTH_CLOSE_TIMEOUT_MILLIS);

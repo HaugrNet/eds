@@ -52,6 +52,7 @@ import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.MemberDao;
+import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
@@ -291,8 +292,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final MemberEntity held = holdAccountNamed(memberName, inviter != null);
         lockTheChain(administrator);
         if (inviter != null) {
-            // The current Circle Secret is given, also if a rotation started
-            // meanwhile; see PLAN.md, Crypto C6.
+            // The lock of the Circle is the one a rotation takes to start, so whether a rotation is under
+            // way is read once, under it (inviteLocked); see PLAN.md, Crypto C6.
             dao.lockCircle(inviter.getCircle());
             // Read anew, and checked again: an Administrator of the Circle
             // who was demoted or removed while this waited may not invite.
@@ -325,6 +326,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
                     ReturnCode.SERVICE_BUSY, "The name became an account while it was invited; try again.");
             return addToCircle(found, inviter, trustLevel, request.getSecret());
         }
+        refuseWhileRotating(inviter);
         refuseTooManyInvitations(member.getMemberRole() == MemberRole.ADMIN);
 
         // The token is only returned to the inviter. EDS keeps a keyed hash
@@ -358,6 +360,23 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         response.setInvitation(token);
 
         return response;
+    }
+
+    /**
+     * An invitation holds one Circle Secret, and a Circle whose secret is rotated has two until the rotation ends: the
+     * invited Member would get the new one only and could not read what is still sealed with the retiring one. So no
+     * invitation into the Circle is issued while a RETIRING secret exists (the start of a rotation deleted the pending
+     * ones). Read under the lock of the Circle, which the start of a rotation takes too, so none starts in between.
+     * An account which exists is added at once, with both secrets, and is not concerned.
+     *
+     * @param inviter The inviting Trustee, or null for an invitation without a Circle
+     * @throws IllegalActionException if the Circle has a RETIRING secret
+     */
+    private void refuseWhileRotating(final TrusteeEntity inviter) {
+        if ((inviter != null) && (new RotationDao(dao.entityManager()).findKey(inviter.getCircle(), Status.RETIRING) != null)) {
+            throw new IllegalActionException("Cannot invite into the Circle '" + inviter.getCircle().getName()
+                    + "' while its Circle Secret is being renewed; try again when the renewal has ended.");
+        }
     }
 
     /**

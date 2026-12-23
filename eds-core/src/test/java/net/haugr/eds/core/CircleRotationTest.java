@@ -623,6 +623,49 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testAnInvitationIntoACircleWhoseSecretIsRotatedIsRefusedAndCreatesNothing() {
+        final String room = room("testAnInvitationIntoACircleWhoseSecretIsRotatedIsRefusedAndCreatesNothing");
+        begin(room);
+
+        final ProcessMemberResponse refused = invite(room, "guest during the rotation");
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("Cannot invite into the Circle '" + circle(room).getName()
+                + "' while its Circle Secret is being renewed; try again when the renewal has ended.", refused.getReturnMessage());
+        assertNull(refused.getInvitation());
+        assertEquals(0L, invitations(room));
+        assertEquals(0L, accountsNamed("guest during the rotation"));
+    }
+
+    @Test
+    void testTheSameInvitationIsIssuedOnceTheRotationHasEnded() {
+        final String room = room("testTheSameInvitationIsIssuedOnceTheRotationHasEnded");
+        final RotationManager.Rotation rotation = begin(room);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), invite(room, "guest after the rotation").getReturnCode());
+
+        new RotationBean(entityManager, mine, null).rotate(handoff(rotation));
+        entityManager.flush();
+        entityManager.clear();
+
+        final ProcessMemberResponse invited = invite(room, "guest after the rotation");
+        assertTrue(invited.isOk(), invited.getReturnMessage());
+        assertNotNull(invited.getInvitation());
+        assertEquals(1L, invitations(room));
+        assertEquals(1L, accountsNamed("guest after the rotation"));
+    }
+
+    @Test
+    void testAnInvitationIntoACircleWithoutARotationIsNotAffectedByTheRotationOfAnother() {
+        final String rotating = room("an invitation, the rotating Circle");
+        final String quiet = room("an invitation, the quiet Circle");
+        begin(rotating);
+
+        final ProcessMemberResponse invited = invite(quiet, "guest of the quiet Circle");
+        assertTrue(invited.isOk(), invited.getReturnMessage());
+        assertEquals(1L, invitations(quiet));
+        assertEquals(0L, invitations(rotating));
+    }
+
+    @Test
     void testTrusteeRowsCantBeSwapped() {
         final String room = room("testTrusteeRowsCantBeSwapped");
         final Stored stored = add(MEMBER_2, room, "swapped", 100);
@@ -1812,6 +1855,19 @@ final class CircleRotationTest extends DatabaseSetup {
     private List<TrusteeEntity> trustees(final String circleId) {
         return entityManager.createQuery("select t from TrusteeEntity t where t.circle.externalId = :circle order by t.id", TrusteeEntity.class)
                 .setParameter("circle", circleId).getResultList();
+    }
+
+    private ProcessMemberResponse invite(final String circleId, final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+        request.setAction(Action.INVITE);
+        request.setNewAccountName(name);
+        request.setCircleId(circleId);
+        return bean().processMember(request);
+    }
+
+    private long accountsNamed(final String name) {
+        return entityManager.createQuery("select count(m.id) from MemberEntity m where m.name = :name", Long.class)
+                .setParameter("name", name).getSingleResult();
     }
 
     private long invitations(final String circleId) {

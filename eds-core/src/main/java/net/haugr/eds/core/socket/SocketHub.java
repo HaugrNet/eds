@@ -404,8 +404,7 @@ public class SocketHub {
                 LOGGER.debug("Socket connection {} refused: {}.", connection.id(), TOO_MANY_WAITING);
             }
             Thread.ofVirtual().name("eds-socket-refuse-" + connection.id()).start(() -> connection.close(SocketConnection.TRY_AGAIN_LATER, TOO_MANY_WAITING));
-            later(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)),
-                    Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis));
+            abortAfterTimeout(connection, Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis));
             return;
         }
         final Client client = new Client(this, connection, this::overloaded, frameWork, clock);
@@ -478,13 +477,24 @@ public class SocketHub {
         }
     }
 
+    /**
+     * The library says the connection is closed. Every close which the hub makes removes the connection first, and
+     * schedules the forced close of its transport itself; what is found here was ended by the peer (a Close frame, or
+     * a transport which broke), and the library answers a Close frame only behind what the peer does not read. So the
+     * transport is forced shut after the same grace, which a peer which reads never reaches, and which does nothing
+     * for a transport which is already closed.
+     *
+     * @param connectionId The ID of the connection
+     */
     public void closed(final String connectionId) {
         final Client client = clients.remove(connectionId);
         if (client != null) {
+            final long timeout = closeTimeout(client);
             stopWaiting(client);
             leave(client);
             gone(client);
             client.dispose();
+            abortAfterTimeout(client.connection, timeout);
         }
     }
 
@@ -1617,8 +1627,17 @@ public class SocketHub {
      * graceful close waiting behind what it doesn't take.
      */
     private void forceAfterTimeout(final Client client, final int code, final String reason) {
-        final long timeout = (client.identity() == null) ? Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis) : closeTimeoutMillis;
-        later(() -> client.forceClose(code, reason), timeout);
+        later(() -> client.forceClose(code, reason), closeTimeout(client));
+    }
+
+    /** The grace of a connection to read why it is closed: shorter before AUTH. */
+    private long closeTimeout(final Client client) {
+        return (client.identity() == null) ? Math.min(PRE_AUTH_CLOSE_TIMEOUT_MILLIS, closeTimeoutMillis) : closeTimeoutMillis;
+    }
+
+    /** After the delay the transport is forced shut, on a virtual thread; a transport which is closed by then is left as it is. */
+    private void abortAfterTimeout(final SocketConnection connection, final long delayMillis) {
+        later(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)), delayMillis);
     }
 
     /**

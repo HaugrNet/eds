@@ -71,6 +71,9 @@ import org.junit.jupiter.api.Test;
  * renewal is started and has come to wait for the row; there is no injectable clock, so a
  * round waits a few seconds for a real expiry (set by SQL), in a loop on the date.</p>
  *
+ * <p>Two more tests hold the acceptance the same way against a change which commits after it read the grant: the
+ * removal of a Trustee and the demotion of an Administrator.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */

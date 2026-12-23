@@ -384,25 +384,24 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
      * @param what     What the Trustee is about to do, for the message
      */
     private void refuseLastAdministrator(final TrusteeEntity trustee, final TrustLevel newLevel, final String what) {
-        if (!losesAdministration(trustee.getTrustLevel(), newLevel)) {
-            return;
-        }
-        final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
-        // Each read anew: one which is in the persistence context already (the
-        // requesting Member's own row, read before the lock) would otherwise
-        // be given as it was read, not as it was committed meanwhile.
-        long others = 0;
-        for (final TrusteeEntity other : dao.findTrusteesByCircle(trustee.getCircle().getExternalId())) {
-            if (!Objects.equals(other.getId(), trustee.getId())) {
-                dao.refresh(other);
-                if (administrators.contains(other.getTrustLevel())) {
-                    others++;
+        if (losesAdministration(trustee.getTrustLevel(), newLevel)) {
+            final Set<TrustLevel> administrators = TrustLevel.getLevels(TrustLevel.ADMIN);
+            // Each read anew: one which is in the persistence context already (the
+            // requesting Member's own row, read before the lock) would otherwise
+            // be given as it was read, not as it was committed meanwhile.
+            long others = 0;
+            for (final TrusteeEntity other : dao.findTrusteesByCircle(trustee.getCircle().getExternalId())) {
+                if (!Objects.equals(other.getId(), trustee.getId())) {
+                    dao.refresh(other);
+                    if (administrators.contains(other.getTrustLevel())) {
+                        others++;
+                    }
                 }
             }
-        }
-        if (others == 0) {
-            throw new IllegalActionException("The last Administrator of the Circle '" + trustee.getCircle().getName() + "' can't " + what
-                    + ": nobody could manage it then. Make another Member an Administrator first, or delete the Circle.");
+            if (others == 0) {
+                throw new IllegalActionException("The last Administrator of the Circle '" + trustee.getCircle().getName() + "' can't " + what
+                        + ": nobody could manage it then. Make another Member an Administrator first, or delete the Circle.");
+            }
         }
     }
 

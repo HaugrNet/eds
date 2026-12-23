@@ -79,16 +79,23 @@ final class EdsHostHeaderTest {
         MadeMembers.claimed("admin", ADMIN_CREDENTIAL);
     }
 
-    /** What the stone logs at SEVERE or above under its own names or those of the HTTP layer's error handler. */
+    /**
+     * What the classes which answer a request log at SEVERE or above: the HTTP layer's error handler, the guards and filters of the request,
+     * the services and the control of this test. The jobs of the stone (schedules, peers, rotations) run beside the request, and a stray error
+     * of theirs at that moment is not the answer to it.
+     */
     private static final class Errors extends Handler {
+
+        private static final List<String> OF_THE_REQUEST = List.of("io.quarkus.vertx.http.", "net.haugr.eds.core.services.", CONTROL.getName(),
+                "net.haugr.eds.quarkus.HostGuard", "net.haugr.eds.quarkus.PlainPath", "net.haugr.eds.quarkus.ApiHeaders", "net.haugr.eds.quarkus.SourceFilter",
+                "net.haugr.eds.quarkus.MismatchedInputMapper", "net.haugr.eds.quarkus.Body");
 
         private final List<LogRecord> records = new CopyOnWriteArrayList<>();
 
         @Override
         public void publish(final LogRecord entry) {
             final String name = entry.getLoggerName();
-            if ((entry.getLevel().intValue() >= Level.SEVERE.intValue()) && (name != null)
-                    && (name.startsWith("net.haugr.eds.") || name.startsWith("io.quarkus.vertx.http."))) {
+            if ((entry.getLevel().intValue() >= Level.SEVERE.intValue()) && (name != null) && OF_THE_REQUEST.stream().anyMatch(name::startsWith)) {
                 records.add(entry);
             }
         }

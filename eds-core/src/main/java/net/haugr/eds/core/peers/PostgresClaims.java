@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  * session; if the connection or the stone dies, the lock goes with it, and
  * another stone may claim the work. At most {@value #MAX_HELD} claims are held
  * by a stone at once, so that they leave connections for the requests; rotations hold
- * at most {@value #MAX_ROTATIONS} of them, so the sanity job and the MasterKey job always find a place; a claim
+ * at most {@value #MAX_ROTATIONS} of them, so one place is left for the sanity job and the MasterKey job, which share it; a claim
  * over that is refused, as if another stone had the work, and asked for again
  * with the next offer of the work. A job waits for its claim at most 20 seconds,
  * on its own thread; no request waits for a claim.</p>
@@ -70,7 +70,7 @@ public final class PostgresClaims implements Claims.Source {
 
     /** The most claims a stone holds at once. */
     public static final int MAX_HELD = 4;
-    /** The most of them which are rotations: at least one place is left for the sanity run and the MasterKey job. */
+    /** The most of them which are rotations: one place is left, which the sanity run and the MasterKey job share. */
     public static final int MAX_ROTATIONS = MAX_HELD - 1;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(PostgresClaims.class);

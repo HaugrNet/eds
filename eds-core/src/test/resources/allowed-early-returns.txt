@@ -147,7 +147,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/LoginDelay.java#sizeOf
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#acceptNext
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#authenticateAdministrator
-1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#forgetStoredSource
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#keepGivenNext
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#loadStored
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#loadWith
@@ -186,7 +185,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessMemberManager.java#sealGrant
 1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessTrusteeManager.java#checkKeyVersion
 2	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessTrusteeManager.java#perform
-1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessTrusteeManager.java#refuseLastAdministrator
 3	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#begin
 3	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#end
 1	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#reencrypt

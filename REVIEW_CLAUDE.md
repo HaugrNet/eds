@@ -1,288 +1,286 @@
-# EDS stone: deep code review (Claude)
+# EDS stone: deep code review (Claude), 2026-12-22
 
-- **Branch / commit:** `feature/refactor` at `85b9a6da`
-- **Date:** 2026-12-21
-- **Scope:** the backend (the stone): `eds-core`, `eds-quarkus`, and the request classes of `eds-api` where they feed the stone. Rune, Tolk, `eds.sh` and the tests were not reviewed.
-- **Result:** no High finding. 7 Medium, 19 Low, and a list of Info notes. All Medium findings concern availability or a hostile database writer / bad timing; none lets an unprivileged account read or change another Circle's content.
+- **Branch / commit:** `feature/refactor` at `d6e018c7`
+- **Date:** 2026-12-22
+- **Scope:** the backend (the stone): `eds-core`, `eds-quarkus`, and `eds-api` where it feeds the stone. Rune, Tolk, `eds.sh`, the CI and the tests were not reviewed.
+- **Result:** no High finding. 5 Medium (two of them Low/Medium, for the owner to rate), 15 Low, and a list of Info notes. No finding lets an unprivileged account read or change the content of a Circle it is not in. The fixes merged since yesterday's review (R18-DATA-1, -2, -3, R15-DATA-2, R17-SETTINGS-1, -2) hold as far as they were read, and their tests pass on H2.
+
+This is the round after the review of 2026-12-21 (`REVIEW_CLAUDE.md` in the repository, now the R18 rows of `FINDINGS.md`). It reports only what is not already an open row of `accessories/design/FINDINGS.md` or an accepted limit of `SECURITY.md`. The IDs continue yesterday's numbering so that the two reviews do not collide (yesterday ended at SOCK-5, MK-6, ROT-3, AUTH-2, CRYPTO-1, FEAT-5, DATA-3, HTTP-3).
 
 ## How this review was done
 
-Nine readers each read one area in full (cryptography; authentication and accounts; Circles, Trustees and Circle rotation; MasterKey, settings, startup and status; data and streams; features; socket and peers; HTTP edge and Quarkus runtime; persistence, schema and seals). Each checked its candidates against `accessories/design/FINDINGS.md` and `SECURITY.md` and dropped what is already open or an accepted limit. `REVIEW_CODEX.md` and `REVIEW_MISTRAL.md` were not read, so overlaps with them are independent.
+Twelve readers each read one area in full: cryptography; passphrase rules and login limits; accounts and Sessions; Circles, Trustees and rotation; data objects and the fixes since `85b9a6da`; streams and the sanity job; features; MasterKey, settings and startup; socket and peers; the HTTP edge; persistence and locking; and one cross-cutting reader who built the authorization matrix of every endpoint and socket frame. Each checked its candidates against `FINDINGS.md` and `SECURITY.md`, tried to refute them, and dropped what is known. `REVIEW_CODEX.md` and `REVIEW_MISTRAL.md` were not read.
 
-I then re-read the code behind every Medium finding and most Lows myself. Each finding says how far it was checked:
+I then re-read the code behind every Medium and most Lows myself. Each finding says how far it was checked:
 
-- **Reproduced**: run outside the stone (one finding, SOCK-3).
-- **Confirmed**: I re-read the cited code and it does what the finding says. The effect at runtime was not run.
+- **Reproduced**: something was run. It says what, and by whom (me, or the reader).
+- **Confirmed**: I re-read the cited code and it does what the finding says. The effect at run time was not run.
 - **Read once**: reported by one reader with a code trace; I did not re-read it.
 - **Plausible**: depends on an interleaving or on framework behaviour that nobody ran.
 
-No build, no test run, no stone was started, no PostgreSQL container was used. Nothing in the repository was changed. Every runtime effect below (memory figures, timings, lock behaviour on PostgreSQL) is therefore from reading and arithmetic, and each Medium needs a reproduction before a fix starts.
+What was run:
 
-Severity uses the scale of `FINDINGS.md`. Paths: `core/` = `eds-core/src/main/java/net/haugr/eds/core/`, `quarkus/` = `eds-quarkus/src/main/java/net/haugr/eds/quarkus/`.
+- I compiled `eds-api` and `eds-core` offline at the head and ran `SanityReportTest`, `SanityCountCommitTest`, `DataDaoWholeContentTest` and `NameRaceH2Test` (45 tests, 4 skipped). All pass. This matters because five commits of the fixes say in their messages "not yet compiled or tested". The PostgreSQL variants were not run.
+- I reran the passphrase timing probe (PASS-1) against the unchanged `EntropyVerifier.java`.
+- Readers ran standalone probes outside the repository: the passphrase estimate, the WebSocket library on Netty (SOCK-6, -7, -8), and H2 at SQL level (DATA-4).
+- The HTTP reader started a test stone (`EDS_TEST_STONE=true`, in-memory H2, loopback ports 28417-28419) from the jar already built in the `develop` work tree, as an anonymous client only, and stopped it. This went beyond what I had asked of the readers; I checked afterwards that no process is left and that both work trees are clean.
+
+Nothing in the repository was changed (the build wrote only to the ignored `target/` directories). No PostgreSQL container was used. No finding was run through a whole stone with accounts.
+
+Severity uses the scale of `FINDINGS.md`. Paths: `core/` = `eds-core/src/main/java/net/haugr/eds/core/`, `quarkus/` = `eds-quarkus/src/main/java/net/haugr/eds/quarkus/`, `api/` = `eds-api/src/main/java/net/haugr/eds/api/`.
 
 ## Summary
 
 | ID | Sev. | What | Checked |
 |---|---|---|---|
-| HTTP-1 | Medium | A client which does not read its answers parks every worker thread; over HTTP/2 without an account | Confirmed (EDS side and the blocking wait); HTTP/2 window part read once |
-| MK-1 | Medium | Settings are loaded unchecked, and the seal check reads the rows again instead of checking what was loaded | Confirmed |
-| MK-2 | Medium | A copy or move running through a MasterKey replacement can commit a row sealed with a retired version | Confirmed (mechanism); timing not run |
-| MK-3 | Medium | If every stone holding the old MasterKey restarts between take-over and retirement, the replacement can never finish | Read once (extends a documented limit) |
-| DATA-1 | Medium | Inline fetch: size check and load are two statements, so a concurrent upload gets a huge object loaded into the heap | Confirmed |
-| FEAT-1 | Medium | A page of entries is bounded by count, not bytes | Confirmed |
-| SOCK-1 | Medium | An oversized `presence-all` puts the other stones into a repeating "close all sockets" loop | Confirmed (sender and receiver ends); loop read once |
-| ROT-1 | Low/Medium | A long upload which is the first to unwrap holds a due rotation, its slot and a claim permit for up to an hour | Confirmed |
-| SOCK-2 | Low/Medium | A committed access change is lost for other stones if the committing stone stops before sending it | Read once |
-| ROT-2 | Low | A Trustee made by an invitation accepted while a rotation starts can stall the rotation for good | Plausible |
-| AUTH-1 | Low | A Session alone replaces the public key of an account which has a public key but no vault | Confirmed |
-| AUTH-2 | Low | With the login lock on, a known name costs one database transaction more than an unknown one | Plausible |
-| CRYPTO-1 | Low | The passphrase key depends on the Unicode tables of the JDK | Confirmed (code); trigger plausible |
-| FEAT-2 | Low | "The author has left" is decided on the owner tag alone | Confirmed |
-| FEAT-3 | Low | A kind's size is not held to `eds.data.max.inline.size` once the setting is lowered | Confirmed |
-| FEAT-4 | Low | Replaced declarations can leave entries with a dangling `about_id` | Read once |
-| FEAT-5 | Low | A read racing the removal of the caller's Trustee row answers an unmapped error | Confirmed |
-| DATA-2 | Low | A decryption failure of inline content is never marked FAILED or counted | Confirmed |
-| DATA-3 | Low | `PacedInput` keeps its place when the body read throws a `RuntimeException` | Confirmed (code); trigger is a suspicion |
-| SOCK-3 | Low | A frame with a huge JSON number is logged as ERROR with a stack trace, per frame | Reproduced (the exceptions); log path confirmed |
-| SOCK-4 | Low | Announcements of one entry can overtake each other across stones | Plausible |
-| SOCK-5 | Low | Ghost presence when a stone is forgotten while its messages still wait | Plausible |
-| HTTP-2 | Low | The plain port accepts the h2c upgrade | Read once |
-| HTTP-3 | Low | The body budget counts wire bytes, not what a body costs to parse | Suspicion |
-| MK-4 | Low | A stone without the old key holds the MasterKey claim during the finish phase | Plausible |
-| MK-5 | Low | `EDS_RESEAL_ON_START` seals the whole database in one default-timeout transaction | Plausible |
-| MK-6 | Low | A stone whose next source differs from the replacement's key is half-broken without a log line | Read once |
-| DB-1 | Low | Deleting a Circle can deadlock with an add into it; steady adds keep the delete failing | Plausible |
-| DB-2 | Low | Every passphrase authentication scans `eds_members` without an index | Confirmed |
-| ROT-3 | Low/Info | A rotation stuck on a FAILED object repeats five full rounds every hour | Confirmed |
+| PASS-1 | Medium | One chosen 512-character passphrase costs about 11-15 CPU-seconds in the strength estimate, outside the passphrase work limit | Reproduced (cost, by the reader and by me); reach confirmed by reading |
+| SOCK-6 | Medium | A client which sends a Close frame and does not read keeps its channel and the queued bytes, outside every place and budget | Reproduced at library level (reader); hub and library code confirmed |
+| MK-7 | Medium | A Member with WRITE can keep a MasterKey replacement from taking over by holding one row with slow uploads | Confirmed (mechanism); not run |
+| ROT-4 | Low/Medium | An invitation issued while a Circle Secret is rotated gives the new secret only | Confirmed (mechanism); consequences read once |
+| FEAT-6 | Low/Medium | Replacing a feature's declaration, with a Session alone, deletes entries in every Circle | Confirmed |
+| SOCK-7 | Low | A connection closed for a limit gives its unsent count back at once; the bytes stay up to 10 s. `SECURITY.md` says the opposite | Reproduced at library level (reader) |
+| SOCK-8 | Low | A character split between two frames of one message is stored as U+FFFD | Reproduced at library level (reader) |
+| SOCK-9 | Low | One stone on PostgreSQL: every reconnect of the LISTEN connection closes all sockets | Read once |
+| HTTP-4 | Low | A stone bound to the loopback refuses every request whose Host is not localhost (a Quarkus check nobody configured) | Reproduced on a running stone (reader) |
+| AUTH-3 | Low | The account list loads every account whole, and a vault can be about 1 MiB | Confirmed |
+| AUTH-4 | Low | "The account has a vault, so the passphrase is needed" is checked before the account is locked | Confirmed (order of statements); race not run |
+| PASS-2 | Low | A run of `1` or `!` makes later non-keyboard symbols a "shifted repeat": strong passphrases are refused | Reproduced (reader) |
+| MK-8 | Low | `eds.stream.transaction.timeout.seconds` also times every step of the MasterKey job | Confirmed (the call); timing not measured |
+| CRYPTO-2 | Low | A database writer can unlock a locked stone with a key of their own; two sentences of `SECURITY.md` say otherwise | Confirmed (unlock path); forging steps read once |
+| DATA-4 | Low | H2 only: a row added to a folder deleted at the same moment is left without its parent | Reproduced at SQL level (reader) |
+| DATA-5 | Low | A copy of inline content holds it twice on the heap, bounded only by the write places | Read once |
+| ROT-5 | Low | R18-ROT-2, wider: administrators cannot list the Trustees while the half-keyed Trustee exists | Read once |
+| FEAT-7 | Low | A listing under way when a rotation starts shows entries without content and raises a false seal alarm | Plausible |
+| FEAT-8 | Low | One request which removes more than 4096 entries can close every connection joined to the Circle | Plausible |
+| FEAT-9 | Low | The announcement of entries removed for a leaver comes only after the whole rotation round, and is lost if the round fails | Read once |
 
 ## Medium
 
-### HTTP-1: A client which does not read its answers parks every worker thread
+### PASS-1: A chosen passphrase costs seconds of CPU in the strength estimate
 
-**Where:** `core/services/CommonService.java:187` (every endpoint is blocking); `core/services/SpecificationService.java:74`; `core/services/VersionService.java:68`; `quarkus/SocketWorkProducer.java:53`; `eds-quarkus/src/main/resources/application.properties:133-134`. Framework: `io.quarkus.vertx.utils.VertxOutputStream.awaitWriteable`.
+**Where:** `core/jce/EntropyVerifier.java:1451-1469` (`View.variation`), `:1334-1341` (`binomial`); called for every candidate length of every start position by `addRepeats` (`:643-645`), `addSequences` (`:668-670`), `addInterleavedSequences` (`:705-707`), `addKeyboardWalks` (`:755-757`), `addShiftedRepeats` (`:775-777`). Caller: `core/managers/AbstractManager.java:843-852` (`verifyPassphrase`), reached from `ProcessMemberManager.updateMember` (`:761`), `rekeyMember`, `processInvitation` (`:1294`), `recoverAccount`, `newAccount`.
 
-**What is wrong.** `BodyReceiver` took the worker-held wait away for request bodies. The same wait exists for answers and has no bound. A JSON answer is written by the worker through `VertxOutputStream`, whose `awaitWriteable()` loops `while (response.writeQueueFull()) connection.wait(1000)` and leaves only when the response has ended or the connection is closed. Nothing in the stone's configuration bounds it: `quarkus.http.read-timeout` covers reads, `eds.stream.write.timeout.seconds` and `RateFloor` cover only `ContentStreamer`, and `quarkus.http.idle-timeout=5M` is reset by any inbound frame.
+**What is wrong.** `variation` sums binomials in a loop over the length, and five matchers call it for each candidate length at each position, so a view costs O(n⁴) for inputs which give many candidates. `MAX_ANALYZED_SYMBOLS = 512` bounds the symbols, not this work.
 
-**Without an account, over HTTP/2.** Once the connection's flow-control window is used up, every new stream on that connection starts unwritable, so even a 100-byte answer blocks its worker.
+**Measured.** Input: `r` and `t` alternating, each in random case. On my rerun (one core, best of three, `EntropyVerifier.java` byte-identical to the repository):
 
-1. Open an HTTP/2 connection (TLS, or h2c on the plain port) and never send `WINDOW_UPDATE`.
-2. `GET /api/v1/openapi.json`: 730 KiB sent as `byte[]`, which does not block; it uses up the 65,535-byte window.
-3. On the other streams (default limit 100, none configured), `POST /api/v1/version`. Each takes a worker and blocks.
-4. Three connections park about 297 workers; the pool is max(200, 8 × cores). A PING now and then keeps the connections past the idle timeout.
+| Input | Time |
+|---|---|
+| 512 random lower-case letters | 21 ms |
+| `rt`, random case, 128 | 30 ms |
+| `rt`, random case, 256 | 459 ms |
+| `rt`, random case, 512 | 11.0 s |
+| `aA`, random case, 512 | 7.2 s |
 
-**Result.** Every REST request waits in the executor queue, and so does every socket frame (the hub uses the same pool). The health checks answer from memory and stay UP, so an orchestrator does not restart the stone.
+The reader measured 15.5 s for the same 512-character input, and 61 ms with `variation` memoised, with the same bits as a result.
 
-**With an account, any HTTP version.** Any JSON answer larger than the output buffer parks its worker the same way when the reader stalls: an inline `fetchData` (up to 10 MiB by default), long lists, a page of entries. Reads take no place, so nothing caps how many one Member parks.
+**Who reaches it.** Any Member, with `processMember` UPDATE and a new passphrase. The holder of an invitation token reaches it too, repeatably until the invitation expires, because a refused passphrase changes nothing. It is not reachable anonymously: every caller runs after a passphrase, an invitation token, a recovery code or the claim code was verified.
 
-**Shielded when** a proxy speaks HTTP/1.1 to the stone and buffers answers (nginx with its default `proxy_buffering on`, as the shipped template).
+**Bound.** `verifyPassphrase` calls the verifier directly and takes no place of `PassphraseLimit` (confirmed in the code). The reader names `WriteLimit.PER_MEMBER = 4` as the only limit, so one Member keeps four cores busy with four small requests every 11-15 seconds. That last figure is from reading, not from a running stone.
 
-`SECURITY.md:426` says streams hold "a worker thread each ... so logins, reads and writes are not starved". This finding is the opposite of that sentence.
+**Fix direction.** A table for `variation` per view (prefix sums of the log-binomials). Tolk's port has the same loop (`eds-cli/internal/strength/strength.go:1125-1135`) and must give the same bits. Pin it with a time-bounded test on the `rt` input.
 
-**Checked:** I confirmed the unbounded wait in the Quarkus source, the blocking endpoints, the `byte[]` specification answer, the shared pool and the missing limits in `application.properties`. The Netty/Vert.x statement that a new stream is unwritable when the connection window is spent was read by one reader in the framework sources. Not reproduced.
+### SOCK-6: A peer which sends Close and does not read keeps its channel, outside every limit
 
-**Fix direction.** Serialise JSON answers to bytes and end the response without waiting, with a budget for unread answer bytes as `BodyGate` has for bodies; or give the blocking write a deadline and a rate floor as `ContentStreamer` has. Set `quarkus.http.limits.max-concurrent-streams` low. Pin it with a test: an HTTP/2 client with a spent window and N `version` calls.
+**Where:** `core/socket/SocketHub.java:481-489` (`closed`), compare `:1581-1602` (`drop`), `:1654-1673` (`refuse`), `:1615-1618` (`forceAfterTimeout`), `:2071-2081` (`Client.dispose`); `core/socket/SocketEndpoint.java:162-168`. Library (quarkus-http-websocket-core 5.5.0): `UndertowSession.closeInternal` (`:211-235`), `FrameHandler.onCloseFrame` (`:180-200`).
 
-### MK-1: Settings are verified against the rows of a later read, not the values the stone loaded
+**What is wrong.** Every close which the stone starts is followed by a forced close of the transport after 10 seconds (2 before AUTH). The close which the peer starts is not. On a Close frame the library writes its Close echo and closes the channel only when that write completes; the echo waits behind whatever the channel already holds unwritten. Meanwhile `onClose` runs at once and `closed()` removes the client, gives back its place, and through `dispose()` interrupts the sender, which gives back the unsent count. Nothing schedules the abort. After that the hub does not know the connection: no heartbeat, no expiry, no budget, no place.
 
-**Where:** `core/StartupBean.java:138`, `:198-207`; `core/ManagementBean.java:316-342`; `core/managers/MasterKeyManager.java:522-524`, `:818-822`; `quarkus/DatabaseStartup.java:159-176`.
+**Scenario A (a Member with READ in any Circle, their own is enough).**
+1. Open a socket with a small receive buffer; read the 101 answer and nothing more.
+2. AUTH, JOIN, and LIST a large page (up to the connection limit of 32 Mi characters).
+3. When the page is on its way, send a Close frame. Keep the TCP connection, never read.
+4. The place and the counts are given back; the channel stays open with about 32 MB in Netty's outbound buffer.
+5. Repeat. Neither the 16 places, the Member's share, the stone's budget nor the heartbeat counts these channels. The heap is the bound.
 
-**What is wrong.** `StartupBean.initializeSettings` copies every settings row into memory before the MasterKey is there ("not checked yet: it is, once the key is loaded"). Later, `ManagementBean.loadMasterKey` calls `settingsHold()`, which runs a fresh query in another transaction and checks the seals of the rows as they are then. It never compares those rows with memory and never reloads memory from them.
+**Scenario B (anyone, before AUTH).** Send pings without reading until 64 KiB of pongs are stuck, then Close. The pre-AUTH place is freed; the connection stays with its 64 KiB and its socket. The limits of 8 per source and 256 in all do not see it.
 
-**Scenario (database writer without the MasterKey).** Write never-sealed values into `eds_settings` before a start; the stone loads them; put the original rows back before the check. The check passes with no alarm and the stone runs on the forged values. The window runs from the load to the key load, which includes the whole startup sanity run (`eds.sanity.check.startup` is on by default), or lasts until the operator unlocks a stone started without a source (`unlockWith` does the same check).
+**Checked.** I read `closed()`, `forceClose`, `dispose` and the library's `closeInternal` and `onCloseFrame`; they are as described. The reader's probe (a Netty server with the library's frame encoder and a blocking sender as `Client` has, a raw TCP peer with a 4 KiB receive buffer) showed the channel still open with 33.5 MB pending 30 seconds after the Close frame; it closed only when the peer dropped TCP. Not run against a stone. The reader states that the library has no idle timeout for an upgraded socket and that the Vert.x idle handler is removed at the upgrade; I did not check those two statements.
 
-**What can be forged:** any setting not read through a clamp. `Settings.getPasswordIterations` has only a ceiling, so `eds.crypto.pbe.iterations=1` applies to every passphrase set afterwards. Also the session and download-token lifetimes, `eds.cors.value`, `eds.show.all.circles`, `eds.show.trustees`, `eds.recovery.enabled`.
+**Shielded when** a reverse proxy with a send timeout stands in front (about a minute per zombie with nginx defaults). A stone reached directly has no bound.
 
-**Why this exceeds the accepted limit.** `SECURITY.md` accepts that an older sealed row can be put back. This lets in values which were never sealed.
+**Near:** R15-HTTP-2 (unmetered socket reads) is pages under way, bounded by 16 connections. This is outside that bound.
 
-**What narrows it.** On PostgreSQL, the peers' gap handlers include a settings reload, which heals a stone that was still locked when the peers connected. Whether that runs depends on the order of two `@Observes StartupEvent` methods without a priority (`DatabaseStartup.onStart`, `PeerStartup.start`), which could not be determined by reading. On H2, and on the other order, the forged values stay until a restart.
+**Fix direction.** In `closed()`, schedule the same forced close of the transport as `drop` and `refuse` do.
 
-**Fix direction.** After `settingsHold()` passes, set memory from those verified rows (what `SettingManager.reload()` already does), in `loadMasterKey` and in `unlockWith`.
+### MK-7: A Member with WRITE can keep a MasterKey replacement from taking over
 
-### MK-2: A long copy or move can commit a row sealed with a MasterKey version which was retired meanwhile
+**Where:** `core/managers/MasterKeyRotationManager.java:299-310` (`rewrapUnchecked`: `PESSIMISTIC_WRITE` with `SKIP LOCKED`), `:393-401` (`flip` needs `stale(target) == 0`); `core/managers/UploadDataManager.java:191`; `core/model/DataDao.java:548-556` (`findContentInfoForWrite` → `lockObject`); `core/model/CommonDao.java:400` (`SELECT id FROM eds_metadata ... FOR UPDATE`).
 
-**Where:** `core/managers/ProcessDataManager.java:362`, `:373-398`, `:550-563`; `core/ShareBean.java:461-464`; `core/jce/RowSeal.java:231-241`; `core/managers/MasterKeyRotationManager.java:444-461`; `core/MasterKeyRotationBean.java:43`.
+**What is wrong.** The job never waits for a row: it skips rows a request holds and comes back later. The take-over needs zero rows of the old version. The first upload to a Data Object without content holds the object's `eds_metadata` row `FOR UPDATE` for the whole upload, and the sender paces the upload up to the stream transaction timeout (3600 seconds). An aborted upload leaves the object without content and its row with the old seal, so the next upload holds the same row again.
 
-**What is wrong.** COPY and MOVE flush the new Metadata row at once (`createMetadata` → `saveChecked`), and the seal takes the write version at that flush. The content copy then runs in the same transaction, which may last up to `eds.stream.transaction.timeout.seconds` (3600). `retire` checks `stale()` on committed rows only, after a grace of 90 seconds.
+**Scenario (a Member with WRITE in any Circle).** Keep one object without content from before the replacement, and run a chain of slow uploads to it, each aborted before its end. A second upload queued behind the first gets the row on release; the job, which skips, never does. The replacement stays at one row left, and the old MasterKey (the one being replaced, perhaps because it leaked) stays the current one.
 
-**Scenario (any Member, no attacker needed).** A Member copies or moves a large object in the first 90 seconds or so of a MasterKey replacement. The row is flushed with a version-1 seal. The job seals, flips, waits, sweeps (it cannot see the uncommitted row), finds nothing stale and retires version 1. The copy then commits.
+**Result.** `RUNNING.md:733` says "the job ends however busy the stone is". The operator sees `masterKeyRotationRemaining` = 1 and a warning which names no row.
 
-**Result.** The row carries a seal of a retired version and fails `RowSeal.verify` on every stone, for good. Every load of it, including the folder listing for every Member of the Circle, answers INTEGRITY_ERROR. For MOVE the source is already deleted. Only `EDS_RESEAL_ON_START` repairs it, and the log reads as tampering.
+**Checked.** I confirmed the skip-locked query, the condition of `flip`, and the lock of the upload. Not run. Not verified: that Hibernate renders the hint as `SKIP LOCKED` on PostgreSQL (`PLAN.md` says it does). On H2 the job waits and fails at the lock timeout, with the same end. The honest case (one large first upload) only delays the take-over until the upload ends.
 
-**What could refute it.** If a copy of the largest object always finishes inside the grace on the target hardware, the window is not reachable. The reader found no later write to the Metadata entity in the copy path which would seal it anew at commit; I did not find one either. Uploads are not affected (no sealed row is flushed before the stream).
+**Near:** R18-MK-2 (a copy sealed with a retired version) and R13-CLAIM-1; neither covers this.
 
-**Fix direction.** Let `retire` wait for transactions older than the take-over, or touch the sealed row again at the end of the copy so it is sealed at commit.
+**Fix direction.** When only held rows are left, wait for them with a lock timeout instead of skipping; or name the held row in the warning and let the operator end its transaction; or do not hold the metadata row across a paced body.
 
-### MK-3: A restart of every stone holding the old key between take-over and retirement blocks all later replacements
+### ROT-4 (Low/Medium): An invitation issued during a rotation gives the new Circle Secret only
 
-**Where:** `core/managers/MasterKeyManager.java:273-289`, `:810-817`; `core/rotation/MasterKeyRotationJob.java:184-203`; `core/managers/MasterKeyRotationManager.java:179-181`, `:482-499`.
+**Where:** `core/managers/ProcessMemberManager.java:294-295` (comment: "The current Circle Secret is given, also if a rotation started meanwhile"), `:341-353` (`inviteLocked`: one key, one sealed secret), `:1309-1326` (`processInvitation`: the Trustee gets `grant.getKey()` and no previous key); `core/managers/AbstractManager.java:1257-1266` (`grantCircleSecrets`: `addTrustee` gives both). `eds_invitations` has no column for a retiring secret.
 
-**Known as a limit** (`SECURITY.md:549`, `:557`: such a stone cannot open a row until the retirement, and the rest "is sealed anew by a stone which still holds it"). **New:** the case where no stone holds it any more.
+**What is wrong.** The start of a rotation deletes the pending invitations, but nothing refuses a new invitation while a RETIRING key exists. `addTrustee` hands over the current and the retiring secret on purpose; the invitation path hands over the current one only.
 
-After the flip, rows of the old version are expected for a short time. `loadOthers` never loads a version older than the current one, not at start and not on unlock by request, even with both sources at hand. If the only stone holding the old version then restarts (a single stone, a crash, or a rolling restart begun too early), `finish()` marks the leftover rows FAILED every minute with seal-mismatch errors, never retires the old version, and `POST /masterKey/rotation` answers "the last replacement is not complete" for good. Values wrapped under the old version (a Member's private key, a Trustee's Circle key) are lost to the software although the operator still has the old source. The way out is SQL.
+**Effect until the rotation ends** (the first confirmed, the others read once):
+- The newcomer gets CRYPTO_ERROR for every object not yet re-encrypted, against `PLAN.md:1441-1442` ("nothing is unreadable meanwhile").
+- Entries not yet resealed show no author and no content, and each read raises a seal alarm (`EntrySeals.openAuthor`).
+- Invited as ADMIN, the newcomer passes `authorHasLeft` for those entries and may remove entries reserved to their author.
+- The newcomer cannot take the rotation over (`RotationManager.begin` `:153-162`), and anyone they add inherits the new secret only.
 
-`RUNNING.md` tells the operator to restart only after the old row is RETIRED, so this needs a crash or an operator error.
+**Permanent case (bad luck).** The rotation is stuck or paused and every older Trustee leaves, which the last-Trustee rule allows. Objects still on the retiring secret are then lost, and the RETIRING row can never go, so that Circle never rotates again. I did not trace this case myself.
 
-**Fix direction.** A start-only operator path to load an older ACTIVE version for the finish phase, or at least a log line that says "this stone lacks version N" instead of seal mismatches.
+Severity is Low when a rotation ends in seconds, Medium for a Circle with much content or a stuck rotation (R18-ROT-3).
 
-### DATA-1: Fetch of inline content can load an object of any size into the heap
+**Near:** R18-ROT-2 is the mirror image (retiring secret only, a millisecond race, repaired by `end`). This needs no race, and the fix proposed there does not touch it.
 
-**Where:** `core/managers/FetchDataManager.java:246-263` (check), `:282-307` (load); `core/model/entities/DataPart.java:127-138`.
+**Fix direction.** Carry both secrets in the invitation, or refuse to invite while a RETIRING key exists; and let `begin` end a rotation whose retiring key has no content and no holder.
 
-**What is wrong.** `readCompleteDataObject` reads the stored length and answers CONTENT_TOO_LARGE if it is over `eds.data.max.inline.size`. `readSmallDataObject` then loads the whole content with its parts in another statement, on a READ COMMITTED connection with no row lock, and with one more round trip (`exemptFromTheCount`) in between. A streamed upload replaces the parts of the same row and commits them at once.
+### FEAT-6 (Low/Medium): A replaced declaration deletes entries in every Circle, with a Session alone
 
-**Scenario (a Member with WRITE in any Circle, their own is enough).** Keep object X small, run several loops of `fetchData` for X, and upload up to `eds.stream.max.object.size` (1000 MiB) to X. A fetch which measured the old content and loads after the commit gets the new content whole: all parts through Hibernate, joined into one array, checksummed, decrypted and Base64-encoded. On the heaps the documents size the stone for, one hit of a few hundred MiB is an `OutOfMemoryError` on a request thread. The Member can repeat it.
+**Where:** `core/managers/FeatureManager.java:230-259` (`putFeature`), `:648-654` (a listing prunes), `:983-993` (`prune`), `:999-1023` (`removeAll`); `SECURITY.md:343-345`.
 
-Nobody reads or changes data they are not entitled to.
+**What is wrong.** `putFeature` takes a Session of the Stone Administrator, asks no passphrase, and does not compare the new declaration with the stored one (not even that its version is higher). `FEATURES.md:139-141` says that a replaced declaration counts at once and that `keep: age` prunes at the next add or listing. So `PUT /features/chat` with `keep: age:1` on the kind hides its entries in all Circles at once, and the next listing by any Trustee, READ included, deletes them for good, with what is about them and with closed entries.
 
-**Fix direction.** Make check and load one statement (load only where the sum of `part_length` is within the limit), or read the content in a REPEATABLE READ snapshot as the download does.
+**Why report it.** `SECURITY.md:345` names what a stolen Session can do and lists "offer or withdraw features" for the Stone Administrator's Session. Withdrawing a feature a Circle has is refused; replacing its declaration is not, and reaches the stored content of every Circle. The behaviour is documented in `FEATURES.md`; the reach for a stolen Session is not named. If the owner takes the named limit to cover it, this is a sentence in `SECURITY.md`.
 
-### FEAT-1: A page of entries is bounded by count, not by bytes
-
-**Where:** `core/managers/FeatureManager.java:636-666`, `:1239-1296`; `core/socket/SocketHub.java:1197-1214`; `core/features/FeatureDeclaration.java:385`.
-
-**What is wrong.** A listing takes `limit` 1..200 with content by default. `convert` loads the content of the whole page in one query, decrypts each entry and Base64-encodes it. The only bound is 200 × the kind's `size`, and `size` may be up to `eds.data.max.inline.size` (10 MiB by default). The REST path has no byte check; the socket path checks the size only after the page was built.
-
-**Scenarios.**
-- A kind declared with a large size (Stone Administrator), 50 entries of 10 MiB by a WRITE Member: any READ Trustee's default listing holds about 500 MiB of ciphertext, 500 MiB of plaintext and 667 MiB of Base64 at once.
-- With the shipped declarations (chat `message` 70000, tickets `ticket` 65536): about 14 MB of content per 200-entry page, roughly 50-70 MB transient per request. Reads have no per-Member limit, so a few dozen parallel requests of one READ Member exhaust a small heap.
-
-Severity is Low with only the shipped declarations and one request; Medium with a large kind or parallel reads. The figures are arithmetic.
-
-**Fix direction.** Cap the summed content length of a page (stop early, or leave content out past the cap), or bound `limit × size` when a declaration is put. See also FEAT-3 and HTTP-1 (the answer is then written by a worker which a stalled reader parks).
-
-### SOCK-1: An oversized `presence-all` puts the other stones into a repeating "close all sockets" loop
-
-**Where:** `core/peers/Peers.java:406-428`, `:468`, `:564-577`, `:349-362`, `:305-321`; `core/socket/SocketHub.java:696`, `:715-751`. Several stones on PostgreSQL only.
-
-**Partly known:** `SECURITY.md:735` says the sender does not bound a message and that a body over 2 MiB is dropped. **New:** the loop.
-
-**What is wrong.** Every HELLO is answered with one message holding all seats of the stone. `pieces` has no size bound and uses up the sequence number. The receiver drops every piece of a message over the limit before it records the number. Above roughly 12,000 seats the answer is too large.
-
-**Trace.** Stone Y says HELLO. Stone X answers with number n, which Y drops. X's next message has n+1; Y sees a hole and reports LOST. Y resynchronises: it closes all its sockets with 1013, reloads settings and MasterKey, and says HELLO again. The loop continues for as long as X has that many seats; every other stone closes all its sockets every 5 to 10 seconds, and the clients it throws off may reconnect to X.
-
-**Reach.** By honest scale, about 3,000 online Members showing four rooms each on one stone. By one Member, about 12,000 own Circles (any Member may create Circles, and JOIN has no cap on the Circles of a connection).
-
-**Checked:** I confirmed that the sender has no cap and consumes the number, that the receiver drops silently before recording it, and that `check` treats the next number as a hole. The steps from LOST to the next HELLO were read by one reader.
-
-**Fix direction.** Split `presence-all` into bounded messages; or refuse at the sender before the number is taken; or have the receiver note the number of an oversized message instead of leaving a hole.
+**Fix direction.** Ask the passphrase for `putFeature` on an existing feature, or refuse a replacement which lowers what a kind keeps while entries exist, or name it in the limit.
 
 ## Low
 
-### Circles and rotation
+### Socket
 
-**ROT-1 (Low; Medium as a starvation variant of R13-CLAIM-1): a long upload holds a due rotation.** `quarkus/RotationRunner.java:62-80`; `core/rotation/CircleRotations.java:131-177`; `core/managers/UploadDataManager.java:218`. `offer()` takes the RUNNING slot and the database claim (one of three rotation permits) on the request thread, but `RotationRunner` starts the job only in `afterCompletion` of that request's transaction. If the request is a streamed upload, slot and permit are held until the upload ends, bounded only by the 3600-second stream timeout, and nothing is logged. Honest case: an administrator removes a Trustee, and the "rotate now" waits for a colleague's large upload. Hostile case: a Member with a second account and three Circles makes each due and starts a minimum-rate upload into each, holding all three permits of the stone, repeatably; every other rotation on that stone is put off. The cooldown proposed for R13-CLAIM-1 does not cover this path. Fix direction: take claim and slot when the job really starts, or do not defer for streamed requests. Confirmed.
+**SOCK-7 (Low): the unsent count is given back before the bytes are gone.** `core/socket/SocketHub.java:1654-1673` (`refuse`), `:2064-2081` (`close`, `dispose`), `:1994-2010` (`Counted`); `SECURITY.md:471`. `refuse` → `Client.close` → `dispose` → `sender.shutdownNow()` interrupts the library's blocking send, so the count is given back within a millisecond (probe: 409 µs) while the frame stays in the channel until the forced close at 10 seconds. `SECURITY.md:471` says "the stop of the sender, which interrupts, is not what does it" and "a Member can not cycle connections to pin more than its share"; the test doubles in `SocketHubUnsentTest` and `SocketHubTest` are written to that belief. `drop()` does hold the count as documented. Reproduced at library level by the reader. Fix direction: give the count back at the abort, as `drop` does, for every close path; SOCK-6 is the same gap without any abort.
 
-**ROT-2 (Low): an invitation accepted while a rotation starts.** `core/managers/ProcessMemberManager.java:1309-1326`; `core/managers/RotationManager.java:182-196`, `:418-424`; `core/RotationBean.java:254-265`. `processInvitation` inserts the Trustee row without the Circle lock. If the acceptance commits between `start`'s read of the Trustees and its delete of the invitations, the new Trustee holds only the retiring secret. `end` expects this and repairs it. Until then that Member cannot read re-encrypted objects, and if an administrator sets that Trustee's secret in between (the normal step in a chamber after a join), it is sealed under the new secret, `end` fails to open it with the retiring one, and `endStep` turns the exception into "more to do" every round and every hour, logged at DEBUG under a message which names another cause. Plausible: every step was read, the interleaving was not run. Fix direction: take the Circle lock in `processInvitation` and re-read the key status; in `end`, try the current secret when the retiring one fails; log a failure of `end` which is not a foreign-key conflict at WARN with its cause.
+**SOCK-8 (Low): a split character becomes U+FFFD.** `core/socket/SocketEndpoint.java:133-160`. The library decodes each fragment to a String by itself, and no UTF-8 validator is in the pipeline. The endpoint accepts fragmented messages on purpose, so a conforming client which cuts a message inside a multibyte character gets its name, signal or content stored damaged, answered DONE. Browsers send one frame; whether Tolk ever fragments was not checked. Reproduced at library level by the reader. Fix direction: receive partial text as bytes and decode the whole message strictly, or refuse fragmented text.
 
-**ROT-3 (Low/Info): a stuck rotation repeats five rounds every hour.** `core/RotationBean.java:194-216`; `core/model/RotationDao.java:148-155`. The early `break` needs `failed > 0`, but `failed` counts only objects which failed in this job. On the hourly retry the damaged rows are already FAILED and left out of the query, so all five rounds run, each with a full pass over every entry of the Circle and a 5-second pause. Fix direction: break when the count of FAILED rows on the key equals the count of rows on the key. Confirmed.
-
-### Authentication and accounts
-
-**AUTH-1 (Low): a Session replaces a public key which has no vault.** `core/managers/ProcessMemberManager.java:633-643`, `:1010-1014`, `:1296-1300`. The guard for "replace or remove the public key or the vault" tests only `member.getVault() != null`. The state "public key set, vault null" is reachable by accepting an invitation with a key and no vault, or by an update with a key only. A holder of a stolen Session of such an account overwrites the public key without the passphrase, and other Members' clients which have not pinned the old key wrap chamber keys to the thief's. `SECURITY.md` ("Sessions") and `E2E.md:149-151` say replacing the first keys needs the passphrase. Rune pins the first key it saw, which limits the reach. Fix: guard on vault or public key. Confirmed.
-
-**AUTH-2 (Low): a known name costs one more transaction.** `core/managers/AbstractManager.java:1563-1568`; `core/AuthLimitBean.java`; `core/model/CommonDao.java:1398-1432`. Only with `eds.auth.max.failed.attempts` > 0 (not the default). A known name runs a REQUIRES_NEW transaction with a durable write before PBKDF2; an unknown name runs none; a locked account commits without a write. `SECURITY.md` says neither the answer nor the time tells whether a name exists or is locked. Same class as the open R15-BLACKBOX-1, on the passphrase path. Not measured.
-
-### Cryptography
-
-**CRYPTO-1 (Low): the passphrase key follows the Unicode tables of the JDK.** `core/jce/Crypto.java:184-209`. The PBKDF2 input is the NFKC form made by `java.text.Normalizer`, which is stable only for code points assigned at the time. Nothing refuses a passphrase with an unassigned code point (`EntropyVerifier` counts it as nothing; `NameRule` applies to names only). A passphrase with a character newer than the stone's JDK passes unchanged today; after a JDK upgrade which gives that code point a decomposition or a combining class, the same passphrase derives another key and the login fails for good, with only the recovery code as a way back. The design already pins Unicode for the strength estimate (`FixedUnicode`) but not for the key input. No concrete code point was identified. Fix direction: refuse a new passphrase holding a code point `FixedUnicode` does not know as assigned, or document the limit.
-
-### Features
-
-**FEAT-2 (Low): "the author has left" by tag alone.** `core/managers/FeatureManager.java:863-886`. `RotationManager.removeLeft` decides "on the opened author, never on the owner tag alone", and `EntrySeals.reseal` notes that an entry whose author cannot be opened keeps a tag which matches no Trustee. `authorHasLeft` compares only the tag. For an entry whose reseal was skipped in a rotation, any Circle Administrator may then remove it although the kind's rule does not name administrators, and the real author loses the author rights. Needs a damaged row. Fix: open the author as `removeLeft` does. Confirmed.
-
-**FEAT-3 (Low): kind size against a lowered inline limit.** `core/managers/FeatureManager.java:888-903`; `core/managers/AbstractManager.java:2208-2223`. `FEATURES.md` says the content is at most the kind's size "and so at most `eds.data.max.inline.size`". The setting is applied only when the declaration is put; `content()` checks only `kind.size()` and `encryptAndSave` has no inline check. A kind declared at 10 MiB still takes 10 MiB entries after the limit is lowered to 1 MiB. Feeds FEAT-1. Confirmed.
-
-**FEAT-4 (Low/Info): dangling `about_id` after a declaration is replaced.** `core/managers/RotationManager.java:296-298`; `core/features/FeatureDeclaration.java:354`. `removeLeft` deletes only the leavers' entries and relies on the rule that no kind is about a `leave: remove` kind, which looks only at the kinds declared now. A replaced declaration (drop `comment`, give `post` `leave: remove`) leaves comments about deleted posts which nobody can remove except by removing the feature. Likewise chains can grow past the 16 levels the walkers stop at. Needs the Stone Administrator. Read once.
-
-**FEAT-5 (Low/Info): unguarded refresh of the Trustee row.** `core/managers/FeatureManager.java:1151-1156`. `circleSecret(trustee)` calls `dao.refresh(trustee)` directly; `AbstractManager.refreshTrustee` exists to turn the `EntityNotFoundException` of a concurrent removal into AUTHORIZATION_WARNING but is not used here. A narrow race, an error instead of a refusal, no exposure. Confirmed.
-
-### Data and streams
-
-**DATA-2 (Low): decryption failure of inline content is not marked.** `core/managers/FetchDataManager.java:304-334`. If the unkeyed checksum matches but `decryptData` throws, the exception leaves before `updateSanityStatusIfFree(FAILED)` and `SanityReport.contentFailed()`. The streamed download marks the same damage, and the sanity job compares only the checksum, so the health group stays UP. `PLAN.md` and `RUNNING.md` say a fetch of inline content marks an object. Confirmed.
-
-**DATA-3 (Low, suspicion): `PacedInput` and a `RuntimeException`.** `core/stream/PacedInput.java:74-119`. Only the `IOException` path and the normal path leave the place; `ContentStreamer.ClientOutput.write` uses a `finally` for the same. A `RuntimeException` from the body stream would leave `inside` set until the place is released, and a revocation in that window interrupts the thread with nothing to clear the flag. I confirmed the code shape; no source of such an exception was shown.
-
-### Socket and peers
-
-**SOCK-2 (Low/Medium): a committed access change lost when a stone stops.** `core/peers/PostgresPeers.java:184-205`, `:317-345`; `core/peers/Peers.java:641-652`. The ACCESS message is queued after commit and sent by another thread. If the stone stops or dies with it queued (or sits in a send back-off of up to 30 seconds and then stops), no later message reveals the hole, and the other stones forget the sender without treating that as a gap. A removed Trustee's socket on another stone stays joined and keeps receiving announcements until the Session expires (480 minutes by default) or another access change arrives. The Trustee's own requests are refused; only passive delivery continues. `SECURITY.md` ("Several stones on one database") says every access still ends by the check against the database, which holds for requests and not for delivery. Adjacent to R13-SOCKET-2 and R13-INFO-1. Read once. Fix direction: drain the queue at an orderly stop, and treat "a stone is gone" as a reason to re-check joined connections.
-
-**SOCK-3 (Low): huge JSON numbers.** `core/JsonFactories.java:66-75`; `core/socket/SocketCodec.java:59-63`; `core/socket/SocketHub.java:985-1011`. `JsonFactories.readObject` converts only a bare `RuntimeException`; the codec catches `JsonException | IllegalStateException`. I ran Parsson 1.1.9 against two inputs: `{"type":"GET","x":1e99999999999}` throws `NumberFormatException`, and a number of 1,101 digits throws `UnsupportedOperationException`. Neither is caught, so after AUTH each such frame writes an ERROR line with a stack trace and is answered ERROR instead of VERIFICATION_WARNING; frames have no rate limit. The same narrow catch is at `ProcessMemberManager.checkedSettings` (:746), `FeatureDeclaration` (:322) and `AbstractManager.chamberVersion` (:1761), where a 500 is to be expected instead of a refusal. Fix: convert both exception types in `readObject`.
-
-**SOCK-4 (Low, plausible): announcements overtake each other.** `core/socket/SocketHub.java:502-513`, `:617-620`, `:675`. An entry changed through stone A and then changed or removed through stone B within the NOTIFY latency reaches B's clients in the wrong order, and the frame carries only a wall-clock `changed`. Fix direction: a revision per entry in the frame, or document "relist on doubt".
-
-**SOCK-5 (Low, plausible): ghost presence.** `core/peers/Peers.java:613-652`, `:579-593`. `forget` clears a stone's seats on the timer thread; a PRESENCE of that stone still queued on the delivery thread creates them again, and `forget` never runs for it a second time. Needs a delivery backlog of 15 seconds or more. Fix: run the gone handling through the delivery executor.
+**SOCK-9 (Low): one stone on PostgreSQL pays the gap of several.** `core/peers/PostgresPeers.java:240-252`; `core/peers/Peers.java:299-314`; `core/socket/SocketHub.java:715-728`. After a break of the LISTEN connection `peers.gap()` runs `lostTheOthers`, whether or not another stone was ever heard. A database stall of more than 5 seconds on the probe closes every client's socket with 1013 "lost contact with the other stones". EDS 2.0 is one stone per database, so every PostgreSQL stone is affected. Near R13-INFO-1. Read once. Fix direction: skip the close when no other stone is known.
 
 ### HTTP edge
 
-**HTTP-2 (Low): h2c on the plain port.** Quarkus leaves clear-text HTTP/2 on while `quarkus.http.http2` is on, and nothing in the stone switches it off. Behind a proxy which passes `Upgrade` and `Connection` through unchanged, a client gets a tunnel to the stone on the proxy's trusted address: it writes its own `X-Forwarded-For` (so it chooses its source for every per-source limit) and reaches HTTP-1 through the proxy. The shipped nginx and Caddy templates are not affected. Fix: switch h2c off with an `HttpServerOptionsCustomizer`, and add a line to the proxy checklist. Read once.
+**HTTP-4 (Low): the Host check of Quarkus which nobody configured.** `eds-quarkus/src/main/resources/application.properties:17`, `:160`; Quarkus 3.40.1.1 `HostValidationRecorder`, `HostValidationFilter`. In production mode Quarkus switches a Host check on by itself when the listen host is `localhost`, `127.0.0.1` or `[::1]`. It answers a bare 400 and logs at DEBUG only. Nothing in the code, tests or documents mentions it, and the tests run in test mode, where it is off.
+- A `java -jar` stone bound with `QUARKUS_HTTP_HOST=127.0.0.1` behind nginx (`proxy_set_header Host $host`, as `RUNNING.md` and the template say) answers 400 to everything, with nothing in the log at INFO or above; `curl http://127.0.0.1:8080/` on the host works, which hides the cause.
+- It is always on for the management port of a `java -jar` stone. There it protects against DNS rebinding, which `SECURITY.md` does not claim.
+- The container path is not affected. The fix proposed for the open row R9-OPS-4 (`-Dquarkus.http.host=127.0.0.1`) walks into it.
 
-**HTTP-3 (Low, suspicion): parse cost of a body.** `quarkus/BodyGate.java:165`; `quarkus/TextLimitCustomizer.java:45`. The budget is a quarter of the heap in received bytes, but a JSON string field of N bytes costs about 4-5 × N while it is parsed, and `maxStringLength` is lifted for every field, not only the content fields. Needs a measurement.
+Reproduced by the reader on a running test stone (`Host: stone.example` → 400; `Host: localhost` → 200; with `QUARKUS_HTTP_HOST_VALIDATION_REQUIRE_LOCALHOST=false` → 200). Fix direction: decide it in `application.properties` (off for the application port, or `allowed-hosts` from `EDS_PUBLIC_HOST`), keep it on the management port, and document both.
 
-### MasterKey, settings, startup
+### Accounts and passphrases
 
-**MK-4 (Low, plausible).** `core/rotation/MasterKeyRotationJob.java:153`, `:184-190`. After the flip a stone without the old key takes the MasterKey claim, sleeps the 90-second grace under it, fails the leftover rows and releases, about 91 of every 120 seconds. The stone which holds the old key tries once a minute without waiting and may never get the claim. Matters only with rows of the old version left (MK-3).
+**AUTH-3 (Low): the account list costs the sum of all rows.** `core/managers/FetchMemberManager.java:100` (`findAllAscending(MemberEntity.class, "name")`, no paging, no projection); `api/requests/AbstractRequest.java:171-175` (`checkNotTooLong` measures `value.trim().length()`); `core/managers/ProcessMemberManager.java:817-819` (the vault is "stored as given"). Every list call by any Member loads every account with its vault, key wrappers and recovery wrapper. The vault's length is checked on the trimmed text and stored untrimmed, so a vault padded with spaces passes up to the JSON body limit of about 1 MiB. One Member with a padded vault and parallel list calls loads it once per call; with invited accounts it multiplies. Near R12-STONE-INFO (the trim, a note) and the class of R15-HTTP-2. Confirmed. Fix direction: measure the vault untrimmed, and list accounts with a projection which leaves the vault out.
 
-**MK-5 (Low, plausible).** `core/ManagementBean.java:91`, `:316-325`; `core/model/RowResealer.java:102-183`. `EDS_RESEAL_ON_START` loads and updates every sealed row of all ten tables in the caller's transaction, and no transaction timeout is configured, so the Quarkus default of 60 seconds applies. On a large database the documented repair mode would be rolled back. Fix: batch it in transactions of its own, as the replacement job does.
+**AUTH-4 (Low): the passphrase rule is decided before the lock.** `core/managers/ProcessMemberManager.java:633-643` (`whatUpdateNeedsThePassphrase`), `:772` (`lockAndRereadMember`). The test "the account has a vault" runs on the row as it was read before the account is locked, and is not repeated after. A stolen Session which keeps sending `publicKey`-only updates on an account without a vault can overwrite the public key just after the owner's first key and vault commit, which `SECURITY.md` ("Sessions") says needs the passphrase. The window is short and exists only during an account's first key setup. Near R18-AUTH-1, whose fix (guard on vault or public key) should be applied after the re-read to close both. Confirmed for the order of the statements; the race was not run.
 
-**MK-6 (Low).** `core/managers/MasterKeyManager.java:449-453`; `core/jce/MasterKey.java:892-896`. `refreshVersions` ignores the result of `loadWith`. A stone whose next source differs from the one the replacement was started with never loads the new version and logs nothing; its requests which touch a resealed row fail until the take-over, when it locks. Fix: warn when a NEXT row exists, a next secret is held, and they do not match. Read once.
+**PASS-2 (Low): strong passphrases refused after a run of `1` or `!`.** `core/jce/EntropyVerifier.java:780-787` (`shiftedLength`), `:1320-1332` (`place`). The key `1` has place 0; with shift −1 the place −1 ("no key") matches, so every later run of symbols which are on no keyboard (spaces, non-Latin letters, Hangul, ideographs) is priced as a shifted repeat at about 10 bits. Measured by the reader: 16 random Hangul syllables rate 160 bits; with sixteen `1` in front, 19.8 bits (refused); with sixteen `2` in front, 168 bits. The error is in the safe direction: nothing weak passes. Tolk's port has the same line (`strength.go:603-609`). Fix: also require `keys[i + matched] >= 0`, with a test vector.
 
-### Persistence
+### MasterKey and cryptography
 
-**DB-1 (Low, plausible).** `core/model/CommonDao.java:663-670`, `:712-721`, `:753-759`; `core/managers/ProcessDataManager.java:549-563`. Hibernate renders `PESSIMISTIC_WRITE` on PostgreSQL as `FOR NO KEY UPDATE`, which does not conflict with the key share of an insert's foreign-key check. The delete of a Circle locks the Circle row that way, takes `FOR UPDATE` on all metadata rows, and only at the end deletes the Circle row. An add arriving in between gets the key share of the Circle row and then waits on the parent folder; the delete then waits on the add. PostgreSQL ends one of them, and a Member adding a few items per second can keep each delete attempt failing. `PLAN.md:3567-3568` and the schema comment say later adds wait for the delete holding nothing. Fix direction: take the key share of the parent folder before the INSERT. Not run on PostgreSQL.
+**MK-8 (Low): the stream timeout times the MasterKey job.** `core/MasterKeyRotationBean.java:119-122`. Every step (`flip`, `stale`, `retire`, each reading every sealed row in one transaction) runs under `settings.getStreamTransactionTimeout()`. The setting accepts 1 to 86400 and is documented for uploads, downloads and sanity checks only. A lowered value on a large database makes the take-over fail at every run, with nothing pointing at the setting. Confirmed for the call; no timing measured. Fix direction: a timeout of its own, or a floor for the job.
 
-**DB-2 (Low).** `core/managers/AuthAttempts.java:132-141`; `core/model/entities/MemberEntity.java:48-53`; `eds-schema.sql:201-247`. Every passphrase authentication, for known and unknown names, runs `member.findOfHighestPasswordCost` (`where pbe_iterations between 1 and :max order by pbe_iterations desc, id`), and there is no index on `pbe_iterations`; an unknown name also counts the table. That is a scan per anonymous login attempt, growing with the number of accounts. `invited_by` has no index either. Fix: an index on `(pbe_iterations DESC, id)` or a value kept in memory. Confirmed (query and schema); cost not measured.
+**CRYPTO-2 (Low): a database writer unlocks a locked stone with a key of their own.** `core/managers/MasterKeyManager.java:779-803` (`unlockStored`), `:810-834` (`unlockWith`), `:1005-1014`; `core/model/entities/MasterKeyEntity.java:40-43`; `SECURITY.md:661`, `:725`. The secret of a MasterKey request is checked only against the unsealed row which `findCurrentMasterKey` returns: the highest ACTIVE version. Every later check in `unlockWith` (settings seals, the manifest, the Stone Administrator's row and passphrase) is made with the key being tried, so whoever chose the secret can forge all of it.
+1. Insert a higher ACTIVE `eds_masterkey` row with the check value of your own secret; forge the settings and one Stone Administrator row under it.
+2. The stone locks at its next look at the table (`:467`).
+3. `POST /masterKey` with your secret inline.
+
+The stone then runs under a foreign MasterKey with the writer as Stone Administrator. Existing data stays unreadable, as in the documented denial of service, but everything created afterwards is sealed with a key the writer holds. `SECURITY.md:661` says this needs "the source (in the stone's environment)" and `:725` says "the MasterKey request cannot unlock a stone for a higher ACTIVE row while the row stays". Neither holds for the one who made the row. Low because it needs full write access to the database and opens nothing protected by the real MasterKey. I confirmed the unlock path; steps 1 and 2 were read by the reader only. Fix direction: correct the two sentences, or refuse a request secret for a version above the one the stone ran with unless the configured source matches too.
+
+### Data
+
+**DATA-4 (Low, H2 only; arguably Info): an orphan row.** `core/managers/ProcessDataManager.java` (ADD, COPY, MOVE, UPDATE into a folder against the folder's delete). H2 2.4.240 takes no lock on the parent for the insert, and neither the count nor the foreign-key check of the delete sees the uncommitted child; both commit. The orphan is in no listing and a fetch by ID fails on the null parent. The window is widest for a COPY or MOVE of large content, where the target row is inserted before the content is copied. Reproduced at database level by the reader (a standalone probe against the H2 jar); the path through the stone is from reading. The tests know the cause and skip these races on H2; no document names the outcome. PostgreSQL is not affected. Fix direction: one sentence in `RUNNING.md` on H2, or lock the parent row before the insert on H2.
+
+**DATA-5 (Low): a copy holds inline content twice.** `core/stream/ContentCopier.java:137-138`, `:147-154` (`copyInMemory`: a `ByteArrayOutputStream`, then `toByteArray()`). A copy request has no body, so `BodyGate` does not meter it; the only bound is `WriteLimit` (4 per Member, 24 at once). 24 copies hold about 480 MiB at the default inline limit of 10 MiB, about 3 GiB if the limit is set to 64 MiB. Needs about six accounts. Read once, not measured. Fix direction: fill one array of the stored length instead of buffer plus copy.
+
+### Circles, rotation, features
+
+**ROT-5 (Low): R18-ROT-2, wider.** `core/managers/FetchTrusteeManager.java:136-148` (`secretOf`). While the Trustee with the retiring secret only exists, `fetchTrustees` of the Circle fails with CRYPTO_ERROR for every administrator, because the invitation's secret is opened with the current Circle Secret. In a chamber that is the list a client needs. If the job dies before `end` and the others leave, that Trustee is left alone and the rotation can never end. Read once.
+
+**FEAT-7 (Low, plausible): a listing across the start of a rotation.** `core/managers/FeatureManager.java:650`, `:662`, `:1200-1208`, `:1284-1295`; `core/managers/EntrySeals.java:114-127`. `entries()` unwraps its secrets from the Trustee row first and reads the rows afterwards without the Circle lock. Rows which a rotation moved to the new key meanwhile fail in `content()` (answered as null, with a WARN) and in `openAuthor` (`RowSealAlarm.failed`: an ERROR line and the status counter, for sound rows). A retry is right. Not R18-FEAT-5. Not run.
+
+**FEAT-8 (Low, plausible): a large removal closes the listeners.** `core/managers/FeatureManager.java:967-980`, `:1017-1021`; `core/FeatureBean.java:209-212`; `core/socket/SocketHub.java:135` (`MAX_PENDING_FRAMES` = 4096), `:1641-1643`. A tree removal or a prune sends one REMOVED frame per entry to each joined connection in a burst after the commit; the 4097th waiting frame closes the connection with 1013. Whether the senders keep up with the burst was not measured. Fix direction: one frame for a removal of many, or "relist" past a count.
+
+**FEAT-9 (Low): late and lost announcements for a leaver's entries.** `core/RotationBean.java:168-191`, `:194-214`, `:419-425`. `announceFeatures` runs only after `rounds` returns, that is after all re-encryption of the Circle. If `rounds` throws after the sweep committed, the set is lost, and the next sweep finds nothing to announce. Clients keep showing removed entries until they list again. Read once.
+
+## New facts on open rows
+
+- **R13-DATA-1 (second part), now confirmed by reading.** `core/managers/SanityManager.java:251-269`; `core/model/entities/DataEntity.java:101-107`. Without a `circleId`, a Member who is administrator of any Circle gets the failed objects of every Circle they are in: `data.findAllWithStateForMember` joins every Trustee row with no level filter, although the comment and the parameter name say administrators only. With `circleId` set to a Circle they only read, the same request is refused. Fix: a level filter in the query.
+- **R15-HTTP-5, now reproduced on a running stone.** `Host: [zzz]`, `[a b]` and `[1.2.3.4]` give 500 with an ERROR and a stack trace from `core/services/IdCaseFilter.java:62`, on every `/api/v1` path, anonymously. New: the ERROR message is the whole request address with its query (`core/services/CommonService.java:224`), so the `?token=` of a download reaches the log. It is the sender's own token.
+- **R15-HTTP-6, now reproduced, and wider.** The same ERROR line is written for a Host which is present but unreadable (two Host headers, port 99999, `a b`, `a/b`, `user@a`, non-ASCII, `[]`), and the answer is the Quarkus body `{"details":"Error id ...","stack":""}`, not a bare 400.
+- **R18-HTTP-4 (h2c), the stone's side reproduced.** Vert.x upgrades to h2c only with `Connection: Upgrade, HTTP2-Settings`. The nginx template sends `Connection: upgrade` only and gets 400, so there is no tunnel through the shipped example. By reading only: through a trusted proxy which passes `Connection` on unchanged, the client speaks HTTP/2 on the proxy's connection and writes its own `X-Forwarded-For` on each stream.
+- **R18-DATA-2, one window left (Info).** `core/managers/FetchDataManager.java` (`sizeOverTheLimit`): if the content row of large content goes between the length measurement and the header read, the fetch answers IDENTIFICATION_WARNING "No data found for the internal Id N", with the internal row number, although the object still exists after an inline update.
+
+## The fixes since yesterday's review
+
+Read as diffs and in context (`85b9a6da..HEAD`):
+
+| Fix | Verdict | Checked |
+|---|---|---|
+| R18-DATA-1 (a copy takes the committed name and media type; the move reads anew) | Holds | Read; `NameRaceH2Test` passes |
+| R18-DATA-2 (an inline fetch never loads more than it checked) | Holds; one Info window above | Read; `DataDaoWholeContentTest`, `NameRaceH2Test` pass |
+| R18-DATA-3 (the failed count is raised after the commit) | Holds | Read; `SanityReportTest`, `SanityCountCommitTest` pass |
+| R15-DATA-2 (which of folder, Data Type or Circle is gone) | Holds on PostgreSQL by reading; on H2 the branch is never reached by a race (DATA-4) | Read |
+| R17-SETTINGS-1, -2 (memory follows the order of the commits; peers are told only of real changes) | No defect found | Read: concurrent changes, rollback, reload against change, exception between write and memory, lock order |
+
+No new lock order, no new existence oracle and no regression for chambers was found in them. The commit messages of `c400f190`, `90423d25`, `ebc414ca`, `27fd9e28` and `ffa523f7` still say "not compiled or tested"; at the head the modules compile and the named tests pass on H2. The PostgreSQL variants (`NameRacePostgresTest`) were not run here.
 
 ## Info
 
-- **Binary and text passphrases can meet** (`core/jce/Crypto.java:188-194`). A secret which is not UTF-8 is mapped with `(char) secret[i]`, which sign-extends, so bytes 0xF0-0xFF become U+FFF0-U+FFFF and a binary secret can equal a text one. No loss of strength; the Javadoc of `sameSecret` is not strictly true. Confirmed.
-- **The two readers of the data format disagree on one object** (`core/jce/DataFormat.java:270-283`, `core/jce/DataStreams.java:434`). n full chunks followed by a sealed empty last chunk is accepted by `DataFormat.decrypt` and refused by `DecryptingStream`. The stone never writes it; only a holder of the Circle Secret who writes the database can. Such an object reads inline but fails streaming, copy and re-encryption. Confirmed.
-- **Public keys are parsed without checking the parameter set or the curve** (`core/jce/MemberKeyPair.java:79-89`). Not exploitable, as the key is made by the stone and sealed.
-- **Key material taken out of use is not zeroed** (`core/jce/MasterKey.java:563-582`, `:731-745`). `SECURITY.md` says "the stone no longer has the old key"; that is true only up to garbage collection.
-- **`createMember` never wipes the new passphrase** (`core/managers/ProcessMemberManager.java:214-252`); `processInvitation` wipes it only on success. Confirmed.
-- **A MasterKey replacement can refuse a right passphrase or recovery code once** (`core/managers/AbstractManager.java:561-593`, `:1134-1144`): the sealed strings compared under the lock were sealed anew meanwhile. A retry works.
-- **Stone-level invitations outlive the administrator who issued them** (`core/managers/ProcessMemberManager.java:431-459`); not stated next to the Circle rule in the documents.
-- **`invalidate` checks the role before the account is locked** (`core/managers/ProcessMemberManager.java:1029-1045`).
-- **`deleteCircle` clears in-memory rotation state before commit** (`core/managers/ProcessCircleManager.java:436`).
-- **`eds.show.all.circles` shows more than names** (`core/managers/FetchCircleManager.java:70-124`): rotation due date, age of the secret, chamber flag, object counts during a rotation. `PLAN.md` says "every name".
-- **Settings read can throw a `NullPointerException`** under a concurrent reload (`core/model/Settings.java:181`, `core/managers/SettingManager.java:687`): `ConcurrentHashMap.put(key, settings.get(key))` with a key removed in between.
-- **`eds.is.ready` can be set from a row at start** (`core/StartupBean.java:198-207`): only the manifest is skipped. A database writer can make the stone report not ready; it cannot force ready, as the failure paths set false afterwards.
-- **The database mark is guessable** (`core/managers/StatusManager.java:398`): a truncated SHA-256 of a fixed label and `host:port`.
-- **A false tamper ERROR** from `refreshVersions` racing the flip (`core/managers/MasterKeyManager.java:457-460`); not counted, corrects itself.
-- **`stale()` loads every sealed row as an entity** (`core/managers/MasterKeyRotationManager.java`, about 375-405), also under the setup lock in `flip` and `retire`. The seal text carries the version, so most tables could be counted with a `LIKE`.
-- **`KeyEntity.algorithm` is mapped `length = 10`** (`core/model/entities/KeyEntity.java:61`) while `AES_GCM_256` has 11 characters; no effect while schema management is `none`. Confirmed.
-- **Stale Javadoc** at `CommonDao.findSessionByChecksum` (says no uniqueness; the schema has `session_unique_checksum`).
-- **`ProcessDataRequest.getData()` copies on every call**; an inline update makes five copies and only the last is wiped (`core/managers/ProcessDataManager.java:176-223`).
-- **Every PRESENCE from another stone costs O(all seats of that stone)** under the global `presenceLock` (`core/socket/SocketHub.java:812-859`). An addition to R12-SOCKET-1.
-- **Feature races which end in a database error**: `setCircleFeature` reads the offered feature before the Circle lock; two first puts of one feature both insert. Also: the ceiling is checked before the prune, and `putFeature` does not require a higher version.
-- **Unvalidated strings reach the database from the feature read endpoints** (`core/services/CircleFeatureService.java:188-204`): bound as parameters, so no injection; a NUL byte should give a 500.
+- **`SECURITY.md:41` against `:47`.** Line 41 says the Stone Administrator "runs every Circle, as the Circle Administrator does"; the code follows line 47 (update, rotate, delete, change a level, remove a Member). A Stone Administrator without a Trustee row cannot switch a Circle's features, add a Trustee, set secrets or invite into the Circle. For Circle features the document says nothing either way.
+- **An administrator reads the sanity results of every Circle** (`core/managers/SanityManager.java:255-262`); `SECURITY.md:42` does not list it among what an administrator reads. The IDs open nothing.
+- **`SECURITY.md:166` says a download token meets "no separate check of the account"**; `AbstractManager.verifyGrant` (`:318-333`) does check the account. The code is the stricter one.
+- **Over HTTP/2 the header limit is `MAX_HEADER_LIST_SIZE` 8192 and 100 concurrent streams**, not the documented 20K / 4096 (`application.properties:135-136`, `SECURITY.md:588`, `RUNNING.md:354`). Reported by the HTTP reader from the running stone.
+- **Jackson defaults the contract does not state:** an enum is accepted by its ordinal number, the last duplicate key wins, a missing `Content-Type` is read as JSON, `charset=utf-16` is accepted. A query parameter which cannot be converted answers 404 (`?since=abc`); `history=maybe` is silently false.
+- **`invalidate`, deleting the own account and the administrator acts do not re-check that the passphrase still opens the account** after the lock (`ProcessMemberManager.java:1027-1061`, `:1075-1081`), unlike update, rekey and recover. Nothing is gained by it.
+- **The sanity run logs an ERROR "failed the sanity check" for content only replaced or deleted during the check** (`SanityManager.java:158-209`). The state is right (BLOCKED, no mark); only the log is wrong.
+- **Lock order after a replaced content row** (`ProcessDataManager`): a MOVE, DELETE or UPDATE which waited for a content row that an inline UPDATE replaced takes the object row and the new content row in the other order than a second writer. One is ended as busy; nothing is lost. `PLAN.md:3565` says such pairs do not exist.
+- **A copy answers "deleted meanwhile" after six replacements in a row** (`ProcessDataManager.java:477-486`) where the fetch answers SERVICE_BUSY. Not reachable in practice.
+- **The root folder takes a Name Key which can be replaced but never removed:** `refuseRoot` is asked only when a name is given.
+- **A prune removes every due entry of a kind in one transaction under the Circle lock**, with no batch limit (`FeatureManager.java:983-993`, `FeatureDao.java:300`). `removeCircleFeature` loads all IDs into memory although `FEATURES.md` says it "loads no entries".
+- **Feature rules at the edges:** `closeEntry` answers and announces an entry past its age, and `addEntry` accepts an entry about it; `leave: remove` takes entries about a closed entry; a cycle of `about` can be built with two declaration replacements and `keep: member` (near R18-FEAT-4).
+- **MasterKey notes:** a passphrase floor planted high through the R18-MK-1 path is not healed by the new publish (it only raises); `SettingManager.publish` throws in `afterCompletion` on a NULL setting value (only a MasterKey holder can seal such a row); `MasterKeyManager.loadStored` (`:220-232`) does not wipe the material of a source which does not match.
+- **Socket notes (plausible):** `open()` closes an evicted pre-AUTH connection without checking that it still waits (`SocketHub.java:413-419`); two commits can be announced in the wrong order on one stone (R18-SOCKET-2 without a second stone).
+- **A list of Circles or Trustees can answer CRYPTO_ERROR** when the start of a rotation commits between two of its statements (`FetchTrusteeManager.java:61-86`, `FetchCircleManager.java:83-97`); the sibling case answers SERVICE_BUSY.
+- **Slow uploads and jobs** (adds to R13-JOBS-1, R18-ROT-1): an upload which replaces content still on the retiring secret blocks a rotation worker in `lockData` with no lock timeout; `deleteCircle` gives up at the lock timeout while any upload streams into the Circle.
+- **A claim closed on a thread with an active JTA transaction** ends its connection instead of unlocking (`CircleRotations.java:156-163`, `PostgresClaims.java:348-363`); the lock is still released. PostgreSQL only, all but unreachable.
+- **A small upload body (up to about 10 KiB)** is received by the framework on the event loop before the Session check, with only the idle timeout as a deadline. Holds no thread.
+- **The comment at `UploadDataManager.java:155` ("which the HTTP layer closes")** is not what the framework does: nothing closes the request input stream. A later `content.close()` in the upload path would drain a refused body on a worker thread.
+- **`NameRule` Javadoc (`:51-52`)** says account names may not hold emoji parts; the code and `SECURITY.md` allow them.
 
 ## What held up
 
-The readers traced these and found them sound; the list is here so the next review does not start from zero.
+Traced and found sound; listed so the next review does not start from zero.
 
-- **Cryptography.** Chunk nonces and AAD (no reuse; reorder, drop, extend, truncate on a whole read and moves between objects, Circles and secret versions all fail). `RowSeal` canonicalisation (tagged, length-prefixed, null distinct from empty, constant-time compare). HKDF label separation. The hybrid KEM (transcript binds ciphertext, ephemeral key and both recipient keys). Sessions and download tokens. Every secret comparison uses `MessageDigest.isEqual`.
-- **Authorization.** The role ADMIN alone gives nothing in any manager traced; Circle rights are re-read under the Circle lock; no self-promotion path; last Trustee and last Administrator rules hold under the locks; every entry and data lookup is scoped to its Circle (no ID of one Circle accepted for another).
-- **Login.** Unknown name, pending invitation, locked account, failed seal and not-a-Trustee all take the wrong-passphrase path with padding; `LoginDelay` tables are bounded; the claim of a fresh stone holds under races.
-- **Data.** No plaintext is released before its chunk is verified; ranges map to chunks correctly; the old content survives any failed upload; the storage ceiling is counted in the same transaction with a final check under a global lock; the sanity job gives BLOCKED and not a false FAILED under a concurrent write.
-- **Rotation.** No data is left under a deleted key; an interrupted rotation resumes from the database; the MasterKey replacement never blesses a row whose seal fails or whose values do not open.
-- **Socket.** Nothing is processed before AUTH; slots, places and unsent budgets are given back exactly once on every path traced; every observer is AFTER_SUCCESS; a client cannot choose its source.
-- **HTTP edge.** Request-size limits (chunked, HTTP/2 without a length, `Expect: 100-continue`), path matching in `PlainPath` and `IdCaseFilter`, the right-to-left walk and CIDR arithmetic of `TrustedProxies`, `OriginFilter`, the TLS start checks, and the error mappers (no class names, SQL or echoed input).
-- **Persistence.** All 24 entities agree with the schema in types, nullability, constraints and ON DELETE; no SQL or JPQL is built from user input; no bulk or native update touches a sealed column; seals fail closed.
+- **Authorization matrix.** Every REST endpoint, Action and socket frame type: no ID of one Circle accepted for another, no confused deputy, no endpoint without the promised authentication, no gap between REST and socket. Copy and move check WRITE at both ends and both folders. The role ADMIN alone cannot update, rotate or delete a Circle, add, alter or remove a Trustee, invite into a Circle, read data, get a download token or touch a Circle's features. No existence oracle between an unknown Circle and one the caller is not in. The Action is always set by the endpoint; path IDs replace body IDs. Levels ALL and SYSOP cannot be granted.
+- **Cryptography.** No authority-granting column is outside its row seal (compared per entity with the schema). No seal or wrapped value is accepted across tables, rows, versions or purposes. The MasterKey source reading (schemes, redirects, size, deadline, wiping; a failed trial installs nothing). No version downgrade. Session and download token derivation. `DataFormat` and `DataStreams` arithmetic with crafted headers. `EncryptedDataStore` reads and writes.
+- **Passphrases and login.** Every error of the estimate other than PASS-2 also goes downwards; index bounds and surrogates are sound; credentials are capped at 1024 bytes before anything runs. `PassphraseLimit` and `LoginDelay` (no overflow, bounded maps, same key for known and unknown names). The claim code. A probe over all code points found no exception in the name rules, no empty skeleton, and an idempotent fold; login lookup and the unique key use the same fold.
+- **Accounts.** No path to the ADMIN role or to another account; Sessions end on every key or salt change; an invitation is single-use under race; the recovery answer is uniform; the invitation quota is not bypassed by invite, accept, self-delete.
+- **Circles and rotation.** Rights are re-read under the Circle lock; a removed Trustee cannot come back by a kept Session or a pending invitation; last-Trustee and last-Administrator rules hold under the races traced; the end of a rotation never deletes a key a committed or running write names; the job dying at each step leaves a state the next job continues from; a chamber's kind cannot change, and no content write path forgets the refusal.
+- **Data and streams.** Stored-bytes accounting on every writer and on failure; the inline limit on every write path; the stone parses no image. Download token binding, `ByteRange`, `ContentPolicy` headers, every release path of `StreamLimit`, `WriteDeadline`, `RateFloor` and `WriteLimit`, upload atomicity, `BodyReceiver` and `BodyGate` accounting. A refused upload is not drained on a worker thread. A failed download does not append JSON to content.
+- **Features.** IDs across Circles and features; READ and WRITE limits; closed-entry rules and the 16-level bound; the declaration parser; entry seals; announcements only after commit; `EntryQuery`.
+- **Settings and MasterKey.** The new ordering of R17-SETTINGS-1; per-setting validation; who may read and change settings; what an unlock with a wrong key leaves behind; two replacement starts at once on H2; what anonymous callers learn from version and status.
+- **Socket.** A client cannot choose its source (run); no permessage-deflate (run); every close path cleans maps, places and counts; frames of one connection are handled in order; a rollback announces nothing; presence and signals reach only joined connections; no lock cycle.
+- **HTTP edge (run on a test stone, anonymous).** No `/q/*`, dev UI, metrics or Swagger on the application port. No traversal and no SPA fallback for static files; security headers on 200, 304, 404, 405. The plain port of a stone with a certificate answers 308, never following the Host header. TLS 1.2, X25519-only and ChaCha20 are refused. Body limits hold on non-API paths, the socket path and HTTP/2 without a length. Duplicate or obfuscated `Content-Length` and `Transfer-Encoding` answer 400. About 20 malformed bodies all get the EDS answer with no echo.
+- **Persistence.** A lock-order map of every advisory, row and JVM lock found no two paths in opposite order (one open question below). A pooled connection is not returned read-only or REPEATABLE READ (Agroal 3.2.1 resets it). The bulk delete of expired invitations against acceptance is sound on READ COMMITTED. `SqlScript` splitting, concurrent schema creation, ID generation.
 
 ## Not covered
 
-- `EntropyVerifier` beyond its driver and cost loop (the matchers from about line 760).
-- `EncryptedDataStore` internals; the test `persistence.xml` against the production configuration.
-- `services/openapi/*`, `DatabaseSelection`, `DatabaseProducer` in depth.
-- `ConflictFailures` answering unique-key and foreign-key violations as "try again", which could make a client repeat a request that fails every time. Not traced.
-- Library behaviour taken as documented: ML-KEM and EC key validation in the JDK, Undertow's close behind a stuck send, whether permessage-deflate can be negotiated.
-- Tests, Rune, Tolk, `eds.sh`, the CI.
+- **One open lock-order question:** `removeCircleFeature` writes the Circle's storage row and then locks the hidden folder's object row, under the Circle lock. It was not proven that no other transaction can hold that folder row while it waits for the storage row.
+- No finding was run through a whole stone with accounts; nothing was run on PostgreSQL.
+- `MasterKeyRotationJob` against concurrent writers beyond MK-7; COPY and MOVE as further holders of swept rows; `RowResealer`.
+- The trusted-proxy path and a real proxy in front of the stone (read, not run); HTTP/2 floods rest on Vert.x and Netty defaults; R18-HTTP-1, -2, -3, -6 were not revisited.
+- `SocketFrame.java` beyond its fields; several-stone interleavings beyond the known rows.
+- Most entities were read for their queries and seal input, not line by line; `StatusCollector` from line 232; `core/services/openapi/*`; `DataTypeService`.
+- What a deleted account leaves in Circles; the recovery inside the MasterKey request under its locks; there is no cap on Trustees per Circle, which was noted and not pursued.
+- Tests, Rune, Tolk (apart from the two ported lines named in PASS-1 and PASS-2), `eds.sh`, the CI.
 
 ## Suggested order
 
-1. **Reproduce HTTP-1** (an HTTP/2 client with a spent window). It is the only finding reachable without an account, and it contradicts a sentence of `SECURITY.md`. A low `max-concurrent-streams` and h2c off (HTTP-2) are cheap first steps.
-2. **MK-1**: a small fix (reload from the verified rows) for a hole in the settings seal.
-3. **DATA-1, FEAT-1, FEAT-3**: three ways for a Member to make the stone hold far more than a heap sized by the documents allows. One byte cap on what a JSON answer may load would cover all three.
-4. **MK-2, MK-3, MK-4**: the MasterKey replacement against long transactions and restarts. These decide whether a replacement can leave a stone needing SQL.
-5. **SOCK-1, SOCK-2** before several stones on one database are supported (they belong with the open R12-START-1).
-6. **SOCK-3, AUTH-1, DATA-2, ROT-3, FEAT-2, FEAT-5**: small, local fixes.
+1. **PASS-1 and PASS-2**: one file, a small change, reproduced, and Tolk's port must follow. A time-bounded test pins it.
+2. **SOCK-6 and SOCK-7**: schedule the forced close in `closed()` and give the count back at the abort. SOCK-6 has a variant without an account. Run it once against a stone first.
+3. **MK-7**: decide what the job does when only held rows are left. It decides whether one Member can keep a leaked MasterKey in use.
+4. **ROT-4 and ROT-5** together with the open R18-ROT-2: the three are one gap (a Trustee made by an invitation around a rotation holds one secret of two).
+5. **HTTP-4**: two lines in `application.properties` and a paragraph in `RUNNING.md`, before R9-OPS-4 is fixed the way its row proposes.
+6. **FEAT-6, CRYPTO-2** and the three `SECURITY.md` notes: owner decisions on wording or a passphrase.
+7. **AUTH-3, AUTH-4, MK-8, SOCK-8, SOCK-9, DATA-5, FEAT-8, FEAT-9**: small, local fixes. AUTH-4 goes with R18-AUTH-1.

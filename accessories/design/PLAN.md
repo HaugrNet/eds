@@ -2770,7 +2770,8 @@ expired ones every minute.
 each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters** to send (some
 pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
-**10 seconds** (2 seconds before AUTH) to read why before it is closed hard. Frames are handled one at a time per
+**10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
+and does not read the answer: its transport is forced shut after the same time. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more

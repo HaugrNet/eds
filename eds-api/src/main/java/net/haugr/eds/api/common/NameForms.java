@@ -104,7 +104,7 @@ public final class NameForms {
      * grows with the square of the number of combining marks in a row, so a
      * text of any length from a request must not come to it. A longer text is
      * no name, and stays longer than every name, so the checks of the length
-     * refuse it. Every name is normalised here.
+     * refuse it. Every normal form of a name is made here.
      *
      * @param text The text, not null
      * @param form The normal form

@@ -214,6 +214,11 @@ final class NameFormsTest {
         assertFalse(NameForms.fitsAccountColumns("ß".repeat(38)));
         assertTrue(NameForms.fitsAccountColumns("ß".repeat(37)));
         assertFalse(NameForms.fitsAccountColumns("ᾂ".repeat(75)));
+        // A ligature whose fold is itself, one character, and whose look-alike form has 18: only the look-alike form is too long.
+        final String ligatures = "\uFDFA".repeat(20);
+        assertEquals(20, NameForms.fold(ligatures).length());
+        assertEquals(360, NameForms.skeleton(ligatures).length());
+        assertFalse(NameForms.fitsAccountColumns(ligatures));
         assertTrue(NameForms.fitsAccountColumns("alice"));
         assertTrue(NameForms.fitsLabelColumn("ß".repeat(256)));
         assertFalse(NameForms.fitsLabelColumn("ß".repeat(257)));

@@ -2398,7 +2398,10 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
 - **Names** (accounts, Circles, Data Types, entries, the labels of status keys, the stone's name,
   display names) are trimmed (every space character of Unicode, no-break spaces too), put in NFC
   (`AbstractRequest.normalisedName`) and refused when empty, longer than 75 characters (display name 100,
-  stone name 64, Data Object name 512) or when they break `NameRule`:
+  stone name 64, Data Object name 512) or when they break `NameRule`. A text of more than 2,048 characters
+  (four times the longest name; no spelling of a name is longer) is not normalised and is refused as too long,
+  or finds nothing (`NameForms.normalForm`; `SECURITY.md`, "The name rule"); a label gets its single spaces
+  before it is normalised, so a run of spaces does not count:
   - something visible; no unassigned, private-use or surrogate code point; no invisible character
     (control, format, line or paragraph separator, any default-ignorable code point such as a variation
     selector, the combining grapheme joiner, a Hangul filler, the blank Braille pattern, the musical null

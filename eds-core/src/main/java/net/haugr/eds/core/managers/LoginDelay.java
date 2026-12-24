@@ -71,7 +71,11 @@ import net.haugr.eds.core.model.entities.CaseFolding;
  * <p>The state is memory only, and bounded: it is lost at a restart, which
  * restarts the guessing at the same slow pace, and the names which were not
  * attempted for the window of {@code eds.auth.failed.window.minutes} are
- * forgotten. A source keeps at most {@value #MAX_NAMES_PER_SOURCE} names;
+ * forgotten. A name has at most {@value net.haugr.eds.api.common.Constants#MAX_NAME_LENGTH}
+ * characters, for every credential type, as the request is checked before
+ * anything is kept; that check measures the name trimmed as the key of the
+ * table trims it, so what stands around a name is not kept either. A source
+ * keeps at most {@value #MAX_NAMES_PER_SOURCE} names;
  * when the table, or the names of a source, are full, those which delay
  * nothing yet (fewer wrong passphrases than the free ones) go first: of the
  * table the least recently attempted, of a source its oldest. A source whose

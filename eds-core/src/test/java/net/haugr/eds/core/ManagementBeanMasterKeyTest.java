@@ -199,9 +199,9 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
     }
 
-    /** The account name of a request with a Session is not checked by the request, so it comes to the comparison as it was sent. */
+    /** The account name is bounded for every credential type, also for a Session, so a very long one is refused before it is compared. */
     @Test
-    void testAVeryLongAccountNameIsAnsweredAtOnceAsAWrongCredential() {
+    void testAVeryLongAccountNameIsRefusedAtOnceAsTooLong() {
         final ManagementBean bean = prepareManagementBean();
         final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
         request.setCredentialType(CredentialType.SESSION);
@@ -209,8 +209,26 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         request.setSecret(bytes(NEW_MASTERKEY_SECRET));
 
         final MasterKeyResponse response = assertTimeout(Duration.ofSeconds(3), () -> bean.masterKey(request));
-        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
-        assertEquals("Invalid credentials.", response.getReturnMessage());
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("""
+                Request Object contained errors:
+                Key: accountName, Error: AccountName is missing, null or invalid.""", response.getReturnMessage());
+    }
+
+    /**
+     * The MasterKey request takes no Session: an unlocked stone treats the type SESSION as PASSPHRASE, so the name and the
+     * passphrase of the Stone Administrator are accepted with it. (RECOVERY is another matter: its credential is the
+     * account recovery code.)
+     */
+    @Test
+    void testTheStoneAdministratorIsAcceptedWithTheTypeSession() {
+        final ManagementBean bean = prepareManagementBean();
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.SESSION);
+        request.setSecret(bytes(TEST_MASTERKEY_SECRET));
+
+        final MasterKeyResponse response = bean.masterKey(request);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
     }
 
     @Test

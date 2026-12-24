@@ -151,4 +151,37 @@ final class AuthenticationTest {
         authentication.setCredential(new byte[8 * 1024 * 1024]);
         assertEquals(1, authentication.validate().size());
     }
+
+    /** The name is bounded for every kind of credential, also for a Session, which needs none: by the trimmed name as it was sent, before its normal form. */
+    @Test
+    void testTheAccountNameIsBoundedForEveryCredentialType() {
+        final String longest = "x".repeat(Constants.MAX_NAME_LENGTH);
+        // 140 characters as sent, 70 in the normal form.
+        final String decomposed = "e\u0301".repeat(70);
+
+        for (final CredentialType type : CredentialType.values()) {
+            assertEquals(Map.of(), withName(type, longest).validate(), type.name());
+            assertEquals(Map.of(), withName(type, "   " + longest + "   ").validate(), type.name());
+
+            final Map<String, String> tooLong = Map.of(Constants.FIELD_ACCOUNT_NAME, "AccountName is missing, null or invalid.");
+            assertEquals(tooLong, withName(type, longest + "x").validate(), type.name());
+            assertEquals(tooLong, withName(type, decomposed).validate(), type.name());
+        }
+    }
+
+    @Test
+    void testASessionNeedsNoAccountName() {
+        assertEquals(Map.of(), withName(CredentialType.SESSION, null).validate());
+        assertEquals(Map.of(), withName(CredentialType.SESSION, "").validate());
+    }
+
+    /** A request which is right but for its name: the credential has the length which a recovery code must have. */
+    private static Authentication withName(final CredentialType type, final String accountName) {
+        final Authentication authentication = new Authentication();
+        authentication.setCredentialType(type);
+        authentication.setCredential(new byte[Constants.RECOVERY_KEY_BYTES]);
+        authentication.setAccountName(accountName);
+
+        return authentication;
+    }
 }

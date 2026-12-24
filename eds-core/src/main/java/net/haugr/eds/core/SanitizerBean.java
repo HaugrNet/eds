@@ -117,7 +117,7 @@ public class SanitizerBean {
         final Counts counts = enabled ? checkAll(timeout) : new Counts();
 
         // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
-        // Asked after the checks: the marks of this run are committed and in the count, and would be added to it a second time.
+        // Asked after the checks: the marks of this run are in the count, and would be added a second time if it were asked before them.
         final long marks = SanityReport.marks();
         final long failedTotal = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
         SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal, marks);

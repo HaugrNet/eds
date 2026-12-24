@@ -2157,8 +2157,8 @@ Connections are held for as short a time as the work allows:
     next run which ends, also if the run under way made the mark, and a mark committed just before the count of a run can be
     in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while
     runs fail, the stone is locked, or another stone or session holds the claim.
-  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as limits of today, all marks after a restart
-    until the first run has ended (the last run is `never`), and a mark made by another stone until the own next run
+  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as limits of today, the marks made before a
+    restart until the first run has ended (the last run is `never` until then), and a mark made by another stone until the own next run
     which ends.
 
   The group isn't part of readiness, so damaged data doesn't

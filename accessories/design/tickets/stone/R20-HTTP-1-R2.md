@@ -77,3 +77,58 @@ The amended design was read against the code again; **nothing was run**, the num
 | 9 | approved |
 
 The side findings are rows now: R20-HTTP-2 (after this ticket, same path) and R20-CRYPTO-1.
+
+## Third look, by a fresh reviewer (2026-12-24)
+Reviewer: neither the designer nor the first reviewer. Code read at `36e8d58c`; the maximum was derived before the new proof was compared with it.
+
+**Verdict: accepted with changes 1 and 2, both in test (b) and its text. The bound of 2,048 is right, and it is exact: the maximum is 4.** The production change stays as it is.
+
+**Run** (JDK 25.0.5.1, `nice -n 19`, at most 3 threads, `git archive` copy of `eds-api`, own programs): everything marked *run* below. **Only read:** `eds-core`, `eds-quarkus`, the tests in the branch. **Not run:** Maven, any existing test, a stone, a database.
+
+### 1. What decides today, for each caller (read)
+| Caller | Counted text | Decides | Longest accepted, raw |
+|---|---|---|---|
+| `checkName` for Data Objects | trimmed, inner spaces as they are | NFC ≤ 512, then the fold ≤ 512 | 2,048 |
+| `checkName` for account, Circle, DataType; `isValidAccountName`; `identityNameOf` | trimmed | NFC ≤ 75 and fold ≤ 75, skeleton ≤ 256 (`identityNameOf` alone: fold and skeleton) | 300 |
+| `dataName` of a fetch (`labelOf`) | trimmed, spaces single | **only the fold ≤ 512**, no length of the NFC | 2,048 |
+| Entry name, label of a new status key (`labelOf`) | the same | fold ≤ 512, then NFC ≤ 75 | 300 |
+| Label of a status key to delete, DataType to delete, prefix, MasterKey name | as above; the prefix not trimmed | equality with (or the start of) a stored name of at most 75 | 300 |
+| Display name | stripped | raw ≤ 100, before anything is normalised | 100 |
+
+No limit is in bytes; the columns hold 75, 256 and 512 characters, which is never less than the checks let through. `FixedUnicode` is not on the path. No caller has a longer limit than 512, so 4 × 512 bounds all of them. The new order (spaces, trim, normal form) gives what today's order gives: no code point which is no space (Zs) gets one by NFC (run, all code points). A name accepted within the bound may have an NFC longer than the raw text (U+1D160), but the NFC and the text between the steps of `fold` are spellings of the same fold, so they are at most 2,048 too. The skeleton cannot be cut short by the guard either: a text over 2,048 has an NFD over 1,024, and is refused by the 256.
+
+### 2. The maximum, by an argument of its own (run)
+A certificate with one weight for each piece *d* of an NFD: *v(d)* = the units of the longest single code point which is another spelling of *d*, and *v*(i) = 2. Three checks over all code points are the whole proof:
+- no code point is longer than the weights of its parts;
+- for every *c* which is stable in NFC, the longest spelling of *c* is at most the sum of *v* over the pieces of its case mapping: **no exception**; with *v*(i) = 1 there is exactly one, U+0130;
+- the sum of *v* over the NFD of any code point stable in NFC is at most 4 for each of its units.
+
+As the pieces of a text are the pieces of its code points in another order, the weights add up over whole texts, whatever joins across a border. So the maximum is **4 for the NFC** (36 code points) **and 4 for the fold**.
+
+**Backwards search:** for every code point which is a fold, every order of its marks was cut into images of the case mapping, and each image replaced by its longest spelling; the result was folded again. Maximum 4.0, **reached by U+1E2F only** (from I, U+0307, U+0308, U+0301); all others at most 3.
+
+**The cases asked for** (run over all code points): NFC deletes none, and the case mapping deletes none; no mapping is shorter in units than its source, so no character outside the BMP folds into it; only U+0130 loses a piece. Final sigma, U+1E9E, Hangul, exclusions, U+0344, unassigned code points and unpaired surrogates are inside the certificate.
+
+**Forward:** all 39 million texts of 1 to 7 out of I, i, U+0130, U+0307, U+0308, U+0301, U+0344, U+0345, U+0399, U+0323, U+034F and J: none over 4, one exactly 4. Hill climbing over 650 million texts found no more than 3.0; it missed the known 4, so it is **no evidence**, and random search should not be cited as such. The two properties of the normal forms which the proof needs held in 1,500,000 random texts. Python's `unicodedata` (Unicode 16, another implementation) gives the same 4.0 and 36 code points for the NFC.
+
+### 3. Exactly 2,048 units (run)
+Today's order and the changed order, the latter imitated in a program, on 40,000 texts near the bound, with runs of spaces, marks and unpaired surrogates: 15,785 labels accepted today, 891 of them with exactly 2,048 units: **no difference** in label, fold, length check, prefix or account name. The 512 × (I, U+0307, U+0308, U+0301) have an NFC of 1,536 and the fold U+1E2F × 512 before and after; 513 are refused before and after. As a *new* name the spelling is refused today already, so "stored" holds for the spellings with an NFC of at most 512 (U+1F82 decomposed × 512).
+
+### 4. The tests
+Test (b), with the weights of the design, runs in 0.8 to 1.6 s on the busy computer. With a changed case mapping put in, it fails: U+1E14 mapped to `e`, and U+0345 mapped to nothing, each break the second check above.
+
+**Change 1.** Test (b) as listed lacks the step which carries the proof: *for every c stable in NFC, R(c) is at most the sum of u over the pieces of g(c)*. Without it a mapping which keeps the number of pieces but maps a longer code point to a shorter one beside another piece would pass (by reasoning, not run). The same for the step before it: *no code point is longer than the sum of w over its NFD*. Both must be named as assertions in the proof plan and be in the test.
+
+**Change 2.** "The maximum 4 is reached for U+1E2F only" (step 5 and test (b)) is true only for code points **which are folds themselves**, or if a piece which no *c* maps to weighs 0. If such a piece (U+0345) counts its own length, as `unitsOf` in the present test of the branch does, 37 code points have 4 (U+1F82 and its like) and the test would fail on a right JDK. Say which of the two is meant; I recommend to go over the code points with `fold(f) = f` only.
+
+Test (c) is right, both halves; the border for labels (512 and 513) passes on the unchanged code, so the sentence "the second half of c fails" means only "one unit more is given back as it is". Test (g) is right: the object is made with U+1E2F × 512 and looked for with the 2,048 units. Criterion 4 can be checked with changes 1 and 2.
+
+### 5. Exact bound or margin
+**Keep the exact bound.** The number is a computed maximum, not an estimate, and test (b) repeats it for the JDK of the build. If it were wrong all the same, the harm is a refusal of a very long name in a decomposed spelling which nobody types; nothing stored is lost, as the object is still found by its shorter spelling. A margin costs time in the square, which an anonymous client can ask for (run, best of 40, worst order): 8.4 ms at 2,048, 14.7 ms at 2,560, 37 ms at 4,096. A cheap count in place of the length (of pieces, or of marks in a row) needs the same tables and the same proof, and is a second rule to keep right. What the test cannot see is a stone which runs on a later JDK than it was built with; that holds for the stored folds too and is not new with this ticket.
+
+### Criteria
+| Criterion | |
+|---|---|
+| 1, 2, 3 | approved (unchanged; the bound does not touch them) |
+| 4 | approved with changes 1 and 2 |
+| 5, 6, 7, 8, 9 | approved |

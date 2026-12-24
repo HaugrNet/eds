@@ -29,8 +29,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.requests.AbstractRequest;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.CaseFolding;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -137,6 +140,15 @@ final class LoginDelayTest {
         }
         assertEquals(1, waited.size());
         assertEquals(1, delay.size());
+    }
+
+    /** The longest forms of a name which a request may give: three characters for each, by the fold (U+FB03) and by the normal form (U+FB2C). */
+    @Test
+    void testTheLongestFormOfAPermittedNameIsThreeTimesAsLong() {
+        for (final String growing : new String[] { "\uFB03", "\uFB2C" }) {
+            final String name = AbstractRequest.normalisedName(growing.repeat(Constants.MAX_NAME_LENGTH));
+            assertEquals(3 * Constants.MAX_NAME_LENGTH, CaseFolding.of(name).length());
+        }
     }
 
     @Test

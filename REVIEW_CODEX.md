@@ -1,3 +1,35 @@
+# Stone backend review · 24 December 2026
+
+Reviewed `feature/refactor` at `29e3ad38` with attention to storage correctness, authorization, key rotation, request availability, and the changes since the prior review at `d6e018c7`. The existing reproduced review follows this update, with its revision and test conditions intact. The working tree contained two unrelated untracked files, which were left untouched. Source paths below are relative to the repository root.
+
+## Release priorities on this revision
+
+| Priority | Finding | Evidence on this revision |
+|---|---|---|
+| High | An entry add can prune data using a superseded declaration | The `kind` is still parsed before `lockCircle`, then used by `prune` after the lock (`FeatureManager.java:403–461`). The previous review reproduced committed data loss on PostgreSQL and H2. |
+| High | Unread HTTP responses can occupy all request workers | Open row R18-HTTP-1 in `accessories/design/FINDINGS.md` records an end-to-end reproduction. The HTTP transport was outside this pass's dynamic probes. |
+| High | Closed pipelined HTTP connections can leave workers occupied | Open row R18-HTTP-2 records 200 affected workers lasting six minutes, until restart. This pass did not rerun that load probe. |
+| Medium | A feature declaration can globally hide or remove existing entries | `putFeature` still accepts replacement under a Stone Administrator session, and existing entries are read against the new declaration. Prior review reproductions for R19-FEAT-3 and R19-FEAT-1 apply. |
+| Medium | A revoked or newly created vault may be bypassed by a request already in flight | Open row R19-AUTH-2 identifies a stale decision before the account row lock. Review this alongside first-key enrollment before release. |
+| Medium | Invitation acceptance can race the start of Circle Secret rotation | `processInvitation` and `RotationManager.start` do not share a Circle lock for the acceptance decision. The new refusal of an invitation when a retiring key is visible does not serialize the earlier ACTIVE-key read. See R19-ROT-3. |
+| Medium | A failed sanity pass can leave the health check green | The prior review reproduced a committed FAILED mark followed by a later run failure. See finding 5 below and R19-DATA-2. |
+
+**First fixes to verify.** Make declaration replacement and entry writes agree on one committed declaration under a shared serialization point. Resolve the two anonymous HTTP response stalls with bounded writes and a test that closes the connection while workers wait. Serialize invitation acceptance against rotation start and test both orderings. Publish committed sanity failures even when a later batch aborts.
+
+## Change review since the previous report
+
+The new `DataDao.findEntryPageContent` query measures stored length and fetches content in one database statement. This addresses the earlier size-check versus content-read gap, but it does not join the selected `EntryEntity` positions to that statement. Replacing a `keep: member` entry between the position query and content query still allows a page to present the old position with the new bytes (finding 4 below, `FeatureManager.java:649–676,1238–1295`, `FeatureDao.java:219–260`). The new page-size tests establish the byte bound, not a simultaneous position and content snapshot.
+
+`FetchCircleManager` now returns a Circle's external key only for a single-Circle request by a Trustee. Its list paths and explicit lookup are distinct. I found no new access leak in that change. The new rotation cooldown prevents repeated manual requests for a newly made secret. It does not cover the invitation acceptance race noted above. The reseal added to `ProcessDataManager` after a copy addresses the long-copy MasterKey version race described by the recent fix, but other long transactions need separate coverage (R19-MK-3).
+
+## Verification and limits
+
+The prior report below gives concrete schedules and results for nine findings. This update checked the relevant code at `29e3ad38` and compared it with `accessories/design/FINDINGS.md`, which already tracks the same issue IDs. The full offline Maven backend suite completed successfully in a private Git archive using PostgreSQL 18 on loopback. Maven reported 607 API tests, 3,405 plus 12 Core tests, and 363 Quarkus tests, with zero failures and zero errors. Sixteen tests were skipped across those totals. Command: `mvn -o -Dstone -pl eds-api,eds-core,eds-quarkus -am test` with the local PostgreSQL test URL and isolated Quarkus ports. The run lasted 11 minutes 46 seconds. Passing tests do not exercise the interleavings and stalled-reader load described in the findings. The HTTP availability and invitation races in the priority table rely on the repository's existing reproductions or code analysis, as identified there. No production service or reviewed checkout was changed.
+
+---
+
+## Previous reproduced review, 22 December 2026
+
 # Stone backend review · 22 December 2026
 
 **Fix retention before release.** I reproduced loss of two committed entries on a single Stone. A delayed write used a superseded retention rule to delete both, even though the administrator had changed the rule to keep everything before either entry existed. All three adds reported success. This needs a declaration change concurrent with a write, so the immediate operational precaution is to drain feature writes before changing retention.

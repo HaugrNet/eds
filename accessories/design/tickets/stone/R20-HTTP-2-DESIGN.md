@@ -113,7 +113,7 @@ The other fields of `Authentication` and of the MasterKey request were read: `cl
 |---|---|---|
 | Production | `Authentication` | +6 -3 |
 | Javadoc | `LoginDelay` | +5 -1 |
-| Tests | `LoginDelayNamesTest` (new) | +105 |
+| Tests | `LoginDelayNamesTest` (new) | +104 |
 | | `AuthenticationTest` | +33 |
 | | `ManagementBeanMasterKeyTest` | +22 -4 |
 | | `SessionAndPassphraseTest` | +20 |
@@ -121,9 +121,9 @@ The other fields of `Authentication` and of the MasterKey request were read: `cl
 | Documents | `PLAN.md` | +7 -3 |
 | | `SECURITY.md` | +1 -1 |
 
-The tests are 192 lines and not about 110, which is past the stop rule of L3 (half more), so the design went back to R2, which accepted the tests at about 180 to 190 lines. The production code is as designed, and there is no second mechanism.
+The tests are 191 lines and not about 110, which is past the stop rule of L3 (half more), so the design went back to R2, which accepted the tests at about 180 to 190 lines. The production code is as designed, and there is no second mechanism.
 
-**Why the tests are longer.** The estimate seems to have counted the tests, not what a new class needs. Of the 105 lines of `LoginDelayNamesTest` the tests (c) and (d) are 31; the rest is the licence, the imports, the Javadoc, the fields and the two helpers.
+**Why the tests are longer.** The estimate seems to have counted the tests, not what a new class needs. Of the 104 lines of `LoginDelayNamesTest` the tests (c) and (d) are 31; the rest is the licence, the imports, the Javadoc, the fields and the two helpers.
 
 **What `LoginDelayNamesTest` repeats** (accepted by R2, second look):
 - (c), the refusal itself: for every type it is in `AuthenticationTest` (a), and for `SESSION` through the MasterKey request in the changed test of `ManagementBeanMasterKeyTest`. Only (c) shows that `LoginDelay` keeps nothing (criterion 2). On the unchanged code only its case `SESSION` fails; the cases of the other three types guard what held before.

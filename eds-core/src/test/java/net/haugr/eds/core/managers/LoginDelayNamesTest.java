@@ -48,8 +48,7 @@ final class LoginDelayNamesTest extends DatabaseSetup {
      */
     private static final String GROWING = "\u0390";
 
-    private final AtomicLong now = new AtomicLong(1_000_000_000L);
-    private final LoginDelay delay = new LoginDelay(now::get, now::addAndGet);
+    private final LoginDelay delay = new LoginDelay(() -> 1_000_000_000L, new AtomicLong()::addAndGet);
 
     @ParameterizedTest
     @EnumSource(CredentialType.class)
@@ -59,7 +58,7 @@ final class LoginDelayNamesTest extends DatabaseSetup {
 
         final VerificationException refusal = assertThrows(VerificationException.class, () -> manager.perform(request));
 
-        // The name is the only thing which is wrong with the request.
+        // The name is the only thing which the check of the request finds wrong.
         assertEquals("""
                 Request Object contained errors:
                 Key: accountName, Error: AccountName is missing, null or invalid.""", refusal.getMessage());

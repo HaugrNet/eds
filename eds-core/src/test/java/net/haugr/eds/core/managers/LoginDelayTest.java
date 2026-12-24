@@ -142,7 +142,7 @@ final class LoginDelayTest {
         assertEquals(1, delay.size());
     }
 
-    /** The longest forms of a name which a request may give: three characters for each, by the fold (U+FB03) and by the normal form (U+FB2C). */
+    /** The longest forms which were found for a name which a request may give: three characters for each, by the fold (U+FB03) and by the normal form (U+FB2C). */
     @Test
     void testTheLongestFormOfAPermittedNameIsThreeTimesAsLong() {
         for (final String growing : new String[] { "\uFB03", "\uFB2C" }) {

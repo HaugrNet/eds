@@ -2400,8 +2400,9 @@ and the causes of `SERVICE_BUSY` are set out once, in *OpenAPI*, "Responses and 
   (`AbstractRequest.normalisedName`) and refused when empty, longer than 75 characters (display name 100,
   stone name 64, Data Object name 512) or when they break `NameRule`. A text of more than 2,048 characters
   (four times the longest name; no spelling of a name is longer) is not normalised and is refused as too long,
-  or finds nothing (`NameForms.normalForm`; `SECURITY.md`, "The name rule"); a label gets its single spaces
-  before it is normalised, so a run of spaces does not count:
+  or finds nothing (`NameForms.normalForm`; `SECURITY.md`, "The name rule"). Where a Data Object is fetched by its name,
+  and for entry names, their prefix and the labels of status keys, the inner spaces are made single first, so a run
+  of them does not count; the check of a new Data Object name or of a display name counts them as they were sent:
   - something visible; no unassigned, private-use or surrogate code point; no invisible character
     (control, format, line or paragraph separator, any default-ignorable code point such as a variation
     selector, the combining grapheme joiner, a Hangul filler, the blank Braille pattern, the musical null

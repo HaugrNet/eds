@@ -99,7 +99,9 @@ public class SanitizerBean {
      * in its own transaction with the stream timeout, as reading a large
      * object takes time; a run checks at most
      * {@code eds.sanity.check.max.objects}. The outcome is kept in the
-     * {@link SanityReport} for the health check. A transaction which fails
+     * {@link SanityReport} for the health check: each mark of a damaged object
+     * as soon as it has committed, so it is counted also if the run is broken
+     * off, and the rest when the run has ended. A transaction which fails
      * for an object (its timeout, a failure at the commit) leaves that object
      * unresolved, as a failed check does, and the run goes on.</p>
      */
@@ -115,6 +117,7 @@ public class SanitizerBean {
         final Counts counts = enabled ? checkAll(timeout) : new Counts();
 
         // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
+        // Asked after the checks: the marks of this run are in the count, and would be added a second time if it were asked before them.
         final long marks = SanityReport.marks();
         final long failedTotal = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
         SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal, marks);
@@ -170,7 +173,12 @@ public class SanitizerBean {
     private void check(final Long id, final int timeout, final Counts counts) {
         try {
             // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
-            counts.add(StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED));
+            final SanityStatus result = StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED);
+            counts.add(result);
+            if (result == SanityStatus.FAILED) {
+                // The mark has committed: it is told now, as a later step of the run may fail.
+                SanityReport.contentFailed();
+            }
         } catch (EDSException | IllegalStateException e) {
             LOGGER.error("The sanity check of the Data Object with the internal Id {} could not be completed, its transaction failed, and a verdict was not confirmed stored: {}{}",
                     id, e.getMessage(), (e.getCause() == null) ? "" : (" (" + e.getCause().getMessage() + ")"));

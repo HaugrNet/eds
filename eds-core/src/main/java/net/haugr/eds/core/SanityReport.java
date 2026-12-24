@@ -34,7 +34,7 @@ public final class SanityReport {
     public record Snapshot(LocalDateTime lastRun, boolean enabled, long checked, long flawed, long failedTotal) {
     }
 
-    /** The report, and how many marks were counted outside the runs since the stone started: one value, so both change in one step. */
+    /** The report, and how many marks a read, a rotation or the check of a run counted since the stone started: one value, so both change in one step. */
     private record State(Snapshot snapshot, long marks) {
     }
 
@@ -49,8 +49,9 @@ public final class SanityReport {
     }
 
     /**
-     * How many marks were counted outside the runs so far ({@link #contentFailed}). A run asks before it counts the
-     * Data Objects which are marked as failed, and gives the answer back with its count ({@link #completed}).
+     * How many marks were counted so far, by a read, a rotation or the check of a run ({@link #contentFailed}). A run
+     * asks after its last check, so its own marks are not added to its count, and before it counts the Data Objects
+     * which are marked as failed, and gives the answer back with its count ({@link #completed}).
      *
      * @return The number of marks counted so far
      */
@@ -77,13 +78,13 @@ public final class SanityReport {
     }
 
     /**
-     * A read or a rotation found a damaged Data Object, and marked it as
-     * failed, outside a sanity run. Called once for each change into FAILED,
-     * by the one which made it, once the mark has committed, so the health
-     * check does not wait for the next run to count it, and a run which
-     * counts meanwhile keeps it ({@link #completed}). A mark which is taken
-     * back (an inline fetch which finds sound content) is not taken off here;
-     * the next run counts anew.
+     * A read, a rotation or the check of a run found a damaged Data Object,
+     * and marked it as failed. Called once for each change into FAILED, by
+     * the one which made it, once the mark has committed, so the health check
+     * does not wait for the end of a run to count it, and a run which counts
+     * meanwhile keeps it ({@link #completed}). A mark which is taken back (a
+     * replacement, a deletion, an inline fetch which finds sound content) is
+     * not taken off here; the next run which ends counts anew.
      */
     public static void contentFailed() {
         CURRENT.updateAndGet(state -> {

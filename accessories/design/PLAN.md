@@ -2140,17 +2140,28 @@ Connections are held for as short a time as the work allows:
   meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
-- **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total;
-  also raised, once for each change into FAILED, when the mark of a download, a fetch of inline content or a rotation
-  on a damaged object has committed (the fetch counts when the transaction of its request has committed,
-  `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced, or failed,
-  or was rolled back, or the object is marked FAILED already, does not raise it; a mark which a replacement or a fetch of
-  sound content takes back is taken off at the next run; a run adds to its count the marks which were counted since it
-  began to count (`SanityReport.marks`), so it never sets the total below what is committed, and a mark committed just
-  before its count can be in the total twice until the next run) and the health group
+- **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
-  DOWN while any object is marked failed (data: `enabled`, `lastRun`, `checkedLastRun`,
-  `failedLastRun`, `failedObjects`). It isn't part of readiness, so damaged data doesn't
+  DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
+  `failedLastRun`, `failedObjects`).
+  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a rotation
+    or the check of a run on a damaged object has committed (the fetch counts when the transaction of its request has
+    committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
+    or failed, or was rolled back, or the object is marked FAILED already, does not raise it.
+  - *Set anew* by a run which ends. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
+    and before it counts, and adds to its count only those which were counted since: its own marks are in its count and are
+    not added twice, and it never sets the total below what it counted. The last run, checked and failed in the run are
+    those of the last run which ended, so during a run, or after one which was broken off, the total can be above 0 with an
+    older last run.
+  - *Too high*: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the total until the
+    next run which ends, also if the run under way made the mark, and a mark committed just before the count of a run can be
+    in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while
+    runs fail, the stone is locked, or another stone or session holds the claim.
+  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as limits of today, the marks made before a
+    restart until the first run has ended (the last run is `never` until then), and a mark made by another stone until the own next run
+    which ends.
+
+  The group isn't part of readiness, so damaged data doesn't
   take the stone out of service. There is no metric (the stack has no metrics library).
   `POST /sanitized` lists the failures (*Clients API*).
 - **Storage ceiling**: above.

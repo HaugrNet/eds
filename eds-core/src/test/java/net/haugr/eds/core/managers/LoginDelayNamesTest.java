@@ -18,9 +18,7 @@ package net.haugr.eds.core.managers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -28,8 +26,8 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.core.AuthLimitBean;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.exceptions.VerificationException;
+import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.setup.DatabaseSetup;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -44,7 +42,10 @@ import org.junit.jupiter.params.provider.EnumSource;
  */
 final class LoginDelayNamesTest extends DatabaseSetup {
 
-    /** A letter whose folded form is three characters long. */
+    /**
+     * A letter which the fold makes three characters of in a text which is too long for the normal form; in a name it
+     * stays one.
+     */
     private static final String GROWING = "\u0390";
 
     private final AtomicLong now = new AtomicLong(1_000_000_000L);
@@ -81,17 +82,6 @@ final class LoginDelayNamesTest extends DatabaseSetup {
         assertEquals(1, delay.size());
     }
 
-    /** The credential type of a MasterKey request with the name and the passphrase of the Stone Administrator doesn't matter to an unlocked stone. */
-    @Test
-    void testTheStoneAdministratorIsAcceptedWithTheTypeSession() {
-        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
-        request.setCredentialType(CredentialType.SESSION);
-        request.setSecret(bytes(TEST_MASTERKEY_SECRET));
-
-        assertTrue(manager().perform(request).isOk());
-        assertEquals(0, delay.size());
-    }
-
     private MasterKeyManager manager() {
         final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
         manager.limitAttempts(new AuthLimitBean(entityManager, settings, delay));
@@ -105,15 +95,11 @@ final class LoginDelayNamesTest extends DatabaseSetup {
         request.setAccountName(accountName);
         request.setCredentialType(type);
         request.setCredential(new byte[Constants.RECOVERY_KEY_BYTES]);
-        request.setSecret(bytes(TEST_MASTERKEY_SECRET));
+        request.setSecret(Crypto.stringToBytes(TEST_MASTERKEY_SECRET));
         if (type == CredentialType.RECOVERY) {
-            request.setNewCredential(bytes("a new passphrase which is long enough"));
+            request.setNewCredential(Crypto.stringToBytes("a new passphrase which is long enough"));
         }
 
         return request;
-    }
-
-    private static byte[] bytes(final String text) {
-        return text.getBytes(StandardCharsets.UTF_8);
     }
 }

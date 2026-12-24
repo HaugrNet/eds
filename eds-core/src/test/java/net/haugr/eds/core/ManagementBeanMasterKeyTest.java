@@ -215,6 +215,22 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
                 Key: accountName, Error: AccountName is missing, null or invalid.""", response.getReturnMessage());
     }
 
+    /**
+     * The MasterKey request takes no Session: an unlocked stone treats the type SESSION as PASSPHRASE, so the name and the
+     * passphrase of the Stone Administrator are accepted with it. (RECOVERY is another matter: its credential is the
+     * account recovery code.)
+     */
+    @Test
+    void testTheStoneAdministratorIsAcceptedWithTheTypeSession() {
+        final ManagementBean bean = prepareManagementBean();
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.SESSION);
+        request.setSecret(bytes(TEST_MASTERKEY_SECRET));
+
+        final MasterKeyResponse response = bean.masterKey(request);
+        assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
     @Test
     void testUpdateMasterKeyAsAdminWithWrongCredentials() {
         final ManagementBean bean = prepareManagementBean();

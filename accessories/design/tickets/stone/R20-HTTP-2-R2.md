@@ -74,3 +74,52 @@ A check inside the case of `SESSION` only gives the same answers today and is ca
 **Run** (`git archive` copies, H2, `nice -n 19`, no `install`): the reproduction, the padding, the ratio over every code point, the memory, tests (a) to (f) on eight states of the code, the 747 tests above.
 **Only read:** filters, socket, resource API, Rune, Tolk, the scripts, the load tests, `EntropyVerifier` and its callers.
 **Not run:** PostgreSQL, a stone over HTTP, the flood of the finding, `eds-quarkus`, the full suites, Sonar, the load test, test (g) as a test.
+
+# Second look (2026-12-24)
+
+Read at `661070da`. The ticket came back because the change was about 205 lines where about 125 were designed (tests 190, not 110).
+
+## Verdict: the design with its new size is accepted, with four numbered changes
+All are in tests, Javadoc and `PLAN.md`; the production code stays as it is.
+
+1. **`PLAN.md`, "Authentication", and the same sentence in the design.** Right in the main, but not for a missing name, and "checks" does not fit the claim, where name and credential *become* those of the Stone Administrator. Replace "Only `POST /masterKey` uses it: ... as with `PASSPHRASE`" by:
+   > Only `POST /masterKey` uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request, but as a wrong name (`AUTHENTICATION_WARNING`), or in a claim as one which is not valid (`VERIFICATION_WARNING`).
+2. **Test (e) moves to `ManagementBeanMasterKeyTest`,** beside the other answers of the MasterKey request, with the bean and the `bytes` which that class has. `LoginDelayNamesTest` is about names sent with a *wrong* credential (its own Javadoc); (e) sends a right one and shows nothing of the names. Its `size()` of 0 is dropped, criterion 5 does not ask for it. Name `testTheStoneAdministratorIsAcceptedWithTheTypeSession`, Javadoc:
+   > The MasterKey request takes no Session: an unlocked stone treats the type SESSION as PASSPHRASE, so the name and the passphrase of the Stone Administrator are accepted with it. (RECOVERY is another matter: its credential is the account recovery code.)
+3. **`LoginDelayNamesTest.bytes` goes;** `Crypto.stringToBytes` does the same and is what `DatabaseSetup` uses. The imports which (e) and `bytes` needed go too.
+4. **The Javadoc of `GROWING` is wrong for test (d).** U+0390 is three characters in the fold only in a text too long for the normal form; in a name the normal form makes one of them again (run: 75 of them fold to 75, 32,000 to 96,000). Text: "A letter which the fold makes three characters of in a text which is too long for the normal form; in a name it stays one." The longest key of a permitted name is the matter of (g), which has the right characters.
+
+## 1. The size
+**The growth shows a wrong estimate, not a wrong or incomplete design.** The production code is the designed one, no second mechanism came, and no test covers a behaviour which the design did not list. 110 lines for five classes with a new one left out the licence, the imports and the fixture: 78 of the 119 lines of the new class are not tests. The new class is needed: `LoginDelay.size()` is visible in its package only, and nothing else shows criterion 2. With changes 2 and 3 the tests stay at about 180 to 190 lines; **that is the accepted size.**
+
+**The repeats, one by one:**
+- **(c)** stays. The refusal is shown elsewhere, but that nothing is *kept* only here. The count says nothing for `RECOVERY`, which never reaches the delay; its message does. For the three other types it guards what held before, at no extra line.
+- **(d)** stays, with its three types. It alone catches `strip()` in the check, and it hides no weakness: a key with the padding would give a second name, so `size()` would be 2. One type would do as the code is; the other two cost no line, and hold if the check is ever divided by type again.
+- **The changed test of `ManagementBeanMasterKeyTest`** stays, though its `SESSION` case is near (c): it is the older test of the time, through the bean, and shows the return code.
+- **(a), (b), (f), (g)**: no repeat. (a) shows the rule of the request, (f) that it holds for a valid Session.
+- **`manager()`** is four lines much like another class; sharing them would cost more than it saves.
+
+## 2. The sentence on `SESSION`, against the code
+Run in a copy with the same production code, on H2, with `PASSPHRASE`, `SESSION` and `INVITATION`:
+
+| State | With a name: `PASSPHRASE` and `SESSION` | Without a name: `SESSION` (`PASSPHRASE` is 406 from the check in every state) |
+|---|---|---|
+| Unlocked, right / wrong passphrase | 200 / 401 | 401 |
+| Locked, wrong secret | 401 | 401 |
+| Locked, right secret, right / wrong passphrase | 200 / 401 | 401 |
+| No accounts, claim allowed | 200, account made, recovery code given | 406, "The account name is not valid" |
+
+- With a name the two types are the same in every state. A locked stone looks at the name only after the secret matched.
+- "Only `POST /masterKey`" is right: every other request with `SESSION` goes to `verifySession`, which reads no name; so does the login on a fresh stone, which claims nothing with it ("No Session could be found.", run).
+- `INVITATION` is treated as `PASSPHRASE` there as well (run). It is older than this ticket and not needed in the sentence.
+- *Read only:* the refusal of a claim without the right code. It looks at the type for `RECOVERY` alone. The tests ran as a test stone, whose claim needs no code.
+
+The sentence of the design under "The cause" ("treats a request with `SESSION` as one with `PASSPHRASE`") is right.
+
+## 3. The four changes of the first look
+All are as they were meant: the row of `LoginDelay` in `PLAN.md` (R2.1), the four characters and U+FB2C as the worst in memory, with both in (g) on the path of a request (R2.2), the whole message in (c) (R2.3), the decomposed name in (a) (R2.4). The Javadoc of `LoginDelay` and the comment in `validate` are right.
+
+## Criteria
+1 to 9 approved as they stand. Criterion 5 is then shown in `ManagementBeanMasterKeyTest`; the proof plan and the table of the size say so.
+
+**Not run:** the tests of the branch themselves (read; a Sonar analysis may be building there), PostgreSQL, the full suites, Sonar, the load test.

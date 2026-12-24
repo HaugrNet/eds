@@ -36,6 +36,7 @@ import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
@@ -415,6 +416,17 @@ final class SessionAndPassphraseTest extends DatabaseSetup {
         }
     }
 
+    /** The account name beside a Session is not used, but it is bounded as any other. */
+    @Test
+    void testAnAccountNameBesideASessionIsNotUsedButBounded() {
+        assertOk(bean.fetchCircles(sessionWithName(null)), "no name");
+        assertOk(bean.fetchCircles(sessionWithName("x".repeat(Constants.MAX_NAME_LENGTH))), "the longest name");
+        assertRefused("""
+                Request Object contained errors:
+                Key: accountName, Error: AccountName is missing, null or invalid.""",
+                bean.fetchCircles(sessionWithName("x".repeat(Constants.MAX_NAME_LENGTH + 1))));
+    }
+
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
@@ -448,6 +460,14 @@ final class SessionAndPassphraseTest extends DatabaseSetup {
         } else if (how == How.WRONG) {
             request.setCredential(credentialOf(WRONG));
         }
+        return request;
+    }
+
+    /** A request with a valid Session of its own, and the name beside it: the token of a request is wiped when it was used. */
+    private FetchCircleRequest sessionWithName(final String accountName) {
+        final FetchCircleRequest request = as(How.SESSION, prepareRequest(FetchCircleRequest.class, MEMBER_1));
+        request.setAccountName(accountName);
+
         return request;
     }
 

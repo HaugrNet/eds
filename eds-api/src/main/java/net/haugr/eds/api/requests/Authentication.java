@@ -201,6 +201,9 @@ public class Authentication extends AbstractRequest {
         checkNotTooLong(errors, Constants.FIELD_CREDENTIAL, credential, Constants.MAX_CREDENTIAL_LENGTH,
                 "The Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.");
 
+        // Also for a Session, which needs no name: the name of a refused request may be kept for the delay of the next one.
+        checkNotTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, ACCOUNT_NAME_INVALID);
+
         // With a defined CredentialType, it is possible to perform additional
         // checks to ensure that the required information is present.
         switch (credentialType) {
@@ -208,18 +211,18 @@ public class Authentication extends AbstractRequest {
                 checkNotNullOrEmpty(errors, Constants.FIELD_CREDENTIAL, credential, "The Session (Credential) is missing.");
                 break;
             case INVITATION:
-                checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, ACCOUNT_NAME_INVALID);
+                checkNotNullOrEmpty(errors, Constants.FIELD_ACCOUNT_NAME, accountName, ACCOUNT_NAME_INVALID);
                 checkNotNullOrEmpty(errors, Constants.FIELD_CREDENTIAL, credential, "The Credential is missing.");
                 break;
             case RECOVERY:
                 // Depends on the request alone, so a wrong length tells nothing about any account.
-                checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, ACCOUNT_NAME_INVALID);
+                checkNotNullOrEmpty(errors, Constants.FIELD_ACCOUNT_NAME, accountName, ACCOUNT_NAME_INVALID);
                 if ((credential == null) || (credential.length != Constants.RECOVERY_KEY_BYTES)) {
                     errors.put(Constants.FIELD_CREDENTIAL, "The account recovery code must be exactly " + Constants.RECOVERY_KEY_BYTES + " bytes.");
                 }
                 break;
             default:
-                checkNotNullEmptyOrTooLong(errors, Constants.FIELD_ACCOUNT_NAME, accountName, Constants.MAX_NAME_LENGTH, ACCOUNT_NAME_INVALID);
+                checkNotNullOrEmpty(errors, Constants.FIELD_ACCOUNT_NAME, accountName, ACCOUNT_NAME_INVALID);
                 checkNotNullOrEmpty(errors, Constants.FIELD_CREDENTIAL, credential, "The Credential is missing.");
                 credentialType = CredentialType.PASSPHRASE;
                 break;

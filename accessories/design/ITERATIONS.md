@@ -2,8 +2,8 @@
 
 Where this file and `DOD-LEVELS.md` differ, `DOD-LEVELS.md` rules for the work on a fix:
 the branch, the gates and their order, the load test, the reviews. This file describes the
-streams of agents for work in parallel (documents and tests), and the review rounds over the
-whole code base.
+streams of agents for work in parallel inside one branch (documents and tests), and the review rounds over the
+whole code base. Several tickets are worked at once in up to four lanes, each on its own branch: `DOD-LEVELS.md`, "Working in four lanes".
 
 This plan is the basis for every larger piece of work on EDS (a package of fixes,
 a feature, a review round), whoever does it and on whichever computer. It says how
@@ -23,9 +23,9 @@ managers, the other stone on the same database, Rune, Tolk, the documents. A fix
 is a change too, so fixes are reviewed the same way as everything else, and a round
 with a finding which is not in the before list is a retry.
 
-## 0. One topic at a time
+## 0. One topic in each iteration
 
-An iteration closes ONE topic completely, then the next topic starts. Mixed iterations with many streams open new topics faster than they close
+An iteration closes ONE topic completely. Up to four iterations run at once, each in a lane of its own, on paths which do not overlap (`DOD-LEVELS.md`, "Working in four lanes"). Mixed iterations with many streams open new topics faster than they close
 old ones.
 
 - A **topic** is one thing the owner can name ("the login delay", "request
@@ -35,7 +35,7 @@ old ones.
   wins; if closing it needs a large new mechanism, that mechanism is a topic of its
   own, with its own design and its own iteration.
 - A topic is closed when its fix is verified (section 3), its shallow review (R3) has no
-  misses, it has passed the deep review and the load test where rule 8 of the rules of every fix asks for them, and it is merged. Only then is the next one picked.
+  misses, it has passed the deep review and the load test where rule 8 of the rules of every fix asks for them, and it is merged. A lane begins its next topic by itself when the branch of this one is ready for the gates, as long as there is an issue left to work on.
 - Reviews of the whole code base (section 6) are the acceptance check of a
   release candidate or of a set of closed topics, not the way to find the next
   topic inside a running iteration.
@@ -81,16 +81,16 @@ below.
 ```
 plan -> L3: streams of agents (branches of agents), merged into the branch of the fix
       -> shallow review R3, quick Sonar, product documentation, issue marked resolved
-      -> L4 on the final commit: full run, Sonar gate, load test, deep review R4
+      -> L4: deep review R4 in the lane; then in the line, on the final commit: full run, Sonar gate, load test, R4 confirmed
       -> anything red, or anything not in the before list: RETRY, the branch is abandoned and kept as a record, restart at L2
       -> nothing: L5, the merge commit
 ```
 
 1. **Plan the iteration.** The findings to fix (from `FINDINGS.md`, from a review round or from the owner), grouped into streams so that two streams do not change the same code or the same formats. Questions that belong to the owner (policy, defaults, naming, the data model after go-live) are not decided by an agent: the safest minimal variant is built and the question is listed in the report.
 2. **Fix streams (during L3).** One agent per stream, in its worktree (brief: section 5). A fix is the root cause, not the proof of concept; it searches the whole code base for the same pattern and other ways into the same logic; it brings tests that fail without it (rule 6 of "The twelve rules" of `DOD-LEVELS.md`) and updates the documents it makes untrue. **Independent review of each stream before it is merged:** a reviewer who did not write the stream attacks its branch (the new or changed mechanisms first, with proofs of concept against a stone built from the branch); the author fixes what the reviewer finds; only then is the stream merged. Prefer, in every fix, the simplest design that closes the whole class of the finding; a mechanism which was bypassed twice (a heuristic, a fairness rule keyed by a source) is replaced by a more robust one or promises less, with the limit written down.
-3. **Merge** the branches of the agents into the branch of the fix, then the shallow review R3, the quick Sonar analysis, the product documentation and the marking of the issue as resolved. The tip of the branch is the **final commit**; every gate result of the next steps names it, and a commit made later makes the earlier results stale.
-4. **Full verification** (section 3) of the final commit, and the load test (section 7). A red result is a **retry** (`DOD-LEVELS.md`, the fail gates of L4 and L5): the branch is abandoned (not deleted while the ticket is open) and the work starts again at L2 on a new branch.
-5. **Deep review R4** of the final commit (the whole diff and everything it touches), by a third agent of the implementing model. The whole-code review round of section 6 is not this step: it is the check of a release candidate or of a set of closed rows.
+3. **Merge** the branches of the agents into the branch of the fix, then the shallow review R3, the quick Sonar analysis, the product documentation and the marking of the issue as resolved. The deep review R4 (step 5) is made next, in the lane. Then the branch enters the line and is brought up to date with `feature/refactor`; its tip is the **final commit**; every gate result names it, and a commit made later makes the earlier results stale.
+4. **Full verification** (section 3) of the final commit, and the load test (section 7), after the deep review of step 5. A red result is a **retry** (`DOD-LEVELS.md`, the fail gates of L4 and L5): the branch is abandoned (not deleted while the ticket is open) and the work starts again at L2 on a new branch.
+5. **Deep review R4** of the branch (the whole diff and everything it touches), before step 4 and confirmed on the final commit, by a third agent, which made neither the baseline review nor the change. The whole-code review round of section 6 is not this step: it is the check of a release candidate or of a set of closed rows.
 6. **Decide.** If R4 found anything which is not in the before list, the iteration is a **retry**: the branch is abandoned (not deleted while the ticket is open), the findings are written into `FINDINGS.md` as findings of their own, and the work starts again at L2 from a clean baseline. There is no loop of repeated fixes on the same branch.
 7. **Report and merge** (section 8). Every result of steps 4 and 5 names the final commit; the merge is a merge commit whose second parent is that commit.
 
@@ -98,9 +98,9 @@ No gate is shortened to meet a deadline. The only limits are those of the budget
 
 ## 3. Verification of a tree
 
-Everything is run on the merged branch of the fix, from a clean tree, with nothing
-else running on the computer (a build next to a verification gives timeouts that
-are not defects). There is no exemption (rule 8 of the rules of every fix): every change, of any kind, gets this verification. The list below is the full run of rule 8, with the Sonar gate.
+Everything is run on the merged branch of the fix, from a clean tree, with no other build
+running on the computer (a build next to a verification gives timeouts that
+are not defects); the one exception is the narrow tests of one lane at the lowest priority beside the full run, never beside the load test (`DOD-LEVELS.md`, "Working in four lanes"). There is no exemption (rule 8 of the rules of every fix): every change, of any kind, gets this verification. The list below is the full run of rule 8, with the Sonar gate.
 
 - The full run (rule 8 of the rules of every fix) is `.claude/scratch/dod.sh` (kept in the working copy of the owner, not in the repository; or its steps): `./eds.sh build --test --no-sonar --sbom`
   (which also runs the flow tests of Rune and Tolk against a stone of their own,
@@ -190,7 +190,7 @@ All of them, on the same tree. There is no exemption (rule 8 of the rules of eve
 
 ## 7. Load test
 
-Run for every branch, whatever it changes, on the tree before the deep review, because the formats, the keys and the limits change what
+Run for every branch, whatever it changes, on the final commit, after the deep review, because the formats, the keys and the limits change what
 the stone does under load.
 
 - **The gate of a branch** (criterion 3 of section 4) is the run of rule 8 of the rules of every fix in `DOD-LEVELS.md`:

@@ -153,6 +153,10 @@ public class DatabaseSetup {
     protected static final String NEW_MASTERKEY_SECRET = passphraseOf("MasterKey");
     // A new Passphrase for an existing or invited Account.
     protected static final String NEW_PASSPHRASE = passphraseOf("New Passphrase");
+    /** A name of marks in the wrong order, which the normaliser of the JDK sorts in the square of their number: many seconds. */
+    protected static final String MANY_MARKS = "a" + "\u0301".repeat(50_000) + "\u0316".repeat(50_000);
+    /** The time within which a request with such a name is answered. */
+    protected static final Duration MANY_MARKS_LIMIT = Duration.ofSeconds(2);
     private static final String DEFAULT_ACCOUNT_NAME = "New Account Name";
     private static final MemberRole DEFAULT_ROLE = MemberRole.STANDARD;
     private static final String DEFAULT_SECRET = passphraseOf("My Super Secret");

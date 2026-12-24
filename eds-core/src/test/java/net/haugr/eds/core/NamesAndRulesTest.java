@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.text.Normalizer;
@@ -34,11 +35,13 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessDataTypeRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.AuthenticateResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessDataTypeResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -174,6 +177,20 @@ final class NamesAndRulesTest extends DatabaseSetup {
 
         final ProcessDataRequest data = prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "evil\u202Egnp.exe", 1);
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), prepareShareBean().processData(data).getReturnCode());
+    }
+
+    @Test
+    void testTheDeletionOfADataTypeWithAVeryLongNameIsAnsweredAtOnce() {
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        login.setAction(Action.LOGIN);
+        final byte[] session = prepareManagementBean().processMember(login).getSession();
+        final ShareBean bean = prepareShareBean();
+        final ProcessDataTypeRequest request = prepareSessionRequest(ProcessDataTypeRequest.class, session);
+        request.setAction(Action.DELETE);
+        request.setTypeName(MANY_MARKS);
+
+        final ProcessDataTypeResponse response = assertTimeout(MANY_MARKS_LIMIT, () -> bean.processDataType(request));
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), response.getReturnCode());
     }
 
     // =========================================================================

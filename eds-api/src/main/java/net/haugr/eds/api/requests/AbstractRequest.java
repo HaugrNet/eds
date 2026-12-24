@@ -341,7 +341,9 @@ public abstract class AbstractRequest implements Serializable {
      * around it removed (every space character of Unicode, such as no-break
      * spaces, as well as what Java counts as white space), and in Unicode
      * normal form C, so the same name written with precomposed or combining
-     * characters is one name.
+     * characters is one name. A text which is still longer than
+     * {@link NameForms#MAX_RAW_LENGTH} once it is trimmed is too long for every
+     * name, and is given back trimmed but not normalised.
      *
      * @param value The name, not null
      * @return The normalised name
@@ -356,7 +358,7 @@ public abstract class AbstractRequest implements Serializable {
             end -= Character.charCount(value.codePointBefore(end));
         }
 
-        return Normalizer.normalize(value.substring(start, end), Normalizer.Form.NFC);
+        return NameForms.normalForm(value.substring(start, end), Normalizer.Form.NFC);
     }
 
     private static boolean isSpace(final int codePoint) {

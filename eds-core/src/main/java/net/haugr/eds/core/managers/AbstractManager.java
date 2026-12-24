@@ -2041,7 +2041,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * A name from a request as it is compared and stored: trimmed and in
-     * Unicode normal form C, empty for null.
+     * Unicode normal form C, empty for null. A text which is too long for
+     * every name is trimmed only ({@link NameForms#MAX_RAW_LENGTH}).
      *
      * @param value The name, or null
      * @return The normalised name
@@ -2072,11 +2073,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * A label (the name of a Data Object, of an entry or of a status key, a
-     * display name) as it is compared and stored: as {@link #nameOf(String)},
-     * and then every space inside it which is not the plain space (a no-break
-     * space, a narrow no-break space such as the one a screenshot has before
-     * AM, an ideographic space) becomes a plain space, and a run of spaces
-     * becomes one. So two spellings which look the same are one label. Only
+     * display name) as it is compared and stored: every space inside it which
+     * is not the plain space (a no-break space, a narrow no-break space such as
+     * the one a screenshot has before AM, an ideographic space) becomes a plain
+     * space, and a run of spaces becomes one; then it is as {@link #nameOf(String)}.
+     * The spaces come first, so a long run of them does not make a label too
+     * long to be normalised. So two spellings which look the same are one label. Only
      * the spaces of the Unicode category Zs are written; a tab, a line break
      * or a line or paragraph separator stays as it is, for the rule of
      * {@link net.haugr.eds.api.common.NameRule} to refuse. It is used wherever a label is stored
@@ -2087,7 +2089,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @throws VerificationException if the folded form is too long
      */
     protected static String labelOf(final String value) {
-        final String label = plainSpaces(nameOf(value));
+        final String label = (value != null) ? nameOf(plainSpaces(value)) : "";
         if (!NameForms.fitsLabelColumn(label)) {
             throw new VerificationException("The name " + NameForms.TOO_LONG_FOLDED + ".");
         }
@@ -2096,8 +2098,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
-     * The start of an entry name, as it is looked for: in Unicode normal form
-     * C and with the spaces made plain and single like {@link #labelOf(String)},
+     * The start of an entry name, as it is looked for: with the spaces made
+     * plain and single like {@link #labelOf(String)} and then in Unicode normal
+     * form C (a text too long for every name is not normalised, and finds nothing),
      * but <b>not trimmed</b>: a start which ends in a space ("Screenshot ")
      * asks for the names which have a space there, so it is not the same as
      * the start without it.
@@ -2106,7 +2109,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @return The start with plain, single spaces, null for null
      */
     protected static String prefixOf(final String value) {
-        return (value != null) ? plainSpaces(Normalizer.normalize(value, Normalizer.Form.NFC)) : null;
+        return (value != null) ? NameForms.normalForm(plainSpaces(value), Normalizer.Form.NFC) : null;
     }
 
     private static String plainSpaces(final String name) {

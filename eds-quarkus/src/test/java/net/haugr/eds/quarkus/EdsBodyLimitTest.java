@@ -21,6 +21,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPResource;
@@ -39,6 +40,7 @@ import io.vertx.core.http.StreamResetException;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.net.URL;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -260,6 +262,20 @@ final class EdsBodyLimitTest {
                 "Content-Type: application/json\r\nContent-Length: " + (large + 1) + "\r\n");
         assertTrue(refused.startsWith("HTTP/1.1 413"), refused);
         assertTrue(refused.contains("PUT /data/{dataId}/content"), refused);
+    }
+
+    @Test
+    void testAVeryLongNameWithinTheLimitIsRefusedAtOnce() {
+        // Marks in the wrong order, which the normaliser of the JDK sorts in the square of their number: half a minute.
+        final String name = "a" + "\u0301".repeat(100_000) + "\u0316".repeat(100_000);
+        final String body = "{\"accountName\":\"nobody\",\"credential\":\"AAAA\",\"newAccountName\":\"" + name + "\",\"newCredential\":\"AAAA\"}";
+        // The first request of a client is slow for reasons of its own, so one stands before the timed one.
+        given().contentType(ContentType.JSON).body("{}").when().post("/members/createMember").then().statusCode(200);
+
+        assertTimeout(Duration.ofSeconds(3), () -> given().contentType("application/json; charset=UTF-8").body(body)
+                .when().post("/members/createMember")
+                .then().statusCode(200)
+                .body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode())));
     }
 
     @Test

@@ -16,10 +16,13 @@
  */
 package net.haugr.eds.api.requests;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.haugr.eds.api.TestUtilities;
@@ -41,6 +44,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  * @since EDS 2.0
  */
 final class NameValidationTest {
+
+    /** Marks in the wrong order, which the normaliser of the JDK sorts in the square of their number: many seconds. */
+    private static final String MANY_MARKS = "a" + "\u0301".repeat(50_000) + "\u0316".repeat(50_000);
+    private static final Duration TIME_LIMIT = Duration.ofSeconds(2);
 
     private static Stream<Arguments> forbidden() {
         return Stream.of(
@@ -165,6 +172,16 @@ final class NameValidationTest {
         circle.setCircleName(name);
 
         return circle;
+    }
+
+    private static ProcessDataTypeRequest typeNamed(final String name) {
+        final ProcessDataTypeRequest type = new ProcessDataTypeRequest();
+        type.setCredential(TestUtilities.convert("token"));
+        type.setAction(Action.PROCESS);
+        type.setTypeName(name);
+        type.setType("text/plain");
+
+        return type;
     }
 
     private static ProcessDataRequest dataNamed(final String name) {
@@ -299,6 +316,36 @@ final class NameValidationTest {
         assertTrue(createMember(max + "e").containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
         // 75 letters with a combining accent are 75 characters once composed, but 150 decomposed.
         assertFalse(createMember("e\u0301".repeat(Constants.MAX_NAME_LENGTH)).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
+    }
+
+    @Test
+    void testAVeryLongNameOfMarksIsRefusedAtOnce() {
+        assertAll(
+                () -> assertEquals("The newAccountName may not exceed 75 characters.",
+                        assertTimeout(TIME_LIMIT, () -> createMember(MANY_MARKS)).get(Constants.FIELD_NEW_ACCOUNT_NAME)),
+                () -> assertFalse(assertTimeout(TIME_LIMIT, () -> AbstractRequest.isValidAccountName(MANY_MARKS))),
+                () -> assertEquals("The circleName may not exceed 75 characters.",
+                        assertTimeout(TIME_LIMIT, () -> circleNamed(MANY_MARKS).validate()).get(Constants.FIELD_CIRCLE_NAME)),
+                () -> assertEquals("The new name of the Data Object is invalid.",
+                        assertTimeout(TIME_LIMIT, () -> dataNamed(MANY_MARKS).validate()).get(Constants.FIELD_DATA_NAME)),
+                () -> assertEquals("The name of the DataType is missing or invalid.",
+                        assertTimeout(TIME_LIMIT, () -> typeNamed(MANY_MARKS).validate()).get(Constants.FIELD_TYPENAME)));
+    }
+
+    @Test
+    void testTheLongestNamesAreAcceptedDecomposed() {
+        // One character as u, a diaeresis and an acute accent: three units for each.
+        final String account = "u\u0308\u0301".repeat(Constants.MAX_NAME_LENGTH);
+        assertFalse(createMember(account).containsKey(Constants.FIELD_NEW_ACCOUNT_NAME));
+        assertTrue(AbstractRequest.isValidAccountName(account));
+        assertFalse(circleNamed(account).validate().containsKey(Constants.FIELD_CIRCLE_NAME));
+        assertFalse(typeNamed(account).validate().containsKey(Constants.FIELD_TYPENAME));
+        final String data = "u\u0308\u0301".repeat(Constants.MAX_DATA_NAME_LENGTH);
+        assertFalse(dataNamed(data).validate().containsKey(Constants.FIELD_DATA_NAME));
+        assertTrue(dataNamed(data + 'x').validate().containsKey(Constants.FIELD_DATA_NAME));
+        // The spaces around a name don't count, however many they are.
+        final String around = " ".repeat(5_000);
+        assertFalse(dataNamed(around + data + around).validate().containsKey(Constants.FIELD_DATA_NAME));
     }
 
     @Test

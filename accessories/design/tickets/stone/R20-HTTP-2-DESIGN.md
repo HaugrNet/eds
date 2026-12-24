@@ -1,6 +1,6 @@
 # R20-HTTP-2: design (L1 and L2)
 
-Accepted by R2 with four numbered changes (`R20-HTTP-2-R2.md`), which are written into this text and marked (R2.1) to (R2.4). Code read at `8a71cf5b`. The fault, the chosen change and the memory were run on H2 in a copy outside the repository; what was only read is listed at the end.
+Accepted by R2 with four numbered changes (`R20-HTTP-2-R2.md`), which are written into this text and marked (R2.1) to (R2.4). What is marked (as built) was written after the implementation, `65aed063`, and is for R2 to judge again. Code read at `8a71cf5b`. The fault, the chosen change and the memory were run on H2 in a copy outside the repository; what was only read is listed at the end.
 
 ## The requirement
 **Why:** whoever reaches a stone, without an account, can fill its memory until it answers nobody. That fails every group which uses it. **Scope:** the stone. **Issue:** the row R20-HTTP-2, and nothing else.
@@ -13,8 +13,8 @@ What must hold:
 *Tolerated:* a client which breaks the contract with a long `accountName` beside a Session is refused; a full table of permitted names (about 10 MB, below).
 
 ## The cause, checked against the code
-- `Authentication.validate` checks `accountName` for `PASSPHRASE`, `INVITATION` and `RECOVERY`, not for `SESSION`, where the name is not used.
-- `MasterKeyManager` uses it all the same. On an unlocked stone with accounts, `checkStoneAdministrator` compares the name whatever the type, and gives a wrong one to `failedAttempt`, which keeps it in `LoginDelay` as a key.
+- `Authentication.validate` checks `accountName` for `PASSPHRASE`, `INVITATION` and `RECOVERY`, not for `SESSION`, as a Session needs no name.
+- `MasterKeyManager` uses it all the same (as built: on a locked stone too, once the secret is right, and for the claim; it takes no Session, and treats a request with `SESSION` as one with `PASSPHRASE`). On an unlocked stone with accounts, `checkStoneAdministrator` compares the name whatever the type, and gives a wrong one to `failedAttempt`, which keeps it in `LoginDelay` as a key.
 - 32,000 times `ΐ` (64 KB in UTF-8) folds to three units each: **200 KB for each name** (measured), 191 MB for the 1,000 names of one source, so about 1.9 GB for the 10,000 of the table (calculated). Each costs the sender one refused request.
 
 **The row is right, but for one point:** the bound does not only turn 401 into 406. For every other JSON operation a *valid* Session with a long name beside it is answered 200 today, as the name is ignored, and will be 406 (run: `fetchCircles`).
@@ -104,11 +104,35 @@ The other fields of `Authentication` and of the MasterKey request were read: `cl
 8. `openapi.json`, the schema, the settings, Rune and Tolk are unchanged (`git diff`).
 9. The documents below say it (read).
 
-**Size:** production 1 file, about 8 lines, and Javadoc in a second; tests about 110 lines in 5 classes, one of them new; documents about 5 lines.
+**Size, estimated:** production 1 file, about 8 lines, and Javadoc in a second; tests about 110 lines in 5 classes, one of them new; documents about 5 lines.
+
+**Size, as built** (`65aed063`; `PLAN.md` with the correction made after it):
+
+| | File | Lines |
+|---|---|---|
+| Production | `Authentication` | +6 -3 |
+| Javadoc | `LoginDelay` | +5 -1 |
+| Tests | `LoginDelayNamesTest` (new) | +119 |
+| | `AuthenticationTest` | +33 |
+| | `SessionAndPassphraseTest` | +20 |
+| | `LoginDelayTest` | +12 |
+| | `ManagementBeanMasterKeyTest` | +6 -4 |
+| Documents | `PLAN.md` | +5 -3 |
+| | `SECURITY.md` | +1 -1 |
+
+The tests are 190 lines and not about 110, which is 73 percent more and past the stop rule of L3 (half more). The production code is as designed, and there is no second mechanism.
+
+**Why the tests are longer.** The estimate seems to have counted the tests, not what a new class needs. Of the 119 lines of `LoginDelayNamesTest` the three tests (c), (d) and (e) are 41; the licence, the package and the imports are 35, the Javadoc of the class and its fields 17, the helpers which make the manager and the request 26. The other four classes have 71 lines, of which the case of R2.4, asked for after the estimate, is 3.
+
+**What `LoginDelayNamesTest` repeats** (nothing was cut):
+- (c), the refusal itself: for every type it is in `AuthenticationTest` (a), and for `SESSION` through the MasterKey request in the changed test of `ManagementBeanMasterKeyTest`. Only (c) shows that `LoginDelay` keeps nothing (criterion 2). On the unchanged code only its case `SESSION` fails; the cases of the other three types guard what held before.
+- (d), that the key is trimmed: `LoginDelayTest.testTheNameIsTrimmedAndCaseFolded` has it with spaces, and failed as well when the trim of the key was taken out. That the check measures the trimmed name is in (a), with spaces. Only (d) has NUL, and so only (d) failed for `strip()` in place of `trim()` in the check. One type would show that; three are what the proof plan asks for.
+- (e): no other class of `eds-core` was found (search) which sends the Stone Administrator's name and passphrase with `SESSION` in a MasterKey request.
+- The helpers `manager()` and `bytes()` are much like lines of `MasterKeyNextSecretStretchTest`.
 
 ## Documents which must say this
 - `SECURITY.md`, "Guessing at an account", the bullet "It is memory only, bounded to 10,000 names": each of at most 75 characters, checked for every credential type before anything is kept, so a full table is about 10 MB.
-- `PLAN.md`, *Clients API*, "Authentication", the sentence "With `SESSION` the `accountName` is omitted": one which is given is not used, but bounded as any other (75 characters, `VERIFICATION_WARNING`).
+- `PLAN.md`, *Clients API*, "Authentication", the sentence "With `SESSION` the `accountName` is omitted": one which is given is bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. (as built) Only `POST /masterKey` uses it: it takes no session, and checks the name and the credential of a request with `SESSION` as with `PASSPHRASE`.
 - (R2.1) `PLAN.md`, the table row "Delay of wrong passphrases (`LoginDelay`)", which ends "Bounded: 10,000 names, 1,000 for one source": a name has at most 75 characters, checked for every credential type first.
 - Javadoc of `LoginDelay` (above).
 - `FINDINGS.md` (coordinator): the row should add that a valid Session with a long name turns from 200 into 406.

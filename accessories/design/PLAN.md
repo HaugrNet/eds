@@ -349,9 +349,10 @@ than 200 means an EDS outcome.
 - **JSON API**: `accountName`; `credential`, the Base64 of its bytes (at most 1024 bytes
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
   `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
-  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is not
-  used, but bounded as any other (75 characters, `VERIFICATION_WARNING`). `claimCode` (at
-  most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
+  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is
+  bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. Only `POST /masterKey`
+  uses it: it takes no session, and checks the name and the credential of a request with `SESSION` as with
+  `PASSPHRASE`. `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
 - **Sessions**: `POST /members/login` answers with a random 256-bit token in `session` (Base64);
   the stone keeps only a keyed hash of it. A session can't start another session, so a stolen one
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have

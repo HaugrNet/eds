@@ -68,6 +68,12 @@ public final class NameForms {
     public static final int MAX_SKELETON_LENGTH = 256;
     /** The length of the fold of a label (a Data Object name), which its column holds. */
     public static final int MAX_LABEL_FOLD_LENGTH = 512;
+    /**
+     * The longest text, in UTF-16 units, which is put in a normal form: 4 times the longest name. No spelling of a
+     * name has more than 4 units for each unit of its normal form C, or of its fold, so a longer text is too long
+     * for every name, whatever its normal form is.
+     */
+    public static final int MAX_RAW_LENGTH = 4 * Constants.MAX_DATA_NAME_LENGTH;
     /** The reason of a name whose folded forms do not fit. */
     public static final String TOO_LONG_FOLDED = "is too long once case and look-alike forms are folded (ß counts as ss)";
 
@@ -93,11 +99,28 @@ public final class NameForms {
     }
 
     /**
+     * The text in a normal form of Unicode, or, if it is longer than
+     * {@link #MAX_RAW_LENGTH}, the text as it is. The work of the normaliser
+     * grows with the square of the number of combining marks in a row, so a
+     * text of any length from a request must not come to it. A longer text is
+     * no name, and stays longer than every name, so the checks of the length
+     * refuse it. Every name is normalised here.
+     *
+     * @param text The text, not null
+     * @param form The normal form
+     * @return The text in the normal form, or as it is if it is too long
+     */
+    public static String normalForm(final CharSequence text, final Normalizer.Form form) {
+        return (text.length() > MAX_RAW_LENGTH) ? text.toString() : Normalizer.normalize(text, form);
+    }
+
+    /**
      * The name in lower case: in normal form C, each code point lowered, raised
      * and lowered again (so {@code ß} is {@code ss}, the Kelvin sign is
      * {@code k}, {@code ς} is {@code σ}), and in normal form C again. Never
      * {@code String.toLowerCase}, which depends on the language and on where a
-     * letter is in a word.
+     * letter is in a word. A text which is too long for a name is folded
+     * without the normal form, see {@link #normalForm(CharSequence, Normalizer.Form)}.
      *
      * @param name The name, or null
      * @return The folded form, null for null
@@ -108,9 +131,9 @@ public final class NameForms {
         }
 
         final StringBuilder folded = new StringBuilder(name.length());
-        Normalizer.normalize(name, Normalizer.Form.NFC).codePoints().forEach(codePoint -> appendFolded(folded, codePoint));
+        normalForm(name, Normalizer.Form.NFC).codePoints().forEach(codePoint -> appendFolded(folded, codePoint));
 
-        return Normalizer.normalize(folded, Normalizer.Form.NFC);
+        return normalForm(folded, Normalizer.Form.NFC);
     }
 
     /**
@@ -118,7 +141,8 @@ public final class NameForms {
      * alike, for the look-alike letters of other scripts, the full-width and
      * other compatibility forms, upper and lower case, the digits of every
      * script, dashes and apostrophes, and the signs which only change how a
-     * letter or picture is drawn.
+     * letter or picture is drawn. A text which is too long for a name is
+     * not normalised, see {@link #normalForm(CharSequence, Normalizer.Form)}.
      *
      * @param name The name, or null
      * @return The skeleton, null for null
@@ -131,7 +155,7 @@ public final class NameForms {
         final StringBuilder out = new StringBuilder(name.length());
         final Set<Integer> run = new HashSet<>();
         int base = -1;
-        for (final int codePoint : Normalizer.normalize(name, Normalizer.Form.NFKD).codePoints().toArray()) {
+        for (final int codePoint : normalForm(name, Normalizer.Form.NFKD).codePoints().toArray()) {
             if (isDropped(codePoint)) {
                 continue;
             }
@@ -147,28 +171,30 @@ public final class NameForms {
             }
         }
 
-        return Normalizer.normalize(merge(out), Normalizer.Form.NFD);
+        return normalForm(merge(out), Normalizer.Form.NFD);
     }
 
     /**
      * Whether the folded and look-alike forms of an account or Circle name fit
-     * the columns they are stored in.
+     * the columns they are stored in. A name longer than
+     * {@link #MAX_RAW_LENGTH} does not, and its forms are not made.
      *
      * @param name The name, as stored (trimmed)
      * @return True if both fit
      */
     public static boolean fitsAccountColumns(final String name) {
-        return fold(name).length() <= MAX_FOLD_LENGTH && skeleton(name).length() <= MAX_SKELETON_LENGTH;
+        return (name.length() <= MAX_RAW_LENGTH) && (fold(name).length() <= MAX_FOLD_LENGTH) && (skeleton(name).length() <= MAX_SKELETON_LENGTH);
     }
 
     /**
-     * Whether the folded form of a label fits the column it is stored in.
+     * Whether the folded form of a label fits the column it is stored in. A
+     * label longer than {@link #MAX_RAW_LENGTH} does not, and is not folded.
      *
      * @param name The label, as stored
      * @return True if it fits
      */
     public static boolean fitsLabelColumn(final String name) {
-        return fold(name).length() <= MAX_LABEL_FOLD_LENGTH;
+        return (name.length() <= MAX_RAW_LENGTH) && (fold(name).length() <= MAX_LABEL_FOLD_LENGTH);
     }
 
     /**

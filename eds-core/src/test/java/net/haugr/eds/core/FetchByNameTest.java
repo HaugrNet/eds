@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -31,6 +32,7 @@ import java.util.function.Supplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.EntryRequest;
@@ -302,6 +304,30 @@ final class FetchByNameTest extends DatabaseSetup {
         for (final String name : List.of("Screenshot 10.00 AM", "screenshot 10.00  AM", "Screenshot　 10.00 AM")) {
             assertTrue(fetch(bean, MEMBER_1, CIRCLE_1_ID, name).isOk(), name);
         }
+    }
+
+    @Test
+    void testTheLongestNameIsFoundByItsLongestSpelling() {
+        final ShareBean bean = prepareShareBean();
+        final String name = "\u1E2F".repeat(Constants.MAX_DATA_NAME_LENGTH);
+        add(bean, MEMBER_1, CIRCLE_1_ID, null, name, Constants.DATA_TYPENAME, generateData(10));
+
+        // The capital I with a dot above folds to an i without one, so four characters stand for one of the name.
+        final String spelling = "I\u0307\u0308\u0301";
+        final FetchDataResponse found = fetch(bean, MEMBER_1, CIRCLE_1_ID, spelling.repeat(Constants.MAX_DATA_NAME_LENGTH));
+        assertTrue(found.isOk(), found.getReturnMessage());
+        assertEquals(name, found.getMetadata().getFirst().getDataName());
+        assertRefused(fetch(bean, MEMBER_1, CIRCLE_1_ID, spelling.repeat(Constants.MAX_DATA_NAME_LENGTH + 1)), "The name " + NameForms.TOO_LONG_FOLDED + ".");
+    }
+
+    @Test
+    void testAVeryLongNameIsRefusedAtOnce() {
+        final ShareBean bean = prepareShareBean();
+        final FetchDataRequest request = prepareSessionRequest(FetchDataRequest.class, session(MEMBER_1));
+        request.setCircleId(CIRCLE_1_ID);
+        request.setDataName(MANY_MARKS);
+
+        assertRefused(assertTimeout(MANY_MARKS_LIMIT, () -> bean.fetchData(request)), "The name " + NameForms.TOO_LONG_FOLDED + ".");
     }
 
     @Test

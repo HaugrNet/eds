@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Base64;
@@ -179,6 +180,24 @@ final class StatusTest extends DatabaseSetup {
         assertTrue(status.deleteKey(session(Constants.ADMIN_ACCOUNT), "cafe\u0301\u00A0key").isOk());
         assertTrue(status.deleteKey(session(Constants.ADMIN_ACCOUNT), "home\u00A0overview").isOk());
         assertEquals(List.of(), status.keys(session(Constants.ADMIN_ACCOUNT)).getKeys());
+    }
+
+    @Test
+    void testAVeryLongLabelIsRefusedAtOnce() {
+        final StatusBean status = status();
+        final byte[] session = session(Constants.ADMIN_ACCOUNT);
+
+        final StatusKeyResponse made = assertTimeout(MANY_MARKS_LIMIT, () -> status.createKey(session, MANY_MARKS));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), made.getReturnCode());
+    }
+
+    @Test
+    void testTheWithdrawalOfAVeryLongLabelIsRefusedAtOnce() {
+        final StatusBean status = status();
+        final byte[] session = session(Constants.ADMIN_ACCOUNT);
+
+        final StatusKeyResponse withdrawn = assertTimeout(MANY_MARKS_LIMIT, () -> status.deleteKey(session, MANY_MARKS));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), withdrawn.getReturnCode());
     }
 
     private static final String[] DOT_LABELS = { ".", "..", "a/./b", "x/..", "../x", "a\\..\\b", "a/../b", "./", "/.", "//." };

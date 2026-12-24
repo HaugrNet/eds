@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.PersistenceException;
@@ -658,6 +659,54 @@ final class FeaturesTest extends DatabaseSetup {
         // A tab or line break inside a name is refused, not turned into a space.
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "a\tb", "x").getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "a\u2028b", "x").getReturnCode());
+    }
+
+    @Test
+    void testALongRunOfSpacesInAnEntryNameIsOneSpace() {
+        final FeatureBean features = features();
+        on(features);
+
+        final Entry added = add(features, MEMBER_2, "note", null, "e\u0301" + " ".repeat(3_000) + "b", "x").getEntries().getFirst();
+
+        assertEquals("\u00E9 b", added.getName());
+        final byte[] reader = session(MEMBER_3);
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("e\u0301" + "\u00A0".repeat(3_000) + "b")).getEntries().size());
+        assertEquals(1, features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix("\u00E9 b")).getEntries().size());
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), add(features, MEMBER_2, "note", null, "\u00E9 b", "y").getReturnCode());
+    }
+
+    @Test
+    void testAVeryLongEntryNameIsRefusedAtOnce() {
+        final FeatureBean features = features();
+        on(features);
+        final byte[] writer = session(MEMBER_2);
+
+        final EntryResponse added = assertTimeout(MANY_MARKS_LIMIT, () -> features.addEntry(writer, CIRCLE_1_ID, BOARD, body("note", null, MANY_MARKS, "x")));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), added.getReturnCode());
+    }
+
+    @Test
+    void testAVeryLongNewNameOfAnEntryIsRefusedAtOnce() {
+        final FeatureBean features = features();
+        on(features);
+        final Entry note = add(features, MEMBER_2, "note", null, "a", "x").getEntries().getFirst();
+        final byte[] writer = session(MEMBER_2);
+
+        final EntryResponse changed = assertTimeout(MANY_MARKS_LIMIT,
+                () -> features.changeEntry(writer, CIRCLE_1_ID, BOARD, note.getEntryId(), body(null, null, MANY_MARKS, null)));
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), changed.getReturnCode());
+    }
+
+    @Test
+    void testAVeryLongPrefixFindsNothingAtOnce() {
+        final FeatureBean features = features();
+        on(features);
+        assertTrue(add(features, MEMBER_2, "note", null, "a", "x").isOk());
+        final byte[] reader = session(MEMBER_3);
+
+        final EntryResponse listed = assertTimeout(MANY_MARKS_LIMIT, () -> features.entries(reader, CIRCLE_1_ID, BOARD, EntryQuery.all().namePrefix(MANY_MARKS)));
+        assertTrue(listed.isOk(), listed.getReturnMessage());
+        assertTrue(listed.getEntries().isEmpty());
     }
 
     @Test

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -34,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.List;
 import java.util.Arrays;
 import java.util.stream.IntStream;
@@ -45,6 +47,7 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.MasterKeyRequest;
@@ -194,6 +197,20 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         upper.setSecret(bytes(TEST_MASTERKEY_SECRET));
         final MasterKeyResponse response = bean.masterKey(upper);
         assertEquals(ReturnCode.SUCCESS.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
+    /** The account name of a request with a Session is not checked by the request, so it comes to the comparison as it was sent. */
+    @Test
+    void testAVeryLongAccountNameIsAnsweredAtOnceAsAWrongCredential() {
+        final ManagementBean bean = prepareManagementBean();
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.SESSION);
+        request.setAccountName(MANY_MARKS);
+        request.setSecret(bytes(NEW_MASTERKEY_SECRET));
+
+        final MasterKeyResponse response = assertTimeout(Duration.ofSeconds(3), () -> bean.masterKey(request));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), response.getReturnCode());
+        assertEquals("Invalid credentials.", response.getReturnMessage());
     }
 
     @Test

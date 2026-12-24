@@ -1207,7 +1207,12 @@ storage format. It is bound to the Circle, the Data Object and the version of th
   which also hold alphabets, the CJK numbers, the stems and branches, Hangul and kana orders and some
   layouts; sequences are found on the code points as they are too; the secret is also rated taken apart
   into two or three streams and with every run of a symbol cut to a half or a third. The repeats use a
-  quadratic longest-common-prefix table (the worst input of 512 symbols takes about 60 ms). The rule for
+  quadratic longest-common-prefix table. The symbols of a part which differ from their plain form cost
+  nothing if there are none, 1 bit if all differ or only the first, otherwise log2 of the sum of C(length, k)
+  for k from 1 to the number of those which differ, or of the others, if they are fewer. This last price is read
+  from one table for the process, by the length and that number, whose sums are made from k = 1 upwards (the
+  order decides the last bits); it holds nothing of a secret. The worst input of 512 symbols which was found
+  takes about 0.15 s, less than the derivation of a passphrase at the default iterations. The rule for
   the bytes of a machine (a byte costs 8 bits, runs of any step from 5 bytes, a sorted source, no
   separators) is applied by `verifyMasterKeySource` to binary data which is not UTF-8, and by nothing else.
   Known limit: a random secret near the bar is refused now and then (about 3 % of 15 random

@@ -307,6 +307,15 @@ public final class EntropyVerifier {
     // The keyboard and the side of a shifted repeat.
     private static final double SHIFT_BITS = log2(2.0 * KEYBOARDS.length);
 
+    /**
+     * What a part costs in which some symbols differ from their plain form
+     * and some do not, by its length and by the smaller of the two numbers:
+     * the log2 of the number of ways to choose from one up to so many of its
+     * symbols. It is the same for every secret, so it is made once for the
+     * process and holds nothing of any secret.
+     */
+    private static final double[][] VARIATION_BITS = buildVariationBits();
+
     private static final Map<Integer, Integer> LEET = Map.ofEntries(
             Map.entry((int) '4', (int) 'a'),
             Map.entry((int) '@', (int) 'a'),
@@ -1237,6 +1246,30 @@ public final class EntropyVerifier {
         return count;
     }
 
+    // Summed from k = 1 upwards: another order gives other last bits.
+    private static double[][] buildVariationBits() {
+        final double[][] bits = new double[MAX_ANALYZED_SYMBOLS + 1][];
+        for (int length = 0; length <= MAX_ANALYZED_SYMBOLS; length++) {
+            bits[length] = new double[(length / 2) + 1];
+            double variants = 0.0;
+            for (int k = 1; k <= length / 2; k++) {
+                variants += binomial(length, k);
+                bits[length][k] = log2(variants);
+            }
+        }
+
+        return bits;
+    }
+
+    private static double binomial(final int n, final int k) {
+        double result = 1.0;
+        for (int i = 1; i <= k; i++) {
+            result = result * (n - k + i) / i;
+        }
+
+        return result;
+    }
+
     private static double log2(final double value) {
         return Math.log(value) / Math.log(2.0);
     }
@@ -1329,15 +1362,6 @@ public final class EntropyVerifier {
             }
 
             return place;
-        }
-
-        private static double binomial(final int n, final int k) {
-            double result = 1.0;
-            for (int i = 1; i <= k; i++) {
-                result = result * (n - k + i) / i;
-            }
-
-            return result;
         }
 
         /**
@@ -1446,7 +1470,8 @@ public final class EntropyVerifier {
         /**
          * What the symbols of a part which differ from their plain form
          * cost: none if none differ; 1 bit if all differ, or only the first;
-         * else the number of ways to choose them (or the others, if fewer).
+         * else the number of ways to choose them (or the others, if fewer),
+         * read from {@link #VARIATION_BITS}.
          */
         private double variation(final int from, final int length) {
             final int count = varied[from + length] - varied[from];
@@ -1457,12 +1482,7 @@ public final class EntropyVerifier {
             } else if ((count == length) || ((count == 1) && (original[from] != folded[from]))) {
                 bits = 1.0;
             } else {
-                final int smaller = Math.min(count, length - count);
-                double variants = 0.0;
-                for (int k = 1; k <= smaller; k++) {
-                    variants += binomial(length, k);
-                }
-                bits = log2(variants);
+                bits = VARIATION_BITS[length][Math.min(count, length - count)];
             }
 
             return bits;

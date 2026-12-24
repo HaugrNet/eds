@@ -3,12 +3,14 @@ package strength
 import (
 	"bytes"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -221,6 +223,29 @@ func TestInputIsNotModified(t *testing.T) {
 	Default().Verify(secret)
 	if !bytes.Equal(copied, secret) {
 		t.Error("the secret was changed")
+	}
+}
+
+// Capitals at random in a part which repeats: every part, of any length, pays
+// for its capitals.
+func TestTheLongestTextInRandomCaseIsFast(t *testing.T) {
+	for _, text := range []string{
+		strings.Repeat("a", maxAnalysed),
+		strings.Repeat("rt", maxAnalysed),
+		"-_-_.." + strings.Repeat("df", maxAnalysed),
+	} {
+		random := rand.New(rand.NewPCG(11, 0)) // the same capitals in every run
+		secret := []byte(text[:maxAnalysed])
+		for i := range secret {
+			if random.IntN(2) == 1 {
+				secret[i] = bytes.ToUpper(secret[i : i+1])[0]
+			}
+		}
+		start := time.Now()
+		Default().Verify(secret)
+		if spent := time.Since(start); spent > 2*time.Second {
+			t.Errorf("%q...: the estimate took %v", text[:8], spent)
+		}
 	}
 }
 

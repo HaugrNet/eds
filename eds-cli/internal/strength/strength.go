@@ -33,6 +33,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -988,6 +989,25 @@ func buildContext(terms []string) *trie {
 	return t
 }
 
+// mixedBits is what a part costs in which some symbols differ from their plain
+// form and some do not, by its length and by the smaller of the two numbers:
+// the log2 of the number of ways to choose from one up to so many of its
+// symbols, summed from one upwards: another order gives other last bits. It is
+// the same for every secret, so it holds nothing of any. It is made when it is
+// first asked for, as most commands of Tolk rate nothing.
+var mixedBits = sync.OnceValue(func() [][]float64 {
+	bits := make([][]float64, maxAnalysed+1)
+	for length := range bits {
+		bits[length] = make([]float64, length/2+1)
+		variants := 0.0
+		for k := 1; k <= length/2; k++ {
+			variants += binomial(length, k)
+			bits[length][k] = log2(variants)
+		}
+	}
+	return bits
+})
+
 func binomial(n, k int) float64 {
 	result := 1.0
 	for i := 1; i <= k; i++ {
@@ -1121,7 +1141,7 @@ func (w *view) without(removed []rune) *view {
 
 // variation is what the symbols of a part which differ from their plain form
 // cost: none if none differ; 1 bit if all differ, or only the first; else the
-// number of ways to choose them (or the others, if fewer).
+// number of ways to choose them (or the others, if fewer), read from mixedBits.
 func (w *view) variation(from, length int) float64 {
 	varied := w.varied[from+length] - w.varied[from]
 	switch {
@@ -1130,11 +1150,7 @@ func (w *view) variation(from, length int) float64 {
 	case varied == length || (varied == 1 && w.original[from] != w.folded[from]):
 		return 1.0
 	}
-	variants := 0.0
-	for k := 1; k <= min(varied, length-varied); k++ {
-		variants += binomial(length, k)
-	}
-	return log2(variants)
+	return mixedBits()[length][min(varied, length-varied)]
 }
 
 func (w *view) leetCost(from, length int) float64 {

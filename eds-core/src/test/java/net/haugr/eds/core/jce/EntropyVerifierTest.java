@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -890,12 +892,33 @@ final class EntropyVerifierTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> VERIFIER.verify(secret));
     }
 
+    /** Capitals at random in a part which repeats: every part, of any length, pays for its capitals. */
+    @ParameterizedTest
+    @CsvSource({ "'', a", "'', rt", "-_-_.., df" })
+    void testTheLongestTextInRandomCaseIsFast(final String start, final String part) {
+        final byte[] secret = bytes(inRandomCase(start + part.repeat(EntropyVerifier.MAX_ANALYZED_SYMBOLS)));
+
+        assertRatedWithinTwoSeconds(() -> VERIFIER.verify(secret));
+        assertRatedWithinTwoSeconds(() -> VERIFIER.verifyMasterKeySource(secret));
+    }
+
     // =========================================================================
     // Internal Helpers
     // =========================================================================
 
     private static Result verify(final String secret) {
         return VERIFIER.verifyMasterKeySource(bytes(secret));
+    }
+
+    // The CPU time of the thread, so a busy machine does not fail it.
+    private static void assertRatedWithinTwoSeconds(final Runnable rating) {
+        final ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+        final long before = threads.getCurrentThreadCpuTime();
+        rating.run();
+        final Duration spent = Duration.ofNanos(threads.getCurrentThreadCpuTime() - before);
+
+        assertTrue(before >= 0, "The CPU time of the thread is not measured");
+        assertTrue(spent.compareTo(Duration.ofSeconds(2)) < 0, "The estimate took " + spent);
     }
 
     private static void assertPassphraseRating(final byte[] secret, final double bits, final Set<Violation> violations) {
@@ -983,6 +1006,18 @@ final class EntropyVerifierTest {
         new Random(seed).nextBytes(bytes);
 
         return bytes;
+    }
+
+    // The first symbols which are analysed, each letter in upper or lower case at random.
+    private static String inRandomCase(final String text) {
+        final byte[] random = randomBytes(EntropyVerifier.MAX_ANALYZED_SYMBOLS, 11L);
+        final StringBuilder builder = new StringBuilder(random.length);
+        for (int i = 0; i < random.length; i++) {
+            final char symbol = text.charAt(i);
+            builder.append(random[i] < 0 ? Character.toUpperCase(symbol) : symbol);
+        }
+
+        return builder.toString();
     }
 
     private static String randomText(final int length, final long seed) {

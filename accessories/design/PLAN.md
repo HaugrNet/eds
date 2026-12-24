@@ -1205,7 +1205,7 @@ storage format. It is bound to the Circle, the Data Object and the version of th
   into two or three streams and with every run of a symbol cut to a half or a third. The repeats use a
   quadratic longest-common-prefix table. The symbols of a part which differ from their plain form cost
   nothing if there are none, 1 bit if all differ or only the first, otherwise log2 of the sum of C(length, k)
-  for k from 1 to the number of those which differ, or of the others, if they are fewer. That price is read
+  for k from 1 to the number of those which differ, or of the others, if they are fewer. This last price is read
   from one table for the process, by the length and that number, whose sums are made from k = 1 upwards (the
   order decides the last bits); it holds nothing of a secret. The worst input of 512 symbols which was found
   takes about 0.15 s, less than the derivation of a passphrase at the default iterations. The rule for

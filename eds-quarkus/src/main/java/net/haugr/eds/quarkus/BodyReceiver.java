@@ -22,7 +22,6 @@ import io.vertx.core.Handler;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpServerRequest;
-import io.vertx.core.http.HttpVersion;
 import io.vertx.ext.web.RoutingContext;
 import io.smallrye.mutiny.Uni;
 import io.smallrye.mutiny.subscription.UniEmitter;
@@ -67,14 +66,12 @@ import org.slf4j.LoggerFactory;
  *   seconds of grace, then {@code eds.stream.min.bytes.per.second} on average,
  *   or {@value #FALLBACK_PACE} bytes a second where that is switched off. One
  *   which falls behind, or is not complete by the end of its time, is ended: answered with 408,
- *   and the connection closed (HTTP/1.1) or the stream reset (HTTP/2). The pace is an average, so a body which
+ *   and the connection closed. The pace is an average, so a body which
  *   sent nearly everything at once could be silent for the rest of its length over the pace (522 seconds for
  *   16 MiB, where the idle timeout of the connection ends a silent one after 5 minutes); the time in all is
  *   what ends it;</li>
- *   <li>is counted as it arrives, also in HTTP/2, where a body needs no
- *   length: past the limit of its class it is answered with 413 and
- *   its stream reset, so the rest is never received, also for an endpoint
- *   which reads no body at all;</li>
+ *   <li>is counted as it arrives, a second line behind its length ({@link BodyLimit}): past the limit of its
+ *   class it is answered with 413 and the connection closed, so the rest is never received;</li>
  *   <li>takes its bytes of the pool of its class, as they arrive, so holding memory costs the client as much
  *   bandwidth ({@link BodyGate}); beyond what the pool has left, or what its source may hold of the pool (the
  *   share of the source, see {@link BodyGate#share(BodyPool)}; the source of {@link SourceFilter}), it is answered
@@ -87,9 +84,8 @@ import org.slf4j.LoggerFactory;
  * <p>The bytes stay held until the response ends, not only until the body has arrived: a request which then
  * waits (for a lock, the database) keeps them.</p>
  *
- * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer, as RESTEasy pauses
- * the request when it takes it on, which an HTTP/2 request whose body has
- * ended refuses (it answered 500): here the request is RESTEasy's already, and
+ * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer: here
+ * the request is RESTEasy's already, and
  * the body is handed on as its entity stream. The upload of content
  * ({@code PUT .../content}) is streamed to the database and keeps its own
  * limits: its endpoint checks the Session before it reads, takes a place of
@@ -216,20 +212,15 @@ public class BodyReceiver {
     }
 
     /**
-     * Whether a body may follow: in HTTP/1.1 only with a length above 0 (a
-     * chunked body is refused by {@link BodyLimit}); in HTTP/2 a body needs
-     * no length, and a request without a body has none either, so until the
-     * stream ends.
+     * Whether a body follows: only with a length above 0 (a chunked body is
+     * refused by {@link BodyLimit}).
      */
     static boolean hasBody(final HttpServerRequest request) {
         if (request.isEnded()) {
             return false;
         }
         final String length = request.getHeader(HttpHeaders.CONTENT_LENGTH);
-        if (length != null) {
-            return !"0".equals(length.trim());
-        }
-        return request.version() == HttpVersion.HTTP_2;
+        return (length != null) && !"0".equals(length.trim());
     }
 
     private record Caps(long preAuth, long json, long large) {
@@ -258,7 +249,6 @@ public class BodyReceiver {
         private final long limit;
         // The gate this body started at, so what it took goes back to the same one.
         private final BodyGate taking = BodyReceiver.this.gate.get();
-        private final boolean http2;
         private final BodyDeadline deadline;
         // Let go of once the body is handed on as bytes, so it is held once.
         private Buffer body = Buffer.buffer();
@@ -280,7 +270,6 @@ public class BodyReceiver {
                 // The limit may have been raised since the gate was made.
                 taking.raiseLargeLimit(limit);
             }
-            this.http2 = context.request().version() == HttpVersion.HTTP_2;
             this.deadline = deadline(pool);
         }
 
@@ -291,7 +280,7 @@ public class BodyReceiver {
             request.exceptionHandler(_ -> release());
             request.handler(this);
             request.endHandler(_ -> arrived());
-            if (!http2 && "100-continue".equalsIgnoreCase(request.getHeader(HttpHeaders.EXPECT))) {
+            if ("100-continue".equalsIgnoreCase(request.getHeader(HttpHeaders.EXPECT))) {
                 // The client waits for this before it sends the body.
                 context.response().writeContinue();
             }
@@ -378,8 +367,7 @@ public class BodyReceiver {
         /**
          * Answers the request without its body, which is not received any
          * further: the request is paused, and once the answer is out the
-         * connection is closed (HTTP/1.1, which can't skip the rest) or the
-         * stream reset (HTTP/2).
+         * connection is closed, as the rest can't be skipped.
          */
         private void refuse(final int status, final ReturnCode returnCode, final String message) {
             stop();
@@ -388,17 +376,8 @@ public class BodyReceiver {
                 request.pause();
             }
             final Response.ResponseBuilder answer = Response.status(status).type(MediaType.APPLICATION_JSON_TYPE)
-                    .entity(new EDSResponse(returnCode, message));
-            if (!http2) {
-                answer.header(HttpHeaders.CONNECTION.toString(), "close");
-            }
-            context.addEndHandler(_ -> {
-                if (http2) {
-                    context.response().reset(BodyLimit.CANCEL);
-                } else {
-                    request.connection().close();
-                }
-            });
+                    .entity(new EDSResponse(returnCode, message)).header(HttpHeaders.CONNECTION.toString(), "close");
+            context.addEndHandler(_ -> request.connection().close());
             outcome.complete(answer.build());
         }
 

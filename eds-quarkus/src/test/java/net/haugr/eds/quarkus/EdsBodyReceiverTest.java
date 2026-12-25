@@ -24,7 +24,6 @@ import static net.haugr.eds.quarkus.BodyTestSupport.waitFor;
 
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
-import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClient;
@@ -34,7 +33,6 @@ import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.PoolOptions;
-import io.vertx.core.http.StreamResetException;
 import jakarta.inject.Inject;
 import java.net.URL;
 import java.util.ArrayList;
@@ -42,7 +40,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.Settings;
@@ -307,22 +304,24 @@ final class EdsBodyReceiverTest {
     }
 
     @Test
-    void testAnHttp2BodyToAnEndpointWhichReadsNoneIsEndedAtTheLimit() throws Exception {
-        // The review: POST /version with 1 GB in HTTP/2 without a length was received to its end.
-        // The class of a version request is the smallest, 64 KiB.
-        final long limit = BodyClass.PRE_AUTH.limit(Settings.getInstance());
-        final String outcome = http2WithoutLength(VERSION, limit, 1024 * limit);
-        assertTrue(outcome.startsWith("ended"), outcome);
-        assertTrue(sentOf(outcome) < (16 * limit), outcome);
+    void testABodyIsCountedAlsoWhereItsLengthWasMisread() throws Exception {
+        // The second line: the check of the length sees 1 (MisreadLength), so only the count while it arrives ends the body.
+        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
+        try {
+            final HttpClientResponse tooLarge = client.request(HttpMethod.POST, root.getPort(), root.getHost(), VERSION)
+                    .compose(request -> request.putHeader("Content-Type", "application/json").putHeader(MisreadLength.HEADER, "1")
+                            .send(Buffer.buffer(new byte[(int) BodyClass.PRE_AUTH.limit(Settings.getInstance()) + 1])))
+                    .toCompletionStage().toCompletableFuture().get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(413, tooLarge.statusCode());
+            assertEquals("close", tooLarge.getHeader("Connection"));
+        } finally {
+            client.close();
+        }
     }
 
     @Test
     void testAThumbnailHasTheLimitOfAThumbnail() throws Exception {
         final String thumbnail = Constants.REST_API + Constants.REST_DATA_BASE + '/' + UUID.randomUUID() + "/thumbnail";
-        final String outcome = http2WithoutLength(thumbnail, Constants.MAX_THUMBNAIL_SIZE, 64L * Constants.MAX_THUMBNAIL_SIZE);
-        assertTrue(outcome.startsWith("ended"), outcome);
-        assertTrue(sentOf(outcome) < (8L * Constants.MAX_THUMBNAIL_SIZE), outcome);
-
         final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_1_1));
         try {
             final HttpClientResponse tooLarge = client.request(HttpMethod.PUT, root.getPort(), root.getHost(), thumbnail)
@@ -496,53 +495,5 @@ final class EdsBodyReceiverTest {
                 })
                 .onFailure(answer::completeExceptionally);
         return answer;
-    }
-
-    /**
-     * Sends up to the given bytes in HTTP/2 without a length; tells how it
-     * ended ("ended" by the stone, or "all sent") and how much was sent.
-     */
-    private String http2WithoutLength(final String path, final long limit, final long bytes) throws Exception {
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
-                .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
-        try {
-            final Buffer chunk = Buffer.buffer(new byte[(int) Math.min(64 * 1024, limit / 4)]);
-            final CompletableFuture<String> outcome = new CompletableFuture<>();
-            final AtomicLong sent = new AtomicLong();
-            client.request(path.endsWith("thumbnail") ? HttpMethod.PUT : HttpMethod.POST, root.getPort(), root.getHost(), path)
-                    .onSuccess(request -> {
-                        request.exceptionHandler(e -> outcome.complete((e instanceof StreamResetException) ? "ended by reset " + sent.get() : e.toString()));
-                        request.response().onSuccess(response -> outcome.complete("ended with " + response.statusCode() + ' ' + sent.get()));
-                        // In HTTP/2, "chunked" is a body without a length.
-                        request.setChunked(true).putHeader("Content-Type", "image/png");
-                        writeAll(request, chunk, bytes / chunk.length(), outcome, sent);
-                    })
-                    .onFailure(outcome::completeExceptionally);
-            return outcome.get(WAIT_SECONDS * 4, TimeUnit.SECONDS);
-        } finally {
-            client.close();
-        }
-    }
-
-    private static long sentOf(final String outcome) {
-        return Long.parseLong(outcome.substring(outcome.lastIndexOf(' ') + 1));
-    }
-
-    private static void writeAll(final HttpClientRequest request, final Buffer chunk, final long left, final CompletableFuture<String> outcome,
-                                 final AtomicLong sent) {
-        if (outcome.isDone()) {
-            return;
-        }
-        final Future<Void> written = (left == 0) ? request.end() : request.write(chunk);
-        written.onComplete(result -> {
-            if (left == 0) {
-                outcome.complete("all sent " + sent.get());
-            } else if (result.succeeded()) {
-                sent.addAndGet(chunk.length());
-                writeAll(request, chunk, left - 1, outcome, sent);
-            } else {
-                outcome.complete((result.cause() instanceof StreamResetException) ? "ended by reset " + sent.get() : result.cause().toString());
-            }
-        });
     }
 }

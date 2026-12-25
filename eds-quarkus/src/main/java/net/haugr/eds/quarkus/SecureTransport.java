@@ -50,6 +50,8 @@ public class SecureTransport {
     // The keys of the HTTP layer for a certificate, which the TLS bucket ignores.
     private static final String[] LEGACY = { "quarkus.http.ssl.certificate.files", "quarkus.http.ssl.certificate.key-files", "quarkus.http.ssl.certificate.key-store-file" };
 
+    private static final String HTTP2 = "quarkus.http.http2";
+
     private final TransportPolicy policy;
 
     /**
@@ -67,7 +69,7 @@ public class SecureTransport {
      *                               {@code QUARKUS_HTTP_INSECURE_REQUESTS} contradicts it); if both variables are set
      *                               and the TLS configuration of the stone has no key store (the same file); or if
      *                               {@code EDS_INSECURE_REQUESTS=disabled} and there is no certificate, which leaves
-     *                               nothing to serve
+     *                               nothing to serve; or if {@code quarkus.http.http2} is not {@code false}
      */
     @Inject
     public SecureTransport(final Config config) {
@@ -75,6 +77,7 @@ public class SecureTransport {
     }
 
     private static TransportPolicy policyOf(final Config config) {
+        checkTheProtocol(config);
         checkCertificateSettings(config);
         final String choice = valueOf(config, PlainHttpSelection.PROPERTY);
         final boolean disabled = "disabled".equals(PlainHttpSelection.forHttpLayer(choice));
@@ -89,6 +92,17 @@ public class SecureTransport {
         }
 
         return TransportPolicy.of(choice, certificate, valueOf(config, "eds.public.host"));
+    }
+
+    /**
+     * The stone speaks HTTP/1.1 only: its limits do not bound the streams of a connection of HTTP/2. The setting of the
+     * HTTP layer can be changed at the start, so a stone which was told to speak HTTP/2 does not start.
+     */
+    private static void checkTheProtocol(final Config config) {
+        if (config.getOptionalValue(HTTP2, Boolean.class).orElse(false)) {
+            throw new IllegalStateException("The stone speaks HTTP/1.1 only, and " + HTTP2 + " is not false:"
+                    + " remove the setting (QUARKUS_HTTP_HTTP2 in the environment).");
+        }
     }
 
     /**

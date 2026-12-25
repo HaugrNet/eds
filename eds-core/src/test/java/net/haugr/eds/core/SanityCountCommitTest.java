@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.transaction.Status;
 import java.io.ByteArrayInputStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
@@ -27,8 +28,11 @@ import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.jce.DataFormat;
+import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
 import org.junit.jupiter.api.Test;
@@ -58,6 +62,25 @@ final class SanityCountCommitTest extends DatabaseSetup {
         final FetchDataResponse response = fetchInline(bean, dataId);
 
         assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals(before, SanityReport.current().failedTotal(), "nothing is counted before the commit");
+        registry.commit();
+        assertEquals(before + 1, SanityReport.current().failedTotal(), "the mark is counted once it is committed");
+    }
+
+    /** The checksum fits here and only the decryption finds the damage: the request is not rolled back, as the mark would go with it. */
+    @Test
+    void testAnInlineFetchWhoseDecryptionFailsCommitsItsMark() {
+        final String dataId = uploadWithAWrongChecksum("found by the decryption");
+        final byte[] stored = generateData(SIZE);
+        final long id = entityManager.createQuery("select d.id from DataEntity d where d.metadata.externalId = :id", Long.class).setParameter("id", dataId).getSingleResult();
+        new DataDao(entityManager).withConnection(connection ->
+                EncryptedDataStore.write(connection, id, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512));
+        final ShareBean bean = new ShareBean(entityManager, settings, registry);
+        final long before = SanityReport.current().failedTotal();
+        registry.begin();
+
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), fetchInline(bean, dataId).getReturnCode());
+        assertEquals(Status.STATUS_ACTIVE, registry.getTransactionStatus(), "the transaction can commit");
         assertEquals(before, SanityReport.current().failedTotal(), "nothing is counted before the commit");
         registry.commit();
         assertEquals(before + 1, SanityReport.current().failedTotal(), "the mark is counted once it is committed");

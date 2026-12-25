@@ -30,11 +30,6 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.vertx.core.Vertx;
-import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
-import io.vertx.core.http.HttpClientResponse;
-import io.vertx.core.http.HttpMethod;
-import io.vertx.core.http.HttpVersion;
 import io.vertx.core.json.JsonObject;
 import jakarta.inject.Inject;
 import java.net.URL;
@@ -43,7 +38,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -161,26 +155,6 @@ final class EdsPlainPathTest {
                     .body(new byte[100]).when().put(target);
             assertFalse(response.asString().contains(TEXT), target + ": " + response.asString());
             assertEquals(401, response.statusCode(), target);
-        }
-    }
-
-    @Test
-    void testHttp2IsRefusedToo() throws Exception {
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
-        try {
-            final HttpClientResponse refused = client.request(HttpMethod.POST, root.getPort(), root.getHost(), API + "//members/login")
-                    .compose(request -> request.putHeader("Content-Type", "application/json").send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}"))
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertEquals(HttpVersion.HTTP_2, refused.version());
-            assertEquals(400, refused.statusCode());
-            assertEquals("no-store", refused.getHeader("Cache-Control"));
-
-            final HttpClientResponse served = client.request(HttpMethod.POST, root.getPort(), root.getHost(), API + "/members/login")
-                    .compose(request -> request.putHeader("Content-Type", "application/json").send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}"))
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertEquals(200, served.statusCode());
-        } finally {
-            client.close();
         }
     }
 

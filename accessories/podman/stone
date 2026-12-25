@@ -832,7 +832,10 @@ HTTPS by a reverse proxy                                                [ROOT]
       product), with ML-KEM-1024 and P-384 where it is offered: the baseline of
       the stone, with a certificate which has an EC key on P-384. Tolk refuses
       a stone which offers TLS 1.2 or X25519 only, so it fits this too
+    - speak HTTP/1.1 to the stone, which has no HTTP/2 (to its clients the
+      proxy may speak HTTP/2)
     - never pass on the port 9000 (health), which the host doesn't publish
+      and which has none of the limits of the stone
     - append the client's address to X-Forwarded-For and configure the
       stone to trust the proxy (see below)
 

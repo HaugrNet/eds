@@ -17,7 +17,6 @@
 package net.haugr.eds.core.stream;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -149,9 +148,10 @@ public final class ContentCopier {
         // connection, which is the caller's; it is done for good order.
         try (DataStreams.EncryptingStream encrypting = reencrypt(source, target,
                 EncryptedDataStore.open(connection, source.dataId(), 0, source.storedLength(), batchSize))) {
-            final ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) encrypting.storedLength());
-            encrypting.transferTo(buffer);
-            return EncryptedDataStore.write(connection, target.dataId(), new ByteArrayInputStream(buffer.toByteArray()), encrypting.storedLength(), digestAlgorithm, batchSize);
+            // One array of the length which is known; should the stream end early, the write fails for the bytes which are missing.
+            final byte[] copy = new byte[(int) encrypting.storedLength()];
+            final int length = encrypting.readNBytes(copy, 0, copy.length);
+            return EncryptedDataStore.write(connection, target.dataId(), new ByteArrayInputStream(copy, 0, length), encrypting.storedLength(), digestAlgorithm, batchSize);
         } catch (IOException | CryptoException e) {
             throw copyFailed(e);
         }
@@ -207,6 +207,30 @@ public final class ContentCopier {
             result = new EDSException(ReturnCode.INTEGRITY_ERROR, "The content could not be copied: " + e.getMessage(), e);
         }
         return result;
+    }
+
+    /**
+     * Whether a copy failed as the stored content of its source is damaged: the content failed its check, or is not as
+     * long as it says. A source which could not be read to its end, as its reader stopped or broke, and a failure which
+     * nobody foresaw have the same answer, but say nothing of the content.
+     *
+     * @param failure What {@link #copy} threw
+     * @return True if the content of the source failed its check
+     */
+    public static boolean isDamage(final EDSException failure) {
+        final Throwable cause = failure.getCause();
+        final boolean checked = (cause instanceof CryptoException) || ((cause instanceof IOException) && !(cause instanceof NotRead));
+        return checked && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR);
+    }
+
+    /** The reader of the source ended without the content and without a failure of the database or of the content. */
+    private static final class NotRead extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private NotRead(final String message, final Exception cause) {
+            super(message, cause);
+        }
     }
 
     /**
@@ -364,7 +388,8 @@ public final class ContentCopier {
                     ended = true;
                     final Exception cause = failure.get();
                     if (cause != null) {
-                        throw new IOException("The source could not be read: " + cause.getMessage(), cause);
+                        final String message = "The source could not be read: " + cause.getMessage();
+                        throw (cause instanceof RuntimeException) ? new NotRead(message, cause) : new IOException(message, cause);
                     }
                 }
                 current = chunk;
@@ -380,7 +405,7 @@ public final class ContentCopier {
                     byte[] chunk = queue.poll(1, TimeUnit.SECONDS);
                     while (chunk == null) {
                         if (!thread.get().isAlive() && queue.isEmpty()) {
-                            throw new IOException("The source reader stopped unexpectedly.");
+                            throw new NotRead("The source reader stopped unexpectedly.", null);
                         }
                         chunk = queue.poll(1, TimeUnit.SECONDS);
                     }

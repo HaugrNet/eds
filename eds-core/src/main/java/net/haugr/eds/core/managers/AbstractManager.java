@@ -1644,13 +1644,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         }
     }
 
-    private SecretEDSKey extractCircleKey(final DataEntity entity) {
+    protected final SecretEDSKey extractCircleKey(final DataEntity entity) {
         return unwrapCircleKey(findTrustee(entity.getMetadata().getCircle().getExternalId()), entity.getKey().getId());
-    }
-
-    protected byte[] decryptData(final DataEntity entity) {
-        final SecretEDSKey circleSecret = extractCircleKey(entity);
-        return DataFormat.decrypt(circleSecret, dataContext(entity), entity.getData());
     }
 
     /**

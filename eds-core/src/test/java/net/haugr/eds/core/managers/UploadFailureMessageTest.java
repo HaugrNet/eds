@@ -109,4 +109,13 @@ final class UploadFailureMessageTest {
         assertEquals(ReturnCode.SERVICE_BUSY, wrapped.getReturnCode());
         assertEquals(StreamLimit.REVOKED, wrapped.getMessage());
     }
+
+    /** An upload whose time was over, which ended it while it waited for its client, is told as one which arrived too slowly, not as busy. */
+    @Test
+    void testAnUploadWhoseTimeWasOverIsNotAnsweredBusy() {
+        final IOException ended = new IOException("The stream was ended: it took longer than a stream may.", new InterruptedIOException());
+        final EDSException answer = UploadDataManager.rolledBack(new PersistenceException(new SQLException("The stream of the data failed", ended)));
+        assertEquals(ReturnCode.VERIFICATION_WARNING, answer.getReturnCode());
+        assertEquals(UploadDataManager.ROLLED_BACK, answer.getMessage());
+    }
 }

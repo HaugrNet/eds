@@ -112,8 +112,8 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 
 | Advisory | What | Does it reach the stone? (read, **not tried**) |
 |---|---|---|
-| CVE-2026-147423, High, Netty | A header name over HTTP/2 is used as a format text: about 15 bytes cost about 100 MB of heap, and the connection stays open | **Looks so, without an account.** HTTP/2 is on, over TLS too, and Vert.x leaves the check of the headers on, which is the way to it |
-| CVE-2026-147782, High, Vert.x | The body of a request which upgrades to HTTP/2 in clear text is held in memory without a limit while the request is paused | **Looks so, on the plain port** (R18-HTTP-4), without an account. Not over TLS |
+| CVE-2026-147423, High, Netty | A header name over HTTP/2 is used as a format text: about 15 bytes cost about 100 MB of heap, and the connection stays open | **Looked so, without an account**, while HTTP/2 was on. Since R18-HTTP-4 the application ports speak HTTP/1.1 only; the management port still speaks it |
+| CVE-2026-147782, High, Vert.x | The body of a request which upgrades to HTTP/2 in clear text is held in memory without a limit while the request is paused | **Looked so, on the plain port**, without an account, until R18-HTTP-4. The management port still takes the upgrade |
 | CVE-2026-147405, medium, Netty | A client which asks for new TLS keys and does not read fills the memory | Looks so: TLS 1.3 with the JDK |
 | CVE-2026-142547, medium, Jackson | R20-LIB-3 | As that row says; bodies up to 1 MiB, or 16 MiB and more for the large class, are read before a login |
 | CVE-2026-147420, High, Netty | Smuggling after `Expect` | No: needs `HttpObjectAggregator`, which neither Vert.x nor Quarkus uses here |
@@ -124,7 +124,7 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - **Proof:** the versions read out of both jars; the check tried with each version set lower; the ordinary tests and the full gates; the load test (it is a change of HTTP). The faults themselves are not rebuilt: the ratings are those of the projects, by reading.
 - **Way back:** remove the overrides. No data changes. **Goes away** with Quarkus 3.40.3, but for Vert.x if that still has 4.5.37.
 - Size: about 95 lines of `pom.xml`.
-- R18-HTTP-4 (HTTP/1.1 only) is the next ticket and closes the way to the first two rows as well.
+- R18-HTTP-4 (HTTP/1.1 only) closes the way to the first two rows on the application ports as well.
 
 **A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; H2 2.6.260 with `db-version`; Yasson 3.0.5.
 - Not in A1, as it touches the deepest layer and has another proof: the lock, race and seal tests of eds-core on PostgreSQL, which then run for the first time in the normal gate on the Hibernate we ship.
@@ -213,10 +213,10 @@ If September 2027 comes first, in this order:
 
 | Change | Our files | Risk |
 |---|---|---|
-| Vert.x 5: `reset`, `writeContinue`, `end` give a `Future`; `reset` is discouraged, `cancel` is new | `BodyReceiver`, `BodyLimit`, `SourceFilter` | They should compile: each method they use is there (read). **The behaviour of pause, resume and close must be measured again**, not read |
+| Vert.x 5: `writeContinue` and `end` give a `Future` (`reset`, which is discouraged there, is no longer called by our code) | `BodyReceiver`, `BodyLimit`, `SourceFilter` | They should compile: each method they use is there (read). **The behaviour of pause, resume and close must be measured again**, not read |
 | Pipelined requests after a close | `ClosedConnectionGuard` of R18-HTTP-2 | Vert.x 5.2.3 tells only the request and the answer under way, as today (read): **the guard stays needed.** `ConnectionBase.channel()` is still there |
-| HTTP/2 shares its bytes between streams in another way; new default for the memory (`adaptive`) | the budgets for unread answers (R18-HTTP-1, -3, R20-HTTP-3) | **High for the numbers:** each limit which was measured is measured again. Start with `io.netty.allocator.type=pooled`, change later, as Netty advises |
-| `HttpServerOptionsCustomizer` is now `HttpServerConfigCustomizer` | the fix planned for R18-HTTP-4 | Low |
+| New default for the memory (`adaptive`); HTTP/2, which shares its bytes between streams in another way, is off | the budgets for unread answers (R18-HTTP-1, -3, R20-HTTP-3) | **High for the numbers:** each limit which was measured is measured again. Start with `io.netty.allocator.type=pooled`, change later, as Netty advises |
+| `HttpServerOptionsCustomizer` is now `HttpServerConfigCustomizer` | none: HTTP/2 is off by the setting `quarkus.http.http2`, which Quarkus 4 has too (read) | None |
 | WebSocket | `PongGuard`, `SocketEndpoint`, `UndertowSessionNameTest` | The core library is the same but for generated messages, and the class names we look for are the same (read). `quarkus-websockets` still exists |
 | TLS and post-quantum groups | `application.properties`, `TlsGroupCheck`, `JdkGroups`, `TlsKeySelection` | The two settings are still there (read). What is offered in a handshake is measured again |
 | Jackson 3: other packages; a builder instead of a mapper; exceptions no longer extend `IOException`; properties in alphabetical order by default | `TextLimitCustomizer`, `MismatchedInputMapper`, `ApiModelJsonTest`, `JacksonTextLimitTest` | Rewrite of two classes. **Text after the JSON is refused** from then on. Null for a number or a flag is refused too, but no request has such a field (read). eds-testing keeps its own Jackson |

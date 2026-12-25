@@ -31,18 +31,22 @@ import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.enums.SanityStatus;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.Checksum;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.FeatureDao;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
+import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>Business Logic implementation for the EDS FetchData request.</p>
@@ -52,6 +56,7 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
  */
 public final class FetchDataManager extends AbstractManager<DataDao, FetchDataResponse, FetchDataRequest> {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(FetchDataManager.class);
     /** The rows of a name which are read at a time; the second visible match ends the reading. */
     private static final int NAME_SCAN_PAGE = 8;
     private static final String AMBIGUOUS_IN_CIRCLE = "The name matches more than one Data Object in the Circle; give the dataId of the one you want.";
@@ -362,13 +367,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             final HashAlgorithm algorithm = Checksum.algorithmOf(entity.getChecksum());
             final SanityStatus status;
             if ((algorithm != null) && Objects.equals(Crypto.generateChecksum(stored, algorithm), entity.getChecksum())) {
-                final byte[] bytes = decryptData(entity);
-
-                // The Object may have the Status Failed, but was corrected.
-                status = SanityStatus.OK;
-                response.setMetadata(metadataList);
-                response.setRecords(1L);
-                response.setData(bytes);
+                // A secret which can't be had ends the request here, as it says nothing of the content.
+                status = decryptInto(response, metadataList, entity, stored, extractCircleKey(entity));
             } else {
                 // Note, no Exception is thrown here, so the status is saved.
                 status = SanityStatus.FAILED;
@@ -395,6 +395,31 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         }
 
         return response;
+    }
+
+    /**
+     * Decrypts content whose checksum fits. If that fails, the content is damaged all the same, and the answer is the
+     * one of the failure, which is not thrown, so the status is saved.
+     *
+     * @return The status of the content
+     */
+    private static SanityStatus decryptInto(final FetchDataResponse response, final List<Metadata> metadataList, final DataEntity entity, final byte[] stored, final SecretEDSKey secret) {
+        SanityStatus status;
+        try {
+            response.setData(DataFormat.decrypt(secret, dataContext(entity), stored));
+            response.setMetadata(metadataList);
+            response.setRecords(1L);
+            // The Object may have the Status Failed, but was corrected.
+            status = SanityStatus.OK;
+        } catch (CryptoException e) {
+            LOGGER.error("The content of the Data Object {} failed its check while it was fetched: {}", entity.getMetadata().getExternalId(), e.getMessage());
+            LOGGER.debug("The failed check of the content of the Data Object {}.", entity.getMetadata().getExternalId(), e);
+            response.setReturnCode(e.getReturnCode());
+            response.setReturnMessage(e.getMessage());
+            status = SanityStatus.FAILED;
+        }
+
+        return status;
     }
 
     private FetchDataResponse prepareResponse(final String folderId, final List<MetadataEntity> records, final long count) {

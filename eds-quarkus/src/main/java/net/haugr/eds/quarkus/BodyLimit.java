@@ -16,15 +16,11 @@
  */
 package net.haugr.eds.quarkus;
 
-import io.quarkus.arc.Arc;
-import io.quarkus.runtime.StartupEvent;
-import io.quarkus.vertx.http.runtime.CurrentVertxRequest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
-import io.vertx.core.http.HttpVersion;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -65,12 +61,8 @@ import net.haugr.eds.core.services.BodyCounter;
  * of the body, which has to be read to see who asks, so the large class can't be kept for the authenticated.
  * That is a 2.1 candidate (it needs the REST forms with a verified Session, and a narrower contract).</p>
  *
- * <p>A body over its limit is answered with 413. A body without a length can't be
- * measured before it is read: chunked, in HTTP/1.1, is answered with 411; a
- * body of HTTP/2 without {@code content-length} passes here, as the headers
- * can't tell it from no body at all, takes its class by the path like any
- * other, and is counted while it arrives ({@link BodyReceiver}), which resets
- * its stream once it passes the limit.
+ * <p>A body over its limit is answered with 413. A body without a length
+ * (chunked) can't be measured before it is read, and is answered with 411.
  * Rune, Tolk and the generated clients always send the length.</p>
  *
  * <p>How long a body may take, and how many may be under way, is
@@ -95,8 +87,6 @@ public class BodyLimit {
     private static final Pattern LENGTH = Pattern.compile("\\d{1,18}");
     private static final String ORIGIN = "Origin";
     private static final String LENGTH_REQUIRED = "A request body needs a Content-Length.";
-    // The stream of a refused request is ended, as its body is never read.
-    static final long CANCEL = 8;
     private static final String DATA = Pattern.quote(Constants.REST_API + Constants.REST_DATA_BASE) + "/[^/]+/";
     private static final Pattern UPLOAD = Pattern.compile(DATA + "content/?");
     private static final String API = Constants.REST_API;
@@ -123,32 +113,6 @@ public class BodyLimit {
      */
     void register(@Observes final Filters filters) {
         filters.register(this::check, PRIORITY);
-    }
-
-    /**
-     * Tells the counter of the bodies how to end a stream.
-     *
-     * @param event The start of the stone
-     */
-    void start(@Observes final StartupEvent event) {
-        BodyCounter.onOverflow(BodyLimit::endStream);
-    }
-
-    /**
-     * Ends the HTTP/2 stream of the request at hand, whose body passed the
-     * limit while it was read: the client is told to stop sending, and gets
-     * no answer on it. HTTP/1.1 has no body without a length here (411). The
-     * bodies of the API are received whole before they are read
-     * ({@link BodyReceiver}), so this is the second line.
-     */
-    static void endStream() {
-        if (!Arc.container().requestContext().isActive()) {
-            return;
-        }
-        final RoutingContext context = Arc.container().instance(CurrentVertxRequest.class).get().getCurrent();
-        if ((context != null) && (context.request().version() == HttpVersion.HTTP_2) && !context.request().isEnded()) {
-            context.response().reset(CANCEL);
-        }
     }
 
     /**
@@ -269,10 +233,7 @@ public class BodyLimit {
 
         final String length = request.getHeader(HttpHeaders.CONTENT_LENGTH);
         if (length == null) {
-            // In HTTP/2 a body needs no length, and a request without a body
-            // has none either (the generated Java client sends POST and PUT
-            // so); the headers can't tell the two apart, so HTTP/2 passes,
-            // and its body is counted while it arrives (BodyReceiver).
+            // Neither a length nor chunked: there is no body.
             if (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) {
                 refuse(context, 411, ReturnCode.VERIFICATION_WARNING, LENGTH_REQUIRED);
             } else {
@@ -331,25 +292,14 @@ public class BodyLimit {
     }
 
     static void refuse(final RoutingContext context, final int status, final ReturnCode returnCode, final String message) {
-        // The body is never read. In HTTP/1.1 the connection can't be used
-        // again, so it is closed once the answer is out, also while the
-        // client still sends; in HTTP/2 only the stream is ended, as the
-        // connection carries other requests too.
-        final boolean http2 = context.request().version() == HttpVersion.HTTP_2;
+        // The body is never read, so the connection can't be used again: it
+        // is closed once the answer is out, also while the client still sends.
         final HttpServerResponse response = context.response()
                 .setStatusCode(status)
-                .putHeader(HttpHeaders.CONTENT_TYPE, "application/json");
-        if (!http2) {
-            response.putHeader(HttpHeaders.CONNECTION, "close");
-        }
+                .putHeader(HttpHeaders.CONTENT_TYPE, "application/json")
+                .putHeader(HttpHeaders.CONNECTION, "close");
         addCors(context.request().getHeader(ORIGIN), response);
         response.end("{\"returnCode\":" + returnCode.getCode() + ",\"returnMessage\":\"" + message + "\"}")
-                .onComplete(_ -> {
-                    if (http2) {
-                        response.reset(CANCEL);
-                    } else {
-                        context.request().connection().close();
-                    }
-                });
+                .onComplete(_ -> context.request().connection().close());
     }
 }

@@ -109,6 +109,16 @@ public class DataDao extends CommonDao {
     }
 
     /**
+     * The stored checksum of the content.
+     *
+     * @param dataId Internal Id of the content, which exists
+     * @return The checksum, as it is stored
+     */
+    public String findChecksum(final long dataId) {
+        return (String) entityManager.createNamedQuery("data.findChecksum").setParameter("id", dataId).getSingleResult();
+    }
+
+    /**
      * Sets the Key of the content, before its content is replaced by a
      * streamed write, without loading the old content.
      *

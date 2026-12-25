@@ -81,15 +81,14 @@ unknown path); 1 MiB for every other JSON operation (a thumbnail: 256 KiB); and,
 operations which can carry inline content, secrets or the content of an entry (`addData`,
 `updateData`, `setSecrets`, the entries of a feature), the Base64 of
 `eds.data.max.inline.size` with 1 MiB more, and at least 16 MiB. A body over the limit of
-its kind is answered 413 (`CONTENT_TOO_LARGE`); a chunked body of HTTP/1.1 411 (send
+its kind is answered 413 (`CONTENT_TOO_LARGE`); a chunked body 411 (send
 `Content-Length`); a body which is not complete within 10 seconds (the 64 KiB kind), 60
 seconds (1 MiB) or 130 seconds (the large kind), or which arrives slower than the stone's
 slowest pace, 408 (a 10 MiB inline content needs about 105 KiB/s from the first second to
 arrive in 130 seconds; larger content, or a slower link, is uploaded with
 `PUT /data/{dataId}/content`, which has no such time); and a body while the address it
-comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). In HTTP/2 a body
-without a length takes its kind by the path and is ended (its stream reset) when it passes
-the limit, the time or the pace. The upload of content has limits of its own
+comes from has as many under way as the stone allows 503 (`SERVICE_BUSY`). The
+stone speaks HTTP/1.1 only. The upload of content has limits of its own
 (`PUT /data/{dataId}/content`).
 
 The body of these answers is an answer of EDS with a `returnCode`: of the 413 it is 413, of

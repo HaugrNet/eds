@@ -265,6 +265,27 @@ final class TlsListenerTest {
     }
 
     @Test
+    void testAClientWhichOffersHttp2IsServedWithHttp11() throws Exception {
+        // The JDK client offers h2 and http/1.1. No protocol is chosen in the handshake, which is HTTP/1.1.
+        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(trusting()).build()) {
+            final HttpResponse<String> response = client.send(HttpRequest.newBuilder(URI.create("https://" + HOST + ":" + TLS_PORT + "/api/v1/version"))
+                    .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals(HttpClient.Version.HTTP_1_1, response.version());
+        }
+        for (final String[] offered : new String[][] { { "h2" }, { "h2", "http/1.1" }, { "http/1.1" } }) {
+            try (SSLSocket socket = (SSLSocket) trusting().getSocketFactory().createSocket(HOST, TLS_PORT)) {
+                socket.setSoTimeout(10_000);
+                final SSLParameters parameters = socket.getSSLParameters();
+                parameters.setApplicationProtocols(offered);
+                socket.setSSLParameters(parameters);
+                socket.startHandshake();
+                assertEquals("", socket.getApplicationProtocol(), String.join(",", offered));
+            }
+        }
+    }
+
+    @Test
     void testCipherSuitesOutsideTheBaselineAreRefused() {
         for (final String suite : new String[] { "TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256" }) {
             assertThrows(SSLException.class, () -> handshake(one(TLS13), null, one(suite)), suite);

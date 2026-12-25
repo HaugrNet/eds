@@ -34,7 +34,6 @@ import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpMethod;
-import io.vertx.core.http.HttpVersion;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -197,8 +196,8 @@ final class EdsStreamingTest {
     }
 
     /**
-     * Two lines of one header on one PUT, which the documents say not to send: which one is read depends on the protocol, the first
-     * over HTTP/1.1 and the last over HTTP/2 (the JDK client asks for it with an upgrade). Pinned here, so a change of it is seen.
+     * Two lines of one header on one PUT, which the documents say not to send: the first one is read, also
+     * for a client which asks for HTTP/2 with an upgrade (the default of the JDK client). Pinned here, so a change of it is seen.
      * The file has content, so a read star of If-None-Match is 412 and any other value 406; for If-Match a read star replaces (200)
      * and a stale ETag is 412.
      */
@@ -209,16 +208,12 @@ final class EdsStreamingTest {
                 .when().put(CONTENT, target.dataId()).then().statusCode(200);
         final String star = "*";
         final String other = "\"x\"";
-        // HTTP/1.1: the first line is read.
-        assertEquals(412, twoLines(target, "HTTP_1_1", "If-None-Match", star, other).statusCode());
-        assertEquals(406, twoLines(target, "HTTP_1_1", "If-None-Match", other, star).statusCode());
-        assertEquals(200, twoLines(target, "HTTP_1_1", "If-Match", star, other).statusCode());
-        assertEquals(412, twoLines(target, "HTTP_1_1", "If-Match", other, star).statusCode());
-        // HTTP/2: the last line is read.
-        assertEquals(406, twoLines(target, "HTTP_2", "If-None-Match", star, other).statusCode());
-        assertEquals(412, twoLines(target, "HTTP_2", "If-None-Match", other, star).statusCode());
-        assertEquals(412, twoLines(target, "HTTP_2", "If-Match", star, other).statusCode());
-        assertEquals(200, twoLines(target, "HTTP_2", "If-Match", other, star).statusCode());
+        for (final String version : new String[] { "HTTP_1_1", "HTTP_2" }) {
+            assertEquals(412, twoLines(target, version, "If-None-Match", star, other).statusCode(), version);
+            assertEquals(406, twoLines(target, version, "If-None-Match", other, star).statusCode(), version);
+            assertEquals(200, twoLines(target, version, "If-Match", star, other).statusCode(), version);
+            assertEquals(412, twoLines(target, version, "If-Match", other, star).statusCode(), version);
+        }
     }
 
     private static HttpResponse<String> twoLines(final Target target, final String version, final String name, final String first, final String second)
@@ -301,14 +296,12 @@ final class EdsStreamingTest {
     }
 
     /**
-     * Pins that an upload of HTTP/2 without a length which the client resets mid-body ends with no ERROR logged by the stone.
-     * A review reported such an ERROR with a stack; it was not reproduced, neither in this scenario nor in the others tried
-     * (an HTTP/2 body over the limit of its class, a stream reset while the stone receives a body). A control
-     * upload of the same kind, which the client ends, is accepted and stores its content, so the request does reach the endpoint;
-     * the upload which is reset afterwards leaves that content as it was (it is rolled back).
+     * Pins that an upload without a length (chunked) whose connection the client closes mid-body ends with no ERROR logged by the stone.
+     * A control upload of the same kind, which the client ends, is accepted and stores its content, so the request does reach
+     * the endpoint; the upload which is cut afterwards leaves that content as it was (it is rolled back).
      */
     @Test
-    void testAnUploadOfHttp2WithoutALengthWhichTheClientResetsIsNoError() throws Exception {
+    void testAnUploadWithoutALengthWhichTheClientCutsIsNoError() throws Exception {
         final Target target = newTarget("abort-member");
         final List<LogRecord> errors = new CopyOnWriteArrayList<>();
         final Handler handler = new Handler() {
@@ -334,8 +327,7 @@ final class EdsStreamingTest {
         final Vertx vertx = Vertx.vertx();
         root.addHandler(handler);
         try {
-            final io.vertx.core.http.HttpClient client = vertx.createHttpClient(new HttpClientOptions()
-                    .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
+            final io.vertx.core.http.HttpClient client = vertx.createHttpClient(new HttpClientOptions());
             // The control: the same request, ended by the client, is accepted and its body stored.
             final byte[] stored = bytes(20_000);
             final CompletableFuture<Integer> accepted = new CompletableFuture<>();
@@ -356,7 +348,7 @@ final class EdsStreamingTest {
                         request.setChunked(true).putHeader("Authorization", "Bearer " + target.token())
                                 .putHeader("Content-Type", "application/octet-stream");
                         request.write(Buffer.buffer(new byte[100_000])).onComplete(_ -> {
-                            request.reset(8);
+                            request.connection().close();
                             sent.complete(null);
                         });
                     })

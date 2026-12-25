@@ -62,7 +62,9 @@ import org.slf4j.LoggerFactory;
  * <p>A place is taken as the download is prepared and given back when it
  * ends, however it ends. A place which wasn't given back, because the response
  * was never written, ends by itself after the longest time a download can take
- * (its transaction timeout), so a lost place can't stay.</p>
+ * (its transaction timeout), so a lost place can't stay. It is not counted
+ * from then on, so a stream which still holds it is ended as one whose place
+ * was revoked, but told that it took too long.</p>
  *
  * <p>The busy answers and the places which went to another request aren't
  * logged one by one, as the senders decide how many there are: the first is
@@ -78,6 +80,7 @@ public final class StreamLimit {
     static final String STONE_BUSY = "The stone is streaming as many downloads and uploads as it allows, try again shortly.";
     static final String MEMBER_BUSY = "You have as many downloads and uploads as are allowed at once, try again shortly.";
     public static final String REVOKED = "The stream was ended: the stone streamed all it allows, and its place went to somebody who held fewer.";
+    static final String EXPIRED = "The stream was ended: it took longer than a stream may.";
     static final long SUMMARY_MILLIS = 60_000;
     // The source of a request which has none (the stone's own work, the tests).
     private static final String NO_SOURCE = "";
@@ -92,10 +95,10 @@ public final class StreamLimit {
      * It is not a resource to close where it is taken: the download which
      * holds it releases it when it ends, in another place of the code.</p>
      *
-     * <p>A place which went to another request is revoked. The stream which
-     * holds it brackets every write to the client, or read of the body, with
-     * {@link #enter()} and {@link #leave()}, so a revocation interrupts it
-     * while it waits in one, and only then.</p>
+     * <p>A place which went to another request, or whose time is over, is
+     * revoked. The stream which holds it brackets every write to the client,
+     * or read of the body, with {@link #enter()} and {@link #leave()}, so a
+     * revocation interrupts it while it waits in one, and only then.</p>
      */
     public final class Place {
 
@@ -108,6 +111,7 @@ public final class StreamLimit {
         private Thread inside = null;
         private boolean interrupted = false;
         private boolean revoked = false;
+        private boolean expired = false;
 
         private Place(final long memberId, final String source, final long started, final long expires) {
             this.memberId = memberId;
@@ -136,7 +140,7 @@ public final class StreamLimit {
         }
 
         /**
-         * Whether the place went to another request: its stream must end.
+         * Whether the place went to another request, or its time is over: its stream must end.
          *
          * @return True if revoked
          */
@@ -155,7 +159,7 @@ public final class StreamLimit {
         public void enter() throws IOException {
             synchronized (guard) {
                 if (revoked) {
-                    throw new Revoked();
+                    throw ended(null);
                 }
                 inside = Thread.currentThread();
             }
@@ -179,9 +183,24 @@ public final class StreamLimit {
             }
         }
 
-        private void revoke() {
+        /**
+         * What the write or read of a revoked place ends with.
+         *
+         * @param cause What it failed with, null if it did not
+         * @return A {@link Revoked}, or for a place whose time is over a failure as of any stream which is too slow
+         */
+        IOException ended(final IOException cause) {
+            final boolean late;
+            synchronized (guard) {
+                late = expired;
+            }
+            return late ? new IOException(EXPIRED, cause) : new Revoked(cause);
+        }
+
+        private void revoke(final boolean late) {
             synchronized (guard) {
                 revoked = true;
+                expired = late;
                 if (inside != null) {
                     interrupted = true;
                     inside.interrupt();
@@ -235,7 +254,7 @@ public final class StreamLimit {
         final String from = (source != null) ? source : NO_SOURCE;
         synchronized (lock) {
             final long now = System.nanoTime();
-            places.removeIf(place -> (now - place.expires) >= 0);
+            sweep(now);
 
             if ((perMember > 0) && reached(memberId, perMember)) {
                 throw busy(MEMBER_BUSY, perStone, perMember);
@@ -246,7 +265,7 @@ public final class StreamLimit {
                     throw busy(STONE_BUSY, perStone, perMember);
                 }
                 places.remove(other);
-                other.revoke();
+                other.revoke(false);
                 given++;
                 summary(perStone, perMember);
             }
@@ -266,10 +285,16 @@ public final class StreamLimit {
     public int running() {
         synchronized (lock) {
             // A place which expired is not running: a leaked one must not go on costing a write its slot.
-            final long now = System.nanoTime();
-            places.removeIf(place -> (now - place.expires) >= 0);
+            sweep(System.nanoTime());
             return places.size();
         }
+    }
+
+    // Called with the lock held. A place whose time is over is given back, and its stream, which is not counted any more, is ended.
+    private void sweep(final long now) {
+        final List<Place> over = places.stream().filter(place -> (now - place.expires) >= 0).toList();
+        places.removeAll(over);
+        over.forEach(place -> place.revoke(true));
     }
 
     // Whether the Member holds as many places as allowed.

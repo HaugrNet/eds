@@ -110,6 +110,14 @@ The coordinator clarifies, in at most one page:
 
 Written by a designer whom the coordinator assigns, at most two pages. An independent reviewer (R2, below) then makes sure that the proposal applies to what was agreed in L1:
 
+- **The list of callers and writers**, first of all: for each method, field and table which
+  the change touches, CodeQL lists every caller and every place which changes the data
+  (two queries, about a minute each, on a database of the current commit; the tool and the
+  queries are kept on the computer of the owner and are not part of the repository). The
+  designer accounts for every entry: changed, not affected (why), or left out (why). The
+  list does not follow SQL text, reflection, configuration, the scripts or the clients:
+  those are searched by hand. The wide question "which requests lead here" is not asked,
+  as its answers are too many to be of use.
 - **Options**, at least two, always including "accept and document" and "the
   simplest change". For each: what it changes, what it costs, **what new surface it
   opens** (locks and their order, state, errors and their texts, settings, answers
@@ -135,7 +143,8 @@ Written by a designer whom the coordinator assigns, at most two pages. An indepe
 
 **Review R2, before any code**: a reviewer who did not write the design tries to
 reject it. It reads the code, searches for everyone else the change takes effect
-for (callers, other stone, clients, documents, tests, generated files), runs the
+for (callers, other stone, clients, documents, tests, generated files), checks that the
+design accounts for every entry of the list of callers and writers and that none is missing, runs the
 failing case against the unchanged code to confirm the problem is real, and
 checks that the proof would actually fail without the fix. It judges the
 acceptance criteria one by one: whether each can be checked as written, whether
@@ -185,7 +194,7 @@ Written by the implementer, in a branch of its own, from the accepted design.
 - The time budget (12 hours) or the number of attempts (5) is used up: stop and return the ticket to the owner with the state.
 
 The first two stops send the work back to the design (L2). Rule 14 of the rules of every fix
-(about 300 lines or a second subsystem) goes to the
+(about 300 lines of production code or a second subsystem) goes to the
 owner, who decides with the design.
 
 **G3 (implementation completed)**: the acceptance tests are met, the build and the tests are green, there is no deviation (or each deviation went back through R2), the shallow review R3 has no open finding, and the
@@ -491,8 +500,9 @@ one is not done.
 12. **A loop closes only when a deep review round finds no finding which is not in the before list.** **A deep review which finds anything new FAILS the iteration, whatever the severity: it is a retry** (defined once, under "The fail gates of L4"). Only a round which finds nothing new lets the branch be merged.
 13. **A commit message states only what was verified,** with the test counts and what
     was not run.
-14. **The stop rule.** If the change grows past about 300 changed lines or into a second subsystem, work stops, the branch is abandoned (kept as a record until the ticket is closed) and the design
-    is made again with the owner. The 300 lines are a trigger to stop, not a limit of size.
+14. **The stop rule.** If the change grows past about 300 changed lines of production code or into a second subsystem, work stops, the branch is abandoned (kept as a record until the ticket is closed) and the design
+    is made again with the owner. The 300 lines are a trigger to stop, not a limit of size. Tests and documents are not counted (owner, 2026-12-25), so that nobody saves on them;
+    the report of the ticket always gives the whole size: production, tests, documents.
 15. **The regression count of every review round is recorded:** how many findings the
     change caused. Any new finding fails the round (rule 12) and is a retry; every retry is reported to the owner at once.
 
@@ -570,7 +580,7 @@ The parameters which the draft left open have these values until the owner sets
 others. Each ticket may carry its own budget; where it does not, these apply.
 
 1. **Budget of a ticket**: at most **12 hours** of working time of the agents and at most **5 attempts** (an attempt is one pass from L2 to a merge or to a retry), unless the
-   ticket says otherwise. **If either limit is reached without a merge, the ticket is returned to the owner:** no further attempt starts, nothing is merged, and the coordinator reports the result of every attempt. There is no limit of changed lines (about 300 is the trigger of rule 14 of the rules of every fix to stop and
+   ticket says otherwise. **If either limit is reached without a merge, the ticket is returned to the owner:** no further attempt starts, nothing is merged, and the coordinator reports the result of every attempt. There is no limit of changed lines (about 300 of production code is the trigger of rule 14 of the rules of every fix to stop and
    design again with the owner). The time of a load
    test (and of the waiting for it) does not count; the time of the other
    verification (the full suite, Sonar) does. A branch runs the load test of rule 8 of the rules of every fix in both profiles (both profiles are one pass per attempt). A failure of any gate of L4 is a retry. Past the time budget, the stop rules

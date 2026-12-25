@@ -23,7 +23,7 @@ import jakarta.enterprise.event.Observes;
 
 /**
  * <p>Refuses a request which has no usable authority, that is no {@code Host} header or one which can't be read, with 400,
- * before anything of it is handled. The HTTP layer refuses such a request of HTTP/1.1 and HTTP/2 itself, but lets one of
+ * before anything of it is handled. The HTTP layer refuses such a request of HTTP/1.1 itself, but lets one of
  * HTTP/1.0 through, and the JAX-RS layer, which builds the URI of the request from the authority, then fails with an internal
  * error (500, with an ERROR and a stack trace in the log) where the client is at fault. HTTP/1.0 without or with an illegal
  * {@code Host} is thereby refused as HTTP/1.1 is. The answer is the bare 400 of the HTTP layer, with no return code and without

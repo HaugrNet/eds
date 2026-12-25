@@ -135,7 +135,10 @@ mistyped rule is never silently no rule.
   "declares no kind"), and they count against the storage ceiling (`eds.data.max.total.size`), each entry as an object with its content, and the hidden folder of the feature as one object.
   Nobody can remove only them by their own kind, but they go with a parent which is still declared: removing
   an entry removes the entries about it, whatever their kind (no kind is looked up), so the author or a Member who
-  may remove the parent takes the stranded children with it. Putting the kind back in the declaration revives them, as the
+  may remove the parent takes the stranded children with it. That way is lost if the new declaration also gives the
+  parent's kind `leave: remove` (allowed, as no declared kind is about it any more): the rotation removes the parent of an author
+  who left and nothing about it, so the stranded entries stay, about an entry which is gone, and their authors can't remove
+  them (406). They go with the feature, or can be removed again once their kind is declared again. Putting the kind back in the declaration revives them, as the
   declaration is parsed anew on each use (a kind with `keep: count` prunes at the next add, and
   a kind with `keep: age` at the next add or at a listing which finds an entry past its age, what its rule no longer
   keeps, all at once, in the one request). The Administrator of a Circle who

@@ -210,6 +210,27 @@ public final class ContentCopier {
     }
 
     /**
+     * Whether a copy failed as the stored content of its source is damaged. A source which could not be read to its
+     * end, as its reader stopped or broke, has the same answer, but says nothing of the content.
+     *
+     * @param failure What {@link #copy} threw
+     * @return True if the content of the source failed its check
+     */
+    public static boolean isDamage(final EDSException failure) {
+        return (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR) && !(failure.getCause() instanceof NotRead);
+    }
+
+    /** The reader of the source ended without the content and without a failure of the database or of the content. */
+    private static final class NotRead extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        private NotRead(final String message, final Exception cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
      * The failure or one of its causes is the interrupt of the thread which copies, as the stop of the stone is: not a fault of the content.
      * Only an {@code InterruptedException} and exactly an {@code InterruptedIOException} count; a timeout of a socket is a subclass of the
      * latter, and a failure of the source. The walk is bounded, so a cycle ends it.
@@ -364,7 +385,8 @@ public final class ContentCopier {
                     ended = true;
                     final Exception cause = failure.get();
                     if (cause != null) {
-                        throw new IOException("The source could not be read: " + cause.getMessage(), cause);
+                        final String message = "The source could not be read: " + cause.getMessage();
+                        throw (cause instanceof RuntimeException) ? new NotRead(message, cause) : new IOException(message, cause);
                     }
                 }
                 current = chunk;
@@ -380,7 +402,7 @@ public final class ContentCopier {
                     byte[] chunk = queue.poll(1, TimeUnit.SECONDS);
                     while (chunk == null) {
                         if (!thread.get().isAlive() && queue.isEmpty()) {
-                            throw new IOException("The source reader stopped unexpectedly.");
+                            throw new NotRead("The source reader stopped unexpectedly.", null);
                         }
                         chunk = queue.poll(1, TimeUnit.SECONDS);
                     }

@@ -2131,7 +2131,11 @@ Connections are held for as short a time as the work allows:
   connection (`ConnectionSource`, a reader thread in a `REPEATABLE READ` read-only
   transaction) and handed over in 64 KiB chunks through a queue of 4. Up to the inline
   limit the copy is made in memory on the request's connection (so it sees content
-  written earlier in the same transaction). Copy and move run in a transaction with the
+  written earlier in the same transaction). A source whose content fails its check
+  refuses the copy or move (`INTEGRITY_ERROR`), and once that is rolled back it is marked
+  FAILED in a transaction of its own, for the checksum it had while it was held
+  (`ShareBean.markDamaged`, as for a download); a source which could not be read, or
+  whose secret can't be had, is not marked. Copy and move run in a transaction with the
   stream timeout; delete, update and move never load the old content (JPQL bulk delete;
   a managed instance is detached first so its cascade can't re-persist the metadata).
 - **Sanity job** (`SanitizerBean`, scheduled hourly by `SanitizerSchedule` once the
@@ -2169,9 +2173,9 @@ Connections are held for as short a time as the work allows:
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`).
-  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a rotation
-    or the check of a run on a damaged object has committed (the fetch counts when the transaction of its request has
-    committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
+  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
+    or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
+    request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
     or failed, or was rolled back, or the object is marked FAILED already, does not raise it.
   - *Set anew* by a run which ends. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
     and before it counts, and adds to its count only those which were counted since: its own marks are in its count and are

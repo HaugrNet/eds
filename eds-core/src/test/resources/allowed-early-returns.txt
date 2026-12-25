@@ -21,7 +21,6 @@
 2	eds-core/src/main/java/net/haugr/eds/core/RotationBean.java#removeLeft
 2	eds-core/src/main/java/net/haugr/eds/core/RotationBean.java#rotateOnce
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#downloadToken
-2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#markDamaged
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#prepareContent
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#prepareContentWithToken
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#storeThumbnail

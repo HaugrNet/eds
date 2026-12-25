@@ -1024,7 +1024,8 @@ same server have the same mark without the address being told.
   default 25) and is answered `SERVICE_BUSY` when none comes free; an unknown name or an invitation does the
   same work (a derivation with a fixed salt and the cost of the most expensive account which verifies, an account with
   an invitation pending included: up to eight accounts of the highest cost are looked at for one whose seal holds
-  and whose values are in bounds, the setting is used when none does) so the answer and the time tell nothing. A
+  and whose values are in bounds, the setting is used when none does) so the answer and the time tell nothing, but for the reads of the database and,
+  with the lock of failed logins on, what `SECURITY.md` says under "Unknown names". A
   refusal of a known account (wrong passphrase, locked account, invitation pending, the Stone Administrator on the
   MasterKey request) is padded to that count: after the derivation at the account's own count, one more with a fixed
   salt for what is missing, so the sum of the iterations is the same for every name; a refusal of an account with a
@@ -1502,6 +1503,7 @@ exception holds the Circle back as well: its next try waits 30 s, and each failu
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
 While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
+The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. Where several objects are copied at a time, an interrupt of one of the copying threads alone marks no object either, but ends the job as any other exception does (ERROR, and the wait from 30 s).
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1820,6 +1822,10 @@ parts are not the chunks of the format (*Crypto* §4).
   the log; a commit which the transaction manager rolled back (a conflict, a timeout) is
   answered `SERVICE_BUSY`.
   A transaction whose work throws an Error is rolled back too, and the Error is thrown on unchanged.
+  The timeout belongs to the thread, and is put back to the default when the transaction has ended. Two failures
+  skip that, both only of a transaction manager which misbehaves or a JVM which is dying: anything but their
+  declared exceptions from `setTransactionTimeout` or `begin`, and an Error or an unexpected RuntimeException of the
+  rollback after a failure (which is then thrown in place of the first). The next transaction of that thread then has the timeout of the streams, unless it sets its own.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only
@@ -2889,7 +2895,7 @@ a kind with `leave: remove`); `size` (required: the largest content in bytes, 0 
   (a Member lowered to READ writes nothing more, through their own entries either), checked under
   the Circle's lock with the trust level as it is then. A **closed** entry can't be changed or removed,
   nothing new can be about it, and what is about it can't be changed or removed either.
-- A replaced declaration counts for what is written afterwards: entries of a kind no longer declared
+- A replaced declaration counts for what is written afterwards and for how stored entries are pruned: entries of a kind no longer declared
   can still be read, not changed. A declaration which a Circle has can't be removed (`ILLEGAL_ACTION`;
   remove it from the Circles first). From declaring on, no data request can
   give a name starting with a dot, so the feature's folder name can't meet a name of a user.

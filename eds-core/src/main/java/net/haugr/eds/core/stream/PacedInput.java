@@ -27,8 +27,8 @@ import java.io.InputStream;
  * connection of the database back. A read which waits for the client for
  * long is ended by the read timeout of the HTTP layer; this ends the client
  * which sends a byte just before each. A read is also ended when the place
- * of the upload goes to another request ({@link StreamLimit}), at once if it
- * waits for the client.</p>
+ * of the upload goes to another request or its time is over
+ * ({@link StreamLimit}), at once if it waits for the client.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -140,14 +140,14 @@ public final class PacedInput extends FilterInputStream {
     // After a read which returned: a place which went elsewhere meanwhile ends the upload all the same.
     private void left() throws IOException {
         if ((place != null) && place.leave()) {
-            throw new StreamLimit.Revoked();
+            throw place.ended(null);
         }
     }
 
     // A read which failed: as the place went elsewhere, which interrupted it, or for its own reason.
     private IOException failed(final IOException cause) {
         if ((place != null) && place.leave()) {
-            return new StreamLimit.Revoked(cause);
+            return place.ended(cause);
         }
         return cause;
     }

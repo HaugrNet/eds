@@ -120,6 +120,49 @@ final class StreamLimitTest {
         assertEquals(1, limit.running());
     }
 
+    /** A place which ended by its time ends its stream too, as that is not counted any more: with the next take, or the next count. */
+    @Test
+    void testAPlaceWhichEndedByTimeEndsItsStream() {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place ofTake = limit.take(1, 10, 0, 0);
+        final StreamLimit.Place within = limit.take(2, 10, 0, HOUR);
+        assertTrue(ofTake.revoked());
+        final IOException next = assertThrows(IOException.class, ofTake::enter);
+        assertEquals("The stream was ended: it took longer than a stream may.", next.getMessage());
+
+        final StreamLimit.Place ofCount = limit.take(1, 10, 0, 0);
+        assertFalse(ofCount.revoked());
+        assertEquals(1, limit.running());
+        assertTrue(ofCount.revoked());
+        assertFalse(within.revoked(), "A place within its time is left alone.");
+    }
+
+    /** An upload which waits for its client when its place ends by time is ended at once; it was too slow, and is not told that its place went to another. */
+    @Test
+    void testAnUploadWhosePlaceEndedByTimeIsEndedAsTooSlow() throws Exception {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, 10, 0, 0);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final CompletableFuture<IOException> outcome = new CompletableFuture<>();
+        try (InputStream body = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                reading.countDown();
+                block(never);
+                return -1;
+            }
+        }; PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
+            final Thread upload = Thread.ofVirtual().start(() -> outcome.complete(assertThrows(IOException.class, paced::read)));
+            assertTrue(reading.await(20, TimeUnit.SECONDS));
+            assertEquals(0, limit.running());
+            final IOException ended = outcome.get(20, TimeUnit.SECONDS);
+            upload.join();
+            assertFalse(ended instanceof StreamLimit.Revoked, "A Revoked is answered as busy, try again.");
+            assertEquals("The stream was ended: it took longer than a stream may.", ended.getMessage());
+        }
+    }
+
     @Test
     void testTheBusyAnswersAreSummedUpInTheLog() {
         final StreamLimit limit = new StreamLimit();

@@ -1866,7 +1866,11 @@ stone would fail. The stone limits them instead of reading differently:
    also given back when the request has ended, answered or not, or its connection was
    closed (the HTTP layer tells the core, `RequestEnd`), so a download which was
    cancelled before its response was written does not keep one; a place whose request
-   never ended expires after the stream transaction timeout.
+   never ended expires after the stream transaction timeout. A stream which still
+   holds a place then is ended, at once if it waits for its client, with "The stream was
+   ended: it took longer than a stream may.", as it is not counted any more: at the next
+   place which is taken, or the next write which is counted. An upload is answered as one
+   which arrived too slowly.
    Over the limit the request is refused before it starts with `503`
    `SERVICE_BUSY` (not a new code, and 429 isn't in the Return Code scheme):
    "You have as many downloads and uploads as are allowed at once, try again

@@ -1693,7 +1693,7 @@ Non-goals:
   check, or stored bytes which are not what the header says, mark the object
   `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
   the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
-  if it was marked (an error is logged; a fetch of inline content and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
+  if it was marked (an error is logged; a fetch of inline content, a refused copy or move and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.

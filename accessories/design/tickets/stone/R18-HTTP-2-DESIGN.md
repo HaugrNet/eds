@@ -62,7 +62,8 @@ static void check(final RoutingContext context) {
     if (channel.isActive()) {
         context.next();
     } else {
-        channel.eventLoop().execute(() -> context.response().setStatusCode(503).end());
+        context.response().setStatusCode(503);
+        channel.eventLoop().execute(() -> context.response().end());
     }
 }
 ```

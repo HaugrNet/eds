@@ -26,9 +26,9 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -99,7 +99,7 @@ final class EdsClosedConnectionTest {
     }
 
     /** Filters which count the requests of every test, begun and ended before the guard and passed behind it, and pass all on. */
-    @Singleton
+    @ApplicationScoped
     static class RequestCounts {
 
         private final AtomicInteger begun = new AtomicInteger();
@@ -122,6 +122,11 @@ final class EdsClosedConnectionTest {
                 passed.incrementAndGet();
                 context.next();
             }, 2650);
+        }
+
+        /** Whether so many requests have begun and ended since the earlier counts. */
+        boolean allEnded(final Outcome before, final int sent) {
+            return (begun.get() - before.begun == sent) && (ended.get() - before.ended == sent);
         }
 
         /** The counts since the earlier ones; the depth is the greatest since the last call. */
@@ -163,10 +168,10 @@ final class EdsClosedConnectionTest {
             requests.append(download).append("Range: bytes=").append(i * 1000).append('-').append((i * 1000) + 99 + i).append("\r\n\r\n");
         }
 
-        try (Socket socket = SocketFactory.getDefault().createSocket(root.getHost(), root.getPort())) {
+        try (Socket socket = SocketFactory.getDefault().createSocket(root.getHost(), root.getPort());
+             InputStream in = new BufferedInputStream(socket.getInputStream())) {
             socket.setSoTimeout(READ_TIMEOUT_MILLIS);
             socket.getOutputStream().write(requests.toString().getBytes(StandardCharsets.US_ASCII));
-            final InputStream in = new BufferedInputStream(socket.getInputStream());
             for (int i = 0; i < 50; i++) {
                 final int first = i * 1000;
                 final int end = first + 100 + i;
@@ -219,7 +224,7 @@ final class EdsClosedConnectionTest {
                     () -> "The answers never waited, so this shows nothing: " + waitingThreads() + " threads, before " + before);
         }
 
-        within(FREE_SECONDS, () -> (counts.begun.get() - start.begun() == sent) && (counts.ended.get() - start.ended() == sent));
+        within(FREE_SECONDS, () -> counts.allEnded(start, sent));
         within(LEAVING_SECONDS, () -> waitingThreads() <= before);
         return counts.since(waitingThreads() - before, start);
     }
@@ -261,8 +266,13 @@ final class EdsClosedConnectionTest {
         return head.toString().toLowerCase(Locale.ROOT);
     }
 
-    /** The head of a download, without the empty line at its end; the Member and the content are made by the first call. */
-    private synchronized String download() {
+    /** The head of a download, without the empty line at its end. */
+    private String download() {
+        return head("GET", "data/" + uploaded() + "/content") + "Authorization: Bearer " + session() + "\r\n";
+    }
+
+    /** The Data Object to download; the Member and the content are made by the first call. */
+    private static synchronized String uploaded() {
         RestAssured.basePath = Constants.REST_API;
         if (dataId == null) {
             MadeMembers.claimed("admin", ADMIN);
@@ -280,7 +290,7 @@ final class EdsClosedConnectionTest {
                     .when().put("/data/" + made + "/content").then().statusCode(200);
             dataId = made;
         }
-        return head("GET", "data/" + dataId + "/content") + "Authorization: Bearer " + session() + "\r\n";
+        return dataId;
     }
 
     private static String session() {

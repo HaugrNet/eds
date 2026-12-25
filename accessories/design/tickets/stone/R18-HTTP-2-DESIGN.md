@@ -17,7 +17,10 @@ Built stones of `e1b553f5` (Quarkus 3.40.2.1, Vert.x 4.5.38), unchanged and with
 | Stop afterwards | 40.2 s, "Timed out" | | 0.1 s | |
 
 With the filter the 20 threads had left one second after the close in every case. So **the filter alone holds in every case of R2**, and only it is built. Downloads are shown by test 5.
-Not repeated: uploads, 200 connections at once (criterion 6), and the 5,000 requests with sockets switched off.
+Not repeated: uploads, and the 5,000 requests with sockets switched off.
+
+**Criterion 6,** run once on the built JAR of the corrected branch (guard with 503, plain): 200 connections of form A, then 200 of form B (10 + 5, an unfinished request behind): each time 200 threads
+waited and 0 were left 0.3 s after the close, `version` answered 200; the stop afterwards took 0.2 s, without "Timed out waiting for graceful shutdown".
 
 ## Causes
 
@@ -33,7 +36,8 @@ answer of the close. That happens in two ways, both **reproduced**:
 
 1. No worker waits for an answer on a closed HTTP/1.1 connection for longer than about a second after the stone saw the close.
 2. A request which begins on a closed connection reaches no endpoint and no other filter of the stone, and takes no place, body or thread.
-3. Every request which was begun is also ended, so the count of the graceful shutdown returns to 0.
+3. The request under way runs to its end; its answer is given up, and its worker is let go when it writes. The waiting requests are not executed, and each of them which begins is ended, so the
+   count of the graceful shutdown returns to 0. A request counts as waiting only once the stone has seen the close.
 4. A request on an open connection is answered as before; live pipelining works, in order.
 
 Not in scope: a client which is connected and does not read (R18-HTTP-1, -3), and a close the stone cannot see yet (the idle timeout ends it).
@@ -58,7 +62,7 @@ static void check(final RoutingContext context) {
     if (channel.isActive()) {
         context.next();
     } else {
-        channel.eventLoop().execute(() -> context.response().end());
+        channel.eventLoop().execute(() -> context.response().setStatusCode(503).end());
     }
 }
 ```
@@ -120,7 +124,7 @@ close, which ended an answer a worker held; the guard ends only what it did not 
 
 **As built:** `EdsClosedConnectionTest` with the helper `UnreadConnections.send` of R20-LIB-1. The counting filter (2800 and 2650) is a bean inside the test class. All tests with unread
 answers, 2a too, go through one method, which sends, waits, closes and gives what is left. "Quiet" is: nothing begun and nothing ended for a second; not also "equal", as a failed test leaves
-requests which never end, and the next one would then wait for ever. Tests 1 and 2 look at the threads only, test 3 at the counts.
+requests which never end, and the next one would then wait for ever. It waits 20 s at most, then the test fails. Tests 1 and 2 look at the threads only, test 3 at the counts.
 
 **One test class for both tickets**, over raw sockets with a small receive buffer, 8 connections. R20-LIB-1 makes it, with the helpers and test 2a; this ticket adds
 the rest. Suggested name: `EdsClosedConnectionTest`; if R20-LIB-1 chose another, that one is kept.
@@ -141,7 +145,8 @@ A filter of the test application counts at 2800 the begun and the ended requests
 1. `testQueuedRequestsOfAClosedConnectionHoldNoThread`: 10 × `openapi.json`, 5 × `version`. (`openapi.json` only fills the buffers; it never waits.)
 2. `testQueuedRequestsBeforeAnUnfinishedOneHoldNoThread`: the same with an unfinished request at the end.
 3. `testEveryRequestOfAClosedConnectionIsEndedAndGoesNoFurther`: the connections of both forms, and one with 10 × `openapi.json` and 100 × `version`. Begun **and** ended each grow by the
-   number **sent** (15, 16 and 110 for a connection); fewer passed than began, so the guard stands before `HostGuard`; the depth of the stack stays under 200.
+   number **sent** (15, 16 and 110 for a connection); exactly 11 of each connection passed (the ten descriptions and the `version` which waits), so nothing goes further than the guard, which stands before `HostGuard`; the others ended
+   with 503, so an access log does not tell a dropped write as done; the depth of the stack stays under 200.
 4. `testLivePipelinedRequestsAreAnsweredInOrder`: 50 downloads of different ranges on one connection, read, each told by its `Content-Range`; then one more request.
 5. `testDownloadsOfAClosedConnectionGiveTheirPlacesBack`: an unread download, a second one queued, an unfinished request behind; closed;
    `StreamLimit.SHARED.running()` is 0 once all three have ended.

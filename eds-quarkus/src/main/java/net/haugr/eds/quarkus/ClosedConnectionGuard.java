@@ -31,7 +31,8 @@ import jakarta.enterprise.event.Observes;
  *
  * <p>Such a request reaches no other filter and no endpoint, also when it would write something. It is ended, not dropped, as
  * the end lets the HTTP layer count it out, for the stop of the stone, and start the next one. That is done in a task of its
- * own, or each request would be started within the one before and a long queue would fill the stack.</p>
+ * own, or each request would be started within the one before and a long queue would fill the stack. Its status is 503, which
+ * nobody receives, so that an access log does not tell it as done.</p>
  *
  * <p>The state of the channel is asked, as the answer itself does not say that the connection is closed. The class of the HTTP
  * layer which gives the channel is an internal one, there is no public way to it. This filter and the close run on the same
@@ -45,6 +46,7 @@ public class ClosedConnectionGuard {
 
     // Before every other route filter of this module, so a request of a closed connection takes nothing.
     private static final int PRIORITY = 2700;
+    private static final int SERVICE_UNAVAILABLE = 503;
 
     /**
      * Puts the filter in front of all routes.
@@ -60,7 +62,7 @@ public class ClosedConnectionGuard {
         if (channel.isActive()) {
             context.next();
         } else {
-            channel.eventLoop().execute(() -> context.response().end());
+            channel.eventLoop().execute(() -> context.response().setStatusCode(SERVICE_UNAVAILABLE).end());
         }
     }
 }

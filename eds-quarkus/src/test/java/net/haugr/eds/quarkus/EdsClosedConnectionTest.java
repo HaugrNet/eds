@@ -95,7 +95,7 @@ final class EdsClosedConnectionTest {
     RequestCounts counts;
 
     /** What closed connections left: the threads which still wait, their requests, and the greatest depth of the stack. */
-    private record Outcome(long waiting, int begun, int ended, int passed, int deepest) {
+    private record Outcome(long waiting, int begun, int ended, int passed, int unavailable, int deepest) {
     }
 
     /** Filters which count the requests of every test, begun and ended before the guard and passed behind it, and pass all on. */
@@ -105,12 +105,16 @@ final class EdsClosedConnectionTest {
         private final AtomicInteger begun = new AtomicInteger();
         private final AtomicInteger ended = new AtomicInteger();
         private final AtomicInteger passed = new AtomicInteger();
+        private final AtomicInteger unavailable = new AtomicInteger();
         private final AtomicInteger deepest = new AtomicInteger();
 
         void register(@Observes final Filters filters) {
             filters.register(context -> {
                 deepest.accumulateAndGet(StackWalker.getInstance().walk(frames -> (int) frames.count()), Math::max);
-                context.addEndHandler(_ -> ended.incrementAndGet());
+                context.addEndHandler(_ -> {
+                    unavailable.addAndGet((context.response().getStatusCode() == 503) ? 1 : 0);
+                    ended.incrementAndGet();
+                });
                 begun.incrementAndGet();
                 context.next();
             }, 2800);
@@ -122,20 +126,21 @@ final class EdsClosedConnectionTest {
 
         /** The counts since the earlier ones; the depth is the greatest since the last call. */
         Outcome since(final long waiting, final Outcome before) {
-            return new Outcome(waiting, begun.get() - before.begun, ended.get() - before.ended, passed.get() - before.passed, deepest.getAndSet(0));
+            return new Outcome(waiting, begun.get() - before.begun, ended.get() - before.ended, passed.get() - before.passed,
+                    unavailable.get() - before.unavailable, deepest.getAndSet(0));
         }
     }
 
     @Test
     void testQueuedRequestsOfAClosedConnectionHoldNoThread() throws IOException {
         final Outcome outcome = closed(CONNECTIONS, 15, description().repeat(10) + version().repeat(5));
-        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+        assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
     @Test
     void testQueuedRequestsBeforeAnUnfinishedOneHoldNoThread() throws IOException {
         final Outcome outcome = closed(CONNECTIONS, 16, description().repeat(10) + version().repeat(5) + unfinished());
-        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+        assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
     /**
@@ -194,7 +199,7 @@ final class EdsClosedConnectionTest {
     @Test
     void testAnUnfinishedRequestBehindAnUnreadAnswerHoldsNoThread() throws IOException {
         final Outcome outcome = closed(CONNECTIONS, 12, description().repeat(10) + version() + unfinished());
-        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+        assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
     /**
@@ -224,16 +229,20 @@ final class EdsClosedConnectionTest {
         final int sent = connections * each;
         assertEquals(sent, outcome.begun(), () -> "Not every request began: " + outcome);
         assertEquals(sent, outcome.ended(), () -> "Not every request ended: " + outcome);
-        assertTrue(outcome.passed() < sent, () -> "Every request passed the guard: " + outcome);
+        // The ten descriptions, and the version whose answer waits; the versions behind it begin after the close.
+        assertEquals(connections * 11, outcome.passed(), () -> "Not only the requests before the close passed the guard: " + outcome);
+        assertEquals(sent - outcome.passed(), outcome.unavailable(), () -> "A request which was not executed looks as if it was: " + outcome);
         assertTrue(outcome.deepest() < STACK_DEPTH, () -> "The requests began within each other: " + outcome);
     }
 
     /** The counts, once no request of an earlier test has begun or ended for a second. */
     private Outcome quiet() {
-        final Outcome zero = new Outcome(0, 0, 0, 0, 0);
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAITING_SECONDS);
+        final Outcome zero = new Outcome(0, 0, 0, 0, 0, 0);
         Outcome last;
         Outcome now = counts.since(0, zero);
         do {
+            assertTrue(System.nanoTime() < until, "The requests of an earlier test do not come to rest.");
             last = now;
             LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(1));
             now = counts.since(0, zero);

@@ -370,7 +370,10 @@ limit of open files (`ulimit -n`) high.
 **The log of a lost race for a name.** When two requests create the same name at the same
 moment, the database refuses the second, the stone answers it correctly (the name is taken),
 and Hibernate logs two WARN lines of it on `org.hibernate.orm.jdbc.error`: the SQLState
-(23505) and the database's own message, with the name and, on H2, the statement. Names are
+(23505) and the database's own message, with the name and, on H2, the statement. When the
+second request renames something, Hibernate sends the statement once more, and on PostgreSQL two
+more WARN lines follow (25P02, "current transaction is aborted"): they belong to the same lost
+race and are no failure of their own; the answer is the same. Names are
 not secret from whoever runs the stone, so the stone leaves the lines. They are also the only
 trace in the log of the SQLState and the message of a real failure of the database (the
 answer of the stone for those, `DATABASE_ERROR`, has a fixed text, and the cause is not

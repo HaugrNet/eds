@@ -71,7 +71,7 @@ Read in the notes and in a comparison of the sources of both versions; **run** w
 |---|---|
 | Locks | `H2Dialect` and the locking support are unchanged. `PostgreSQLDialect` changes only for upserts, which the stone does not use. Follow-on locking changes only for scrolled results, not used |
 | Flush, dirty checking, listeners | No change of the order or of the callbacks. After a rollback, callbacks "before the transaction" are now cleared. `merge` keeps a collection which did not change (the stone has one element collection) |
-| **Unique violation** | **New:** `AbstractMutationExecutor` looks after one whether the statement may be tried again. For an ordinary insert it may not, and the same `ConstraintViolationException` is thrown, now with a suppressed `StaleStateException`. `ConflictFailures` and `CommonDao` follow the causes, not the suppressed ones, so the answer stays. The log stays too: still the two WARN lines for each violation which `RUNNING.md` 372 describes (**run**, H2, tests of eds-core on 7.4.9 and on 7.4.17) |
+| **Unique violation** | **New:** `AbstractMutationExecutor` looks after one whether the statement may be tried again. For an ordinary insert it may not, and the same `ConstraintViolationException` is thrown, now with a suppressed `StaleStateException`. `ConflictFailures` and `CommonDao` follow the causes, not the suppressed ones, so the answer stays. For the UPDATE of an entity (a lost race for a rename) it is sent once more, as the caller ignores the answer of that look; on PostgreSQL the second one fails with 25P02. So the log keeps its two WARN lines for a create and has four for a rename (**run** by the deep review: 15 violations gave 30 lines before and 60 after); the answers are the same. `RUNNING.md` says it |
 | H2 locks | The transaction store was reworked. A waiter wakes at the rollback of the holder in both versions (**run**). At most **255 open transactions** (was 65,535; `h2.maxOpenTransactions`): the pool has 30, so only a test stone with a pool over 255 would meet it |
 | H2 file | Same file format (3). A file with the schema of the stone, made by 2.4.240, opens in 2.5.252 and again in 2.4.240 (**run**). The stone itself uses H2 in memory only |
 | H2 functions | `LENGTH` of a binary value now counts bytes (2 became 4, **run**). The stone does not call it on binary values |
@@ -164,7 +164,7 @@ Must stay green: everything. Cannot be a test: which versions are in the jar, 50
 3. `dependency:tree` differs from the one of the parent commit only in the libraries of the table above.
 4. On the built stone, 50 connections as above: 0 threads in `awaitWriteable` 10 s after the close (by hand).
 5. The full run is green, `-Pit` with PostgreSQL, the FitNesse suites and the two-stone test included, with no test removed, skipped or changed but the Javadoc named above.
-   **5a.** The PostgreSQL tests of eds-core also run at the gate with `-Dversion.hibernate-core=7.4.17.Final`, on the final commit: the gates run them on 6.6.40 only, and no test of
+   **5a.** The PostgreSQL tests of eds-core also run at the gate with `-Dversion.hibernate-core=7.4.17.Final`, on the final commit, after the normal run and without `clean` (the tests do not compile against 7.4.17, so the classes of the normal run are used): the gates run them on 6.6.40 only, and no test of
    eds-quarkus takes a lock on PostgreSQL (`PostgresLockModeTest` proves `FOR NO KEY UPDATE`, on the Hibernate it runs with).
 6. `openapi.json`, the golden schema and the generated clients do not change.
 7. A test stone and a PostgreSQL stone start with no new WARN or ERROR. The PostgreSQL stone is also started on a database which 3.40.1.1 wrote, logs in, reads and writes; then
@@ -183,7 +183,7 @@ Must stay green: everything. Cannot be a test: which versions are in the jar, 50
 
 ## Better as tickets of their own
 
-1. **The two Hibernates (R9-OPS-3):** eds-core ran green on 7.4.17, so one property for both looks possible. Not here: it would change what the tests prove in the same step as the update.
+1. **The two Hibernates (R9-OPS-3):** eds-core ran green on 7.4.17, so one property for both looks possible, once `FakeEntityManager` and `FakeQuery` of its tests have the methods of JPA 3.2: from a clean tree they do not compile with 7.4.17. Not here: it would change what the tests prove in the same step as the update.
 2. **Pins which can drift silently (new):** nothing fails if a pin does not follow the BOM (option 1 above). Either a test which compares, or eds-quarkus stops inheriting them.
 3. **Driver 42.7.15 (R20-LIB-4):** `version.postgresql` alone decides it. Not here: requirement 2 is the BOM of one release.
 4. **Jackson 2.21.10 (new):** no Quarkus 3.40 brings it. To be weighed: the login body is read before the authentication, at most 64 KiB of it.

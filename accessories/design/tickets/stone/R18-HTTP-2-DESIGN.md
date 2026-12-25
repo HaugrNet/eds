@@ -36,7 +36,7 @@ answer of the close. That happens in two ways, both **reproduced**:
 
 1. No worker waits for an answer on a closed HTTP/1.1 connection for longer than about a second after the stone saw the close.
 2. A request which begins on a closed connection reaches no endpoint and no other filter of the stone, and takes no place, body or thread.
-3. The request under way runs to its end; its answer is given up, and its worker is let go when it writes. The waiting requests are not executed, and each of them which begins is ended, so the
+3. A request whose work has begun runs to its end; its answer is given up, and its worker is let go when it writes. The waiting requests are not executed, and each of them which begins is ended, so the
    count of the graceful shutdown returns to 0. A request counts as waiting only once the stone has seen the close.
 4. A request on an open connection is answered as before; live pipelining works, in order.
 

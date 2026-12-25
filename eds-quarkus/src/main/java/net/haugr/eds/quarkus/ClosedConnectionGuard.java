@@ -62,7 +62,9 @@ public class ClosedConnectionGuard {
         if (channel.isActive()) {
             context.next();
         } else {
-            channel.eventLoop().execute(() -> context.response().setStatusCode(SERVICE_UNAVAILABLE).end());
+            // Set here, as the close may be told, and the request counted out, before the task runs.
+            context.response().setStatusCode(SERVICE_UNAVAILABLE);
+            channel.eventLoop().execute(() -> context.response().end());
         }
     }
 }

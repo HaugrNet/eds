@@ -864,6 +864,13 @@ starts at the next request of a Trustee which reads the Circle's secret (an idle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
 its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). No invitation of a new name is issued into a Circle while its secret is rotated (`ILLEGAL_ACTION` until the rotation has ended; an existing account is added at once with both secrets). Pending invitations into a Circle are deleted when its secret is rotated, and at once when a Trustee is removed or leaves, an Administrator of the Circle is lowered below Administrator, or a Member of the Circle is deleted or invalidated (the person can still accept and gets the account without the Circle, which an Administrator of the Circle then adds the account to; the pending account holds the name until it is accepted or expires, so a new invitation for it is refused meanwhile).
 An object which failed its check keeps the rotation of its Circle from ending until it is deleted, replaced or read sound again (the fetch of a small object which reads sound takes the mark back); `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
+Until then every invitation of a new name into that Circle is refused too ("... while its Circle Secret is being renewed; try again when the renewal has ended"): waiting alone does not help. What to do:
+
+- Search the log of the stone for `failed its check`: the line names the content row and the Circle (`eds_data.id`; its `metadata_id` is the `id` in `eds_metadata`, whose `external_id` is the ID of the Data Object).
+- Delete the Data Object, or replace its content (an upload of a good copy). If the stored bytes were repaired from a backup, fetch the object once; a small one which reads sound takes the mark back.
+- The rotation is tried again at a request of a Trustee, up to an hour after its last try (a restart of the stone forgets the wait). When it has ended, invite again.
+- Somebody who can't wait is added without an invitation into the Circle: an administrator of the stone creates the account, or invites the name without a Circle, and once the new Member has chosen a passphrase an Administrator of the Circle adds the account.
+
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with
 them: the entries of the kinds which declare `leave: remove`, the position and the track of the
@@ -944,7 +951,9 @@ as its choice: it can be guessed at the pace of the places, a 20-bit one in unde
 a 30 to 35 bit one in a few years), and a wait would hold the transaction's
 connection and the lock of the first account. A name which doesn't exist is delayed exactly as one which
 does (and a locked account, an account which is no Trustee of the Circle, and a row
-which fails its seal), so neither the answer nor its time tells which names exist. One
+which fails its seal), so neither the answer nor the delay tells which names exist. (With the
+lock below switched on, a known name costs one more database transaction than an unknown one;
+`SECURITY.md`, "Unknown names".) One
 thing the delay does tell: after the free failures of one name from one source, a wrong
 request on a claimed stone gets the delay and on a stone without accounts never does, so
 a prober can tell a stone without accounts from one with accounts (no name is revealed;

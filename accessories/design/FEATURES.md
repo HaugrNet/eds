@@ -205,7 +205,7 @@ mistyped rule is never silently no rule.
   entries of a kind after a position, which is how a client finds what is unread.
 - **The bytes of a page**: a listing page with the content is bounded by the bytes of it too. The content of the entries
   of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
-  (encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
+  (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
   Base64 text which is given; Base64 makes that about 22.4 million characters. The stone measures the page and loads its
   content with one statement, so the page which is measured is the page which is loaded, whatever is written meanwhile
   (one snapshot at READ COMMITTED). Above the bound the statement loads none of the content, and the stone refuses

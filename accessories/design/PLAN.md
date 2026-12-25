@@ -2249,9 +2249,9 @@ eds/
 
 Reactor order: `eds-api` → `eds-core` → `eds-quarkus` → `eds-testing`; `eds-cli` joins
 with `-Pcli` (Go must be installed). Java 25, Quarkus 3.40 (the version is pinned in the
-parent `pom.xml` with every other version: the latest final release, never a release
-candidate; one with breaking changes gets an upgrade plan first), Jakarta EE 11
-APIs, Hibernate ORM, PostgreSQL JDBC 42.7.14, H2 for the in-memory test system, JUnit 5.
+parent `pom.xml` with every other version), Jakarta EE 11 APIs, Hibernate ORM, PostgreSQL
+JDBC 42.7.14, H2 for the in-memory test system, JUnit 5. The rule for a version: the latest
+final release, never a release candidate; one with breaking changes gets an upgrade plan first.
 
 - **eds-api**: no logic; the contract is packaged in the JAR so other modules consume it
   as a versioned artifact. `Constants` holds the paths, field names and limits below.

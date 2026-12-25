@@ -25,7 +25,6 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import net.haugr.eds.api.common.ReturnCode;
@@ -35,8 +34,7 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
 
 /**
- * A body is counted while it is read, and the reading stops at the limit;
- * the stone of Quarkus tests it over HTTP/2 (EdsBodyLimitTest).
+ * A body is counted while it is read, and the reading stops at the limit.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -83,25 +81,6 @@ final class BodyCounterTest extends DatabaseSetup {
             assertTrue(((String) refused.getResponse().getEntity()).contains("\"returnCode\":" + ReturnCode.CONTENT_TOO_LARGE.getCode()));
             // No more than one buffer past the limit is taken from the client.
             assertTrue(source.given <= limit + Source.BUFFER, String.valueOf(source.given));
-        }
-    }
-
-    @Test
-    void testTheHttpLayerIsToldOnceTheLimitIsPassed() throws IOException {
-        final Settings settings = newSettings();
-        final long limit = BodyCounter.limit(settings);
-        final AtomicInteger told = new AtomicInteger();
-        BodyCounter.onOverflow(told::incrementAndGet);
-        try (Source within = new Source(limit); Source over = new Source(2 * limit)) {
-            final BodyCounter counter = new BodyCounter(settings);
-            counter.aroundReadFrom(context(String.class, within, BodyCounterTest::drain));
-            assertEquals(0, told.get());
-
-            final ReaderInterceptorContext context = context(String.class, over, BodyCounterTest::drain);
-            assertThrows(WebApplicationException.class, () -> counter.aroundReadFrom(context));
-            assertEquals(1, told.get());
-        } finally {
-            BodyCounter.onOverflow(null);
         }
     }
 

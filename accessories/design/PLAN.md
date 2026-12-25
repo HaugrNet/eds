@@ -355,7 +355,11 @@ than 200 means an EDS outcome.
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
   but as a wrong name (`AUTHENTICATION_WARNING`), or in a claim as one which is not valid
-  (`VERIFICATION_WARNING`). `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
+  (`VERIFICATION_WARNING`). Of the last two, the stone refuses `RECOVERY` wherever it is not meant
+  (`VERIFICATION_WARNING`), but `INVITATION` only in the operations on an account other than `updateMember` and
+  for the acts which need the passphrase (below). Everywhere else, `POST /masterKey` too, `INVITATION` is
+  taken as `PASSPHRASE`: the right name and passphrase are needed all the same, and an invitation token
+  opens nothing there. `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
 - **Sessions**: `POST /members/login` answers with a random 256-bit token in `session` (Base64);
   the stone keeps only a keyed hash of it. A session can't start another session, so a stolen one
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have

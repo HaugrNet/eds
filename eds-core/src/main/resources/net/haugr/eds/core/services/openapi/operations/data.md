@@ -47,7 +47,7 @@ permission: PROCESS_DATA
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
 - INSUFFICIENT_STORAGE: The copy (its content and the amount counted for the new object) would exceed `eds.data.max.total.size`.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its content could not be read to the end, which marks nothing. Nothing was copied.
 
 **Fields:**
 
@@ -67,7 +67,7 @@ permission: PROCESS_DATA
 - IDENTIFICATION_WARNING: The Data Object doesn't exist, the requester isn't a Trustee of the target Circle, or the name is already used in the target folder, ignoring case (the answer of `addData`: "Another record with the same name already exists."), or the target Circle or folder, or the Data Type of the object, was deleted meanwhile (the answer says what: "The Circle was deleted meanwhile.", "The folder is gone, it was deleted meanwhile." or "The Data Type was deleted meanwhile.").
 - AUTHORIZATION_WARNING: The requester lacks `WRITE` in the target Circle.
 - ILLEGAL_ACTION: The Data Object is a folder, or the source or the target Circle is a chamber, the same chamber included (answered after the answers for a missing right, a missing Trustee relationship, a folder, an entry or a thumbnail as the source, and before the name, the folder and the Name Key of the target): a chamber's content is encrypted by its clients for one Circle and one Data Object, so the stone neither copies nor moves it; a client reads it, opens it and stores it anew.
-- INTEGRITY_ERROR: The stored content of the Data Object is damaged.
+- INTEGRITY_ERROR: The stored content of the Data Object is damaged, and the Data Object is marked as failed; or its content could not be read to the end, which marks nothing. Nothing was moved.
 
 **Fields:**
 
@@ -101,6 +101,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: Nothing was found for the given ID or name.
 - VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid; `returnMessage` lists the fields). Or a `dataName` without a `dataId` matches more than one Data Object or folder which the requester may read (in other Circles, or in other folders); nothing is chosen and nothing is returned. Give the `dataId` of the one wanted, or the `circleId` if the matches are in different Circles.
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
+- CRYPTO_ERROR: The stored content could not be decrypted, as it is damaged; the Data Object is marked as failed. Or a key could not be unlocked, or another cryptographic operation failed, which marks nothing.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
 - SERVICE_BUSY: The content of the Data Object was replaced by longer content, five times in a row, each time between the check of its size and its read. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second.
 

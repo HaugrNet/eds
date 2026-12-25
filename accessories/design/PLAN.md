@@ -1692,7 +1692,7 @@ Non-goals:
   check, or stored bytes which are not what the header says, mark the object
   `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
   the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
-  if it was marked (an error is logged; a fetch of inline content and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
+  if it was marked (an error is logged; a fetch of inline content, a refused copy or move and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.
@@ -1865,7 +1865,11 @@ stone would fail. The stone limits them instead of reading differently:
    also given back when the request has ended, answered or not, or its connection was
    closed (the HTTP layer tells the core, `RequestEnd`), so a download which was
    cancelled before its response was written does not keep one; a place whose request
-   never ended expires after the stream transaction timeout.
+   never ended expires after the stream transaction timeout. A stream which still
+   holds a place then is ended, at once if it waits for its client, with "The stream was
+   ended: it took longer than a stream may.", as it is not counted any more: at the next
+   place which is taken, or the next write which is counted. An upload is answered as one
+   which arrived too slowly.
    Over the limit the request is refused before it starts with `503`
    `SERVICE_BUSY` (not a new code, and 429 isn't in the Return Code scheme):
    "You have as many downloads and uploads as are allowed at once, try again
@@ -2126,7 +2130,11 @@ Connections are held for as short a time as the work allows:
   connection (`ConnectionSource`, a reader thread in a `REPEATABLE READ` read-only
   transaction) and handed over in 64 KiB chunks through a queue of 4. Up to the inline
   limit the copy is made in memory on the request's connection (so it sees content
-  written earlier in the same transaction). Copy and move run in a transaction with the
+  written earlier in the same transaction). A source whose content fails its check
+  refuses the copy or move (`INTEGRITY_ERROR`), and once that is rolled back it is marked
+  FAILED in a transaction of its own, for the checksum it had while it was held
+  (`ShareBean.markDamaged`, as for a download); a source which could not be read, or
+  whose secret can't be had, is not marked. Copy and move run in a transaction with the
   stream timeout; delete, update and move never load the old content (JPQL bulk delete;
   a managed instance is detached first so its cascade can't re-persist the metadata).
 - **Sanity job** (`SanitizerBean`, scheduled hourly by `SanitizerSchedule` once the
@@ -2164,9 +2172,9 @@ Connections are held for as short a time as the work allows:
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`).
-  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a rotation
-    or the check of a run on a damaged object has committed (the fetch counts when the transaction of its request has
-    committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
+  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
+    or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
+    request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
     or failed, or was rolled back, or the object is marked FAILED already, does not raise it.
   - *Set anew* by a run which ends. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
     and before it counts, and adds to its count only those which were counted since: its own marks are in its count and are

@@ -1889,7 +1889,7 @@ settings are for the server only: the stone's connections to PostgreSQL are not 
 the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (a server of TLS 1.2 only is refused) and leaves the groups to the JDK.
 
 - **Clients:** every current browser, Go (Tolk), Java 11 and later, and OpenSSL 1.1.1 and later offer TLS 1.3 and `secp384r1`. Not verified with a real browser. A client whose first key share is X25519 only
-  gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; HTTP/2 and one WebSocket make it small. Without TLS 1.3 a client is refused:
+  gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; it stays small, as a browser opens a few connections and keeps them, and one WebSocket. Without TLS 1.3 a client is refused:
   e.g. Android before 10, iOS before 12.2, Internet Explorer, OpenSSL before 1.1.1, old `curl`, `wget` and Python. **Browsers which offer `X25519MLKEM768` get the hybrid** (not
   verified with a real browser; an OpenSSL client which offers it negotiates it, verified); a client with neither hybrid gets P-384; the content is end-to-end encrypted by the chamber's keys whatever carries it, so what a recording of the browser's TLS holds is the session token and the metadata. Tolk (Go 1.26)
   gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519. The nginx example above enables P-384.
@@ -2321,6 +2321,8 @@ Whichever proxy it is:
   HTTP on the same host; where it crosses a network (the proxy on another host or in another container network), give the stone its own
   certificate and let the proxy speak TLS 1.3 to it and check the certificate (nginx: `proxy_pass https://...`, `proxy_ssl_protocols TLSv1.3`,
   `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`; not verified here).
+- **Speak HTTP/1.1 to the stone.** The stone has no HTTP/2: a proxy set to HTTP/2 towards it gets no answer. To its
+  clients the proxy may speak HTTP/2.
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).
@@ -2347,7 +2349,7 @@ Whichever proxy it is:
   refusal at info (the reason of each at debug level, never the path).
 - **Receive request bodies whole before it passes them on, where it can**, so that a slow
   client costs the proxy and not the stone, and so that it passes a `Content-Length`: the
-  stone answers a body with `Transfer-Encoding: chunked` (HTTP/1.1) with `411`. **Not the
+  stone answers a body with `Transfer-Encoding: chunked` with `411`. **Not the
   upload of content, `PUT /api/v1/data/{dataId}/content`:** a file of up to 1000 MiB is
   streamed through, never stored first (the stone has no deadline for it, and takes
   chunked there).
@@ -2442,6 +2444,7 @@ List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described 
 8. If the proxy is on the stone's host: everybody on that host is trusted, or the proxy is somewhere else.
 9. TLS ended at the proxy with `Strict-Transport-Security`, or passed through. A client of TLS 1.2 and one which offers only X25519 are refused
    (`openssl s_client -connect <host>:443 -tls1_2`, and `-tls1_3 -groups X25519`), one with `-groups secp384r1` is served.
+10. HTTP/1.1 from the proxy to the stone. A proxy set to HTTP/2 towards it gets no answer.
 
 ## Backup, Restore and Lost Keys
 

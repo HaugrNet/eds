@@ -213,7 +213,7 @@ If September 2027 comes first, in this order:
 
 | Change | Our files | Risk |
 |---|---|---|
-| Vert.x 5: `reset`, `writeContinue`, `end` give a `Future`; `reset` is discouraged, `cancel` is new | `BodyReceiver`, `BodyLimit`, `SourceFilter` | They should compile: each method they use is there (read). **The behaviour of pause, resume and close must be measured again**, not read |
+| Vert.x 5: `writeContinue` and `end` give a `Future` (`reset`, which is discouraged there, is no longer called by our code) | `BodyReceiver`, `BodyLimit`, `SourceFilter` | They should compile: each method they use is there (read). **The behaviour of pause, resume and close must be measured again**, not read |
 | Pipelined requests after a close | `ClosedConnectionGuard` of R18-HTTP-2 | Vert.x 5.2.3 tells only the request and the answer under way, as today (read): **the guard stays needed.** `ConnectionBase.channel()` is still there |
 | New default for the memory (`adaptive`); HTTP/2, which shares its bytes between streams in another way, is off | the budgets for unread answers (R18-HTTP-1, -3, R20-HTTP-3) | **High for the numbers:** each limit which was measured is measured again. Start with `io.netty.allocator.type=pooled`, change later, as Netty advises |
 | `HttpServerOptionsCustomizer` is now `HttpServerConfigCustomizer` | none: HTTP/2 is off by the setting `quarkus.http.http2`, which Quarkus 4 has too (read) | None |

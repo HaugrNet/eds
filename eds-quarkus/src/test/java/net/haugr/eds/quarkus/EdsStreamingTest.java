@@ -297,9 +297,8 @@ final class EdsStreamingTest {
 
     /**
      * Pins that an upload without a length (chunked) whose connection the client closes mid-body ends with no ERROR logged by the stone.
-     * A control
-     * upload of the same kind, which the client ends, is accepted and stores its content, so the request does reach the endpoint;
-     * the upload which is cut afterwards leaves that content as it was (it is rolled back).
+     * A control upload of the same kind, which the client ends, is accepted and stores its content, so the request does reach
+     * the endpoint; the upload which is cut afterwards leaves that content as it was (it is rolled back).
      */
     @Test
     void testAnUploadWithoutALengthWhichTheClientCutsIsNoError() throws Exception {

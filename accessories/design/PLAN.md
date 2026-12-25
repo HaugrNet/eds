@@ -195,7 +195,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
 - **Uploads without `Content-Length`** are accepted (*Streaming*): the stone stores the
   content in parts as it arrives, so EDS writes no temporary file, whatever the database; the
   plaintext is never written to disk. A JSON body without a length is refused
-  (411, in HTTP/1.1).
+  (411).
 - **Maximum object size**: `eds.stream.max.object.size` (1000 MiB by default), within the HTTP
   body limit; content is stored in parts, so no column limit applies (*Streaming*).
 - **Chat and thumbnails**: both use the *Crypto* §4 format. The chat is a feature
@@ -454,7 +454,7 @@ operation (400 and 415 only from operations with a body). Unknown request fields
 and the other requests before the authentication and for what is not an operation with a body,
 1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of
 the features the Base64 of `eds.data.max.inline.size` plus 1 MiB, at least 16 MiB) is answered 413
-(`CONTENT_TOO_LARGE`); a chunked body in HTTP/1.1, 411; a body which is not complete within 10, 60
+(`CONTENT_TOO_LARGE`); a chunked body, 411; a body which is not complete within 10, 60
 or 130 seconds by its class, or arrives slower than `eds.stream.min.bytes.per.second` after 10
 seconds, 408; a body while its source has as many under way as allowed, or its class has used its
 part of the memory, 503 (`SERVICE_BUSY`). Every answer under `/api`

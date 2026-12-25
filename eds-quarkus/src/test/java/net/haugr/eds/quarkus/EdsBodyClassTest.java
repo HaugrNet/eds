@@ -27,7 +27,9 @@ import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.vertx.core.http.HttpMethod;
 import jakarta.inject.Inject;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.net.URL;
@@ -55,7 +57,6 @@ final class EdsBodyClassTest {
 
     private static final String ADMIN_CREDENTIAL = Base64.getEncoder().encodeToString("Admin-Passphrase-For-Testing-Only".getBytes(StandardCharsets.UTF_8));
     private static final String OWN_CREDENTIAL = Base64.getEncoder().encodeToString("reset member pjvgr.yxupm-37i23.8kq4h_9s".getBytes(StandardCharsets.UTF_8));
-    private static final String CONTENT_TYPE = "Content-Type";
     private static final String JSON = "Content-Type: application/json\r\n";
     private static final long SIXTEEN_MIB = 16L * 1024 * 1024;
     private static final long TWO_MIB = 2L * 1024 * 1024;
@@ -158,6 +159,11 @@ final class EdsBodyClassTest {
 
     @Test
     void testABodyWhichIsCutIsNotHandedOn() throws Exception {
+        // The control: the same request, sent whole, is handed on and executed.
+        final String ended = uniqueName("ended-");
+        sendWhole(createMember(ended));
+        assertEquals(200, loginCode(ended), "The body which was sent whole was not executed: " + ended + " does not exist.");
+
         final String member = uniqueName("reset-h1-");
         final String body = createMember(member);
         sendCut(body);
@@ -165,13 +171,29 @@ final class EdsBodyClassTest {
         assertNotHandedOn(member);
     }
 
+    // The test stone answers plain HTTP on the loopback; the client sends all of the body and waits for the answer.
+    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
+    private void sendWhole(final String body) throws IOException {
+        try (Socket socket = new Socket(root.getHost(), root.getPort());
+             BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+            socket.setSoTimeout(BodyTestSupport.READ_TIMEOUT_MILLIS);
+            post(socket, body, body.length());
+            assertEquals("HTTP/1.1 200 OK", in.readLine());
+        }
+    }
+
+    private static void post(final Socket socket, final String body, final int announced) throws IOException {
+        final OutputStream out = socket.getOutputStream();
+        out.write(("POST " + Constants.REST_API + "/members/createMember HTTP/1.1\r\nHost: x\r\n" + JSON + "Content-Length: " + announced
+                + "\r\n\r\n" + body).getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+    }
+
     // The test stone answers plain HTTP on the loopback; the client announces a body, sends part of it and goes.
     @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
     private void sendCut(final String body) throws IOException {
-        try (Socket socket = new Socket(root.getHost(), root.getPort()); OutputStream out = socket.getOutputStream()) {
-            out.write(("POST " + Constants.REST_API + "/members/createMember HTTP/1.1\r\nHost: x\r\n" + JSON + "Content-Length: " + (body.length() + 5000)
-                    + "\r\n\r\n" + body).getBytes(StandardCharsets.US_ASCII));
-            out.flush();
+        try (Socket socket = new Socket(root.getHost(), root.getPort())) {
+            post(socket, body, body.length() + 5000);
             // Wait until the stone holds the part, then go.
             BodyTestSupport.waitFor(() -> receiver.gate().held() >= body.length());
         }

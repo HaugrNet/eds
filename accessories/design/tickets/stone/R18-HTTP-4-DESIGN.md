@@ -121,6 +121,28 @@ Six tests go, eight come, so the number does not fall. **Regression** (run, gree
    (c) without the check alone, the first of 3 fails (**run**; (a) and (b) **run** by R2).
 8. Coverage and the number of tests are not lower. The load test shows no failed request.
 
+### The search of criterion 6, run on the branch after the reviews
+
+Without letter case, over all files under version control but the working papers of tickets and `package-lock.json`; also `HTTP_2`, `ALPN` and "reset the stream".
+
+| Hit | Word |
+|---|---|
+| `application.properties`, `SecureTransport` | Allowed: the setting, why, and its check |
+| `EdsHttpVersionTest`, `EdsStreamingTest`, `SecureTransportStartCheckTest`, `TlsListenerTest` | Allowed: the tests that it is off |
+| `SECURITY.md:584` and `:586`, `PLAN.md` (the transport) | Allowed: it is off; the management port still speaks it |
+| `RUNNING.md`: the row of the setting, "Network Exposure", step 8, "What the proxy must do", the checklist | Allowed: it is off, the management port, and what a proxy speaks. The last two are **new** |
+| `RUNNING.md:1892`, "HTTP/2 and one WebSocket make it small" | **Corrected**: a browser keeps a few connections and one WebSocket |
+| `stone help proxy` | Allowed: HTTP/1.1 to the stone |
+| `PLAN.md` (Tolk), `stonetls.go`, `stonetls_test.go`, `client_test.go` | Allowed: Tolk's transport, which keeps HTTP/2 for a proxy in front |
+| `accessories/test/proxy-uri.sh:39` | Allowed: it says what the script does not check |
+| `UPGRADE-PLAN.md:115`, `:116`, `:159`, `:218`, `:219`, `:272` | Allowed: the advisories, Quarkus 4, and that it is off |
+| `UPGRADE-PLAN.md:215`, `reset` | **Corrected**: no production code calls it (`StatusCollector` resets counters of its own) |
+| `FINDINGS.md` | Allowed: the coordinator writes it at the merge |
+| `REVIEW_CLAUDE.md:108`, `REVIEW_MISTRAL.md:70` | Allowed: records of reviews of an earlier state, not changed |
+| API texts, `eds-api`, `eds-core` | No hit |
+
+Beside the search, "in HTTP/1.1" is gone where it distinguished nothing: `PLAN.md:198` and `:457`, `RUNNING.md:2350`.
+
 ## Documents which must say this
 
 - `SECURITY.md`, "Safe defaults", "HTTP and HTTPS": HTTP/1.1 only, on both ports; why (the limits do not bound the streams of a connection); a stone told otherwise

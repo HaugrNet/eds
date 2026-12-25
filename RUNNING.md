@@ -582,6 +582,10 @@ commits; a write which is rolled back leaves it on the connection it used until 
 write of the connection sets it again, which only changes how long a later request waits
 for a lock on that connection in a test.
 
+Also on the test stone only: what is added to a folder which is deleted at the same moment can be stored
+without its folder, as H2 does not lock the parent row for an insert. It is in no listing of a folder, and a
+fetch by its ID fails. PostgreSQL takes that lock: there the add is refused, or the delete finds the folder not empty.
+
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL
 and on H2. H2 is in memory as a whole all the same, and only for tests and small

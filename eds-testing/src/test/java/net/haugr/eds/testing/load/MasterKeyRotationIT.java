@@ -117,6 +117,7 @@ final class MasterKeyRotationIT {
     private static final int BIG_BYTES = 4 * 1024 * 1024;
     private static final int ENTRIES_PER_WORKER = 30;
     private static final int UNAUTHENTICATED = 401;
+    private static final int VERIFICATION_WARNING = 406;
     private static final int INTEGRITY_ERROR = 592;
     private static final int CRYPTO_ERROR = 591;
     private static final String DECLARATION = "{\"feature\": \"board\", \"version\": 1, \"signals\": 0, \"kinds\": "
@@ -133,6 +134,10 @@ final class MasterKeyRotationIT {
     private static final String SESSIONS_BEFORE_THE_TAKE_OVER = "SELECT COUNT(*) FROM eds_sessions s"
             + " WHERE s.added < (SELECT k.altered FROM eds_masterkey k WHERE k.version = 2) - interval '2 seconds'";
     private static final String KEY_STATES = "SELECT string_agg(version || ':' || state, ',' ORDER BY version) FROM eds_masterkey";
+    // A MasterKey nobody has, higher than the others: what somebody who can write the database puts in to lock the stones.
+    private static final String FOREIGN_KEY = "INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations, state)"
+            + " SELECT 9, reverse(kcv), kdf_salt, kdf_iterations, 'ACTIVE' FROM eds_masterkey WHERE version = 1";
+    private static final String NO_FOREIGN_KEY = "DELETE FROM eds_masterkey WHERE version = 9";
     private static final String OUTER_LAYERS_OLD = "SELECT (SELECT COUNT(*) FROM eds_trustees WHERE circle_key NOT LIKE 'AQAC%')"
             + " + (SELECT COUNT(*) FROM eds_members WHERE private_key <> 'INVITATION' AND private_key NOT LIKE 'AQAC%')";
     private static final String TAMPER = "UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
@@ -432,6 +437,56 @@ final class MasterKeyRotationIT {
         assertEquals(200, started.path("returnCode").asInt(), started.toString());
     }
 
+    /**
+     * Somebody who can write the database puts a MasterKey of his own into it while a replacement runs: both stones lock
+     * themselves, and forget the next MasterKey. Without the row a stone with its sources is restarted with both, and one
+     * without is given both keys (and takes none beside a URL), and the replacement goes on to its end.
+     */
+    @Test
+    void testAfterALockInTheMiddleBothKeysBringTheStonesBack() throws Exception {
+        final String adminUrl = Objects.requireNonNullElse(System.getenv("EDS_DB_URL"), "");
+        assumeTrue(!adminUrl.isBlank(),
+                "The replacement of the MasterKey needs PostgreSQL: EDS_DB_URL, which -Pit sets.");
+        prepareDatabase(adminUrl);
+        oldSource = newSource("rotation-old-masterkey");
+        newSource = newSource("rotation-new-masterkey");
+        final Path foreign = newSource("rotation-foreign-masterkey");
+        final TestStone one = start("rotation-l1", 18461, 19461, oldSource, newSource);
+        a = one.url();
+        admin = login(a, ADMIN, PASSPHRASE, one.claimCode());
+        b = start("rotation-l2", 18462, 19462, null, null).url();
+        giveTheKeys(b, oldSource, newSource);
+
+        final JsonNode started = json(expect(request(a, null, POST, "/masterKey/rotation",
+                object().put(ACCOUNT_NAME, ADMIN).put(CREDENTIAL, b64(PASSPHRASE))), "start the replacement"));
+        assertEquals(200, started.path("returnCode").asInt(), started.toString());
+        assertEquals(1, update(FOREIGN_KEY), "the row of the foreign MasterKey was put in");
+        assertTrue(eventually(STONE_SECONDS, () -> isLocked(a) && isLocked(b)), "both stones locked themselves");
+        assertEquals(1, update(NO_FOREIGN_KEY), "the row of the foreign MasterKey was removed");
+        assertEquals("1:ACTIVE,2:NEXT", text(KEY_STATES));
+        took("Both stones locked themselves in the middle of the replacement");
+
+        final JsonNode refused = json(request(b, null, POST, "/masterKey", withPassphrase(ADMIN)
+                .put("url", "https://keys.example.com/masterkey")
+                .put("nextSecret", Base64.getEncoder().encodeToString(Files.readAllBytes(foreign)))));
+        assertEquals(VERIFICATION_WARNING, refused.path("returnCode").asInt(), refused.toString());
+        assertTrue(isLocked(b), "a next MasterKey beside a URL unlocks nothing");
+
+        giveTheKeys(b, oldSource, newSource);
+        one.close();
+        stones.remove(one);
+        a = start("rotation-l3", 18461, 19461, oldSource, newSource).url();
+        assertFalse(isLocked(a) || isLocked(b), "both stones are unlocked with both keys");
+
+        assertTrue(eventually(2 * STONE_SECONDS, () -> "1:RETIRED,2:ACTIVE".equals(text(KEY_STATES))),
+                "the replacement went on to its end, " + text(KEY_STATES));
+        assertEquals(0L, scalar(STALE_ROWS), "every sealed row is of the new version");
+        for (final String api : List.of(a, b)) {
+            assertFalse(login(api, ADMIN, PASSPHRASE).isEmpty(), "the Stone Administrator logs in on " + api);
+        }
+        took("The replacement went on to its end on both stones");
+    }
+
     /** Gives the stone the current MasterKey and, if there is one, the next, in the request which unlocks it. */
     private void giveTheKeys(final String api, final Path current, final Path next) throws IOException {
         final ObjectNode body = withPassphrase(ADMIN)
@@ -702,7 +757,7 @@ final class MasterKeyRotationIT {
     private void locked(final TestStone stone) throws Exception {
         final String api = stone.url();
         assertTrue(eventually(STONE_SECONDS, () -> isLocked(api)), "the stone with the old source alone locked itself");
-        final long lines = count(stone, "it is locked. Restart it with the source of");
+        final long lines = count(stone, "it is locked. Restart it with the source");
         assertTrue(lines > 0, "its log says why it is locked");
         System.out.println(LOG_PREFIX + "the locked stone is ready: " + stone.ready() + ", log lines of the lock: " + lines);
         stone.close();

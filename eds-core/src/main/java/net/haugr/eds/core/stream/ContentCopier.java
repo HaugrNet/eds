@@ -17,7 +17,6 @@
 package net.haugr.eds.core.stream;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -149,9 +148,10 @@ public final class ContentCopier {
         // connection, which is the caller's; it is done for good order.
         try (DataStreams.EncryptingStream encrypting = reencrypt(source, target,
                 EncryptedDataStore.open(connection, source.dataId(), 0, source.storedLength(), batchSize))) {
-            final ByteArrayOutputStream buffer = new ByteArrayOutputStream((int) encrypting.storedLength());
-            encrypting.transferTo(buffer);
-            return EncryptedDataStore.write(connection, target.dataId(), new ByteArrayInputStream(buffer.toByteArray()), encrypting.storedLength(), digestAlgorithm, batchSize);
+            // One array of the length which is known; should the stream end early, the write fails for the bytes which are missing.
+            final byte[] copy = new byte[(int) encrypting.storedLength()];
+            final int length = encrypting.readNBytes(copy, 0, copy.length);
+            return EncryptedDataStore.write(connection, target.dataId(), new ByteArrayInputStream(copy, 0, length), encrypting.storedLength(), digestAlgorithm, batchSize);
         } catch (IOException | CryptoException e) {
             throw copyFailed(e);
         }

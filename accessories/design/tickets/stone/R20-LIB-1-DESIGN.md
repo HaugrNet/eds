@@ -125,7 +125,15 @@ Fault A on 3.40.2 (five `version`, nothing unfinished): 20 of 20 still parked, a
 - **Mended:** Netty 4.1.140 (among them CVE-2026-147419, control characters in the request line; CVE-2026-147424, `Unpooled` bounds), driver 42.7.14, Jackson 2.21.8 (CVE-2026-110879). None is known to reach the stone.
 - **Still open in 3.40.2, mended in 3.40.2.1:** CVE-2026-121844 and CVE-2026-121840, both **critical**, `quarkus-vertx-http`: a rule for a path (`quarkus.http.auth.permission`) can be bypassed.
   **The stone is not affected:** it has no security extension and no such rule, it authenticates in its own code. 3.40.1.1 has them too.
-- **Open in both:** Jackson 2.21.10 (CVE-2026-142547, medium: crafted property names cost CPU) and driver 42.7.15 (low and medium, need a hostile database).
+- **Mended, both High:** CVE-2026-133442 (Hibernate, in 7.4.17; the `json_*` functions on MySQL and MariaDB, not used) and CVE-2026-107912 (`quarkus-vertx-http`, since 3.40.1.2;
+  needs `quarkus.management.auth.enabled`, which the stone does not set, although it has the management port).
+- **Open in both:** Jackson 2.21.10 (CVE-2026-142547, medium: crafted property names cost CPU).
+- **Open in both:** driver 42.7.15 (2026-11-23), three advisories rated **High** which 42.7.14 still has:
+  - CVE-2026-134843: an unchecked exception in the middle of a request leaves a half-written message on the connection, and bytes of an uploaded value can then run as SQL.
+    Known triggers: a stream without a length which is sent again, or a stream which throws. The one `setBinaryStream` of the stone (`EncryptedDataStore` 433) gives a length and a
+    stream over a byte array, so no known trigger is reached (read, not tried).
+  - CVE-2026-134844: catalog queries can run objects of another database role. Needs such a role with rights in the database of the stone.
+  - CVE-2026-134845: `ssl=` with another value than `true`, a `service`, or a second `setUrl()`. `RUNNING.md` documents `sslmode=verify-full`, which is not named.
 
 ## Path of the ticket (for the lanes)
 
@@ -156,8 +164,11 @@ Must stay green: everything. Cannot be a test: which versions are in the jar, 50
 3. `dependency:tree` differs from the one of the parent commit only in the libraries of the table above.
 4. On the built stone, 50 connections as above: 0 threads in `awaitWriteable` 10 s after the close (by hand).
 5. The full run is green, `-Pit` with PostgreSQL, the FitNesse suites and the two-stone test included, with no test removed, skipped or changed but the Javadoc named above.
+   **5a.** The PostgreSQL tests of eds-core also run at the gate with `-Dversion.hibernate-core=7.4.17.Final`, on the final commit: the gates run them on 6.6.40 only, and no test of
+   eds-quarkus takes a lock on PostgreSQL (`PostgresLockModeTest` proves `FOR NO KEY UPDATE`, on the Hibernate it runs with).
 6. `openapi.json`, the golden schema and the generated clients do not change.
-7. A test stone and a PostgreSQL stone start with no new WARN or ERROR.
+7. A test stone and a PostgreSQL stone start with no new WARN or ERROR. The PostgreSQL stone is also started on a database which 3.40.1.1 wrote, logs in, reads and writes; then
+   3.40.1.1 again on the same database, as "Undo" claims it. The container image is built and its health check passes.
 8. Grype: no new finding; the ignored entry still applies.
 9. No text outside `tickets/`, `FINDINGS.md` and the review files names 3.40.1.1, 4.5.35, 7.4.9, 2.4.240 or 42.7.13.
 10. The load test in both profiles shows no failed request.
@@ -174,7 +185,8 @@ Must stay green: everything. Cannot be a test: which versions are in the jar, 50
 
 1. **The two Hibernates (R9-OPS-3):** eds-core ran green on 7.4.17, so one property for both looks possible. Not here: it would change what the tests prove in the same step as the update.
 2. **Pins which can drift silently (new):** nothing fails if a pin does not follow the BOM (option 1 above). Either a test which compares, or eds-quarkus stops inheriting them.
-3. **Jackson 2.21.10 (new):** no Quarkus 3.40 brings it. To be weighed: the login body is read before the authentication, at most 64 KiB of it.
+3. **Driver 42.7.15 (R20-LIB-4):** `version.postgresql` alone decides it. Not here: requirement 2 is the BOM of one release.
+4. **Jackson 2.21.10 (new):** no Quarkus 3.40 brings it. To be weighed: the login body is read before the authentication, at most 64 KiB of it.
 
 ## What was run, what was only read
 

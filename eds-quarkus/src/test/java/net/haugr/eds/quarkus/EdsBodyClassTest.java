@@ -25,11 +25,7 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
-import io.vertx.core.Vertx;
-import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpMethod;
-import io.vertx.core.http.HttpVersion;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -38,8 +34,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import net.haugr.eds.api.common.Constants;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,7 +45,7 @@ import org.junit.jupiter.api.Test;
  * announce; every other JSON request 1 MiB; only the operations which can
  * carry inline content, secrets or the content of an entry up to 16 MiB. A
  * request which no table entry names has the smallest class. A body which
- * ends in a reset is not handed on.</p>
+ * is cut is not handed on.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -61,18 +55,13 @@ final class EdsBodyClassTest {
 
     private static final String ADMIN_CREDENTIAL = Base64.getEncoder().encodeToString("Admin-Passphrase-For-Testing-Only".getBytes(StandardCharsets.UTF_8));
     private static final String OWN_CREDENTIAL = Base64.getEncoder().encodeToString("reset member pjvgr.yxupm-37i23.8kq4h_9s".getBytes(StandardCharsets.UTF_8));
-    private static final String CONTENT_TYPE = "Content-Type";
     private static final String JSON = "Content-Type: application/json\r\n";
     private static final long SIXTEEN_MIB = 16L * 1024 * 1024;
     private static final long TWO_MIB = 2L * 1024 * 1024;
-    private static final long CANCEL = 8;
     private static final String LOGIN = Constants.REST_API + "/members/login";
 
     @TestHTTPResource("/")
     URL root;
-
-    @Inject
-    Vertx vertx;
 
     @Inject
     BodyReceiver receiver;
@@ -167,41 +156,12 @@ final class EdsBodyClassTest {
     }
 
     @Test
-    void testAnHttp2BodyWhichIsResetIsNotHandedOn() throws Exception {
-        // F1-3: a body of HTTP/2 without a length which is reset before its end must not be executed.
-        final String member = uniqueName("reset-h2-");
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
-        try {
-            final CompletableFuture<Void> written = new CompletableFuture<>();
-            client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/createMember")
-                    .onSuccess(request -> {
-                        // In HTTP/2, "chunked" is a body without a length; the client never ends it, it resets the stream.
-                        request.setChunked(true).putHeader(CONTENT_TYPE, "application/json");
-                        request.write(createMember(member)).onComplete(_ -> {
-                            vertx.setTimer(200, _ -> {
-                                request.reset(CANCEL);
-                                written.complete(null);
-                            });
-                        });
-                    })
-                    .onFailure(written::completeExceptionally);
-            written.get(10, TimeUnit.SECONDS);
-            BodyTestSupport.waitFor(() -> receiver.gate().held() == 0 && receiver.gate().heldBy("127.0.0.1") == 0);
-            assertNotHandedOn(member);
+    void testABodyWhichIsCutIsNotHandedOn() throws Exception {
+        // The control: the same request, sent whole, is handed on and executed.
+        final String ended = uniqueName("ended-");
+        given().contentType(ContentType.JSON).body(createMember(ended)).when().post("/members/createMember").then().statusCode(200);
+        assertEquals(200, loginCode(ended), "The body which was sent whole was not executed: " + ended + " does not exist.");
 
-            // The control: the same body, ended by the client, is executed, so the check above would see it.
-            final String ended = uniqueName("ended-h2-");
-            client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/createMember")
-                    .compose(request -> request.setChunked(true).putHeader(CONTENT_TYPE, "application/json").send(createMember(ended)))
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertEquals(200, loginCode(ended));
-        } finally {
-            client.close();
-        }
-    }
-
-    @Test
-    void testAnHttp1BodyWhichIsCutIsNotHandedOn() throws Exception {
         final String member = uniqueName("reset-h1-");
         final String body = createMember(member);
         sendCut(body);

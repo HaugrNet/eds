@@ -220,8 +220,10 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         final Peer second = new Peer();
         hub.open(first);
         hub.open(second);
+        // One Session for both: the two threads share one Entity Manager, and so one entity of the Member, in which two
+        // Sessions would replace each other's expiry while they are checked.
         first.token = session(MEMBER_2);
-        second.token = session(MEMBER_2);
+        second.token = first.token;
         racing.set(true);
         first.auth(null);
         second.auth(null);
@@ -516,13 +518,13 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             hog.token = session(accounts[i % 4]);
             hog.auth(null);
             hog.tell(frame("JOIN", ""));
+            // Before the next login: the threads of this test share one Entity Manager, and so one entity for each
+            // Member, in which a second login would replace the expiry which the AUTH of the first is checked with.
+            awaitTrue(() -> hog.frames.stream().anyMatch(text -> text.contains("JOINED")), () -> "A connection did not join: " + hog.frames);
             peers.add(hog);
         }
-        for (final Peer hog : peers) {
-            awaitTrue(() -> hog.frames.stream().anyMatch(text -> text.contains("JOINED")));
-            // From now on none reads.
-            hog.reads = false;
-        }
+        // From now on none reads.
+        peers.forEach(hog -> hog.reads = false);
         final AtomicBoolean over = new AtomicBoolean(false);
         final AtomicBoolean negative = new AtomicBoolean(false);
         final Thread watcher = Thread.ofPlatform().start(() -> {
@@ -562,10 +564,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         // before the COUNT have then been handled too, or were discarded.
         sender.tell(frame("COUNT", "\"feature\":\"fast\""));
         awaitTrue(() -> (sender.closed.getCount() == 0)
-                || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")));
+                || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")), () -> "The sender was neither answered nor closed.");
         peers.forEach(peer -> hub.closed(peer.id));
         hub.closed(sender.id);
-        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0), () -> "Not all was given back: held " + hub.unsentHeld()
+                + ", Members kept " + hub.membersKept());
         over.set(true);
         watcher.join();
 

@@ -405,10 +405,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
-        final FeatureDeclaration.Kind kind = kind(circleFeature, (body != null) ? body.getKind() : null);
-        throwConditionalException(!has(trustee, kind.add()),
-                ReturnCode.AUTHORIZATION_WARNING, "Adding an entry of the kind '" + kind.name() + "' needs the trust level " + kind.add() + " in the Circle.");
-        final byte[] content = content(body.getContent(), kind, true);
+        final FeatureDeclaration.Kind asked = addable(trustee, circleFeature, (body != null) ? body.getKind() : null);
+        final byte[] content = content(body.getContent(), asked, true);
         // The content of a chamber is sealed by its client: refused before the lock of the Circle.
         ChamberContent.refuseUnsealed(trustee.getCircle(), content);
         final String name = name(body.getName());
@@ -421,7 +419,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
-        stillWritable(trustee, circleFeature, kind.add());
+        stillWritable(trustee, circleFeature);
+        // The declaration may have been replaced while this waited for the lock: what follows is decided by the one which counts now.
+        final FeatureDeclaration.Kind kind = addable(trustee, circleFeature, asked.name());
+        refuseTooLarge(content, kind);
         final EntryEntity about = about(circleFeature, kind, body.getAbout());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
 
@@ -488,7 +489,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
-        stillWritable(trustee, circleFeature, TrustLevel.READ);
+        stillWritable(trustee, circleFeature);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -539,7 +540,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
-        stillWritable(trustee, circleFeature, TrustLevel.READ);
+        stillWritable(trustee, circleFeature);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -580,7 +581,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // don't wait for it; checked again under the lock.
         final Early early = unwrapEarly(trustee);
         dao.lockCircle(trustee.getCircle());
-        stillWritable(trustee, circleFeature, TrustLevel.READ);
+        stillWritable(trustee, circleFeature);
         final EntryEntity entry = entry(circleFeature, entryId);
         final FeatureDeclaration.Kind kind = kind(circleFeature, entry.getKind());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
@@ -742,19 +743,30 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Under the lock of the Circle, what was checked before it, again: the
-     * Member is still a Trustee of the Circle with the level, and the
+     * Member is still a Trustee of the Circle (the caller checks the level), and the
      * feature is still switched on, as committed by those who held the lock
      * before. The feature is read anew.
      */
-    private void stillWritable(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final TrustLevel level) {
-        confirmTrustee(trustee, level);
+    private void stillWritable(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature) {
+        readAnew(trustee, circleFeature);
+        writable(trustee, circleFeature.getFeature().getName());
+    }
+
+    /**
+     * Reads anew, under the lock of the Circle, what was read before it: the
+     * Trustee, the feature of the Circle and its declaration, which a refresh
+     * of the feature of the Circle does not take along. The declaration is not
+     * held, so it can be replaced while this request goes on by the one it read.
+     */
+    private void readAnew(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature) {
+        confirmTrustee(trustee, TrustLevel.READ);
         final String feature = circleFeature.getFeature().getName();
         // A feature which was removed and put again is another row, however it is named: not the one this request read.
         final CircleFeatureEntity found = dao.findCircleFeature(trustee.getCircle(), feature);
         throwConditionalException((found == null) || !found.getId().equals(circleFeature.getId()),
                 ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
-        dao.entityManager().refresh(circleFeature);
-        writable(trustee, feature);
+        dao.refresh(circleFeature);
+        dao.refresh(circleFeature.getFeature());
     }
 
     private static FeatureDeclaration declaration(final CircleFeatureEntity circleFeature) {
@@ -765,6 +777,15 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final FeatureDeclaration.Kind kind = declaration(circleFeature).kind(name);
         throwConditionalNullException(kind,
                 ReturnCode.VERIFICATION_WARNING, featureNamed(circleFeature.getFeature().getName()) + " declares no kind '" + name + "'.");
+
+        return kind;
+    }
+
+    /** The kind, if the Member may add an entry of it. */
+    private static FeatureDeclaration.Kind addable(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final String name) {
+        final FeatureDeclaration.Kind kind = kind(circleFeature, name);
+        throwConditionalException(!has(trustee, kind.add()),
+                ReturnCode.AUTHORIZATION_WARNING, "Adding an entry of the kind '" + kind.name() + "' needs the trust level " + kind.add() + " in the Circle.");
 
         return kind;
     }
@@ -899,10 +920,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             exception.initCause(e);
             throw exception;
         }
-        throwConditionalException(content.length > kind.size(),
-                ReturnCode.CONTENT_TOO_LARGE, "The content of an entry of the kind '" + kind.name() + "' may have at most " + kind.size() + " bytes.");
+        refuseTooLarge(content, kind);
 
         return content;
+    }
+
+    private static void refuseTooLarge(final byte[] content, final FeatureDeclaration.Kind kind) {
+        throwConditionalException(content.length > kind.size(),
+                ReturnCode.CONTENT_TOO_LARGE, "The content of an entry of the kind '" + kind.name() + "' may have at most " + kind.size() + " bytes.");
     }
 
     private static String name(final String name) {
@@ -1060,8 +1085,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * A listing which found entries past their age deletes them, under the lock of the Circle which every other
      * write of the Circle takes, so a reply which is added meanwhile keeps what it is about. The seven other
      * listings which came at the same time wait for the lock and find nothing. What was read before the lock is
-     * read anew: the Trustee, the feature (which may be read-only or off by now: then nothing is deleted) and
-     * the Circle Secret. A write which is not counted (the Member has no slot) deletes nothing: the page does
+     * read anew: the Trustee, the feature (which may be read-only or off by now: then nothing is deleted), its
+     * declaration and the Circle Secret. A write which is not counted (the Member has no slot) deletes nothing: the page does
      * not show what is past its age either way.
      *
      * @return The Circle Secret to read the page with
@@ -1078,13 +1103,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         final Early early = new Early(trustee.getKey().getId(), circleSecret);
         dao.lockCircle(trustee.getCircle());
-        confirmTrustee(trustee, TrustLevel.READ);
-        final String feature = circleFeature.getFeature().getName();
-        // The feature may have been removed, and put again, while this waited for the lock: it is not the one read before.
-        final CircleFeatureEntity found = dao.findCircleFeature(trustee.getCircle(), feature);
-        throwConditionalException((found == null) || !Objects.equals(found.getId(), circleFeature.getId()),
-                ReturnCode.IDENTIFICATION_WARNING, featureNamed(feature) + NOT_SWITCHED_ON);
-        dao.entityManager().refresh(circleFeature);
+        readAnew(trustee, circleFeature);
         final SecretEDSKey current = circleSecret(trustee, early);
         if (circleFeature.getState() == FeatureState.ON) {
             for (final FeatureDeclaration.Kind declared : declaration(circleFeature).kinds().values()) {

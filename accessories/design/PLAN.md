@@ -3498,7 +3498,9 @@ lost). The rules:
   (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the
   Circle (`ProcessCircleManager`: update, rotate, delete), the invitation into a Circle
   (`ProcessMemberManager`), and the features and entries (`FeatureManager`, which also checks that the feature
-  is still switched on). The Trustee which is changed or removed is read anew too, and one which is gone is
+  is still switched on). The declaration of a feature is read anew under the lock of the Circle, and not held: a
+  refresh of the Circle's feature does not take it along, and a hold would let the writes of entries keep `putFeature`
+  and the job of the MasterKey waiting. The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
   change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
@@ -3740,7 +3742,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
-| `FeatureManager` add, change, remove, close an entry | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature read anew; the entry read under the lock |
+| `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |

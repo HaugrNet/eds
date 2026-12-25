@@ -27,6 +27,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
@@ -71,30 +72,16 @@ final class EdsClosedConnectionTest {
         final String requests = description().repeat(10) + version() + unfinished();
         final long before = waitingThreads();
 
-        final List<Socket> sockets = new ArrayList<>();
-        try {
+        try (UnreadConnections connections = new UnreadConnections()) {
             for (int i = 0; i < CONNECTIONS; i++) {
-                sockets.add(sendUnread(requests));
+                connections.send(root, requests);
             }
             assertTrue(within(WAITING_SECONDS, () -> waitingThreads() >= (before + CONNECTIONS)),
                     () -> "The answers never waited, so this shows nothing: " + waitingThreads() + " threads, before " + before);
-        } finally {
-            for (final Socket socket : sockets) {
-                socket.close();
-            }
         }
 
         assertTrue(within(FREE_SECONDS, () -> waitingThreads() <= before),
                 () -> "Threads still wait for a closed connection: " + waitingThreads() + ", before " + before);
-    }
-
-    /** Opens a connection and sends the requests on it; nothing is read, and the caller closes it. */
-    private Socket sendUnread(final String requests) throws IOException {
-        final Socket socket = SocketFactory.getDefault().createSocket();
-        socket.setReceiveBufferSize(RECEIVE_BUFFER);
-        socket.connect(new InetSocketAddress(root.getHost(), root.getPort()));
-        socket.getOutputStream().write(requests.getBytes(StandardCharsets.US_ASCII));
-        return socket;
     }
 
     private String description() {
@@ -128,5 +115,26 @@ final class EdsClosedConnectionTest {
             done = reached.getAsBoolean();
         }
         return done;
+    }
+
+    /** Connections on which requests are sent and no answer is read, until all of them are closed. */
+    private static final class UnreadConnections implements AutoCloseable {
+
+        private final List<Socket> sockets = new ArrayList<>();
+
+        void send(final URL to, final String requests) throws IOException {
+            sockets.add(SocketFactory.getDefault().createSocket());
+            sockets.getLast().setReceiveBufferSize(RECEIVE_BUFFER);
+            sockets.getLast().connect(new InetSocketAddress(to.getHost(), to.getPort()));
+            sockets.getLast().getOutputStream().write(requests.getBytes(StandardCharsets.US_ASCII));
+        }
+
+        @Override
+        public void close() throws IOException {
+            final Iterator<Socket> open = sockets.iterator();
+            while (open.hasNext()) {
+                open.next().close();
+            }
+        }
     }
 }

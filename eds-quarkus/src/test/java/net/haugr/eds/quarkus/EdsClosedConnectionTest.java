@@ -16,23 +16,40 @@
  */
 package net.haugr.eds.quarkus;
 
+import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.SplittableRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import javax.net.SocketFactory;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -42,7 +59,9 @@ import org.junit.jupiter.api.Test;
  * enough of such connections leave the stone without any.</p>
  *
  * <p>The waiting threads are counted in the whole JVM, which the tests share,
- * so each count is compared with the one from before the connections.</p>
+ * so each count is compared with the one from before the connections. Between
+ * two answers of a connection no thread waits for a moment, so the threads are
+ * counted when all requests have ended.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -57,9 +76,114 @@ final class EdsClosedConnectionTest {
     private static final int FREE_SECONDS = 10;
     // The method of the HTTP layer in which a worker waits for room in the connection.
     private static final String WAITING_METHOD = "awaitWriteable";
+    private static final int LEAVING_SECONDS = 1;
+    private static final int READ_TIMEOUT_MILLIS = 20_000;
+    // About 50 when each request begins in a task of its own; it grows with the queue when one begins within another.
+    private static final int STACK_DEPTH = 200;
+    private static final String ADMIN = encode("Admin-Passphrase-For-Testing-Only");
+    private static final String OWNER = "closed-owner";
+    private static final String OWNER_CREDENTIAL = encode("closed owner qzvtr.wmnup-52i71.4kd8h_3s");
+    // More than the buffers between the stone and a client hold.
+    private static final int CONTENT_SIZE = 24_000_000;
+
+    private static String dataId = null;
 
     @TestHTTPResource("/")
     URL root;
+
+    @Inject
+    RequestCounts counts;
+
+    /** What closed connections left: the threads which still wait, their requests, and the greatest depth of the stack. */
+    private record Outcome(long waiting, int begun, int ended, int passed, int deepest) {
+    }
+
+    /** Filters which count the requests of every test, begun and ended before the guard and passed behind it, and pass all on. */
+    @Singleton
+    static class RequestCounts {
+
+        private final AtomicInteger begun = new AtomicInteger();
+        private final AtomicInteger ended = new AtomicInteger();
+        private final AtomicInteger passed = new AtomicInteger();
+        private final AtomicInteger deepest = new AtomicInteger();
+
+        void register(@Observes final Filters filters) {
+            filters.register(context -> {
+                deepest.accumulateAndGet(StackWalker.getInstance().walk(frames -> (int) frames.count()), Math::max);
+                context.addEndHandler(_ -> ended.incrementAndGet());
+                begun.incrementAndGet();
+                context.next();
+            }, 2800);
+            filters.register(context -> {
+                passed.incrementAndGet();
+                context.next();
+            }, 2650);
+        }
+
+        /** The counts since the earlier ones; the depth is the greatest since the last call. */
+        Outcome since(final long waiting, final Outcome before) {
+            return new Outcome(waiting, begun.get() - before.begun, ended.get() - before.ended, passed.get() - before.passed, deepest.getAndSet(0));
+        }
+    }
+
+    @Test
+    void testQueuedRequestsOfAClosedConnectionHoldNoThread() throws IOException {
+        final Outcome outcome = closed(CONNECTIONS, 15, description().repeat(10) + version().repeat(5));
+        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+    }
+
+    @Test
+    void testQueuedRequestsBeforeAnUnfinishedOneHoldNoThread() throws IOException {
+        final Outcome outcome = closed(CONNECTIONS, 16, description().repeat(10) + version().repeat(5) + unfinished());
+        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+    }
+
+    /**
+     * A request which waits when its connection closes is ended, so the stop of the stone does not wait for it, but goes no
+     * further than the guard, and a long queue does not fill the stack.
+     */
+    @Test
+    void testEveryRequestOfAClosedConnectionIsEndedAndGoesNoFurther() throws IOException {
+        endedByTheGuard(CONNECTIONS, 15, description().repeat(10) + version().repeat(5));
+        endedByTheGuard(CONNECTIONS, 16, description().repeat(10) + version().repeat(5) + unfinished());
+        endedByTheGuard(1, 110, description().repeat(10) + version().repeat(100));
+    }
+
+    @Test
+    void testLivePipelinedRequestsAreAnsweredInOrder() throws IOException {
+        final String download = download();
+        final byte[] content = content();
+        final StringBuilder requests = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            requests.append(download).append("Range: bytes=").append(i * 1000).append('-').append((i * 1000) + 99 + i).append("\r\n\r\n");
+        }
+
+        try (Socket socket = SocketFactory.getDefault().createSocket(root.getHost(), root.getPort())) {
+            socket.setSoTimeout(READ_TIMEOUT_MILLIS);
+            socket.getOutputStream().write(requests.toString().getBytes(StandardCharsets.US_ASCII));
+            final InputStream in = new BufferedInputStream(socket.getInputStream());
+            for (int i = 0; i < 50; i++) {
+                final int first = i * 1000;
+                final int end = first + 100 + i;
+                final String head = answerHead(in);
+                assertTrue(head.startsWith("http/1.1 206") && head.contains("content-range: bytes " + first + '-' + (end - 1) + '/'), head);
+                assertArrayEquals(Arrays.copyOfRange(content, first, end), in.readNBytes(end - first));
+            }
+            socket.getOutputStream().write(version().getBytes(StandardCharsets.US_ASCII));
+            assertTrue(answerHead(in).startsWith("http/1.1 200"));
+        }
+    }
+
+    @Test
+    void testDownloadsOfAClosedConnectionGiveTheirPlacesBack() throws IOException {
+        final String download = download() + "\r\n";
+        assertTrue(within(WAITING_SECONDS, () -> StreamLimit.SHARED.running() == 0), "A place of an earlier test is still taken.");
+
+        final Outcome outcome = closed(1, 3, download.repeat(2) + unfinished());
+
+        assertEquals(0, StreamLimit.SHARED.running(), () -> "A download of a closed connection holds its place: " + outcome);
+        assertEquals(3, outcome.ended(), () -> "Not every request ended: " + outcome);
+    }
 
     /**
      * The close of a connection whose last request is not complete reaches the
@@ -69,19 +193,105 @@ final class EdsClosedConnectionTest {
      */
     @Test
     void testAnUnfinishedRequestBehindAnUnreadAnswerHoldsNoThread() throws IOException {
-        final String requests = description().repeat(10) + version() + unfinished();
+        final Outcome outcome = closed(CONNECTIONS, 12, description().repeat(10) + version() + unfinished());
+        assertEquals(0, outcome.waiting(), () -> "Threads still wait for a closed connection: " + outcome);
+    }
+
+    /**
+     * Sends the requests on each of the connections, waits until each holds a thread, closes them, and waits until every request
+     * has begun and ended. That some did not is seen in the outcome.
+     */
+    private Outcome closed(final int number, final int each, final String requests) throws IOException {
+        final Outcome start = quiet();
         final long before = waitingThreads();
+        final int sent = number * each;
 
         try (UnreadConnections connections = new UnreadConnections()) {
-            for (int i = 0; i < CONNECTIONS; i++) {
+            for (int i = 0; i < number; i++) {
                 connections.send(root, requests);
             }
-            assertTrue(within(WAITING_SECONDS, () -> waitingThreads() >= (before + CONNECTIONS)),
+            assertTrue(within(WAITING_SECONDS, () -> waitingThreads() >= (before + number)),
                     () -> "The answers never waited, so this shows nothing: " + waitingThreads() + " threads, before " + before);
         }
 
-        assertTrue(within(FREE_SECONDS, () -> waitingThreads() <= before),
-                () -> "Threads still wait for a closed connection: " + waitingThreads() + ", before " + before);
+        within(FREE_SECONDS, () -> (counts.begun.get() - start.begun() == sent) && (counts.ended.get() - start.ended() == sent));
+        within(LEAVING_SECONDS, () -> waitingThreads() <= before);
+        return counts.since(waitingThreads() - before, start);
+    }
+
+    private void endedByTheGuard(final int connections, final int each, final String requests) throws IOException {
+        final Outcome outcome = closed(connections, each, requests);
+        final int sent = connections * each;
+        assertEquals(sent, outcome.begun(), () -> "Not every request began: " + outcome);
+        assertEquals(sent, outcome.ended(), () -> "Not every request ended: " + outcome);
+        assertTrue(outcome.passed() < sent, () -> "Every request passed the guard: " + outcome);
+        assertTrue(outcome.deepest() < STACK_DEPTH, () -> "The requests began within each other: " + outcome);
+    }
+
+    /** The counts, once no request of an earlier test has begun or ended for a second. */
+    private Outcome quiet() {
+        final Outcome zero = new Outcome(0, 0, 0, 0, 0);
+        Outcome last;
+        Outcome now = counts.since(0, zero);
+        do {
+            last = now;
+            LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(1));
+            now = counts.since(0, zero);
+        } while ((now.begun() != last.begun()) || (now.ended() != last.ended()));
+        return now;
+    }
+
+    /** The head of the next answer, in lower case, without the empty line behind it. */
+    private static String answerHead(final InputStream in) throws IOException {
+        final StringBuilder head = new StringBuilder();
+        while (head.indexOf("\r\n\r\n") < 0) {
+            final int next = in.read();
+            assertTrue(next >= 0, () -> "The connection was closed: " + head);
+            head.append((char) next);
+        }
+        return head.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /** The head of a download, without the empty line at its end; the Member and the content are made by the first call. */
+    private synchronized String download() {
+        RestAssured.basePath = Constants.REST_API;
+        if (dataId == null) {
+            MadeMembers.claimed("admin", ADMIN);
+            final String memberId = posted("/members/createMember", "memberId", """
+                    {"accountName": "admin", "credential": "%s", "newAccountName": "%s", "newCredential": "%s"}
+                    """.formatted(ADMIN, OWNER, MadeMembers.madeWith(OWNER_CREDENTIAL)));
+            MadeMembers.choose(OWNER, OWNER_CREDENTIAL);
+            final String circleId = posted("/circles/createCircle", "circleId", """
+                    {"accountName": "admin", "credential": "%s", "circleName": "Closed Circle", "memberId": "%s"}
+                    """.formatted(ADMIN, memberId));
+            final String made = given().header("Authorization", "Bearer " + session()).contentType(ContentType.JSON).body("""
+                    {"circleId": "%s", "dataName": "big.bin", "mediaType": "application/octet-stream"}
+                    """.formatted(circleId)).when().post("/data").then().statusCode(200).extract().path("dataId");
+            given().header("Authorization", "Bearer " + session()).contentType("application/octet-stream").body(content())
+                    .when().put("/data/" + made + "/content").then().statusCode(200);
+            dataId = made;
+        }
+        return head("GET", "data/" + dataId + "/content") + "Authorization: Bearer " + session() + "\r\n";
+    }
+
+    private static String session() {
+        return posted("/members/login", "session", """
+                {"accountName": "%s", "credential": "%s"}
+                """.formatted(OWNER, OWNER_CREDENTIAL));
+    }
+
+    private static String posted(final String path, final String field, final String request) {
+        return given().contentType(ContentType.JSON).body(request).when().post(path).then().statusCode(200).extract().path(field);
+    }
+
+    private static byte[] content() {
+        final byte[] content = new byte[CONTENT_SIZE];
+        new SplittableRandom(7).nextBytes(content);
+        return content;
+    }
+
+    private static String encode(final String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     private String description() {

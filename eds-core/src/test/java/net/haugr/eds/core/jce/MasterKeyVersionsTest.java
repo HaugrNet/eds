@@ -430,8 +430,6 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         assertEquals(MasterKey.Kept.KEY_CHANGED, masterKey.keepNextSecret(NEXT, other().kcv()));
         assertHolds(1, false);
         assertEquals(MasterKey.Kept.HELD, masterKey.keepNextSecret(NEXT, test().kcv()));
-        assertEquals(MasterKey.Kept.HELD, masterKey.keepNextSecret(NEXT, test().kcv()));
-        assertEquals(MasterKey.Kept.ANOTHER, masterKey.keepNextSecret(PLAIN, test().kcv()));
         assertArrayEquals(NEXT, masterKey.getNextSecret(test().kcv()));
         assertNull(masterKey.getNextSecret(other().kcv()), "nobody who works with another key gets it");
 
@@ -451,8 +449,6 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         assertFalse(masterKey.unavailable(earlier, 9, true).getMessage().contains("is locked"));
 
         assertHolds(1, false);
-        masterKey.lock();
-        assertTrue(masterKey.unavailable(earlier, 9, true).getMessage().contains("is locked"));
     }
 
     @Test

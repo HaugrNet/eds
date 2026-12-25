@@ -1008,8 +1008,6 @@ public final class MasterKey {
                         + "both, while the replacement runs (EDS_MASTERKEY_URL and EDS_MASTERKEY_NEXT_URL), or with the new one alone after it, or give "
                         + "both with the MasterKey request.", version);
                 message += " The stone is locked until it is started with that MasterKey.";
-            } else if (before == null) {
-                message += " The stone is locked.";
             } else {
                 // It has the source of the MasterKey which replaces the current one, and loads the version when it is told; or it
                 // has loaded the version, or was given another MasterKey, since the value was read. No reason to lock it.

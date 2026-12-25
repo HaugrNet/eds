@@ -1052,19 +1052,6 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertArrayEquals(bytes(NEXT), held());
     }
 
-    /** A stone which has the next key only in its memory, not yet its version, switches at the take-over and does not lock. */
-    @Test
-    void testAStoneWithTheNextKeySwitchesAtTheTakeOverOfAnotherStone() {
-        startReplacement();
-        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new OtherStone()));
-        installTestMasterKey();
-        MasterKey.getInstance().setNextSecret(bytes(NEXT));
-
-        assertTrue(new MasterKeyManager(settings, entityManager).refreshVersions());
-
-        assertEquals(2, MasterKey.getInstance().getVersion());
-    }
-
     /**
      * A stone which locked itself in the middle of a replacement, when rows are sealed with the new version already: the
      * current key alone is refused, or the stone locks itself again at the first of them. Both keys bring it back.

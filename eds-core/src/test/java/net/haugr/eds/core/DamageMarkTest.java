@@ -337,15 +337,20 @@ final class DamageMarkTest extends DatabaseSetup {
         return entityManager.createQuery("select count(m) from MetadataEntity m where m.name = :name", Long.class).setParameter("name", name).getSingleResult();
     }
 
+    /** Registers and uploads content. The Session of the upload is ended: the content may be committed, and with it what else is left. */
     private String upload(final String name, final int size) {
         final ShareBean bean = prepareShareBean();
+        final ManagementBean members = prepareManagementBean();
         final ProcessDataResponse registered = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, name, 0));
         assertTrue(registered.isOk(), registered.getReturnMessage());
         final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
         login.setAction(Action.LOGIN);
-        final byte[] token = prepareManagementBean().processMember(login).getSession();
+        final byte[] token = members.processMember(login).getSession();
         final ProcessDataResponse uploaded = bean.uploadContent(token, registered.getDataId(), new ByteArrayInputStream(generateData(size)), size, null);
         assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
+        final ProcessMemberRequest logout = prepareSessionRequest(ProcessMemberRequest.class, token);
+        logout.setAction(Action.LOGOUT);
+        assertTrue(members.processMember(logout).isOk());
         return registered.getDataId();
     }
 

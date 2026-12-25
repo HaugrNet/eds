@@ -181,13 +181,13 @@ final class DamageMarkTest extends DatabaseSetup {
         try {
             // As long as what it replaces: the stored bytes of the Circle, which other tests read, are not counted here.
             final int stored = (int) DataFormat.ciphertextLength(INLINE, DataFormat.DEFAULT_CHUNK_SIZE);
-            final EntityManager replacing = acting("SKIP LOCKED", false, () -> {
+            final ShareBean replacing = bean(acting("SKIP LOCKED", false, () -> {
                 write(dataId, new byte[stored]);
                 written.set(true);
-            });
+            }), new Transactions(entityManager), this::open);
             final long before = SanityReport.current().failedTotal();
 
-            final ProcessDataResponse refused = bean(replacing, new Transactions(entityManager), this::open).processData(request(Action.COPY, dataId));
+            final ProcessDataResponse refused = replacing.processData(request(Action.COPY, dataId));
             assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), refused.getReturnCode());
             assertTrue(written.get(), "The mark was tried.");
             entityManager.getTransaction().begin();

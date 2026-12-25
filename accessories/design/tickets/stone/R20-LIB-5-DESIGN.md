@@ -50,7 +50,7 @@ form decoder, HTTP aggregator, haproxy, stomp, kqueue, OpenSSL trust files, Vert
   `jackson-core`, and one property gives both their version, so `jackson-core` guards it.
 - No new test class.
 
-What it reaches: the JAR of the stone and the one with Rune, and by reading also the deployment class path of Quarkus. `eds-core` and `eds-api` ship none
+What it reaches: the JAR of the stone and the one with Rune, and the deployment class path of Quarkus. `eds-core` and `eds-api` ship none
 of the three. `eds-testing` has its own Jackson 2.22.3 (test client, not shipped, same CVE): it belongs to step A3 of `UPGRADE-PLAN.md`. The generators
 run on their own class path, so the clients stay the same. The SBOM follows the resolved tree. Licences do not change.
 
@@ -100,7 +100,8 @@ The published faults are **not rebuilt** (coordinator, binding). The ratings sta
 2. The check fails for each version set lower, one by one, and passes otherwise.
 3. All gates are green; no new WARN or ERROR at the start; the load test is not worse than the base.
 4. `openapi.json` and the generated clients are byte for byte the same.
-5. The new SBOM lists the versions; Grype reports none of the CVEs above for the shipped JAR.
+5. The new SBOM lists the versions; Grype reports nothing new. (Its database of 2026-12-25 does not know the CVEs above: it reports nothing for the old versions either,
+   so it proves nothing about them.)
 
 ## Documents (same commit)
 
@@ -110,7 +111,7 @@ The published faults are **not rebuilt** (coordinator, binding). The ratings sta
 
 ## Size and undo
 
-About 110 lines of POM and 6 lines of documents. No production Java, no test class.
+About 95 lines of POM and 6 lines of documents. No production Java, no test class.
 Undo: remove the entries; no data is touched. The pins of Netty and Jackson can go with the next Quarkus 3.40 release, that of Vert.x when the BOM has 4.5.38.
 
 ## Risks, in order

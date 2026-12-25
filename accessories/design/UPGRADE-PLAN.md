@@ -123,7 +123,7 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - **Breaking:** vertx-web 4.5.38 makes the patterns of routes in another way [S5]. The tests of paths (`PlainPath*`, `EdsPlainPathTest`) are the guard.
 - **Proof:** the versions read out of both jars; the check tried with each version set lower; the ordinary tests and the full gates; the load test (it is a change of HTTP). The faults themselves are not rebuilt: the ratings are those of the projects, by reading.
 - **Way back:** remove the overrides. No data changes. **Goes away** with Quarkus 3.40.3, but for Vert.x if that still has 4.5.37.
-- Size: about 110 lines of `pom.xml`.
+- Size: about 95 lines of `pom.xml`.
 - R18-HTTP-4 (HTTP/1.1 only) is the next ticket and closes the way to the first two rows as well.
 
 **A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; H2 2.6.260 with `db-version`; Yasson 3.0.5.

@@ -48,6 +48,59 @@
                 <artifactId>junit-jupiter-params</artifactId>
                 <version>${version.junit.quarkus}</version>
             </dependency>
+            <!-- Netty, Vert.x and Jackson ahead of the Quarkus BOM (root pom). They come before it, as
+                 Maven takes the first import. Vert.x by its single libraries: its own BOM also names
+                 others, such as Guava and SLF4J, older than Quarkus has them -->
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-core</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-web</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-web-common</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-auth-common</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-bridge-common</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-uri-template</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <!-- In the JAR with Rune only: Quinoa brings it -->
+            <dependency>
+                <groupId>io.vertx</groupId>
+                <artifactId>vertx-web-client</artifactId>
+                <version>${version.vertx}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-bom</artifactId>
+                <version>${version.netty}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${version.jackson.quarkus}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- Import Quarkus BOM -->
             <dependency>
                 <groupId>io.quarkus.platform</groupId>
@@ -164,6 +217,43 @@
     <build>
         <directory>${eds.build.dir}</directory>
         <plugins>
+            <!-- The build fails when a version of the root pom which wins over the Quarkus BOM is older
+                 than a library asks for; those of Quarkus ask for the version of the BOM. One library
+                 stands for each version. For Jackson it is jackson-core: resteasy-reactive-jackson
+                 asks for a jackson-databind which is newer than the one of the BOM, so that one
+                 would always fail. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>${version.maven-enforcer-plugin}</version>
+                <executions>
+                    <execution>
+                        <id>versions-not-behind-quarkus</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireUpperBoundDeps>
+                                    <!-- Without this the scope test is left out, which the root pom gives H2 and the driver -->
+                                    <excludedScopes>
+                                        <excludedScope>provided</excludedScope>
+                                    </excludedScopes>
+                                    <includes>
+                                        <include>io.netty:netty-codec-http</include>
+                                        <include>io.vertx:vertx-core</include>
+                                        <include>com.fasterxml.jackson.core:jackson-core</include>
+                                        <include>org.hibernate.orm:hibernate-core</include>
+                                        <include>com.h2database:h2</include>
+                                        <include>org.postgresql:postgresql</include>
+                                    </includes>
+                                </requireUpperBoundDeps>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- The Quarkus tests require the JBoss Log Manager -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

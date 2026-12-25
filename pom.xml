@@ -116,6 +116,10 @@
         <!-- Client generation from the contract: Java in eds-testing, TypeScript in eds-quarkus -->
         <version.openapi-generator>7.26.0</version.openapi-generator>
         <version.hibernate-core.quarkus>7.4.17.Final</version.hibernate-core.quarkus>
+        <!-- Ahead of the Quarkus BOM because of security fixes; remove each when the BOM has it -->
+        <version.netty>4.1.142.Final</version.netty>
+        <version.vertx>4.5.38</version.vertx>
+        <version.jackson.quarkus>2.21.10</version.jackson.quarkus>
         <!-- JUnit version used by the Quarkus BOM, the Quarkus test framework
              does not work with the version.junit set above -->
         <version.junit.quarkus>6.1.3</version.junit.quarkus>
@@ -126,6 +130,7 @@
         <version.maven-dependency-plugin>3.8.1</version.maven-dependency-plugin>
         <version.maven-resources-plugin>3.3.1</version.maven-resources-plugin>
         <version.maven-surefire-plugin>3.5.3</version.maven-surefire-plugin>
+        <version.maven-enforcer-plugin>3.7.0</version.maven-enforcer-plugin>
         <version.exec-maven-plugin>3.5.1</version.exec-maven-plugin>
         <!-- The PostgreSQL container of the profiles it and load, started by
              accessories/test/postgres.sh (RUNNING.md, Long-running tests) -->

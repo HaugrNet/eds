@@ -360,7 +360,7 @@ after AUTH"):
 | frames of signals after AUTH, for each connection | 100 at once, 50 a second back; over it a signal is dropped silently, before its access is looked up |
 | budget for changes of entries after AUTH | 100 at once, 20 a second back; over it `SERVICE_BUSY` |
 | signal | up to 32768 characters (`MAX_SIGNAL_LENGTH`) |
-| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database, or an AUTH it did not answer in 5 seconds), 1009 for a message over its limit (Rune reconnects), 1001 for a connection which stays silent after a ping (Rune reconnects) |
+| close codes | 1008 for the client's failure (taken as an ended Session), 1013 for the stone's (locked, database, or an AUTH it did not answer in 5 seconds), 1009 for a message over its limit (Rune reconnects), 1001 for a connection which stays silent after a ping (Rune reconnects); a connection which is closed while the stone's budget of unsent frames is full may be shut without a code (1006) |
 
 - **Access ends promptly.** A committed change of Members, Circles, Trustees or the MasterKey
   (`AccessChange`) raises an access version (of everyone, of a Circle, or of one Member, kept

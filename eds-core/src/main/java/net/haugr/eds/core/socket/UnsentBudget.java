@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * <p>What all connections of the stone hold unsent together: a
  * budget of characters, and a share of it for each Member, which counts
- * everything of the Member which is still held, also the frame of a
- * connection which is closed and whose send has not returned. A frame is
+ * everything of the Member which is still held, also the frame which the
+ * transport of a closed connection holds until it is sent or shut. A frame is
  * taken before it is queued and given back once, when it has been sent, or
  * has failed, or is discarded. Nothing is kept for a Member which holds
  * nothing.</p>

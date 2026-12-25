@@ -96,10 +96,12 @@ Not changed: `UnsentBudget.take`, `SocketEndpoint`, `SocketConnection`, `PongGua
 | T1 | `SocketHubUnsentTest`: a peer whose send ends by an interrupt and which records it, as the library does. Closed by a limit, by the peer, for silence and by a gap, grace 60 s: the send is not ended and the count is what it was; released, the count is 0 and never was negative | **red (run)**: "the send was ended while the channel holds the frame" | green (run, for the limit and the peer) |
 | T2 | The same class: closed connection holds, budget filled by others (share twice the budget, else the share binds first), grace 60 s: it is aborted within the wait, not before the budget is full, and its count is 0 | red (run): the grace was kept | green (run) |
 | T3 | `EdsSocketLimitTest` 13a, corrected: raw socket; wait until the **channel** holds over 16 Mi, then close by a message in two fragments, and by a Close frame. The count never falls while the channel is open; both end together | **red (run as a probe)**: 61 ms, channel open | green (run as a probe) |
-| T4 | A closed connection whose peer reads on: the count is back when the frame is sent, long before a grace of 60 s | guard | to write |
-| T5 | A frame queued as the connection closes is not sent after the close, and is given back | guard | to write |
+| T4 (part of T1 as built) | A closed connection whose peer reads on: the count is back when the frame is sent, long before a grace of 60 s | guard | written |
+| T5 | A frame queued as the connection closes is not sent after the close, and is given back | guard | written |
 
-| T6 | R2, change 2: closed connections of one Member hold the budget, a slow open one holds a little, a third is sent a frame: the slow one stays, and a frame sent after the shutting arrives | red with the design before R2 | to write |
+| T6 | R2, change 2: closed connections of one Member hold the budget, a slow open one holds a little, a third is sent a frame: the slow one stays, and a frame sent after the shutting arrives | red on the base, and with the design before R2 | written |
+
+As built T1 is four tests, one for each way of closing. A guard was added: what is held for connections without AUTH refuses no frame of the others.
 
 R2, change 5: `abort()` of the test's peers ends a blocked send, as the library does. T1 has no timed wait: the peer records whether its send was ended by an interrupt, and the test asks after `dispose` has run. T3 reads the count first and the channel after it, and compares the page only.
 T3 costs about 20 s more. The peer in 13a must not send one frame over 256 KiB, as today: that is refused by the decoder and not by the hub.
@@ -128,7 +130,7 @@ T3 costs about 20 s more. The peer in 13a must not send one frame over 256 KiB, 
 - `RUNNING.md`, the contract: nothing.
 
 ## Size
-About 45 lines of production code, 150 of tests, 10 of documents. Under the trigger of 300.
+As built: 69 lines added of production code, 364 of tests, 8 of documents. Above the trigger of 300; the owner approved the size.
 
 ## Overlap
 | Lane | Its path | Result |

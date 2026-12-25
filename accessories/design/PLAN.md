@@ -195,7 +195,7 @@ Points that more than one chapter or plan depends on. Each is described in the c
 - **Uploads without `Content-Length`** are accepted (*Streaming*): the stone stores the
   content in parts as it arrives, so EDS writes no temporary file, whatever the database; the
   plaintext is never written to disk. A JSON body without a length is refused
-  (411, in HTTP/1.1).
+  (411).
 - **Maximum object size**: `eds.stream.max.object.size` (1000 MiB by default), within the HTTP
   body limit; content is stored in parts, so no column limit applies (*Streaming*).
 - **Chat and thumbnails**: both use the *Crypto* §4 format. The chat is a feature
@@ -355,7 +355,11 @@ than 200 means an EDS outcome.
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
   but as a wrong name (`AUTHENTICATION_WARNING`), or in a claim as one which is not valid
-  (`VERIFICATION_WARNING`). `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
+  (`VERIFICATION_WARNING`). Of the last two, the stone refuses `RECOVERY` wherever it is not meant
+  (`VERIFICATION_WARNING`), but `INVITATION` only in the operations of `ProcessMemberRequest` other than
+  `updateMember` (create, invite, alter, login, logout, invalidate, delete, recovery code, keys) and for the acts which need the passphrase (below). Everywhere else, `POST /masterKey` too, `INVITATION` is
+  taken as `PASSPHRASE`: the right name and passphrase are needed all the same, and an invitation token
+  opens nothing there. `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
 - **Sessions**: `POST /members/login` answers with a random 256-bit token in `session` (Base64);
   the stone keeps only a keyed hash of it. A session can't start another session, so a stolen one
   ends when it expires (`eds.session.timeout.minutes`, default 480); a Member may have
@@ -450,11 +454,10 @@ operation (400 and 415 only from operations with a body). Unknown request fields
 and the other requests before the authentication and for what is not an operation with a body,
 1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of
 the features the Base64 of `eds.data.max.inline.size` plus 1 MiB, at least 16 MiB) is answered 413
-(`CONTENT_TOO_LARGE`); a chunked body in HTTP/1.1, 411; a body which is not complete within 10, 60
+(`CONTENT_TOO_LARGE`); a chunked body, 411; a body which is not complete within 10, 60
 or 130 seconds by its class, or arrives slower than `eds.stream.min.bytes.per.second` after 10
 seconds, 408; a body while its source has as many under way as allowed, or its class has used its
-part of the memory, 503 (`SERVICE_BUSY`). In HTTP/2 a body without a length takes its class by the
-path, is counted as it arrives and its stream is reset when it passes the limit, the time or the pace. Every answer under `/api`
+part of the memory, 503 (`SERVICE_BUSY`). Every answer under `/api`
 carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 no-referrer`, `X-Frame-Options: DENY` and a closed `Content-Security-Policy` (`ApiHeaders`, also on the 400 of `PlainPath`);
 the content endpoints keep their own, stricter headers (*Streaming*).
@@ -1637,8 +1640,8 @@ Non-goals:
   (a Member who may write nowhere), 404, 405 (a folder, an
   entry, a thumbnail), 403 (no WRITE in this Circle), then this `406`, then the `406` of a chamber's known length under
   70 bytes, then the `412` of the headers. It deviates from RFC 9110 on purpose (a list of ETags and the weak comparison
-  are not read; send one header line, as with several lines only one is read, the first over HTTP/1.1 and the last over
-  HTTP/2, and the others are not honoured). A Data Object with a damaged content row has content
+  are not read; send one header line, as with several lines only the first is read,
+  and the others are not honoured). A Data Object with a damaged content row has content
   for this purpose. The guarantee holds only against writers which send the header: an unconditional upload (scripts,
   Tolk, older clients), the inline `data` of `updateData` and Rune's own first write of a new document (`createDocument`)
   replace as before.
@@ -1689,7 +1692,7 @@ Non-goals:
   check, or stored bytes which are not what the header says, mark the object
   `sanity_status` FAILED in a separate transaction, only if the row still has the checksum
   the stream saw (content replaced meanwhile is not marked), and add it to the sanity report
-  if it was marked (an error is logged; a fetch of inline content and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
+  if it was marked (an error is logged; a fetch of inline content, a refused copy or move and a rotation which mark an object add it the same way); a client which goes away, a write timeout, a lost place or
   a database failure do not mark it.
 - Rotation and replacement: between preparing a download and its stream, a rotation
   of the Circle Secret may have re-encrypted the content, or an upload replaced it.
@@ -1751,10 +1754,10 @@ parts, in the order a request meets them:
 | Part | Rule |
 |---|---|
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
-| `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed (HTTP/2: the stream reset). So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
-| `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body of HTTP/1.1 is `411` ("A request body needs a Content-Length."); an HTTP/2 body without a length passes, takes its class by the path and is counted as it arrives. The refusal closes the HTTP/1.1 connection or resets the HTTP/2 stream (code 8) |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed or the stream reset. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives: past the limit it is answered `413` and not received further. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
-| `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit, ending an HTTP/2 stream |
+| `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed. So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
+| `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body is `411` ("A request body needs a Content-Length."); a request with neither has no body. The refusal closes the connection |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives, a second line behind the check of the length: past the limit it is answered `413`, not received further and the connection closed. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
+| `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous
 load* and `SECURITY.md`). The upload of content keeps its own limits: its endpoint
@@ -1862,7 +1865,11 @@ stone would fail. The stone limits them instead of reading differently:
    also given back when the request has ended, answered or not, or its connection was
    closed (the HTTP layer tells the core, `RequestEnd`), so a download which was
    cancelled before its response was written does not keep one; a place whose request
-   never ended expires after the stream transaction timeout.
+   never ended expires after the stream transaction timeout. A stream which still
+   holds a place then is ended, at once if it waits for its client, with "The stream was
+   ended: it took longer than a stream may.", as it is not counted any more: at the next
+   place which is taken, or the next write which is counted. An upload is answered as one
+   which arrived too slowly.
    Over the limit the request is refused before it starts with `503`
    `SERVICE_BUSY` (not a new code, and 429 isn't in the Return Code scheme):
    "You have as many downloads and uploads as are allowed at once, try again
@@ -2044,7 +2051,7 @@ Connections are held for as short a time as the work allows:
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
   listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
   page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
-  change, can be as large as its kind (at most `eds.data.max.inline.size`: 10 MiB, 64 MiB
+  change, can be as large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
   where the setting is raised to its most). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
   large repeats that work. Concurrent listings are not bounded by this: each may hold up to
@@ -2123,7 +2130,11 @@ Connections are held for as short a time as the work allows:
   connection (`ConnectionSource`, a reader thread in a `REPEATABLE READ` read-only
   transaction) and handed over in 64 KiB chunks through a queue of 4. Up to the inline
   limit the copy is made in memory on the request's connection (so it sees content
-  written earlier in the same transaction). Copy and move run in a transaction with the
+  written earlier in the same transaction). A source whose content fails its check
+  refuses the copy or move (`INTEGRITY_ERROR`), and once that is rolled back it is marked
+  FAILED in a transaction of its own, for the checksum it had while it was held
+  (`ShareBean.markDamaged`, as for a download); a source which could not be read, or
+  whose secret can't be had, is not marked. Copy and move run in a transaction with the
   stream timeout; delete, update and move never load the old content (JPQL bulk delete;
   a managed instance is detached first so its cascade can't re-persist the metadata).
 - **Sanity job** (`SanitizerBean`, scheduled hourly by `SanitizerSchedule` once the
@@ -2161,9 +2172,9 @@ Connections are held for as short a time as the work allows:
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
   DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
   `failedLastRun`, `failedObjects`).
-  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a rotation
-    or the check of a run on a damaged object has committed (the fetch counts when the transaction of its request has
-    committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
+  - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
+    or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
+    request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
     or failed, or was rolled back, or the object is marked FAILED already, does not raise it.
   - *Set anew* by a run which ends. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
     and before it counts, and adds to its count only those which were counted since: its own marks are in its count and are
@@ -2295,7 +2306,11 @@ final release, never a release candidate; one with breaking changes gets an upgr
   `EDSApplication`; `applicationPathDisable` in `eds-core/pom.xml` keeps the paths of the
   contract relative to the root). The socket is `/api/v1/socket`
   (`Constants.WS_SOCKET`). Rune is at `/`, on the same origin, so there is no CORS for it.
-  Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`):
+  The stone speaks HTTP/1.1 only, in clear text and over TLS (`quarkus.http.http2=false`): no upgrade to
+  HTTP/2, no prior knowledge of it, no protocol list (ALPN) in the handshake. A stone whose configuration
+  switches it on does not start (`SecureTransport`).
+  Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
+  HTTP/2 in clear text too and has none of the limits of the stone:
   `/q/health/ready`, `/q/health/group/sanity`.
 - **CORS** only for the origins named in `eds.cors.value` (a Rune showing the status of
   several stones): HTTPS origins, or plain HTTP on `localhost`, `127.0.0.1` or `[::1]`,
@@ -4265,7 +4280,10 @@ retirement (more than the 90 s after the flip) leaves a Session which does not o
 log in again, as for any Session which does not open. A login on a stone which had not switched but already
 sealed with the new version writes a row whose `crypto` is of the new version and whose `checksum` is under
 the old one: it holds nothing of the old key, nobody can find it, and it stays until it expires; no
-code handles it, as it holds no old-key ciphertext and grants nothing. The old key is not forgotten at the
+code handles it, as it holds no old-key ciphertext and grants nothing. An add of a file or folder which sealed
+its row with the old version and commits only after the retirement, as it waited for locks that long (only with
+`eds.db.lock.timeout` far above its default), leaves a row whose seal fails (`INTEGRITY_ERROR`) until the rows are
+sealed anew at a start (*The start mode*). The old key is not forgotten at the
 flip itself, as a value written behind the flip would then be unreadable for good; a row of a retired version
 which turns up all the same fails to open with the message of an unknown version. The row of the old MasterKey
 stays in `eds_masterkey` as a record.

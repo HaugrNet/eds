@@ -21,7 +21,6 @@
 2	eds-core/src/main/java/net/haugr/eds/core/RotationBean.java#removeLeft
 2	eds-core/src/main/java/net/haugr/eds/core/RotationBean.java#rotateOnce
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#downloadToken
-2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#markDamaged
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#prepareContent
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#prepareContentWithToken
 2	eds-core/src/main/java/net/haugr/eds/core/ShareBean.java#storeThumbnail
@@ -402,11 +401,10 @@
 1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyGate.java#sources
 3	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyGate.java#take
 2	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyLimit.java#check
-1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyLimit.java#endStream
 2	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyLimit.java#listed
 1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#arrived
 1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#handle
-2	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#hasBody
+1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#hasBody
 2	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#receive
 1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/BodyReceiver.java#tick
 1	eds-quarkus/src/main/java/net/haugr/eds/quarkus/DatabaseSelection.java#choose

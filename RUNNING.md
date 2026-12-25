@@ -337,7 +337,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database, for both databases; the stone's limit of the writes reads the same value (property `eds.db.pool.size`, which `application.properties` sets from this variable), so the two can't drift apart as long as the pool is set with the variable or with `-Deds.db.pool.size`: a pool set only in a file given with `-Dquarkus.config.locations` is seen by the datasources and not by the limit of the writes, so set it with the variable. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once. The writes in the write path hold one each (a copy or move of large content two), and the stone takes a write only while its writes and the streams in use are together fewer than the pool less a reserve: the reserve is a fifth of the pool, rounded up, and at least 4, so 6 for 30 (24 for the writes and the streams together), 8 for 40 (32), 12 for 60 (48); a pool of 4 or less allows 1; see "Writes and locks" below. The reserve is left for everything else (logins, reads, the background work); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it. Anything but a whole number from 1 to 100000 is read as 30 by the limit of the writes (a datasource would refuse it). A request which finds the pool empty for its acquisition time (5 seconds) is answered `503` (`SERVICE_BUSY`) with the text that the stone had no free database connection, and nothing of it was carried out; a limit of the database server itself (PostgreSQL `max_connections`, state 53300) or a connection it refuses is still an error of the database. A load test sets the pool of the stone it starts with `-Deds.load.pool` |
-| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. It is also how long a stone which reads the settings again, told by another stone, waits for the lock of the settings before it gives up and keeps the settings it has. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Anything but a whole number in that range is the default. See "Writes and locks" below |
+| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. It is also how long a stone which reads the settings again, told by another stone, waits for the lock of the settings before it gives up and keeps the settings it has. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Keep it near the default while the MasterKey is replaced: the job lets go of the old MasterKey about a minute and a half after the take-over and does not wait for requests under way. A file or folder whose add sealed its row with the old MasterKey and then waited for locks for longer than that is stored with a seal no stone can check: it and the listing of its folder answer `INTEGRITY_ERROR` until a start with `EDS_RESEAL_ON_START=true`. With the default the waits are normally far shorter. They add up: an add takes up to four row locks after it sealed its row, and can wait more than once for one of them, each time up to this limit. So do not raise the limit while a replacement runs. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired. The next MasterKey can also be given in the MasterKey request (`nextSecret`), with no source on the server, see "Replacing the MasterKey" |
@@ -345,6 +345,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `quarkus.http.port` | 8080 | HTTP port |
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate (the certificate first, then its chain, in one file) and its key (PKCS#8 or `EC PRIVATE KEY`, not encrypted), as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). **TLS 1.3 only, with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024`, `X25519MLKEM768` and `secp384r1`**, see "TLS settings of the stone". The certificate should have an EC key on P-384; one with an RSA or P-256 key is served but warned about at the start and by `stone check`. Both or none: one of the two stops the start; empty is as none. Both given only in a file of `quarkus.config.locations` stops the start too (see "Run" above). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS. The keys `quarkus.http.ssl.certificate.*` are not used (the stone stops at the start if one is set) |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
+| `quarkus.http.http2` / `QUARKUS_HTTP_HTTP2` | `false` | Leave it: the stone speaks HTTP/1.1 only, on the ports 8080 and 8443, and does not start if this is switched on. A client which offers HTTP/2 as well is served over HTTP/1.1; a proxy may speak HTTP/2 to its clients and speaks HTTP/1.1 to the stone |
 | `QUARKUS_TLS_STONE_PROTOCOLS`, `_CIPHER_SUITES`, `_KEY_EXCHANGE_GROUPS` | `TLSv1.3`, `TLS_AES_256_GCM_SHA384`, `SecP384r1MLKEM1024,X25519MLKEM768,secp384r1` | The TLS settings of the stone's own listener (`quarkus.tls.stone.*`, the TLS configuration `stone`), which only touch the server; the connections of the stone to PostgreSQL or a MasterKey source are not changed by them. `X25519MLKEM768` is the post-quantum hybrid the browsers of today offer (a 256-bit class group, outside the baseline, in the default since 2.0; remove it from the list to go back to the baseline groups only). `QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY` (default `client-negotiated`) can be set to `relaxed` if the stone does not start on a JDK without a hybrid group, see "TLS settings of the stone". See "TLS settings of the stone" |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain application port (8080); the management interface at 127.0.0.1:9000 is separate and stays. `redirect` and `disabled` need a certificate: `disabled` without one stops the start with "EDS_INSECURE_REQUESTS=disabled needs a TLS certificate (EDS_TLS_CERT and EDS_TLS_KEY): without one the stone would serve nothing." (no plain HTTP and no HTTPS leaves nothing to serve). Read from the environment, a system property, a `.env` file in the working directory of the process, `config/application.properties` or `application.properties`; **not from a file given by `quarkus.config.locations`**: the stone then stops with "EDS_INSECURE_REQUESTS=disabled would not close the plain port: the HTTP layer has quarkus.http.insecure-requests=<value or (not set)>. Set EDS_INSECURE_REQUESTS in the environment, in a .env file in the working directory of the process (that is where it is read from, not beside the JAR), in config/application.properties there or in application.properties; a file given by quarkus.config.locations is not read in time for it. If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled." An explicit `QUARKUS_HTTP_INSECURE_REQUESTS` which is not `disabled` contradicts `disabled` and stops the start in the same way |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. A client uses the HTTPS address: a plain-HTTP request is redirected only after its body (a passphrase) was sent in the clear. Only a host name or an address, no scheme and no path; anything else stops the start |
@@ -355,7 +356,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | (fixed in the code) | `/` and `/api/v1` | Rune is served at the root; the REST API and the WebSocket are below `/api/v1` (`Constants.REST_API`). There is no context path; put a reverse proxy in front for another layout |
 | `quarkus.websocket.max-frame-size` | 262144 | The largest frame of the WebSocket (a text frame of at most 256 KiB, counted in bytes). Fixed when the jar is built: a setting at start does not change it. The limit is of one frame; the WebSocket layer has no limit of a message of several frames, so the stone counts those itself, in characters: a message over 256 Ki characters, over 64 Ki before AUTH, closes the connection (1009). A single frame of up to this size is held before the count, and so is a message which is not finished, for as long as the connection lives (up to 256 Ki characters of it); a client which sends pings and does not read the pongs makes the stone queue them until the stone has closed the connection: a connection which never sends AUTH is closed at 5 seconds and its transport is forced shut 2 seconds later, whether or not the client reads (10 seconds after a close of an authenticated connection); an authenticated one which sends only pings is closed when its Session expires. The queueing for those seconds is bounded by the attacker's bandwidth times about 7 seconds for each connection waiting for AUTH (up to 8 for a source and 256 in all), so a fast attacker, on a LAN for instance, can still reach a small heap (the stone does not stop reading from a connection which does not read). That, and an unfinished message of an authenticated connection, are accepted limits (`SECURITY.md`). The stone sets no total bound for the memory of the connections which wait for AUTH; what limits them is the time (at most 256 places, 8 for a source, and 5 seconds for the first frame) |
 | `quarkus.shutdown.timeout` | 30S | How long a stop (SIGTERM) waits for the requests under way: a download or an upload which started is finished, then the stone stops; what is still under way after this time is cut. Nothing under way: the stop takes a second (an idle WebSocket is closed at once). A request which stalls (a body which does not arrive) makes every stop take the whole 30 s. New requests during the wait are served, with `Connection: close`, and the readiness check stays up. The container is given 10 s more (`--stop-timeout 40` of `stone` and `eds.sh`) before it is killed; a longer timeout needs a longer `--stop-timeout` in both scripts. After this time Quarkus logs the ERROR `Timed out waiting for graceful shutdown, shutting down anyway.` |
-| `quarkus.management.port` | 9000 | Management port, with the health endpoints |
+| `quarkus.management.port` | 9000 | Management port, with the health endpoints. It has none of the limits of the stone: never publish it, see Network Exposure |
 | `quarkus.management.host` / `QUARKUS_MANAGEMENT_HOST` | `127.0.0.1` | The address the management port listens on: `127.0.0.1` is only the host itself, `0.0.0.0` every address. The container image sets `0.0.0.0`, see Network Exposure |
 
 There is no setting for the number of connections open at once. The limit of the HTTP
@@ -402,15 +403,13 @@ The size of a request body:
   secrets or the content of an entry (`addData`, `updateData`, `setSecrets`, the
   entries of the features) the Base64 of `eds.data.max.inline.size` plus 1 MiB
   (at most 64 MiB inline, so at most 87 MiB), and at least 16 MiB. `Content-Length` is checked before anything is read: over
-  the limit is answered with 413, a chunked body (HTTP/1.1) with 411. An HTTP/2
-  body without a length takes its class by the path, is counted while it arrives,
-  and its stream is reset once it passes the limit.
+  the limit is answered with 413, a chunked body with 411.
 - Every body but the content upload is received whole before a thread takes the
   request. It must be complete within 10 seconds (the 64 KiB class), 60 seconds
   (1 MiB) or 130 seconds (the large class), which are not settings, and it must
   arrive at the pace of `eds.stream.min.bytes.per.second` (or 1 KiB/s where that
-  is `0`) on average after 10 seconds: a slower one is ended (408 in HTTP/1.1, a
-  reset stream in HTTP/2). A 10 MiB inline content, 13.98 MB of Base64, needs about
+  is `0`) on average after 10 seconds: a slower one is ended (408, and
+  the connection is closed). A 10 MiB inline content, 13.98 MB of Base64, needs about
   105 KiB/s from the first second to arrive within 130 seconds; content which a
   slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
   The bodies of a class hold at most the pool of the class: a sixteenth, a
@@ -582,6 +581,10 @@ commits; a write which is rolled back leaves it on the connection it used until 
 write of the connection sets it again, which only changes how long a later request waits
 for a lock on that connection in a test.
 
+Also on the test stone only: what is added to a folder which is deleted at the same moment can be stored
+without its folder, as H2 does not lock the parent row for an insert. It is in no listing of a folder, and a
+fetch by its ID fails. PostgreSQL takes that lock: there the add is refused, or the delete finds the folder not empty.
+
 Content is stored in parts (`eds_data_parts`), a row for each, so no row and no
 statement carries more than a part, and memory stays bounded by one, on PostgreSQL
 and on H2. H2 is in memory as a whole all the same, and only for tests and small
@@ -741,7 +744,7 @@ source, so destroy the old copies, and the old source after the replacement is d
    just after the take-over: it stops being found as soon as that stone switches (within about a minute of the take-over), and that user logs
    in once more; its row is removed when the old MasterKey is retired. A row whose lookup token is of the old MasterKey but whose keys are
    sealed with the new one (the stone already sealed with the new MasterKey but had not switched) is never found either, holds nothing of the
-   old MasterKey, and stays until the Session would have expired.
+   old MasterKey, and stays until the Session would have expired. Keep `eds.db.lock.timeout` near its default meanwhile (the table of the settings above says why).
 6. **When `masterKeyVersion` is the new version on every stone and the row of the old is retired,** restart each stone with the new source as
    `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source: `./eds.sh masterkey finish` /
    `stone masterkey finish` makes the `.next` file the MasterKey file and keeps the replaced one as `<MasterKey file>.retired`, then restart,
@@ -871,6 +874,10 @@ Until then every invitation of a new name into that Circle is refused too ("... 
 - The rotation is tried again at a request of a Trustee, up to an hour after its last try (a restart of the stone forgets the wait). When it has ended, invite again.
 - Somebody who can't wait is added without an invitation into the Circle: an administrator of the stone creates the account, or invites the name without a Circle, and once the new Member has chosen a passphrase an Administrator of the Circle adds the account.
 
+A rotation which is due, after a removal too, starts when the transaction of the first request which reads the secret once
+the rotation is due has ended. If that request is a slow upload or a large copy, the start waits for it, at most `eds.stream.transaction.timeout.seconds`
+(3600 by default), and no other request to that stone starts it meanwhile. Until then the old secret stays the Circle's, for new
+content too; a Member who was removed has no access all the same.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with
 them: the entries of the kinds which declare `leave: remove`, the position and the track of the
@@ -1467,7 +1474,7 @@ the orchestrator and the operator only (see Network Exposure below):
 | `/q/health/live` | Liveness, the application is running |
 | `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read and the first sanity check runs). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, with the counts and the time of the last run. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, the stone is locked, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as limits of today, the marks made before a restart are missing until the first run has ended (`lastRun` is `never` until then), and a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, with the counts and the time of the last run. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, the stone is locked, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as limits of today, the marks made before a restart are missing until the first run has ended (`lastRun` is `never` until then), and a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
@@ -1483,7 +1490,10 @@ Kubernetes, use the same endpoints for the probes, on port `9000`.
 What is reachable from where, and who is meant to reach it. The management port is
 safe by default: outside a container it listens on the host itself only, and the
 container image opens it to the container's own network, which nothing outside
-reaches unless it is published.
+reaches unless it is published. **Never publish it, and never pass it on by a proxy:**
+none of the limits of the stone hold there, in HTTP/1.1 or in HTTP/2 (which this port
+still speaks in clear text), so whoever reaches it can harm the stone. `podman run -P`
+publishes every port the image names, this one too: name the ports with `-p` instead.
 
 | Port | What | Who may reach it | Listens on, by default |
 |------|------|------------------|------------------------|
@@ -1689,7 +1699,8 @@ The stone listens only on the host itself (`STONE_BIND=127.0.0.1`), and a
 reverse proxy in front of it holds the ports 80 and 443 and the certificate.
 Whichever proxy it is, it must:
 
-- forward application requests to `http://127.0.0.1:8080` with the `Host` header
+- forward application requests to `http://127.0.0.1:8080` with the `Host` header, over HTTP/1.1
+  (the stone does not speak HTTP/2; to its clients the proxy may)
 - pass on WebSocket upgrades, for `/api/v1/socket` (the chat and calls)
 - allow bodies up to the largest file of the stone (1000 MiB by default) for the upload of a
   file (`PUT /api/v1/data/{dataId}/content`) only, in the plain spelling of that path (no `//`,
@@ -1878,7 +1889,7 @@ settings are for the server only: the stone's connections to PostgreSQL are not 
 the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (a server of TLS 1.2 only is refused) and leaves the groups to the JDK.
 
 - **Clients:** every current browser, Go (Tolk), Java 11 and later, and OpenSSL 1.1.1 and later offer TLS 1.3 and `secp384r1`. Not verified with a real browser. A client whose first key share is X25519 only
-  gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; HTTP/2 and one WebSocket make it small. Without TLS 1.3 a client is refused:
+  gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; it stays small, as a browser opens a few connections and keeps them, and one WebSocket. Without TLS 1.3 a client is refused:
   e.g. Android before 10, iOS before 12.2, Internet Explorer, OpenSSL before 1.1.1, old `curl`, `wget` and Python. **Browsers which offer `X25519MLKEM768` get the hybrid** (not
   verified with a real browser; an OpenSSL client which offers it negotiates it, verified); a client with neither hybrid gets P-384; the content is end-to-end encrypted by the chamber's keys whatever carries it, so what a recording of the browser's TLS holds is the session token and the metadata. Tolk (Go 1.26)
   gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519. The nginx example above enables P-384.
@@ -2310,6 +2321,8 @@ Whichever proxy it is:
   HTTP on the same host; where it crosses a network (the proxy on another host or in another container network), give the stone its own
   certificate and let the proxy speak TLS 1.3 to it and check the certificate (nginx: `proxy_pass https://...`, `proxy_ssl_protocols TLSv1.3`,
   `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`; not verified here).
+- **Speak HTTP/1.1 to the stone.** The stone has no HTTP/2: a proxy set to HTTP/2 towards it gets no answer. To its
+  clients the proxy may speak HTTP/2.
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).
@@ -2336,7 +2349,7 @@ Whichever proxy it is:
   refusal at info (the reason of each at debug level, never the path).
 - **Receive request bodies whole before it passes them on, where it can**, so that a slow
   client costs the proxy and not the stone, and so that it passes a `Content-Length`: the
-  stone answers a body with `Transfer-Encoding: chunked` (HTTP/1.1) with `411`. **Not the
+  stone answers a body with `Transfer-Encoding: chunked` with `411`. **Not the
   upload of content, `PUT /api/v1/data/{dataId}/content`:** a file of up to 1000 MiB is
   streamed through, never stored first (the stone has no deadline for it, and takes
   chunked there).
@@ -2431,6 +2444,7 @@ List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described 
 8. If the proxy is on the stone's host: everybody on that host is trusted, or the proxy is somewhere else.
 9. TLS ended at the proxy with `Strict-Transport-Security`, or passed through. A client of TLS 1.2 and one which offers only X25519 are refused
    (`openssl s_client -connect <host>:443 -tls1_2`, and `-tls1_3 -groups X25519`), one with `-groups secp384r1` is served.
+10. HTTP/1.1 from the proxy to the stone. A proxy set to HTTP/2 towards it gets no answer.
 
 ## Backup, Restore and Lost Keys
 

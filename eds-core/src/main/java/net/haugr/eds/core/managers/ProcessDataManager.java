@@ -80,6 +80,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
 
     private final ConnectionSource readers;
     private String sourceCircleId = null;
+    private DamagedSource damagedSource = null;
     /** The row of the Data Object which a copy or a move made, which is sealed again as the request ends. */
     private MetadataEntity copied;
 
@@ -153,6 +154,26 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
      */
     public String sourceCircleId() {
         return sourceCircleId;
+    }
+
+    /**
+     * Content which a copy or a move found damaged.
+     *
+     * @param dataId   Internal Id of the content
+     * @param objectId The Data Object
+     * @param checksum The stored checksum of the content which was read
+     */
+    public record DamagedSource(long dataId, String objectId, String checksum) {
+    }
+
+    /**
+     * The source of the copy or move, if the request failed because its content is damaged. The request is rolled back,
+     * so the caller marks the content afterwards.
+     *
+     * @return The damaged content, or null if none was found
+     */
+    public DamagedSource damagedSource() {
+        return damagedSource;
     }
 
     private ProcessDataResponse processAddData(final ProcessDataRequest request) {
@@ -393,6 +414,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final DataFormat.Context sourceContext = new DataFormat.Context(oldMetadataEntity.getCircle().getExternalId(), oldMetadataEntity.getExternalId(), sourceKeyId);
             final long lockedId = sourceId;
             final long sourceLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, lockedId));
+            // Read while the content is held, so a mark of damage is made for the content which is copied, and no other.
+            final String sourceChecksum = dao.findChecksum(lockedId);
             if (addsContent) {
                 StorageCeiling.check(settings, dao, -1, sourceLength);
             }
@@ -415,8 +438,15 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             }
             dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
                 dao.detach(target);
-                return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
-                        settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize());
+                try {
+                    return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
+                            settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize());
+                } catch (EDSException e) {
+                    if (ContentCopier.isDamage(e)) {
+                        damagedSource = new DamagedSource(lockedId, oldMetadataEntity.getExternalId(), sourceChecksum);
+                    }
+                    throw e;
+                }
             });
         }
 

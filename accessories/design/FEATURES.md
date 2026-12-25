@@ -66,7 +66,7 @@ mistyped rule is never silently no rule.
 | kind `keep` | `all` (default); `member` (one per Member, a new one replaces the old); `member-about` (one per Member about each entry; needs `about`); `age:<seconds>` (entries up to an age, from 1 to 315360000, ten years); `count:<number>` (the newest, from 1). `member` and `member-about` replace the Member's old entry by an add, so they follow `add` and not `change` or `remove`: whoever may add the kind may always replace their own entry of it (a closed one excepted), also where `change` is empty. A kind whose entries must not be replaced says `keep: all` |
 | kind `about` | optional; the kind of entry an entry of this kind is about, which must be declared in the same feature; an entry about another goes when that one is removed; a chain of kinds, each about the one before, has at most 16 kinds, and none is about itself, directly or through others |
 | kind `leave` | optional; only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, as a step of the next rotation of the Circle Secret (see "An author who has left"); absent: the entries stay. Refused for a kind which another kind is `about` (nothing of another Member goes with a departure) |
-| kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB) |
+| kind `size` | the largest content in bytes, 0 to `eds.data.max.inline.size` (default 10 MiB). The setting is checked when the declaration is added or replaced: a kind keeps its size when the setting is lowered afterwards |
 
 - **A stored declaration which the rules refuse** (an `age` beyond ten years, a cycle of `about`, a
   chain of 17 kinds or more) is parsed again on every use of its feature, so a signal, a listing
@@ -165,8 +165,9 @@ mistyped rule is never silently no rule.
 - **An entry is a Data Object** of the type `entry` (`media type application/octet-stream`)
   in the feature's folder, so storage, the Circle Secret encryption of the content, the
   storage ceiling, sanity check and rotation of the Circle Secret are what they are for
-  files. Its content is written whole, at most the kind's `size` (and so at most
-  `eds.data.max.inline.size`); larger things are files, which an entry names. The content
+  files. Its content is written whole, at most the kind's `size`; larger things are files, which an entry names.
+  `eds.data.max.inline.size` is not checked for an entry: where it was lowered after the feature was declared, an
+  entry may be larger than it, up to the `size` and the largest request body, until the declaration is replaced. The content
   is Base64 in the API; the stone never looks into it.
 - **Tables** (`eds-schema.sql`): `eds_features` (name unique, version, declaration);
   `eds_circle_features` (circle, feature, `state` `ON`/`READONLY`/`OFF`, `folder_id`

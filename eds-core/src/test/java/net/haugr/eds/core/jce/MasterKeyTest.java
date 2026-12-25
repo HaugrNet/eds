@@ -164,7 +164,7 @@ final class MasterKeyTest extends DatabaseSetup {
 
         final String result = masterKey.unlockIf(current, 1, () -> {
             assertTrue(masterKey.isUnlocked());
-            masterKey.addVersion(other, 2);
+            masterKey.addVersion(other, 2, current.kcv());
             final Thread another = Thread.ofVirtual().start(() -> seenByOthers.set(masterKey.isUnlocked()));
             joinQuietly(another);
             return "checked";
@@ -188,7 +188,7 @@ final class MasterKeyTest extends DatabaseSetup {
         masterKey.unlockIf(current, 1, () -> {
             joinQuietly(Thread.ofVirtual().start(() -> {
                 masterKey.install(current, 1);
-                masterKey.addVersion(other, 2);
+                masterKey.addVersion(other, 2, current.kcv());
                 masterKey.switchTo(2);
             }));
             return "checked";
@@ -208,7 +208,7 @@ final class MasterKeyTest extends DatabaseSetup {
         masterKey.install(current, 1);
 
         masterKey.unlockIf(other, 2, () -> {
-            masterKey.addVersion(current, 1);
+            masterKey.addVersion(current, 1, other.kcv());
             return "checked";
         });
 

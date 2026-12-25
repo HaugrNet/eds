@@ -131,7 +131,7 @@ final class PostgresMasterKeyNextSecretTest extends DatabaseSetup {
                 assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(),
                         give(other, database, CURRENT, SECOND).getReturnCode());
             }
-            assertArrayEquals(bytes(FIRST), MasterKey.getInstance().getNextSecret());
+            assertArrayEquals(bytes(FIRST), MasterKey.getInstance().getNextSecret(MasterKey.getInstance().getKcv()));
 
             holder.getTransaction().rollback();
             final MasterKeyRotationResponse started = start.get(WAIT_SECONDS, TimeUnit.SECONDS);

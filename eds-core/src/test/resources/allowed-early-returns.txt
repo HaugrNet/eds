@@ -75,13 +75,11 @@
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#derive
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#isPublic
 2	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#isPublicIpv6
-2	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#keepNextSecret
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#readFile
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#readHttps
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#readLimited
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#retire
 1	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#stretch
-2	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#unavailable
 3	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKey.java#versionOf
 2	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKeyFileMode.java#exposed
 2	eds-core/src/main/java/net/haugr/eds/core/jce/MasterKeyFileMode.java#ownedByAnother
@@ -149,7 +147,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#authenticateAdministrator
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#keepGivenNext
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#loadStored
-1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#loadWith
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#lockedWithSourceOf
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#perform
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyManager.java#readClaimersSource

@@ -232,6 +232,9 @@ public final class MasterKeyRequest extends Authentication {
             } else if (getCredentialType() == CredentialType.RECOVERY) {
                 errors.put(Constants.FIELD_NEXT_SECRET,
                         "A next MasterKey is given with the passphrase, not with the account recovery code.");
+            } else if (url != null) {
+                errors.put(Constants.FIELD_NEXT_SECRET,
+                        "The next MasterKey is given together with the secret of the current one, not with a URL.");
             }
         }
 

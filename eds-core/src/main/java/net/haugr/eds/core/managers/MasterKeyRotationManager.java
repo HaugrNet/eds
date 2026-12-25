@@ -131,6 +131,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     // What the request started, until it is committed and loaded: null for none.
     private MasterKey.Material started = null;
     private int startedVersion = 0;
+    // The key check value of the current key which the source of the new one was held beside.
+    private String startedBeside = null;
 
     public MasterKeyRotationManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new CommonDao(entityManager));
@@ -162,7 +164,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             throw new AuthenticationException(PASSPHRASE_ONLY);
         }
 
-        final byte[] next = masterKey.getNextSecret();
+        final String beside = masterKey.getKcv();
+        final byte[] next = masterKey.getNextSecret(beside);
         if (next == null) {
             throw new IllegalActionException("This stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL), or it was refused "
                     + "(it is a MasterKey this EDS used before, the current one or a replaced one, or it is too weak). Every stone must be started with it beside "
@@ -197,6 +200,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             dao.save(entity);
             started = material;
             startedVersion = version;
+            startedBeside = beside;
 
             final MasterKeyRotationResponse response = new MasterKeyRotationResponse(ReturnCode.SUCCESS,
                     "The replacement of the MasterKey is started. Every stored value is sealed anew in the background.");
@@ -213,16 +217,23 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * Loads the version which the request started, beside the current one. Called once, when the request is committed,
      * and not for a request which was rolled back. A stone which is locked, or locks meanwhile, loads nothing and the
      * caller goes on: the job answers that it has no key, and the check of every minute takes the version up from its row.
+     * Nor does a stone which was locked and has another current key by then: the new version was made from the key which
+     * was held beside the one before.
      */
     public void loadStarted() {
         if (started != null) {
             final MasterKey.Material material = started;
             final int version = startedVersion;
+            final String beside = startedBeside;
             started = null;
             startedVersion = 0;
+            startedBeside = null;
             try {
-                masterKey.addVersion(material, version);
-                LOGGER.info("The replacement of the MasterKey is started: version {} replaces version {}.", version, masterKey.getVersion());
+                if (masterKey.addVersion(material, version, beside)) {
+                    LOGGER.info("The replacement of the MasterKey is started: version {} replaces version {}.", version, masterKey.getVersion());
+                } else {
+                    LOGGER.warn("The new version {} of the MasterKey was not loaded, as the current MasterKey of this stone changed meanwhile.", version);
+                }
             } catch (EDSException e) {
                 LOGGER.warn("The new version {} of the MasterKey was not loaded, as this stone is locked.", version, e);
             }

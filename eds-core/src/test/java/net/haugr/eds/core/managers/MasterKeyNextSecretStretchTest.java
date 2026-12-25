@@ -19,13 +19,23 @@ package net.haugr.eds.core.managers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.List;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.core.AuthLimitBean;
+import net.haugr.eds.core.LogCapture;
+import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.exceptions.AuthenticationException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +44,8 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>What the stone does with a next key before the Stone Administrator is authenticated is counted in
  * stretches of a secret (the test hook {@link MasterKeyManager#derivations()}): none more for a secret which matches,
- * at most one more for a secret which does not.</p>
+ * at most one more for a secret which does not. And what a stretch which takes long must not do: bring a next key beside
+ * another current key than the one it was given with.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -103,5 +114,73 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         assertEquals(without + 1, stretches(WRONG, NEXT, true));
         assertEquals(without + 1, stretches(WRONG, WEAK, true));
         assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    private static void installOther() {
+        MasterKey.getInstance().install(deriveTestKey(bytes(WRONG)), 5);
+    }
+
+    /** The row of a next key, whose stretch runs an action first: what happens while the stone stretches it. */
+    private static List<MasterKeyEntity> withTheNextRow(final List<MasterKeyEntity> stored, final Runnable during) {
+        final MasterKeyEntity row = new MasterKeyEntity() {
+            @Override
+            public String getKdfSalt() {
+                during.run();
+                return super.getKdfSalt();
+            }
+        };
+        row.setVersion(2);
+        row.setKcv(deriveTestKey(bytes(NEXT)).kcv());
+        row.setKdfSalt(Base64.getEncoder().encodeToString(testKdfSalt()));
+        row.setKdfIterations(TEST_KDF_ITERATIONS);
+        row.setState(MasterKeyState.NEXT);
+
+        return List.of(row, stored.getFirst());
+    }
+
+    private MasterKeyManager managerWhich(final Runnable during) {
+        return new MasterKeyManager(settings, new CommonDao(entityManager) {
+            @Override
+            public List<MasterKeyEntity> findAllMasterKeys() {
+                return withTheNextRow(super.findAllMasterKeys(), during);
+            }
+        });
+    }
+
+    /** The stone gets another key while a look at the database stretches the next key it held: it is not loaded beside that one. */
+    @Test
+    void testALookWhichStretchesTheNextKeyLoadsNothingBesideAnotherKey() {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+
+        managerWhich(MasterKeyNextSecretStretchTest::installOther).refreshVersions();
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** The same at a start: its next source is neither loaded nor kept beside a key which a request gave meanwhile. */
+    @Test
+    void testAStartWhichStretchesTheNextKeyLoadsAndKeepsNothingBesideAnotherKey() throws IOException {
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, write(TEST_MASTERKEY_SECRET));
+        System.setProperty(MasterKeyManager.NEXT_URL_PROPERTY, write(NEXT));
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            managerWhich(MasterKeyNextSecretStretchTest::installOther).loadAtStartup();
+
+            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("the version 2 (NEXT) is not loaded")), String.valueOf(log.warnings()));
+            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("is not kept (KEY_CHANGED)")), String.valueOf(log.warnings()));
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+        assertFalse(MasterKey.getInstance().hasNextSecret());
+    }
+
+    private static String write(final String secret) throws IOException {
+        final Path file = Files.createTempFile("masterkey-", ".txt");
+        file.toFile().deleteOnExit();
+        Files.write(file, bytes(secret));
+
+        return file.toUri().toString();
     }
 }

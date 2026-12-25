@@ -179,8 +179,10 @@ final class DamageMarkTest extends DatabaseSetup {
         final String dataId = committed("replaced", INLINE, true);
         final AtomicBoolean written = new AtomicBoolean(false);
         try {
+            // As long as what it replaces: the stored bytes of the Circle, which other tests read, are not counted here.
+            final int stored = (int) DataFormat.ciphertextLength(INLINE, DataFormat.DEFAULT_CHUNK_SIZE);
             final EntityManager replacing = acting("SKIP LOCKED", false, () -> {
-                write(dataId, new byte[INLINE]);
+                write(dataId, new byte[stored]);
                 written.set(true);
             });
             final long before = SanityReport.current().failedTotal();

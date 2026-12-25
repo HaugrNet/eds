@@ -1859,7 +1859,7 @@ The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseli
 
 This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
 post-quantum groups are offered and the stone falls back to P-384 for a client without one (never `strict`, which leaves only the post-quantum groups and refuses P-384).
-Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.1.1 (read in the source, and verified by starting the stone:
+Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.2 (read in the source, and verified by starting the stone:
 a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override, and a list
 without `secp384r1` then refuses classical clients); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
 settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and
@@ -1879,7 +1879,7 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   post-quantum group is offered or a configured group is not (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). Quarkus has a failure of its own, in the
   HTTP server start: with `client-negotiated` or `strict` it checks that the JDK's default named groups hold at least one of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, else the OpenSSL engine
   (netty-tcnative; the stone's JAR carries no native library, so there is none), else **the stone does not start**: `PQC enforcement policy CLIENT_NEGOTIATED requires X25519MLKEM768 but neither JDK nor OpenSSL support it`
-  (Vert.x 4.5.35 `SSLHelper.resolveEngineOptions`, `JdkSSLEngineOptions.isPqcAvailable`). The container needs no OpenSSL 3.5 for this: there is no engine to fall back to. A JDK 25 which has the groups in the default list
+  (Vert.x 4.5.36 `SSLHelper.resolveEngineOptions`, `JdkSSLEngineOptions.isPqcAvailable`). The container needs no OpenSSL 3.5 for this: there is no engine to fall back to. A JDK 25 which has the groups in the default list
   starts as usual (the 25.0.5.1 of this build lists `X25519MLKEM768`). If the stone does not start for that reason, either update the JDK (the image tag floats) or set
   `QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY=relaxed`: the stone then starts, still applies the groups (the JDK serves a group it knows when it is named), and the line above says what is offered. The same failure happens on a JDK
   whose default groups were cut by the operator (`-Djdk.tls.namedGroups=secp384r1`, verified), even though a named group would still be served. Verified only by simulation (this machine had no older JDK 25).

@@ -100,20 +100,22 @@
         <version.junit>5.13.1</version.junit>
         <version.assertj>3.27.7</version.assertj>
         <version.logback>1.5.30</version.logback>
-        <version.h2>2.4.240</version.h2>
-        <!-- Test scope only, must match the version in the Quarkus Platform BOM -->
-        <version.postgresql>42.7.13</version.postgresql>
+        <!-- These two are the versions of the tests and also the ones in the jar of
+             the stone, as they win over the Quarkus Platform BOM: they must match it.
+             H2 is also named in quarkus.datasource.h2.db-version of eds-quarkus. -->
+        <version.h2>2.5.252</version.h2>
+        <version.postgresql>42.7.14</version.postgresql>
         <version.hibernate-core>6.6.40.Final</version.hibernate-core>
         <version.yasson>3.0.4</version.yasson>
 
         <!-- Quarkus versions, the Hibernate version must match the version
              used by the Quarkus Platform BOM, see the Quarkus modules. -->
-        <version.quarkus>3.40.1.1</version.quarkus>
+        <version.quarkus>3.40.2</version.quarkus>
         <!-- PWA build (RUNE.md): Quinoa builds src/main/webui of eds-quarkus with a pinned Node -->
         <version.quinoa>2.9.3</version.quinoa>
         <!-- Client generation from the contract: Java in eds-testing, TypeScript in eds-quarkus -->
         <version.openapi-generator>7.26.0</version.openapi-generator>
-        <version.hibernate-core.quarkus>7.4.9.Final</version.hibernate-core.quarkus>
+        <version.hibernate-core.quarkus>7.4.17.Final</version.hibernate-core.quarkus>
         <!-- JUnit version used by the Quarkus BOM, the Quarkus test framework
              does not work with the version.junit set above -->
         <version.junit.quarkus>6.1.3</version.junit.quarkus>

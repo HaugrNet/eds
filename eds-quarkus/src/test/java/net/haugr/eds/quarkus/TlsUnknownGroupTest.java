@@ -38,7 +38,7 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 
 /**
- * What Quarkus 3.40.1.1 does with a key exchange group name the JDK does not
+ * What Quarkus 3.40.2 does with a key exchange group name the JDK does not
  * know (found by starting the stone, see PQC-1b): it starts, says nothing, and
  * the JDK drops the name; the groups which are known keep working. The stone's
  * own line ({@link TlsGroupCheck}) is the only thing which says so.

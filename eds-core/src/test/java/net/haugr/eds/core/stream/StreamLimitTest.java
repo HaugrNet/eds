@@ -340,6 +340,45 @@ final class StreamLimitTest {
         }
     }
 
+    /**
+     * A read which ends in a failure which is no IOException is over as well: a revocation which comes then doesn't
+     * interrupt the thread, which is out of the read. For each of the three ways to read.
+     */
+    @Test
+    void testAReadWhichFailsUncheckedHasLeftThePlace() throws IOException {
+        assertLeftAfterAnUncheckedFailure(PacedInput::read);
+        assertLeftAfterAnUncheckedFailure(paced -> paced.read(new byte[10], 0, 10));
+        assertLeftAfterAnUncheckedFailure(paced -> paced.skip(10));
+    }
+
+    /** One way to read a body. */
+    @FunctionalInterface
+    private interface Reading {
+        long read(PacedInput paced) throws IOException;
+    }
+
+    private static void assertLeftAfterAnUncheckedFailure(final Reading reading) throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = full(limit);
+        try (InputStream broken = new InputStream() {
+            @Override
+            public int read() {
+                throw new IllegalStateException("The body is broken.");
+            }
+
+            @Override
+            public long skip(final long n) {
+                throw new IllegalStateException("The body is broken.");
+            }
+        }; PacedInput paced = new PacedInput(broken, RateFloor.NONE, place)) {
+            assertEquals("The body is broken.", assertThrows(IllegalStateException.class, () -> reading.read(paced)).getMessage());
+            limit.take(2, "203.0.113.2", 2, 0, HOUR);
+            assertTrue(place.revoked());
+            // Asked and cleared, so a failure here doesn't reach the tests which follow.
+            assertFalse(Thread.interrupted(), "The thread is out of the read, and is left alone.");
+        }
+    }
+
     // The read of a paced input on the place is a Revoked; the input is closed after it.
     private static void assertRevokedRead(final InputStream body, final StreamLimit.Place place) {
         try (PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {

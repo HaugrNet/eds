@@ -78,6 +78,8 @@ public final class PacedInput extends FilterInputStream {
             value = super.read();
         } catch (IOException e) {
             throw failed(e);
+        } finally {
+            leave();
         }
         left();
         if (value != -1) {
@@ -94,6 +96,8 @@ public final class PacedInput extends FilterInputStream {
             read = super.read(bytes, offset, length);
         } catch (IOException e) {
             throw failed(e);
+        } finally {
+            leave();
         }
         left();
         if (read > 0) {
@@ -110,6 +114,8 @@ public final class PacedInput extends FilterInputStream {
             skipped = super.skip(n);
         } catch (IOException e) {
             throw failed(e);
+        } finally {
+            leave();
         }
         left();
         if (skipped > 0) {
@@ -121,6 +127,13 @@ public final class PacedInput extends FilterInputStream {
     private void enter() throws IOException {
         if (place != null) {
             place.enter();
+        }
+    }
+
+    // The read is over, however it ended: from here on a revocation leaves the thread alone. Leaving twice is harmless.
+    private void leave() {
+        if (place != null) {
+            place.leave();
         }
     }
 

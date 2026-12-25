@@ -26,7 +26,7 @@ mark was saved. The rotation does the same (`RotationBean.reencryptOne`).
 - `RotationBean.reencryptOne` / `RotationDao.markFailedOnKey`: marks by the retiring key. Unchanged.
 - `SanityManager.processEntity`, `SanitizerBean.check`: mark by checksum. A run picks only `OK` rows, so an object which
   is marked here is not read again by it. Its verdict is the checksum alone, so it never finds this kind of damage.
-- `SanityManager.updateSanityData`-type counts, `SanityDao`, `StatusManager`, `SanityHealthCheck`: read only.
+- The counts and lists by status (`SanityManager`, `SanityDao`, `RotationDao`, `StatusManager`, the health check): read only.
 - `DataDao.updateContentKey` (upload, rotation), `ProcessDataManager` (new content), `AbstractManager.encryptAndSave`:
   write `OK` with new content.
 - `decryptData` / `extractCircleKey` (`AbstractManager`): called by the fetch only.

@@ -116,10 +116,10 @@ Production about 60 changed lines in one file (39 added, 22 removed), tests abou
 2. High or Medium is open: the design and the review recommend Medium.
 
 ## The open failure of the review (row R20-ROT-5)
-`RotationLockOrderH2Test.testAnAddWithDataIsNotRolledBackByTheEntryWriteOfTheSameMember` failed once in 6 runs with the change and never in 5 without. **Not the change:** the wait of the test is real, and only a pause of the machine makes it too long.
+`RotationLockOrderH2Test.testAnAddWithDataIsNotRolledBackByTheEntryWriteOfTheSameMember` failed once in 6 runs with the change and never in 5 without. **Not the change:** the wait of the test is real, and a pause or starvation of the JVM makes it too long.
 - **What holds the row:** the entry write of the test itself. On H2 every hold is exclusive, so the data write waits for the Trustee row until the entry write commits, for at most 3 s (`eds.db.lock.timeout`). On PostgreSQL both holds are shared, and it does not wait.
 - **The new SELECT is outside that wait:** the sessions of H2 show the entry write at its content row, after `readAnew`, before the data write starts.
-- **Both sides at once, the same load:** the class 36 times on each side, the test 1128 times without and 1118 times with the change: no failure. From the release of the content row to the end of the entry write: median 22 ms and at most 64 ms on both sides (195 and 192 times), of the 3000 ms.
+- **Both sides at once, the same load:** the class 36 times on each side, the test 1128 times without and 1118 times with the change: no failure. From the release of the content row to the end of the entry write: median 22 ms and at most 64 ms on both sides (195 and 192 times), of the 3000 ms. These times leave out the short time from the block of the data write to that release.
 - **Reproduced:** when the whole JVM is stopped for 3.3 s in those milliseconds, the test fails with "Timeout trying to lock table EDS_TRUSTEES", with the change and without it.
 
 That such a pause was the cause in the run of the review is concluded, not seen: its log is not kept.

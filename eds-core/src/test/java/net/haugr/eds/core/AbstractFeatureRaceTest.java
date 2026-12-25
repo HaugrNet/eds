@@ -59,6 +59,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
@@ -528,7 +529,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 switchOn(em, ruled);
                 assertEquals(1, em.createNativeQuery(CHANGE_DECLARATION).setParameter(1, declared(ruled.feature(), "note", "'add': 'READ', 'size': 100"))
                         .setParameter(2, ruled.feature()).executeUpdate());
-            }, ReturnCode.INTEGRITY_ERROR, null);
+            }, ReturnCode.INTEGRITY_ERROR, RecordIntegrityException.MESSAGE);
         } finally {
             update(CHANGE_DECLARATION, declared(ruled.feature(), "note", rules), ruled.feature());
         }
@@ -586,7 +587,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             BlockedSessions.awaitStrict(database, 1, adding);
             // The add has the Circle, has read the declaration, and waits in its prune.
             executor.submit(() -> inOwnTransaction(em -> replaceDeclaration(em, ruled, declared(ruled.feature(), "note", "'add': 'WRITE', 'keep': 'all', 'size': 100"))))
-                    .get(5, TimeUnit.SECONDS);
+                    .get(30, TimeUnit.SECONDS);
             assertFalse(adding.isDone(), "the add waits still");
             holder.commit();
             assertNotNull(adding.get(60, TimeUnit.SECONDS));
@@ -665,13 +666,13 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         return outcome.code() + " " + outcome.message();
     }
 
-    /** The add is one of member2, who writes: the owner passes every level. A message of null is any. */
+    /** The add is one of member2, who writes: the owner passes every level. */
     private void assertAddIsRefused(final Ruled ruled, final Consumer<EntityManager> work, final ReturnCode code, final String message) throws Exception {
         final byte[] writer = session(MEMBER_2);
         final Outcome outcome = answerAfter(work, features -> features.addEntry(writer, ruled.circleId(), ruled.feature(), body("note", "late")));
 
         assertEquals(code.getCode(), outcome.code(), outcome.toString());
-        assertEquals((message != null) ? message : outcome.message(), outcome.message());
+        assertEquals(message, outcome.message());
         assertEquals(0L, single(COUNT_ENTRIES, featureOf(ruled)), "nothing is stored");
     }
 

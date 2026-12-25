@@ -458,7 +458,7 @@ them.
   relevance by the lens above, budget, and the discussion), L2 design reviewed before
   any code, L3 implementation, L4 verification with a deep review, L5 closing;
   with stop rules and budgets.
-- **`ITERATIONS.md`**: the process around the levels: one topic at a time, a branch of the fix (one row of production code per branch, branches of agents only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
+- **`ITERATIONS.md`**: the process around the levels: one topic in each iteration and up to four iterations at once, on paths which do not overlap, a branch of the fix (one row of production code per branch, branches of agents only for work in parallel on documents and tests), the loop of fix, verification and review rounds,
   the criteria for merging into `feature/refactor`, the load test and the report.
 
 A change that does not meet all of them is not done, is not committed as done and is

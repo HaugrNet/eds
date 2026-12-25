@@ -219,9 +219,9 @@
         <plugins>
             <!-- The build fails when Netty, Vert.x, Jackson, Hibernate, H2 or the PostgreSQL driver, whose
                  versions the root pom names, is older than a library asks for; those of Quarkus ask for
-                 the version of the BOM. One library stands for each version. For Jackson it is jackson-core: resteasy-reactive-jackson
-                 asks for a jackson-databind which is newer than the one of the BOM, so that one
-                 would always fail. -->
+                 the version of the BOM. One library stands for each version. For Jackson it is
+                 jackson-core: resteasy-reactive-jackson asks for a jackson-databind which is newer than
+                 the one of the BOM, so that one would always fail. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>

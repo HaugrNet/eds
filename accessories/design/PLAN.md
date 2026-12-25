@@ -356,8 +356,8 @@ than 200 means an EDS outcome.
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
   but as a wrong name (`AUTHENTICATION_WARNING`), or in a claim as one which is not valid
   (`VERIFICATION_WARNING`). Of the last two, the stone refuses `RECOVERY` wherever it is not meant
-  (`VERIFICATION_WARNING`), but `INVITATION` only in the operations on an account other than `updateMember` and
-  for the acts which need the passphrase (below). Everywhere else, `POST /masterKey` too, `INVITATION` is
+  (`VERIFICATION_WARNING`), but `INVITATION` only in the operations of `ProcessMemberRequest` other than
+  `updateMember` (create, invite, alter, login, logout, invalidate, delete, recovery code, keys) and for the acts which need the passphrase (below). Everywhere else, `POST /masterKey` too, `INVITATION` is
   taken as `PASSPHRASE`: the right name and passphrase are needed all the same, and an invitation token
   opens nothing there. `claimCode` (at most 128 characters) is only used to claim a fresh stone (*Claiming a fresh stone*).
 - **Sessions**: `POST /members/login` answers with a random 256-bit token in `session` (Base64);
@@ -2048,7 +2048,7 @@ Connections are held for as short a time as the work allows:
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
   listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
   page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
-  change, can be as large as its kind (at most `eds.data.max.inline.size`: 10 MiB, 64 MiB
+  change, can be as large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
   where the setting is raised to its most). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
   large repeats that work. Concurrent listings are not bounded by this: each may hold up to
@@ -4269,7 +4269,10 @@ retirement (more than the 90 s after the flip) leaves a Session which does not o
 log in again, as for any Session which does not open. A login on a stone which had not switched but already
 sealed with the new version writes a row whose `crypto` is of the new version and whose `checksum` is under
 the old one: it holds nothing of the old key, nobody can find it, and it stays until it expires; no
-code handles it, as it holds no old-key ciphertext and grants nothing. The old key is not forgotten at the
+code handles it, as it holds no old-key ciphertext and grants nothing. An add of a file or folder which sealed
+its row with the old version and commits only after the retirement, as it waited for locks that long (only with
+`eds.db.lock.timeout` far above its default), leaves a row whose seal fails (`INTEGRITY_ERROR`) until the rows are
+sealed anew at a start (*The start mode*). The old key is not forgotten at the
 flip itself, as a value written behind the flip would then be unreadable for good; a row of a retired version
 which turns up all the same fails to open with the message of an unknown version. The row of the old MasterKey
 stays in `eds_masterkey` as a record.

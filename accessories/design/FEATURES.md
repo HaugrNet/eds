@@ -138,7 +138,8 @@ mistyped rule is never silently no rule.
   may remove the parent takes the stranded children with it. That way is lost if the new declaration also gives the
   parent's kind `leave: remove` (allowed, as no declared kind is about it any more): the rotation removes the parent of an author
   who left and nothing about it, so the stranded entries stay, about an entry which is gone, and their authors can't remove
-  them (406). They go with the feature, or can be removed again once their kind is declared again. Putting the kind back in the declaration revives them, as the
+  them (406). They go with the feature, or can be removed again once their kind is declared again, without `about`, or with
+  `leave` taken from the parent. Putting the kind back in the declaration revives them, as the
   declaration is parsed anew on each use (a kind with `keep: count` prunes at the next add, and
   a kind with `keep: age` at the next add or at a listing which finds an entry past its age, what its rule no longer
   keeps, all at once, in the one request). The Administrator of a Circle who
@@ -170,7 +171,8 @@ mistyped rule is never silently no rule.
   storage ceiling, sanity check and rotation of the Circle Secret are what they are for
   files. Its content is written whole, at most the kind's `size`; larger things are files, which an entry names.
   `eds.data.max.inline.size` is not checked for an entry: where it was lowered after the feature was declared, an
-  entry may be larger than it, up to the `size` and the largest request body, until the declaration is replaced. The content
+  entry may be larger than it, up to its `size`, as long as the request fits the largest body (the Base64 of the setting plus 1 MiB,
+  at least 16 MiB). The content
   is Base64 in the API; the stone never looks into it.
 - **Tables** (`eds-schema.sql`): `eds_features` (name unique, version, declaration);
   `eds_circle_features` (circle, feature, `state` `ON`/`READONLY`/`OFF`, `folder_id`

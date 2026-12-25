@@ -151,7 +151,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   passphrase, not a Session. The first public key and
   vault may come with a Session: a client makes them after a login, when the account has no vault.
   An account without a vault counts as one without keys, also if it has a public key: until it has a
-  vault, a Session can replace that public key, and so can a stolen one.
+  vault, a Session can replace or remove that public key, and so can a stolen one.
 
 ### The API
 

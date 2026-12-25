@@ -1,4 +1,9 @@
-# R20-LIB-1: Quarkus 3.40.2, so that an unfinished request leaves no thread behind
+# R20-LIB-1: Quarkus 3.40.2.1, so that an unfinished request leaves no thread behind
+
+**Decided by the owner on 2026-12-25, after the design: always the latest version of a dependency, so 3.40.2.1 (option 4), with the
+same pins.** Where this paper names 3.40.2 as the target (the table of versions, the pin, criteria 2 and 9), read 3.40.2.1; the BOMs of
+the two differ in the version of Quarkus only. The measurements stay under the version they were made with. The question at the end is
+answered, and the sentence on two weeks is gone from `PLAN.md`.
 
 ## Requirement
 

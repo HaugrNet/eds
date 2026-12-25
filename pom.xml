@@ -110,7 +110,7 @@
 
         <!-- Quarkus versions, the Hibernate version must match the version
              used by the Quarkus Platform BOM, see the Quarkus modules. -->
-        <version.quarkus>3.40.2</version.quarkus>
+        <version.quarkus>3.40.2.1</version.quarkus>
         <!-- PWA build (RUNE.md): Quinoa builds src/main/webui of eds-quarkus with a pinned Node -->
         <version.quinoa>2.9.3</version.quinoa>
         <!-- Client generation from the contract: Java in eds-testing, TypeScript in eds-quarkus -->

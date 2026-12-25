@@ -1862,7 +1862,7 @@ The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseli
 
 This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
 post-quantum groups are offered and the stone falls back to P-384 for a client without one (never `strict`, which leaves only the post-quantum groups and refuses P-384).
-Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.2 (read in the source, and verified by starting the stone:
+Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.2.1 (read in the source, and verified by starting the stone:
 a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override, and a list
 without `secp384r1` then refuses classical clients); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
 settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and

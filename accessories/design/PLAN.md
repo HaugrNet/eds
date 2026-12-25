@@ -566,7 +566,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | Operation | Needs | Notes |
 |---|---|---|
 | `POST /settings` | administrator; the Stone Administrator, with the passphrase, to change | `settings` map; `{}` only reads (a session reads); always returns all settings; a passphrase floor (`eds.passphrase.min.length`, `eds.passphrase.min.entropy.bits`) can only be raised, a lower value is `SETTING_WARNING` and the whole request is refused; the table of standard settings and their defaults is generated into the contract |
-| `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`), and optionally `nextSecret` (memory only, S1); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
+| `POST /masterKey` | the Stone Administrator | `secret` or `url` (`file:` or `https:`), and optionally, with `secret`, `nextSecret` (memory only, S1); first setup, unlock, or the same key; never changes the MasterKey (*Crypto*) |
 | `POST /masterKey/rotation` | the Stone Administrator, passphrase only | starts the replacement of the MasterKey (*Replacing the MasterKey*) |
 | `POST /sanitized` | `ADMIN` | failures found by the sanity check, for a Circle or all |
 | `GET /status`, `GET/POST /status/keys`, `DELETE /status/keys/{label}` | status key or an administrator's session; list of keys: an administrator; make and withdraw: the Stone Administrator | `STATUS.md` |
@@ -579,7 +579,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 |---|---|---|
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
-| `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, never with `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
+| `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, only with `secret`, never with `url`, `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
 | `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):
@@ -4246,7 +4246,7 @@ account is a keyed hash of the token under the old HMAC key, which cannot be mad
 token; their `invitation_expire` is set to now). They end so that the Stone Administrator
 invites again; the alternatives, a second HMAC check kept forever or invitations which cannot be
 accepted without saying so, are worse. Download tokens and the peers' messages are stateless and simply expire.
-The stone then switches (`MasterKey.switchTo`, which also forgets the next source's secret), the
+The stone then switches (`MasterKey.switchTo`, which also forgets the next secret, as a lock and a restart do), the
 connections are checked again (`AccessChange.EVERYONE`) and the other stones are told.
 
 ### The last steps
@@ -4297,9 +4297,9 @@ a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value
 or a seal **read from the database** of a version which the database has and which is newer than its current one,
-it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with the new
-source as the MasterKey source, `EDS_MASTERKEY_URL`, or give it with the MasterKey request); likewise when it is
-told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
+it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with both
+sources while the replacement runs, with the new one alone after it, or give both keys with the MasterKey request);
+likewise when it is told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
 the new MasterKey when it is told or at the next look at the database, and until then only the request which met
 the value fails, with `CRYPTO_ERROR` (locking it would have kept it locked until a restart, although it has the
 key). A download token or a message of the channel names whatever version its sender likes before anything of it
@@ -4321,7 +4321,15 @@ write with it, so a table which calls it retired, or has lost its row, was chang
 sealed with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`; the job
 checks before each round and at the flip that its version is still the next one (or the current one), and otherwise
 ends with `LOST`. What is left of the old version after the take-over is sealed anew by a stone which holds it since
-before. The source of the next MasterKey is forgotten when its version becomes the current one.
+before. The source of the next MasterKey is forgotten when its version becomes the current one, and when the stone locks.
+
+**The next key is a part of the installed keys** (`MasterKey.Installed`): it is held, and a version is loaded with
+it, only beside the current key it was given or read with, which the caller names by its check value and the
+stone compares in the same step. The keys which work together in a stone so come from one hand. Whoever writes the
+database can unlock a locked stone by request with a secret of their own (`SECURITY.md`, "The key check value"); a
+genuine next key loaded beside it, or one of theirs beside the genuine one, would let a replacement seal rows they
+forged with the genuine key. Hence also the lock which forgets the next key, a `secret` which is not tried on a row
+`NEXT`, and a `nextSecret` which is refused with a `url` (the sender has not shown that he knows the MasterKey).
 
 **A stone which is down meanwhile** has no say: the job runs on the others. When it starts it needs the sources of
 what the database uses: both while the replacement runs, the new one alone after it is done. Started with the old

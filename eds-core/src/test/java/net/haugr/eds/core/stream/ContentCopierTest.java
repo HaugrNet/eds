@@ -45,6 +45,7 @@ import javax.sql.DataSource;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
@@ -139,6 +140,22 @@ final class ContentCopierTest {
         assertEquals(ReturnCode.INTEGRITY_ERROR, ContentCopier.copyFailed(new IOException(new SocketTimeoutException())).getReturnCode());
         assertEquals(ReturnCode.DATABASE_ERROR,
                 ContentCopier.copyFailed(new IOException(new SQLException(new SocketTimeoutException()))).getReturnCode());
+    }
+
+    /**
+     * Damage is what the check of the content throws. A failure which nobody foresaw has the same answer, as the thread which
+     * copies keeps whatever its stream throws, but says nothing of the content.
+     */
+    @Test
+    void testOnlyAFailedCheckOfTheContentIsDamage() {
+        assertTrue(ContentCopier.isDamage(ContentCopier.copyFailed(new CryptoException("The chunk fails its check."))));
+        assertTrue(ContentCopier.isDamage(ContentCopier.copyFailed(new IOException("The stored data is truncated."))));
+
+        final EDSException unforeseen = ContentCopier.copyFailed(new IllegalStateException("Nobody foresaw this."));
+        assertEquals(ReturnCode.INTEGRITY_ERROR, unforeseen.getReturnCode());
+        assertFalse(ContentCopier.isDamage(unforeseen));
+        assertFalse(ContentCopier.isDamage(ContentCopier.copyFailed(new IOException(new SQLException("The database is gone.", "XX000")))));
+        assertFalse(ContentCopier.isDamage(new EDSException(ReturnCode.INTEGRITY_ERROR, "Without a cause.")));
     }
 
     /** The pool had no connection for the reader of the source: the stone is busy, not the database in error. */

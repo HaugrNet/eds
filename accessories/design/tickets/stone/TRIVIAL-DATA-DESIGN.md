@@ -32,6 +32,8 @@ mark was saved. The rotation does the same (`RotationBean.reencryptOne`).
 - `decryptData` / `extractCircleKey` (`AbstractManager`): called by the fetch only.
 - `ContentCopier.copy`: called by the copy and move (`ProcessDataManager`) and by the rotation (`RotationManager`).
 - `ShareBean.fetchData` and `processData`: called by `DataService` only.
+- `FeatureManager.content`: decrypts the entries of the features by itself, logs one which fails and leaves it out of
+  the answer. It neither marks nor counts it, and the sanity check does not find it. Not changed here: a row of its own.
 
 **What is not damage.**
 - A key which can't be had: the MasterKey is not loaded, the Trustee row fails its seal, the Member's keys were
@@ -42,6 +44,8 @@ mark was saved. The rotation does the same (`RotationBean.reencryptOne`).
 - A reader thread of a large copy which stopped, or which failed with a `RuntimeException`: it is answered
   `INTEGRITY_ERROR` today although nothing was read. `ContentCopierTest.checkInterruptedReader` shows it. The answer
   stays; a copy must not mark it, so these two get an exception type of their own (`ContentCopier.isDamage`).
+- A `RuntimeException` of the thread which copies, which nobody foresaw: a streamed copy answers it `INTEGRITY_ERROR`
+  too. `isDamage` therefore names what damage is, a `CryptoException` or an `IOException` which is not the reader's.
 - `RecordIntegrityException` is `INTEGRITY_ERROR` too, so only the failure of `ContentCopier.copy` itself is judged,
   not that of the request.
 
@@ -119,7 +123,8 @@ with its guard held, so its guard is now held over that of a place too. That fol
 begins, so it can be ended that much before the transaction timeout would.
 
 **Test.** A place of lifetime 0 is revoked by the next `take` and by `running`, its next read fails, and an upload
-which waits in a read is interrupted; on the base `revoked()` is false. **Documents:** `SECURITY.md` (lifetime of a
+which waits in a read is interrupted; on the base `revoked()` is false. The test of the answer to such an upload
+(`testAnUploadWhoseTimeWasOverIsNotAnsweredBusy`) is a guard, which passes on the base too. **Documents:** `SECURITY.md` (lifetime of a
 place) and `PLAN.md` ("Places").
 
 ## Size

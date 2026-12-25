@@ -210,14 +210,17 @@ public final class ContentCopier {
     }
 
     /**
-     * Whether a copy failed as the stored content of its source is damaged. A source which could not be read to its
-     * end, as its reader stopped or broke, has the same answer, but says nothing of the content.
+     * Whether a copy failed as the stored content of its source is damaged: the content failed its check, or is not as
+     * long as it says. A source which could not be read to its end, as its reader stopped or broke, and a failure which
+     * nobody foresaw have the same answer, but say nothing of the content.
      *
      * @param failure What {@link #copy} threw
      * @return True if the content of the source failed its check
      */
     public static boolean isDamage(final EDSException failure) {
-        return (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR) && !(failure.getCause() instanceof NotRead);
+        final Throwable cause = failure.getCause();
+        final boolean checked = (cause instanceof CryptoException) || ((cause instanceof IOException) && !(cause instanceof NotRead));
+        return checked && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR);
     }
 
     /** The reader of the source ended without the content and without a failure of the database or of the content. */

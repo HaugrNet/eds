@@ -866,7 +866,7 @@ its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotation
 An object which failed its check keeps the rotation of its Circle from ending until it is deleted, replaced or read sound again (the fetch of a small object which reads sound takes the mark back); `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
 Until then every invitation of a new name into that Circle is refused too ("... while its Circle Secret is being renewed; try again when the renewal has ended"): waiting alone does not help. What to do:
 
-- Search the log of the stone for `failed its check`: the line names the content row and the Circle (`eds_data.id`; its `metadata_id` is the `id` in `eds_metadata`, whose `external_id` is the ID of the Data Object).
+- Find the object: search the log of the stone for `failed its check` and `failed the sanity check`. The line of the rotation names the content row (`eds_data.id`) and the Circle, the line of the sanity check the content row alone (as the internal Id), and the line of a download the ID of the Data Object. `eds_data.metadata_id` is the `id` in `eds_metadata`, whose `external_id` is the ID of the Data Object. An object which was marked before the rotation has no line of the rotation, and one which the fetch of a small object marked has no line at all: its `sanity_status` in `eds_data` is `FAILED`.
 - Delete the Data Object, or replace its content (an upload of a good copy). If the stored bytes were repaired from a backup, fetch the object once; a small one which reads sound takes the mark back.
 - The rotation is tried again at a request of a Trustee, up to an hour after its last try (a restart of the stone forgets the wait). When it has ended, invite again.
 - Somebody who can't wait is added without an invitation into the Circle: an administrator of the stone creates the account, or invites the name without a Circle, and once the new Member has chosen a passphrase an Administrator of the Circle adds the account.
@@ -952,8 +952,8 @@ a 30 to 35 bit one in a few years), and a wait would hold the transaction's
 connection and the lock of the first account. A name which doesn't exist is delayed exactly as one which
 does (and a locked account, an account which is no Trustee of the Circle, and a row
 which fails its seal), so neither the answer nor the delay tells which names exist. (With the
-lock below switched on, a known name costs one more database transaction than an unknown one;
-`SECURITY.md`, "Unknown names".) One
+lock below switched on, a known name costs one more database transaction than an unknown one, and
+can be answered busy while a write holds its row; `SECURITY.md`, "Unknown names".) One
 thing the delay does tell: after the free failures of one name from one source, a wrong
 request on a claimed stone gets the delay and on a stone without accounts never does, so
 a prober can tell a stone without accounts from one with accounts (no name is revealed;

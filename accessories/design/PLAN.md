@@ -1023,8 +1023,8 @@ same server have the same mark without the address being told.
   default 25) and is answered `SERVICE_BUSY` when none comes free; an unknown name or an invitation does the
   same work (a derivation with a fixed salt and the cost of the most expensive account which verifies, an account with
   an invitation pending included: up to eight accounts of the highest cost are looked at for one whose seal holds
-  and whose values are in bounds, the setting is used when none does) so the answer tells nothing, and the time neither, but for the reads of the database and,
-  with the lock of failed logins on, one more transaction for a known name (`SECURITY.md`, "Unknown names"). A
+  and whose values are in bounds, the setting is used when none does) so the answer and the time tell nothing, but for the reads of the database and,
+  with the lock of failed logins on, what `SECURITY.md` says under "Unknown names". A
   refusal of a known account (wrong passphrase, locked account, invitation pending, the Stone Administrator on the
   MasterKey request) is padded to that count: after the derivation at the account's own count, one more with a fixed
   salt for what is missing, so the sum of the iterations is the same for every name; a refusal of an account with a
@@ -1823,8 +1823,8 @@ parts are not the chunks of the format (*Crypto* §4).
   A transaction whose work throws an Error is rolled back too, and the Error is thrown on unchanged.
   The timeout belongs to the thread, and is put back to the default when the transaction has ended. Two failures
   skip that, both only of a transaction manager which misbehaves or a JVM which is dying: anything but their
-  declared exceptions from `setTransactionTimeout` or `begin`, and an Error of the rollback after a failure (which
-  is then thrown in place of the first). The next transaction of that thread then has the timeout of the streams, unless it sets its own.
+  declared exceptions from `setTransactionTimeout` or `begin`, and an Error or an unexpected RuntimeException of the
+  rollback after a failure (which is then thrown in place of the first). The next transaction of that thread then has the timeout of the streams, unless it sets its own.
 - **Download**: two steps. `DownloadDataManager.prepare` runs in a short transaction:
   authentication, access, header and stored length, `Range`/`If-Range`, giving a
   `ContentDownload`. `ShareBean.streamContent` then streams in a read-only

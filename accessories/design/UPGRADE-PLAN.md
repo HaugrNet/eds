@@ -99,7 +99,7 @@ What speaks against it, and the answer:
 | Against | Answer |
 |---|---|
 | We are the first to run this set | the full gates and the load test, as for each update |
-| An override is forgotten and later holds a version *back* | the check of R20-LIB-2, in the same ticket: the build fails when a version we name is older than the BOM |
+| An override is forgotten and later holds a version *back* | the check of R20-LIB-2, in the same ticket: the build fails when Netty, Vert.x, Jackson, Hibernate, H2 or the driver is older than another library in the build asks for; those of Quarkus ask for the version of the BOM |
 | The parts of one library drift apart | name all parts: `netty-bom`, and each `io.vertx` library of the jar |
 
 **Hibernate is different.** The Quarkus extension uses its inner classes, and Quarkus ties Byte Buddy and the persistence API to it [S6]. A step of the last number is possible (7.4.18
@@ -115,10 +115,10 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 | CVE-2026-147423, High, Netty | A header name over HTTP/2 is used as a format text: about 15 bytes cost about 100 MB of heap, and the connection stays open | **Looks so, without an account.** HTTP/2 is on, over TLS too, and Vert.x leaves the check of the headers on, which is the way to it |
 | CVE-2026-147782, High, Vert.x | The body of a request which upgrades to HTTP/2 in clear text is held in memory without a limit while the request is paused | **Looks so, on the plain port** (R18-HTTP-4), without an account. Not over TLS |
 | CVE-2026-147405, medium, Netty | A client which asks for new TLS keys and does not read fills the memory | Looks so: TLS 1.3 with the JDK |
-| CVE-2026-142547, medium, Jackson | R20-LIB-3 | As that row says; at most 64 KiB before a login |
+| CVE-2026-142547, medium, Jackson | R20-LIB-3 | As that row says; bodies up to 1 MiB, or 16 MiB and more for the large class, are read before a login |
 | CVE-2026-147420, High, Netty | Smuggling after `Expect` | No: needs `HttpObjectAggregator`, which neither Vert.x nor Quarkus uses here |
 | CVE-2026-147409, High, Netty | A race in the adaptive allocator | No: not the default in 4.1 |
-| CVE-2026-144443 and -150091, High, vertx-web | Slow route patterns; encoded separators | Not seen: our filters have no route with parameters. The routes which Quarkus makes were not read |
+| CVE-2026-144443 and -150091, High, vertx-web | Slow route patterns; encoded separators | Not seen: our filters have no route with parameters. Nor in the Quarkus sources which were read |
 
 - **Breaking:** vertx-web 4.5.38 makes the patterns of routes in another way [S5]. The tests of paths (`PlainPath*`, `EdsPlainPathTest`) are the guard.
 - **Proof:** the versions read out of both jars; the check tried with each version set lower; the ordinary tests and the full gates; the load test (it is a change of HTTP). The faults themselves are not rebuilt: the ratings are those of the projects, by reading.
@@ -132,7 +132,7 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - If H2 2.6.260 makes trouble, it stays at 2.5.252 and the rest goes on: it is only the test database.
 - Way back: revert; the schema and the rows stay as they are. Size: about 10 lines of `pom.xml`, 100 to 200 of tests.
 
-**A3. The tools which make the contract.** SmallRye OpenAPI 4.4.1 with Config, Jandex and JBoss Logging; MicroProfile OpenAPI 4.2; OpenAPI Generator 7.29.0; Jackson 2.23.1 in eds-testing.
+**A3. The tools which make the contract.** SmallRye OpenAPI 4.4.1 with Config, Jandex and JBoss Logging; MicroProfile OpenAPI 4.2; OpenAPI Generator 7.29.0; Jackson 2.23.1 in eds-testing. (The tests of eds-core have Jackson 2.20.0 through the OpenAPI scanner.)
 - Proof: `openapi.json` byte for byte the same (we stay at 3.0.3); the difference of both generated clients read line by line. One known: 7.28 or 7.29 changes how the TypeScript client encodes a basic login, not used.
 - If the contract would change, the ticket stops and asks.
 
@@ -256,15 +256,15 @@ Each step is a commit on one branch. No other lane which changes code runs besid
 
 Steps 2 and 3 are apart on purpose: first the new library with the old order, then the new order. Do not release with `legacy`: it will go away.
 
-## 6. Seen on the way, without a row in `FINDINGS.md`
+## 6. Waiting for Quarkus 3.40.3
 
-- **Quarkus 3.40.3 mends CVE-2026-133200:** a worker which stays parked after the client has gone (`VertxOutputStream`). It is close to R18-HTTP-2, but asks `response.closed()`, which the design of R18-HTTP-2 found false for the queued requests. So by reading it does not replace the guard.
+- It is not released yet (looked up 2026-12-25). It will mend R20-LIB-9 and hold versions which we name ourselves until then.
 
 ## 7. Decisions of the owner (2026-12-25)
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | May a library be ahead of the Quarkus BOM? | **Yes**, with a check in the build that a version we name does not fall behind the BOM |
+| 1 | May a library be ahead of the Quarkus BOM? | **Yes**, with a check in the build that Netty, Vert.x, Jackson, Hibernate, H2 and the driver do not fall behind it. `slf4j` and JUnit are not in it yet (R20-LIB-10) |
 | 2 | The two pre-releases which are in use | They stay, as named exceptions: `opentelemetry-api-incubator` (through Quarkus) and `ultraviolet` (in Tolk). Neither has a final version |
 | 3 | Shall the stone refuse text after the JSON of a request? | **Yes, already in 2.0** (R20-HTTP-5), so the contract does not change later |
 | 4 | Which PostgreSQL is the oldest we support? | **16** (R20-LIB-8) |

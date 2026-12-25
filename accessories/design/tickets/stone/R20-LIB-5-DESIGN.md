@@ -61,7 +61,7 @@ run on their own class path, so the clients stay the same. The SBOM follows the 
 - **Vert.x 4.5.36 to .38:** an HTTP/1.0 keep-alive answer without a length now closes the connection; a certificate reload keeps the last good one. TLS groups
   (PQC) and websockets: unchanged. `handleClosed` is unchanged, so R18-HTTP-2 is still needed.
 - **vertx-web:** route patterns with parameters are matched differently (the one change its notes call breaking; neither we nor the Quarkus HTTP sources
-  read use such a route). Its static file handler answers 400 to paths with `%2F`, `%5C` or a backslash; Rune's own file names have none.
+  read use such a route). Its static file handler answers 400 to the path of an existing file with `%2F` (before: 200; `%5C` and a backslash are answered as before); Rune's own file names have none.
 - **Jackson 2.21.8 to .10:** the new hash; the string limit also holds for Base64 (ours is the largest possible, no effect).
 
 **Breaking for us: none found.** Quarkus' branch 3.40 already uses this Netty and Jackson. **Vert.x 4.5.38 is one release ahead of what Quarkus tests.** Quarkus

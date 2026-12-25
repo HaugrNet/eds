@@ -326,27 +326,28 @@ public class ShareBean {
         } catch (UncheckedIOException e) {
             if ((e.getCause() instanceof ContentStreamer.ContentException content) && content.isDamaged()) {
                 LOGGER.error("The content of the Data Object {} failed its check while streaming: {}", download.objectId(), content.getMessage());
-                if (markDamaged(dao, download, content.damagedChecksum())) {
-                    SanityReport.contentFailed();
-                }
+                markDamaged(dao, download.dataId(), download.objectId(), content.damagedChecksum());
             }
             throw e.getCause();
         }
     }
 
     /**
-     * Marks the damage for the content with the checksum which was seen; false if the row was held, replaced, or the mark failed.
-     * Then the sanity report gets no alarm for this download either, as nothing was stored; the next download which finds the damage marks it.
+     * Marks the damage for the content with the checksum which was seen, in a transaction of its own after the one of the request, and
+     * counts it. If the row was held or replaced, or the mark failed, the sanity report gets no alarm either, as nothing was stored;
+     * the next request which finds the damage marks it.
      */
-    private boolean markDamaged(final DataDao dao, final ContentDownload download, final String checksum) {
+    private void markDamaged(final DataDao dao, final long dataId, final String objectId, final String checksum) {
         try {
             // A row which an upload holds, or which it replaced, is left alone: the upload writes the status itself.
-            return StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
-                    () -> dao.updateSanityStatusIfFree(download.dataId(), SanityStatus.FAILED, checksum));
+            final boolean marked = StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(),
+                    () -> dao.updateSanityStatusIfFree(dataId, SanityStatus.FAILED, checksum));
+            if (marked) {
+                SanityReport.contentFailed();
+            }
         } catch (RuntimeException failure) {
-            // The response has begun: what the client gets is the failure of the stream, not this one.
-            LOGGER.warn("The damaged content of the Data Object {} could not be marked: {}", download.objectId(), failure.getMessage());
-            return false;
+            // What the client gets is the failure of the stream or the copy, not this one.
+            LOGGER.warn("The damaged content of the Data Object {} could not be marked: {}", objectId, failure.getMessage());
         }
     }
 
@@ -462,11 +463,11 @@ public class ShareBean {
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public ProcessDataResponse processData(final ProcessDataRequest request) {
         final Set<String> circles = new LinkedHashSet<>();
+        final ProcessDataManager manager = new ProcessDataManager(settings, entityManager, readers);
         final ProcessDataResponse result = StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
             ProcessDataResponse response;
 
             try {
-                final ProcessDataManager manager = new ProcessDataManager(settings, entityManager, readers);
                 manager.limitAttempts(authLimit);
                 manager.limitWrites(writes);
                 response = manager.perform(request);
@@ -478,6 +479,11 @@ public class ShareBean {
 
             return response;
         }, response -> !response.isOk());
+        final ProcessDataManager.DamagedSource damaged = manager.damagedSource();
+        if (damaged != null) {
+            LOGGER.error("The content of the Data Object {} failed its check while it was copied: {}", damaged.objectId(), result.getReturnMessage());
+            markDamaged(new DataDao(entityManager), damaged.dataId(), damaged.objectId(), damaged.checksum());
+        }
         dataChanged(result, circles, (result.getDataId() != null) ? result.getDataId() : request.getDataId());
 
         return result;

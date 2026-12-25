@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -43,6 +45,7 @@ import javax.sql.DataSource;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
@@ -139,6 +142,22 @@ final class ContentCopierTest {
                 ContentCopier.copyFailed(new IOException(new SQLException(new SocketTimeoutException()))).getReturnCode());
     }
 
+    /**
+     * Damage is what the check of the content throws. A failure which nobody foresaw has the same answer, as the thread which
+     * copies keeps whatever its stream throws, but says nothing of the content.
+     */
+    @Test
+    void testOnlyAFailedCheckOfTheContentIsDamage() {
+        assertTrue(ContentCopier.isDamage(ContentCopier.copyFailed(new CryptoException("The chunk fails its check."))));
+        assertTrue(ContentCopier.isDamage(ContentCopier.copyFailed(new IOException("The stored data is truncated."))));
+
+        final EDSException unforeseen = ContentCopier.copyFailed(new IllegalStateException("Nobody foresaw this."));
+        assertEquals(ReturnCode.INTEGRITY_ERROR, unforeseen.getReturnCode());
+        assertFalse(ContentCopier.isDamage(unforeseen));
+        assertFalse(ContentCopier.isDamage(ContentCopier.copyFailed(new IOException(new SQLException("The database is gone.", "XX000")))));
+        assertFalse(ContentCopier.isDamage(new EDSException(ReturnCode.INTEGRITY_ERROR, "Without a cause.")));
+    }
+
     /** The pool had no connection for the reader of the source: the stone is busy, not the database in error. */
     @Test
     void testAStarvedPoolWhileTheSourceIsReadIsBusy() {
@@ -150,6 +169,60 @@ final class ContentCopierTest {
     @Test
     void testH2() throws Exception {
         runChecks(StoreTestDatabases.h2("copier"));
+    }
+
+    /**
+     * A copy in memory holds the content once: besides what its two halves allocate, the re-encryption and the write,
+     * there is one array of the length of the content, not two. What the halves allocate is measured here, so the test
+     * depends neither on the driver nor on the chunks; the least of a few rounds is taken, as the first ones also load classes.
+     */
+    @Test
+    void testACopyInMemoryHoldsTheContentOnce() throws Exception {
+        final DataSource dataSource = StoreTestDatabases.h2("copier-memory");
+        StoreTestDatabases.freshSchema(dataSource);
+        final byte[] plain = new byte[8 * 1024 * 1024];
+        new SplittableRandom(23).nextBytes(plain);
+        final ContentCopier.Source source = Fixture.create(dataSource, plain).source();
+        final SecretEDSKey secret = Crypto.generateSymmetricKey(KeyAlgorithm.AES_GCM_256);
+        final DataFormat.Context context = new DataFormat.Context("c2", "m8", 2);
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            final long targetId = StoreTestDatabases.createDataRow(connection);
+            final byte[] stored = EncryptedDataStore.open(connection, source.dataId(), 0, source.storedLength(), BATCH).readAllBytes();
+
+            final long read = leastAllocated(() -> {
+                try (DataStreams.EncryptingStream encrypting = DataStreams.reencrypt(source.circleSecret(), source.context(),
+                        EncryptedDataStore.open(connection, source.dataId(), 0, source.storedLength(), BATCH), source.storedLength(), secret, context)) {
+                    assertEquals(source.storedLength(), encrypting.transferTo(OutputStream.nullOutputStream()));
+                }
+            });
+            final long written = leastAllocated(() -> EncryptedDataStore.write(connection, targetId, new ByteArrayInputStream(stored), stored.length, HashAlgorithm.SHA_512, BATCH));
+            final long copied = leastAllocated(() -> ContentCopier.copy(connection, dataSource::getConnection, source,
+                    new ContentCopier.Target(targetId, secret, context), BATCH, HashAlgorithm.SHA_512, source.storedLength()));
+
+            final double held = (double) (copied - read - written) / stored.length;
+            assertTrue((held > 0.5) && (held < 1.5), "The copy holds the content " + held + " times.");
+            connection.rollback();
+        }
+    }
+
+    /** Work which is measured. */
+    @FunctionalInterface
+    private interface Measured {
+        void run() throws SQLException, IOException;
+    }
+
+    /** The bytes which this thread allocates for the work, the least of a few rounds. */
+    private static long leastAllocated(final Measured work) throws SQLException, IOException {
+        final com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long least = Long.MAX_VALUE;
+        for (int round = 0; round < 4; round++) {
+            final long before = threads.getCurrentThreadAllocatedBytes();
+            work.run();
+            least = Math.min(least, threads.getCurrentThreadAllocatedBytes() - before);
+        }
+        return least;
     }
 
     @Test

@@ -148,8 +148,10 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   A request without `circleKey` leaves the stored one, also in a chamber. A room given a `circleKey` is
   `ILLEGAL_ACTION` and nothing of the request is set.
 - Replacing or removing the public key or the vault of an account that has a vault needs the
-  passphrase, not a Session (a stolen Session cannot take the keys away). The first public key and
+  passphrase, not a Session. The first public key and
   vault may come with a Session: a client makes them after a login, when the account has no vault.
+  An account without a vault counts as one without keys, also if it has a public key: until it has a
+  vault, a Session can replace or remove that public key, and so can a stolen one.
 
 ### The API
 

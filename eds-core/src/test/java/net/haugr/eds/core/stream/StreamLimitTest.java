@@ -120,6 +120,49 @@ final class StreamLimitTest {
         assertEquals(1, limit.running());
     }
 
+    /** A place which ended by its time ends its stream too, as that is not counted any more: with the next take, or the next count. */
+    @Test
+    void testAPlaceWhichEndedByTimeEndsItsStream() {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place ofTake = limit.take(1, 10, 0, 0);
+        final StreamLimit.Place within = limit.take(2, 10, 0, HOUR);
+        assertTrue(ofTake.revoked());
+        final IOException next = assertThrows(IOException.class, ofTake::enter);
+        assertEquals("The stream was ended: it took longer than a stream may.", next.getMessage());
+
+        final StreamLimit.Place ofCount = limit.take(1, 10, 0, 0);
+        assertFalse(ofCount.revoked());
+        assertEquals(1, limit.running());
+        assertTrue(ofCount.revoked());
+        assertFalse(within.revoked(), "A place within its time is left alone.");
+    }
+
+    /** An upload which waits for its client when its place ends by time is ended at once; it was too slow, and is not told that its place went to another. */
+    @Test
+    void testAnUploadWhosePlaceEndedByTimeIsEndedAsTooSlow() throws Exception {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = limit.take(1, 10, 0, 0);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final CompletableFuture<IOException> outcome = new CompletableFuture<>();
+        try (InputStream body = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                reading.countDown();
+                block(never);
+                return -1;
+            }
+        }; PacedInput paced = new PacedInput(body, RateFloor.NONE, place)) {
+            final Thread upload = Thread.ofVirtual().start(() -> outcome.complete(assertThrows(IOException.class, paced::read)));
+            assertTrue(reading.await(20, TimeUnit.SECONDS));
+            assertEquals(0, limit.running());
+            final IOException ended = outcome.get(20, TimeUnit.SECONDS);
+            upload.join();
+            assertFalse(ended instanceof StreamLimit.Revoked, "A Revoked is answered as busy, try again.");
+            assertEquals("The stream was ended: it took longer than a stream may.", ended.getMessage());
+        }
+    }
+
     @Test
     void testTheBusyAnswersAreSummedUpInTheLog() {
         final StreamLimit limit = new StreamLimit();
@@ -337,6 +380,45 @@ final class StreamLimitTest {
             }
         }) {
             assertRevokedRead(failing, failed);
+        }
+    }
+
+    /**
+     * A read which ends in a failure which is no IOException is over as well: a revocation which comes then doesn't
+     * interrupt the thread, which is out of the read. For each of the three ways to read.
+     */
+    @Test
+    void testAReadWhichFailsUncheckedHasLeftThePlace() throws IOException {
+        assertLeftAfterAnUncheckedFailure(PacedInput::read);
+        assertLeftAfterAnUncheckedFailure(paced -> paced.read(new byte[10], 0, 10));
+        assertLeftAfterAnUncheckedFailure(paced -> paced.skip(10));
+    }
+
+    /** One way to read a body. */
+    @FunctionalInterface
+    private interface Reading {
+        long read(PacedInput paced) throws IOException;
+    }
+
+    private static void assertLeftAfterAnUncheckedFailure(final Reading reading) throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place place = full(limit);
+        try (InputStream broken = new InputStream() {
+            @Override
+            public int read() {
+                throw new IllegalStateException("The body is broken.");
+            }
+
+            @Override
+            public long skip(final long n) {
+                throw new IllegalStateException("The body is broken.");
+            }
+        }; PacedInput paced = new PacedInput(broken, RateFloor.NONE, place)) {
+            assertEquals("The body is broken.", assertThrows(IllegalStateException.class, () -> reading.read(paced)).getMessage());
+            limit.take(2, "203.0.113.2", 2, 0, HOUR);
+            assertTrue(place.revoked());
+            // Asked and cleared, so a failure here doesn't reach the tests which follow.
+            assertFalse(Thread.interrupted(), "The thread is out of the read, and is left alone.");
         }
     }
 

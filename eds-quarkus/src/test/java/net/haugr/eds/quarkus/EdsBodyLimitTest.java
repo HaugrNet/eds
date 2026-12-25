@@ -28,24 +28,13 @@ import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
-import io.vertx.core.Vertx;
-import io.vertx.core.buffer.Buffer;
-import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
-import io.vertx.core.http.HttpClientRequest;
-import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
-import io.vertx.core.http.HttpVersion;
-import io.vertx.core.http.StreamResetException;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.net.URL;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -56,8 +45,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Every request but the uploads of content has a body limit which follows
- * the inline content, checked before the body is read, or, for a
- * body without a length, while it is read.
+ * the inline content, checked before the body is read.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -73,9 +61,6 @@ final class EdsBodyLimitTest {
 
     @Inject
     BodyLimit bodyLimit;
-
-    @Inject
-    Vertx vertx;
 
     @BeforeEach
     void apiRoot() {
@@ -138,95 +123,16 @@ final class EdsBodyLimitTest {
     }
 
     @Test
-    void testHttp2BodiesAreLimitedByTheirLength() throws Exception {
-        // The review: the limit must hold in HTTP/2 as well. A length over it
-        // is refused; a request without a body, which in HTTP/2 comes without
-        // a length, passes (a body without a length is counted).
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
-                .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
-        try {
-            final HttpClientResponse tooLarge = client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
-                    .compose(request -> {
-                        request.putHeader("Content-Type", "application/json");
-                        request.putHeader("Content-Length", String.valueOf(LOGIN_LIMIT + 1));
-                        return request.sendHead().compose(sent -> request.response());
-                    }).toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertEquals(HttpVersion.HTTP_2, tooLarge.version());
-            assertEquals(413, tooLarge.statusCode());
-
-            final HttpClientResponse withLength = client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
-                    .compose(request -> request.putHeader("Content-Type", "application/json")
-                            .send("{\"accountName\":\"nobody\",\"credential\":\"AAAA\"}"))
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertEquals(200, withLength.statusCode());
-
-            final HttpClientResponse withoutBody = client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
-                    .compose(HttpClientRequest::send)
-                    .toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
-            assertNotEquals(411, withoutBody.statusCode());
-            assertNotEquals(413, withoutBody.statusCode());
-        } finally {
-            client.close();
-        }
-    }
-
-    @Test
-    void testAnHttp2BodyWithoutALengthIsCountedAndItsStreamEndedAtTheLimit() throws Exception {
-        // In HTTP/2 a body needs no length; it is counted while it is read,
-        // and once the count passes the limit the stream is ended: before, the
-        // stone answered 413 only after it had taken in the rest, 1 GiB in the review.
-        final HttpClient client = vertx.createHttpClient(new HttpClientOptions()
-                .setProtocolVersion(HttpVersion.HTTP_2).setHttp2ClearTextUpgrade(false));
-        try {
-            final Buffer chunk = Buffer.buffer("A".repeat(64 * 1024));
-            // 64 MiB would follow; the stone ends the stream at the limit of a login, 64 KiB.
-            final long chunks = 1024;
-            final CompletableFuture<String> outcome = new CompletableFuture<>();
-            final AtomicLong sent = new AtomicLong();
-            client.request(HttpMethod.POST, root.getPort(), root.getHost(), Constants.REST_API + "/members/login")
-                    .onSuccess(request -> {
-                        request.exceptionHandler(e -> outcome.complete(e instanceof StreamResetException ? "reset" : e.toString()));
-                        request.response().onSuccess(response -> outcome.complete("answered " + response.statusCode()));
-                        // In HTTP/2, "chunked" is a body without a length.
-                        request.setChunked(true).putHeader("Content-Type", "application/json");
-                        request.write("{\"accountName\":\"nobody\",\"credential\":\"");
-                        writeAll(request, chunk, chunks, outcome, sent);
-                    })
-                    .onFailure(outcome::completeExceptionally);
-            // The stone answers 413 and resets the stream; which the client sees first depends on the timing.
-            final String ended = outcome.get(120, TimeUnit.SECONDS);
-            assertTrue("reset".equals(ended) || "answered 413".equals(ended), ended);
-            // Not much more than the limit was sent (flow control holds the client back).
-            assertTrue(sent.get() < 16 * LOGIN_LIMIT, "Sent: " + sent.get());
-        } finally {
-            client.close();
-        }
-    }
-
-    private static void writeAll(final HttpClientRequest request, final Buffer chunk, final long left, final CompletableFuture<String> outcome,
-                                 final AtomicLong sent) {
-        if (outcome.isDone()) {
-            return;
-        }
-        if (left == 0) {
-            request.end("\"}").onComplete(_ -> outcome.complete("all of it was sent"));
-        } else {
-            request.write(chunk).onComplete(written -> {
-                if (written.succeeded()) {
-                    sent.addAndGet(chunk.length());
-                    writeAll(request, chunk, left - 1, outcome, sent);
-                } else {
-                    outcome.complete(written.cause() instanceof StreamResetException ? "reset" : written.cause().toString());
-                }
-            });
-        }
-    }
-
-    @Test
     void testABodyWithoutALengthIsRefused() throws IOException {
         final String answer = headersOnly("POST", Constants.REST_API + "/trustees/setSecrets",
                 "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n");
         assertTrue(answer.startsWith("HTTP/1.1 411"), answer);
+    }
+
+    @Test
+    void testAPostWithNeitherALengthNorChunksHasNoBodyAndIsServed() throws IOException {
+        final String answer = headersOnly("POST", Constants.REST_API + Constants.REST_VERSION, "");
+        assertTrue(answer.startsWith("HTTP/1.1 200"), answer);
     }
 
     @Test

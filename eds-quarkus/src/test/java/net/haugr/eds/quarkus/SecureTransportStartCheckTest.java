@@ -167,6 +167,24 @@ final class SecureTransportStartCheckTest {
         }
     }
 
+    @Test
+    void testAStoneWhichIsToldToSpeakHttp2IsRefused() throws IOException {
+        final String refused = "The stone speaks HTTP/1.1 only, and quarkus.http.http2 is not false:"
+                + " remove the setting (QUARKUS_HTTP_HTTP2 in the environment).";
+        for (final String value : new String[] { "true", "TRUE", "1", "yes", "on" }) {
+            assertEquals(refused, refusal(config(env(Map.of("QUARKUS_HTTP_HTTP2", value), ENVIRONMENT))), value);
+        }
+        assertEquals(refused, refusal(config(source(Map.of("quarkus.http.http2", "true"), EXTERNAL_FILE))));
+        assertEquals(refused, refusal(configWithFile("quarkus.http.http2=true\n")));
+    }
+
+    @Test
+    void testTheShippedConfigurationSwitchesHttp2Off() {
+        assertEquals("false", config().getConfigValue("quarkus.http.http2").getValue());
+        assertStarts(config(), "as shipped");
+        assertStarts(config(env(Map.of("QUARKUS_HTTP_HTTP2", "false"), ENVIRONMENT)), "said once more");
+    }
+
     // Nothing set, nothing said.
     @Test
     void testWithNeitherVariableNothingIsRefused() {

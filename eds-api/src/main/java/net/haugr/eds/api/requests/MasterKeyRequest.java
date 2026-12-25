@@ -47,9 +47,10 @@ import java.util.Map;
  * <p>Either the secret or a URL to a secret must be given. This is mandatory
  * information, which must be provided to set or give the MasterKey. A stone
  * can't take another MasterKey later, since the keys of the Member Accounts
- * are stored encrypted with it. Beside it, the secret of the MasterKey which is
- * to replace it may be given ({@code nextSecret}), which the stone keeps in
- * memory only, for the replacement of the MasterKey.</p>
+ * are stored encrypted with it. Beside the secret, never beside a URL, the
+ * secret of the MasterKey which is to replace it may be given
+ * ({@code nextSecret}), which the stone keeps in memory only, for the
+ * replacement of the MasterKey.</p>
  *
  * <p>Please see {@link Authentication} for information about the account and
  * credentials information.</p>
@@ -92,7 +93,7 @@ public final class MasterKeyRequest extends Authentication {
             + "memory only (never stored, never answered) and checks it as the next MasterKey source: the "
             + "strength of a MasterKey, and not a key this EDS used. It is what the replacement of the "
             + "MasterKey (POST /masterKey/rotation) needs, so no source of the next MasterKey is on the "
-            + "server. Not with the account recovery code. A stone which holds another next MasterKey "
+            + "server. Only with secret, not with url, and not with the account recovery code. A stone which holds another next MasterKey "
             + "refuses a different one.",
             type = SchemaType.STRING, format = "byte")
     @JsonbProperty(value = Constants.FIELD_NEXT_SECRET)

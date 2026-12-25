@@ -875,6 +875,10 @@ Until then every invitation of a new name into that Circle is refused too ("... 
 - The rotation is tried again at a request of a Trustee, up to an hour after its last try (a restart of the stone forgets the wait). When it has ended, invite again.
 - Somebody who can't wait is added without an invitation into the Circle: an administrator of the stone creates the account, or invites the name without a Circle, and once the new Member has chosen a passphrase an Administrator of the Circle adds the account.
 
+A rotation which is due, after a removal too, starts when the transaction of the request which read the secret has ended. If
+that request is a slow upload or a large copy, the start waits for it, at most `eds.stream.transaction.timeout.seconds`
+(3600 by default), and no other request to that stone starts it meanwhile. Until then the old secret stays the Circle's, for new
+content too; a Member who was removed has no access all the same.
 
 The rotation also removes what a Member who left has in the Circle and which is made to go with
 them: the entries of the kinds which declare `leave: remove`, the position and the track of the

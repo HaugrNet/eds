@@ -68,6 +68,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.dtos.Member;
 import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.common.TrustLevel;
@@ -75,12 +76,14 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.FetchMemberResponse;
 import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
@@ -128,6 +131,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     private static final int HOLDER_TIMEOUT_MILLIS = 3000;
 
     private static final String CHOOSER = "first chooser";
+    private static final String OWNERS_KEY = "the-first-key-of-the-owner";
+    private static final String OWNERS_VAULT = "the first vault of the owner";
     // The states the stone answers as busy, try again: a deadlock (PostgreSQL), a foreign key (PostgreSQL, H2).
     private static final Set<String> CONFLICTS = Set.of("40P01", "23503", "23506");
     // The database of the run: H2 in the plain build, PostgreSQL in -Pit; set by the class of the database.
@@ -899,6 +904,98 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         }
         assertEquals("hearth", stringOf(LockSql.AVATAR_OF_MEMBER, member));
         assertEquals("a public key registered meanwhile", stringOf(LockSql.EXTERNAL_KEY_OF_MEMBER, member));
+    }
+
+    /**
+     * Whether a request needs the passphrase was decided on the account as it
+     * was before the request waited for its row. A Session may set the first
+     * public key and vault, so one which waited while they were set replaced
+     * them: with a stolen Session others then sealed their keys to the
+     * thief's. The holder is the owner's own first setting of the two.
+     */
+    @Test
+    void testASessionDoesNotReplaceThePublicKeyOfAVaultWhichWasSetWhileItWaited() throws Exception {
+        final String name = "late key member";
+        memberIn(createCircle("late key"), name);
+        final byte[] other = inOwnTransaction(em -> sessionIn(em, name));
+
+        final ProcessMemberResponse late = changeWhichWaitsForTheFirstVault(name, withSession(other, "another-key", null));
+
+        assertRefusedWithoutThePassphrase(late);
+        assertKeyAndVaultOf(name, OWNERS_KEY, OWNERS_VAULT);
+    }
+
+    /** As two devices do which both make the first keys of an account at once: the second must be told, and must not overwrite the first. */
+    @Test
+    void testASessionDoesNotReplaceAPublicKeyAndVaultWhichWereSetWhileItWaited() throws Exception {
+        final String name = "second device member";
+        memberIn(createCircle("second device"), name);
+        final byte[] other = inOwnTransaction(em -> sessionIn(em, name));
+
+        final ProcessMemberResponse late = changeWhichWaitsForTheFirstVault(name, withSession(other, "another-key", "another vault"));
+
+        assertRefusedWithoutThePassphrase(late);
+        assertKeyAndVaultOf(name, OWNERS_KEY, OWNERS_VAULT);
+    }
+
+    /** With the passphrase the keys may be replaced, also by a request which waited while the first were set. */
+    @Test
+    void testThePassphraseReplacesAPublicKeyWhichWasSetWhileTheRequestWaited() throws Exception {
+        final String name = "late passphrase member";
+        memberIn(createCircle("late passphrase"), name);
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, name);
+        request.setAction(Action.UPDATE);
+        request.setPublicKey("another-key");
+
+        final ProcessMemberResponse late = changeWhichWaitsForTheFirstVault(name, request);
+
+        assertTrue(late.isOk(), late.getReturnMessage());
+        assertKeyAndVaultOf(name, "another-key", OWNERS_VAULT);
+    }
+
+    private static ProcessMemberRequest withSession(final byte[] session, final String publicKey, final String vault) {
+        final ProcessMemberRequest request = prepareSessionRequest(ProcessMemberRequest.class, session);
+        request.setAction(Action.UPDATE);
+        request.setPublicKey(publicKey);
+        request.setVault(vault);
+        return request;
+    }
+
+    /** The owner sets the first public key and vault with a Session; the request is seen waiting for the account before that commits. */
+    private ProcessMemberResponse changeWhichWaitsForTheFirstVault(final String name, final ProcessMemberRequest request) throws Exception {
+        final byte[] session = inOwnTransaction(em -> sessionIn(em, name));
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager owner = own.createEntityManager()) {
+            owner.getTransaction().begin();
+            try {
+                final ProcessMemberResponse first = prepareManagementBean(owner, settings).processMember(withSession(session, OWNERS_KEY, OWNERS_VAULT));
+                assertTrue(first.isOk(), first.getReturnMessage());
+                owner.flush();
+
+                final Future<ProcessMemberResponse> late = executor.submit(() -> inOwnTransaction(em -> prepareManagementBean(em, settings).processMember(request)));
+                BlockedSessions.awaitStrict(database, 1, late);
+                owner.getTransaction().commit();
+                return late.get(30, TimeUnit.SECONDS);
+            } finally {
+                rollbackIfActive(owner);
+            }
+        }
+    }
+
+    private static void assertRefusedWithoutThePassphrase(final ProcessMemberResponse response) {
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertTrue(response.getReturnMessage().contains("replace or remove the public key or the vault"), response.getReturnMessage());
+    }
+
+    /** What the owner of the account is told of it, as committed. */
+    private void assertKeyAndVaultOf(final String name, final String publicKey, final String vault) {
+        final FetchMemberRequest request = prepareRequest(FetchMemberRequest.class, name);
+        request.setMemberId(inOwnTransaction(em -> new CommonDao(em).findMemberByName(name).getExternalId()));
+        final FetchMemberResponse response = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchMembers(request));
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final Member account = response.getMembers().getFirst();
+        assertAll(
+                () -> assertEquals(publicKey, account.getPublicKey()),
+                () -> assertEquals(vault, account.getVault()));
     }
 
     /**

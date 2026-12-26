@@ -3514,6 +3514,8 @@ lost). The rules:
   refresh of the Circle's feature does not take it along, and a hold would let the writes of entries keep `putFeature`
   and the job of the MasterKey waiting. The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
+  Whether an update of the own account needs the passphrase is asked again too, once its row is locked and read anew
+  (`ProcessMemberManager.updateMember`), as the first vault may have been set while the request waited for the row.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
   change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
   requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before

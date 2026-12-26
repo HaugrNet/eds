@@ -17,6 +17,7 @@
 package net.haugr.eds.core.services;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -256,7 +257,17 @@ final class CommonService {
      */
     private static boolean isClientGone(final Throwable cause) {
         return (cause instanceof ContentStreamer.ClientAbortException)
-                || ((cause instanceof IOException) && WRITE_FAILED.equals(cause.getMessage()) && (cause.getCause() instanceof IOException));
+                || ((cause instanceof IOException) && WRITE_FAILED.equals(cause.getMessage()) && isOfTheConnection(cause.getCause()));
+    }
+
+    /**
+     * What ended the write was the connection: not the interruption of the
+     * thread which waited in it, nor an {@code Error} (no memory for the
+     * buffers, say), which the HTTP layer wraps in an {@code IOException} too
+     * and tells nobody else.
+     */
+    private static boolean isOfTheConnection(final Throwable cause) {
+        return (cause instanceof IOException) && !(cause instanceof InterruptedIOException) && !(cause.getCause() instanceof Error);
     }
 
     /**

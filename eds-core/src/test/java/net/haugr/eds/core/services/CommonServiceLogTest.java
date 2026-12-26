@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.LogCapture;
@@ -133,6 +134,9 @@ final class CommonServiceLogTest {
                 // A write which failed for another reason than the connection.
                 new IOException("Failed to write", new IllegalStateException("Response has already been written")),
                 new IOException("Failed to write"),
+                // The thread which waited to write was interrupted, or an error of the JVM or its libraries ended the write.
+                new IOException("Failed to write", new InterruptedIOException("Interrupted while waiting for data to be written")),
+                new IOException("Failed to write", new IOException(new OutOfMemoryError("Direct memory"))),
         };
         for (final Throwable failure : failures) {
             try (LogCapture log = LogCapture.of(CommonService.class)) {

@@ -29,6 +29,7 @@ import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.stream.ByteRange;
@@ -45,6 +46,8 @@ import net.haugr.eds.core.stream.ContentDownload;
  * @since EDS 2.0
  */
 public final class DownloadDataManager extends AbstractManager<DataDao, EDSResponse, FetchDataRequest> {
+
+    private static final String NOT_FOUND = "The Data Object could not be found.";
 
     public DownloadDataManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new DataDao(entityManager));
@@ -91,41 +94,48 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
     }
 
     /**
-     * What is stored of the content of a Data Object.
+     * What is stored of the content of a Data Object, and how it is described, both as they were at one moment.
      *
      * @param id           Internal ID of the content
      * @param keyId        The key row of the Circle Secret it is encrypted with
      * @param storedLength Length of what is stored, header included
      * @param header       Header of the stored format
      * @param etag         Quoted ETag
+     * @param described    The ID, media type and name of the Data Object
      */
-    record Located(long id, long keyId, long storedLength, DataFormat.Header header, String etag) {
+    record Located(long id, long keyId, long storedLength, DataFormat.Header header, String etag, ContentDownload.Described described) {
     }
 
     /**
      * Finds the stored content of a Data Object, and reads its header (not the
-     * content).
+     * content), its name and its media type, all with one statement, which
+     * also asks for the Trustee row of the Member: so the headers of a
+     * download belong to its content, and a Member who was taken out of the
+     * Circle since the Data Object was looked up is told nothing of it.
      *
      * @param dao      The Dao
+     * @param member   The Member who reads
      * @param metadata The Data Object
      * @return The stored content
-     * @throws EDSException if there is no content, or it is damaged
+     * @throws EDSException if there is no content, or it is damaged, or the Data Object is gone for the Member
      */
-    static Located locate(final DataDao dao, final MetadataEntity metadata) {
-        final Object[] info = dao.findContentInfo(metadata);
-        if (info == null) {
+    static Located locate(final DataDao dao, final MemberEntity member, final MetadataEntity metadata) {
+        final EncryptedDataStore.Location found = dao.withConnection(connection ->
+                EncryptedDataStore.locate(connection, metadata.getId(), member.getId(), DataFormat.HEADER_BYTES));
+        if (found == null) {
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
+        }
+        final EncryptedDataStore.StoredHead stored = found.stored();
+        if (stored == null) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object has no content.");
         }
-        final long id = (Long) info[0];
-
-        final long storedLength = dao.withConnection(connection -> EncryptedDataStore.length(connection, id));
-        if (storedLength < DataFormat.HEADER_BYTES) {
+        if (stored.storedLength() < DataFormat.HEADER_BYTES) {
             throw new EDSException(ReturnCode.INTEGRITY_ERROR, "The stored content is damaged.");
         }
-        final byte[] headerBytes = dao.withConnection(connection -> EncryptedDataStore.read(connection, id, 0, DataFormat.HEADER_BYTES));
-        final DataFormat.Header header = DataFormat.Header.read(headerBytes);
+        final DataFormat.Header header = DataFormat.Header.read(stored.head());
+        final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), found.mediaType(), found.name());
 
-        return new Located(id, (Long) info[1], storedLength, header, DataFormat.etag(header));
+        return new Located(found.dataId(), found.keyId(), stored.storedLength(), header, DataFormat.etag(header), described);
     }
 
     /**
@@ -143,7 +153,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         // Finding the Trustee checks the access, so it comes before anything
         // about the content is looked at or told.
         final TrusteeEntity trustee = findTrustee(metadata.getCircle().getExternalId());
-        final Located located = locate(dao, metadata);
+        final Located located = locate(dao, member, metadata);
         // It fails for truncated content before the token is checked, and moving it would change which error wins.
         final long size = DataFormat.plaintextLength(located.storedLength(), located.header().chunkSize());
         return new Access(trustee, located, size);
@@ -153,7 +163,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         final MetadataEntity metadata = dao.findMetadataByMemberAndExternalId(member.getId(), dataId);
         // An entry of a feature which is switched off, or past its age, isn't read (FEATURES.md).
         if ((metadata == null) || FeatureFolder.isHidden(dao, metadata)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
+            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, NOT_FOUND);
         }
         if (Objects.equals(Constants.FOLDER_TYPENAME, metadata.getType().getName())) {
             throw new EDSException(ReturnCode.ILLEGAL_ACTION, "Folders have no content.");
@@ -183,7 +193,7 @@ public final class DownloadDataManager extends AbstractManager<DataDao, EDSRespo
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), keyId);
         final long id = located.id();
         final ContentDownload.Stored stored = new ContentDownload.Stored(id, header, storedLength, etag);
-        final ContentDownload.Described described = new ContentDownload.Described(metadata.getExternalId(), metadata.getMediaType(), metadata.getName());
+        final ContentDownload.Described described = located.described();
         if (grant != null) {
             return ContentDownload.preparedWithObjectKey(stored, described, context, range, grant.objectKey()).byMember(member.getId());
         }

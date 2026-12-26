@@ -1682,6 +1682,11 @@ Non-goals:
   of "Serving user content safely", and `Content-Type` and `Content-Disposition`
   from `ContentPolicy`. `HEAD` takes the same request headers and returns the same
   headers without a body, and takes no stream place.
+- The name, the media type, the length and the header of the content come from one statement
+  (`EncryptedDataStore.locate`), which also asks for the Trustee row of the Member: so the
+  headers of an answer, `HEAD` included, belong to the content of its ETag, and a Member who was taken
+  out of the Circle since the request found the Data Object is answered as for an unknown one. A
+  download token is made from the same statement.
 - ETag: the first 16 bytes of the SHA-512 of the header salt, as defined in *Crypto* §4 (`DataFormat.etag`); it
   changes with every write and a rotation of the Circle Secret keeps it.
 - Errors found before the response starts (authentication, access, a bad range,
@@ -1730,18 +1735,20 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   of larger content (checked from the stored length and the header, without reading
   it) returns the metadata without `data` and `CONTENT_TOO_LARGE`, and the client
   downloads it from the content endpoint.
-  The fetch holds no row, so an upload may replace the content after it was measured: the
-  content is then read by one statement which also bounds its stored length by the length
-  which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
-  it was checked. That statement also reads nothing for a Data Object which was deleted, or
-  whose Circle the Member was taken out of, since the request found it; so when nothing was
-  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
-  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
-  "No information could be found for the given Id."). Else the content has grown: it is
-  measured again and answered for what it is now (content which has become shorter is read
-  and answered at once), and after five such replacements in a row the fetch is answered
-  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
-  which had no content when it was looked for is answered without `data`, and none is read.
+  The fetch holds no row, so another request may change the Data Object at any time after it
+  was looked up. What is answered, with `data`, for the metadata alone and with `CONTENT_TOO_LARGE`,
+  is therefore read by one statement (`DataDao.findWholeObject`), as one statement sees one
+  moment on both databases: the row, its folder, its thumbnail, the stored length and the header
+  of the content, and the content itself only if it is no longer, as stored, than content of
+  the inline limit is (`DataFormat.ciphertextLength`), so nothing longer is loaded. The statement
+  joins the Trustee row of the Member: a Data Object which was deleted, or whose Circle the
+  Member was taken out of, since the request found it is answered as not found
+  (`IDENTIFICATION_WARNING`, "No information could be found for the given Id."). The row the request
+  holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
+  changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
+  in smaller chunks, which is longer as stored but within the limit, is looked for again with the
+  length it has. After five looks the fetch is answered `SERVICE_BUSY` ("The Data Object
+  was changed while it was read; try again."). A Data Object without content is answered without `data`.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
@@ -1801,8 +1808,8 @@ parts are not the chunks of the format (*Crypto* §4).
 - **Small data through JPA.** `DataEntity.getData()`/`setData()` stay for data small
   enough for memory (the JSON path, thumbnails, entries of features): the parts are
   an element collection (`DataPart`), read when the data is asked for and replaced
-  as a whole when it is set. The fetch of inline content reads them only up to the stored
-  length it measured (*JSON path*).
+  as a whole when it is set. The fetch of inline content reads them in the statement which
+  measures them, and only up to the stored length of the inline limit (*JSON path*).
 - **What still differs between databases**, and needs a script each: the type names
   `BYTEA` and `TEXT`, and identity columns. In code: the advisory lock which lets one
   stone create the schema (`pg_advisory_xact_lock`) and the snapshot of a download

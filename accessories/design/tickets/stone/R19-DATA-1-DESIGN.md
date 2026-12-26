@@ -95,8 +95,9 @@ test. As this changes the way of every fetch, the load gate of 15 minutes belong
 - **Locks and order**: none new; the fetch still holds nothing and never waits for an upload.
 - **Rotation**: it moves content to the new key in place; the statement reads content and key together. The Trustee row, which holds both secrets, is the one read by the authentication, as today (R20-ROT-7).
 - **MasterKey replacement**: it changes seals, not the four values; `refresh` reads row and seal together.
-- **Cost** (statements of Hibernate for a request with a Session): inline fetch 15 instead of 18, metadata 13 as before. No difference of
-  time is claimed: the machine was under load. At most the inline limit is loaded, as today.
+- **Cost** (all statements of a request with a Session on H2, counted at the connection, before and after): inline fetch 19 and 15, metadata 12 and 11,
+  413 14 and 11, preparation of a download 11 and 9, download token 11 and 9. No difference of time is claimed. At most the inline limit is loaded, as today.
+  The first part in the whole statement (R2 4) holds on both databases. On PostgreSQL 18 with 20,000 objects every large table of the statement is read by an index.
 - **What remains**: the size in a folder listing can be newer than the name: the row R20-DATA-6. A rotation which begins after the authentication can end
   a fetch in `CRYPTO_ERROR`, as before: the row R20-ROT-7 (R2 6, 7).
 
@@ -128,7 +129,7 @@ The load trial stays out of the suite, as it depends on timing.
 `PLAN.md`: "JSON path" (the paragraph on the fetch is written anew), "Download", "Integrity" (which names `readSmallDataObject`) and "Small data through JPA"
 ("the stored length it measured") (R2 7). The comment above the queries of `DataEntity`. `data.md`: the `SERVICE_BUSY` of `fetchData`, for a change of the row as well;
 then `openapi.json` is generated. The row R19-DATA-1 of FINDINGS.md goes when the ticket is closed.
-Size: production about 190 lines with comments, about 90 removed; tests about 280; documents about 30. Below the 300 lines.
+Size: production 257 lines with comments, 132 removed; tests 671. The production code is below the 300 lines.
 
 ## Neighbours, order, overlap
 

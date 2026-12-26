@@ -108,7 +108,7 @@ public final class MediaManager extends AbstractManager<DataDao, EDSResponse, Au
         // An entry of a feature which is switched off, or past its age, isn't read (FEATURES.md).
         throwConditionalException(FeatureFolder.isHidden(dao, metadata),
                 ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found.");
-        final DownloadDataManager.Located located = DownloadDataManager.locate(dao, metadata);
+        final DownloadDataManager.Located located = DownloadDataManager.locate(dao, member, metadata);
 
         final LocalDateTime lifetime = Utilities.newDate().plusMinutes(settings.getDownloadTokenLifetime());
         final LocalDateTime sessionEnd = member.getSessionExpire();

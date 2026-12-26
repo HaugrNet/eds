@@ -29,6 +29,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.io.ByteArrayInputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -47,9 +49,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -57,10 +62,12 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
@@ -70,10 +77,14 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
+import net.haugr.eds.core.stream.ContentDownload;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>What happens when two requests make the same name at the same moment: the
@@ -482,10 +493,10 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     // Inline content which an upload replaces while it is fetched: never loaded longer than it was checked
     // =========================================================================
 
-    /** The statement which reads content with its parts, in lower case: the only one of a fetch which names the table of the parts. */
+    /** The statement of Hibernate which looks at content with its parts, in lower case: the only one of a fetch which names the table of the parts. */
     private static final String CONTENT_READ = "eds_data_parts";
 
-    /** The fetch has measured 500 bytes; an upload of 300,000 is committed before the fetch reads the content. */
+    /** The content has 500 bytes; an upload of 300,000 is committed just before the fetch looks at the content. */
     @Test
     void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() {
         final String circle = createCircle("fetch replaced");
@@ -503,9 +514,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(Long.valueOf(300_000), fetched.getMetadata().getFirst().getSize());
     }
 
-    /** Each time the fetch has measured the content, a longer one, still under the limit, is committed before it is read. */
+    /** A longer content, still under the limit, is committed each time the fetch is about to read the content: it reads it once, as it is then. */
     @Test
-    void testAnInlineFetchWhoseContentGrowsAgainAndAgainIsAnsweredBusy() {
+    void testAnInlineFetchWhoseContentGrowsWithinTheLimitAnswersItAtTheFirstLook() {
         final String circle = createCircle("fetch growing");
         final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 500);
         final byte[] token = token(MEMBER_1);
@@ -513,16 +524,48 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         final FetchDataResponse fetched = fetchWithUploadsBeforeItsReads(file, token, uploads, 5000, read -> 500 + (100 * read));
 
-        assertEquals(5, uploads.size(), "The fetch looks again five times, and no more.");
-        for (final ProcessDataResponse upload : uploads) {
-            assertTrue(upload.isOk(), upload.getReturnMessage());
-        }
-        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
-        assertEquals("The content was replaced while it was read; try again.", fetched.getReturnMessage());
-        assertNull(fetched.getData());
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertEquals(1, uploads.size(), "Nothing is measured before, so nothing is read again.");
+        assertTrue(uploads.getFirst().isOk(), uploads.getFirst().getReturnMessage());
+        assertEquals(600, fetched.getData().length);
     }
 
-    /** The content is shorter when it is read than when it was measured: it is read, and answered as it is now. */
+    /** Each time the fetch is about to look, the object has another name: it looks five times, and no more. */
+    @Test
+    void testAnInlineFetchOfAnObjectRenamedAgainAndAgainIsAnsweredBusy() {
+        final String circle = createCircle("fetch renamed");
+        final String file = addCommitted(circle, "Name 0", Constants.DATA_TYPENAME, 500);
+        final AtomicInteger looks = new AtomicInteger();
+
+        final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 5000, look -> {
+            looks.set(look);
+            commit(patch(file, "Name " + look, null, null, null));
+        });
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("The Data Object was changed while it was read; try again.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+        assertTrue(fetched.getMetadata().isEmpty(), "Nothing of a version which was overtaken is answered.");
+        assertEquals(5, looks.get(), "The fetch looks five times, and no more.");
+    }
+
+    @Test
+    void testAnInlineFetchOfAnObjectRenamedFourTimesIsAnsweredAtTheFifthLook() {
+        final String circle = createCircle("fetch renamed less");
+        final String file = addCommitted(circle, "Name 0", Constants.DATA_TYPENAME, 500);
+
+        final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 5000, look -> {
+            if (look < 5) {
+                commit(patch(file, "Name " + look, null, null, null));
+            }
+        });
+
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertEquals("Name 4", fetched.getMetadata().getFirst().getDataName());
+        assertEquals(500, fetched.getData().length);
+    }
+
+    /** The content becomes shorter just before the fetch looks at the content: it is read, and answered as it is now. */
     @Test
     void testAnInlineFetchWhoseContentBecameShorterSinceItWasCheckedAnswersTheNewContent() {
         final String circle = createCircle("fetch shrunk");
@@ -540,7 +583,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertArrayEquals(shorter, fetched.getData());
     }
 
-    /** The Data Object is deleted between the check of its content and the read: answered as a request which comes afterwards. */
+    /** The Data Object is deleted just before the fetch looks at the content: answered as a request which comes afterwards. */
     @Test
     void testAnInlineFetchOfAnObjectDeletedSinceItsContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch deleted");
@@ -561,7 +604,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertNull(fetched.getData());
     }
 
-    /** The Member is taken out of the Circle between the check of the content and the read: not busy, but as a request which comes afterwards. */
+    /** The Member is taken out of the Circle just before the fetch looks at the content: not busy, but as a request which comes afterwards. */
     @Test
     void testAnInlineFetchOfAMemberTakenOutOfTheCircleSinceTheContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch left");
@@ -616,8 +659,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     /**
-     * Fetches the Data Object with its content, with the given inline limit. Each time the fetch is about to read the content
-     * (it has measured it then, and holds no row), a statement inspector of its session runs the given step in the thread of
+     * Fetches the Data Object with its content, with the given inline limit. Each time, just before the fetch looks at the content
+     * (it holds no row then), a statement inspector of its session runs the given step in the thread of
      * the fetch, so what the step commits is committed before the read is sent.
      *
      * @param file        The Data Object
@@ -652,6 +695,439 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         }
 
         return response;
+    }
+
+    // =========================================================================
+    // A Data Object which another request changes while it is fetched or downloaded: it is answered as it was at one moment
+    // =========================================================================
+
+    private static final String NOT_FOUND = "No information could be found for the given Id.";
+    private static final int SMALL_LIMIT = 1000;
+    /** The lookup of the Data Object, the first statement of a fetch and of a download which reads its row. */
+    private static final Predicate<String> LOOKUP = sql -> sql.contains("eds_metadata") && sql.contains("eds_trustees");
+    /** The check of the Trustee row, which follows the lookup before anything else of the Data Object is read. */
+    private static final Predicate<String> MEMBERSHIP = sql -> sql.contains("eds_trustees") && !sql.contains("eds_metadata");
+    /** A statement which looks at the stored parts of the content, from Hibernate or from the store of the content. */
+    private static final Predicate<String> PARTS = sql -> sql.contains("eds_data_parts");
+    /** A read of the row of a Data Object or folder, and of nothing of its content. */
+    private static final Predicate<String> ROW_ALONE = sql -> sql.contains("eds_metadata") && !sql.contains("eds_data_parts") && !sql.contains("eds_trustees");
+
+    /** How a Data Object is fetched: with its content, its metadata alone, or with content which is over the inline limit. */
+    private enum Way {
+
+        CONTENT(10),
+        METADATA(10),
+        OVER_THE_LIMIT(3 * SMALL_LIMIT);
+
+        /** The bytes of the content of the Data Object. */
+        private final int size;
+
+        Way(final int size) {
+            this.size = size;
+        }
+    }
+
+    /** A step which another request takes just before a request sends the first statement of a kind, once the moments before it have come. */
+    private record Moment(Predicate<String> statement, Runnable step) { }
+
+    /** The step is taken when the request has read the row of the Data Object, and nothing else of it. */
+    private static Moment[] afterTheLookup(final Runnable step) {
+        return new Moment[] { new Moment(LOOKUP, () -> { }), new Moment(MEMBERSHIP, step) };
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchAnswersTheNameTheTypeAndTheContentOfOneVersion(final Way way) throws Exception {
+        final String circle = createCircle("fetch updated");
+        final String file = addCommitted(circle, BEFORE, Constants.DATA_TYPENAME, way.size);
+        final byte[] content = generateData(way.size + 1);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, way, afterTheLookup(() -> replace(file, content)));
+
+        assertAnswer(way, fetched, new Stored(AFTER, rootOf(circle), PNG, null), content);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchAnswersTheFolderAnObjectWasMovedToWhenItsOldOneIsDeleted(final Way way) throws Exception {
+        final String circle = createCircle("fetch moved");
+        final String from = addCommitted(circle, "From", Constants.FOLDER_TYPENAME);
+        final String to = addCommitted(circle, "To", Constants.FOLDER_TYPENAME);
+        final byte[] content = generateData(way.size);
+        final String file = addWith(circle, from, content);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, way, afterTheLookup(() -> moveAndDeleteTheFolder(file, from, to)));
+
+        assertAnswer(way, fetched, new Stored(BEFORE, single(LockSql.METADATA_ID, to), null, null), content);
+    }
+
+    @Test
+    void testAFetchOfAnObjectWithoutContentAnswersTheFolderItWasMovedToWhenItsOldOneIsDeleted() throws Exception {
+        final String circle = createCircle("fetch empty moved");
+        final String from = addCommitted(circle, "From", Constants.FOLDER_TYPENAME);
+        final String to = addCommitted(circle, "To", Constants.FOLDER_TYPENAME);
+        final String file = addWith(circle, from, null);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, Way.CONTENT, afterTheLookup(() -> moveAndDeleteTheFolder(file, from, to)));
+
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertEquals(to, fetched.getMetadata().getFirst().getFolderId());
+        assertNull(fetched.getMetadata().getFirst().getSize());
+        assertNull(fetched.getData());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchOfAnObjectDeletedSinceItWasFoundIsAnsweredAsNotFound(final Way way) {
+        final String circle = createCircle("fetch deleted at once");
+        final String file = addCommitted(circle, BEFORE, Constants.DATA_TYPENAME, way.size);
+
+        assertNotFound(fetchOvertaken(file, way, afterTheLookup(() -> commit(delete(file)))));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchOfAnObjectWhoseCircleIsDeletedSinceItWasFoundIsAnsweredAsNotFound(final Way way) {
+        final String circle = createCircle("fetch circle deleted");
+        final String file = addCommitted(circle, BEFORE, Constants.DATA_TYPENAME, way.size);
+
+        assertNotFound(fetchOvertaken(file, way, afterTheLookup(() -> {
+            final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+            request.setAction(Action.DELETE);
+            request.setCircleId(circle);
+            final ProcessCircleResponse deleted = inOwnTransaction(em -> prepareManagementBean(em, settings).processCircle(request));
+            assertTrue(deleted.isOk(), deleted.getReturnMessage());
+        })));
+    }
+
+    /** What became of the object since is not told either: the Member is taken out of the Circle, and the object renamed. */
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchOfAMemberTakenOutOfTheCircleSinceTheObjectWasFoundIsAnsweredAsNotFound(final Way way) {
+        final String circle = createCircle("fetch member removed");
+        final String file = addCommitted(circle, BEFORE, Constants.DATA_TYPENAME, way.size);
+
+        assertNotFound(fetchOvertaken(file, way, afterTheLookup(() -> {
+            commit(patch(file, AFTER, null, null, null));
+            removeTrustees(circle);
+        })));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAFetchOfAnObjectWhichGetsItsFirstContentAnswersOneVersion(final Way way) throws Exception {
+        final String circle = createCircle("fetch first content");
+        final String file = addCommitted(circle, BEFORE, Constants.DATA_TYPENAME, 0);
+        final byte[] content = generateData(way.size);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, way, afterTheLookup(() -> replace(file, content)));
+
+        assertAnswer(way, fetched, new Stored(AFTER, rootOf(circle), PNG, null), content);
+    }
+
+    /**
+     * The first look finds the object renamed, and is made again. Before the row is read anew, an upload replaces the content in
+     * place, in the row it has, and a media type is set after it: the second look must not answer the content of the first.
+     */
+    @Test
+    void testAFetchWhichLooksAgainAnswersTheContentWhichAnUploadReplacedInPlace() throws Exception {
+        final String circle = createCircle("fetch second look");
+        final String file = addCommitted(circle, BEFORE);
+        final long row = count(LockSql.DATA_ID_OF_METADATA, single(LockSql.METADATA_ID, file));
+        final byte[] token = token(MEMBER_1);
+        final byte[] content = generateData(20);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, Way.CONTENT,
+                new Moment(LOOKUP, () -> { }),
+                new Moment(MEMBERSHIP, () -> commit(patch(file, AFTER, null, null, null))),
+                new Moment(PARTS, () -> { }),
+                new Moment(ROW_ALONE, () -> {
+                    final ProcessDataResponse uploaded = inOwnTransaction(em -> prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(content), content.length, null));
+                    assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
+                    commit(patch(file, null, null, PNG, null));
+                }));
+
+        assertEquals(row, count(LockSql.DATA_ID_OF_METADATA, single(LockSql.METADATA_ID, file)), "The upload writes the row which is there.");
+        assertAnswer(Way.CONTENT, fetched, new Stored(AFTER, rootOf(circle), PNG, null), content);
+    }
+
+    /** The first look finds the object renamed; it is deleted before its row is read anew. */
+    @Test
+    void testAFetchWhichLooksAgainForAnObjectDeletedMeanwhileIsAnsweredAsNotFound() {
+        final String circle = createCircle("fetch gone at second look");
+        final String file = addCommitted(circle, BEFORE);
+
+        assertNotFound(fetchOvertaken(file, Way.CONTENT,
+                new Moment(LOOKUP, () -> { }),
+                new Moment(MEMBERSHIP, () -> commit(patch(file, AFTER, null, null, null))),
+                new Moment(PARTS, () -> { }),
+                new Moment(ROW_ALONE, () -> commit(delete(file)))));
+    }
+
+    /** The folder is put into the row by who can write to the database: the row which is read anew must have its seal. */
+    @Test
+    void testAFetchWhichLooksAgainRefusesARowWhichWasMovedWithoutItsSeal() throws Exception {
+        final String circle = createCircle("fetch forged");
+        final String folder = addCommitted(circle, "To", Constants.FOLDER_TYPENAME);
+        final long target = single(LockSql.METADATA_ID, folder);
+        final String file = addCommitted(circle, BEFORE);
+
+        final FetchDataResponse fetched = fetchOvertaken(file, Way.CONTENT, afterTheLookup(() -> {
+            try (Connection connection = database.dataSource().getConnection();
+                 PreparedStatement statement = connection.prepareStatement("UPDATE eds_metadata SET parent_id = ? WHERE external_id = ?")) {
+                statement.setLong(1, target);
+                statement.setString(2, file);
+                assertEquals(1, statement.executeUpdate());
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        }));
+
+        assertEquals(ReturnCode.INTEGRITY_ERROR.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertNull(fetched.getData());
+        // The row is put back, as others read the folders of this database.
+        try (Connection connection = database.dataSource().getConnection()) {
+            moveRaw(connection, file, target);
+        }
+        assertTrue(fetchOvertaken(file, Way.CONTENT).isOk());
+    }
+
+    /** The headers of a download say what the bytes are which are streamed after them, by the same ETag. */
+    @Test
+    void testADownloadIsDescribedByTheNameAndTypeWhichBelongToItsContent() {
+        final String circle = createCircle("download updated");
+        final String file = addCommitted(circle, BEFORE);
+        final byte[] token = token(MEMBER_1);
+
+        final ContentDownload prepared = overtaken(em -> prepareShareBean(em, settings).prepareContent(token.clone(), file, null, null),
+                afterTheLookup(() -> replace(file, newContent())));
+        final ContentDownload afterwards = overtaken(em -> prepareShareBean(em, settings).prepareContent(token.clone(), file, null, null));
+
+        assertTrue(prepared.isOk());
+        assertEquals(afterwards.etag(), prepared.etag(), "The content of the update is the one which is described.");
+        assertEquals(newContent().length, prepared.contentLength());
+        assertEquals(PNG, prepared.contentType());
+        assertEquals(afterwards.contentDisposition(), prepared.contentDisposition());
+        assertTrue(prepared.contentDisposition().contains(AFTER), prepared.contentDisposition());
+    }
+
+    @Test
+    void testADownloadAndATokenOfAnObjectDeletedSinceItWasFoundAreAnsweredAsNotFound() {
+        final String circle = createCircle("download deleted");
+        final byte[] token = token(MEMBER_1);
+        final String file = addCommitted(circle, "Downloaded");
+        final String other = addCommitted(circle, "Token");
+
+        assertDownloadNotFound(overtaken(em -> prepareShareBean(em, settings).prepareContent(token.clone(), file, null, null),
+                afterTheLookup(() -> commit(delete(file)))).error());
+        assertDownloadNotFound(overtaken(em -> prepareShareBean(em, settings).downloadToken(token.clone(), other),
+                afterTheLookup(() -> commit(delete(other)))));
+    }
+
+    /** The name was given after the Member was taken out of the Circle, so nothing may tell it to him. */
+    @Test
+    void testADownloadAndATokenOfAMemberTakenOutOfTheCircleSinceTheObjectWasFoundAreAnsweredAsNotFound() {
+        final byte[] token = token(MEMBER_1);
+        final String circle = createCircle("download member removed");
+        final String file = addCommitted(circle, BEFORE);
+        final String otherCircle = createCircle("token member removed");
+        final String other = addCommitted(otherCircle, BEFORE);
+
+        final ContentDownload prepared = overtaken(em -> prepareShareBean(em, settings).prepareContent(token.clone(), file, null, null),
+                afterTheLookup(() -> removedAndRenamed(circle, file)));
+        assertFalse(prepared.isOk(), "A Member who was removed is given nothing.");
+        assertDownloadNotFound(prepared.error());
+        assertDownloadNotFound(overtaken(em -> prepareShareBean(em, settings).downloadToken(token.clone(), other),
+                afterTheLookup(() -> removedAndRenamed(otherCircle, other))));
+    }
+
+    /**
+     * The content is replaced, with a row of its own, just before the first and just before the second statement which looks at
+     * its parts: it is sound before and after, so it is not called damaged, and no number of a row is told. What finds all of it
+     * with one statement never sends a second one, so nothing happens there.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2 })
+    void testADownloadAndATokenOfSoundContentReplacedMeanwhileAreNotRefused(final int statement) {
+        final String circle = createCircle("download replaced");
+        final byte[] token = token(MEMBER_1);
+        final String file = addCommitted(circle, "Downloaded");
+        final String other = addCommitted(circle, "Token");
+        final AtomicInteger looks = new AtomicInteger();
+
+        final ContentDownload prepared = watched(em -> prepareShareBean(em, settings).prepareContent(token.clone(), file, null, null),
+                sql -> atThePart(sql, looks, statement, () -> commit(update(file, "Downloaded", newContent()))));
+        assertNull(prepared.error(), () -> prepared.error().getReturnMessage());
+        assertEquals(1, looks.getAndSet(0), "One statement finds all of the content.");
+        final DownloadTokenResponse made = watched(em -> prepareShareBean(em, settings).downloadToken(token.clone(), other),
+                sql -> atThePart(sql, looks, statement, () -> commit(update(other, "Token", newContent()))));
+        assertTrue(made.isOk(), made.getReturnMessage());
+        assertEquals(1, looks.get(), "One statement finds all of the content.");
+        final ContentDownload byToken = overtaken(em -> prepareShareBean(em, settings).prepareContentWithToken(made.getToken(), other, null, null));
+        assertTrue(byToken.isOk(), "The token is for the content which is there.");
+    }
+
+    /** The limit is one of the content as the client sees it: what is stored is longer. */
+    @Test
+    void testContentOfExactlyTheInlineLimitIsAnsweredAndOneByteMoreIsNot() {
+        final int limit = 100_000;
+        final String circle = createCircle("fetch at the limit");
+        final String most = addCommitted(circle, "Most", Constants.DATA_TYPENAME, limit);
+        final String more = addCommitted(circle, "More", Constants.DATA_TYPENAME, limit + 1);
+
+        final FetchDataResponse whole = withInlineLimit(limit, () -> inOwnTransaction(em -> fetch(em, most, Way.CONTENT)));
+        final FetchDataResponse refused = withInlineLimit(limit, () -> inOwnTransaction(em -> fetch(em, more, Way.CONTENT)));
+
+        assertTrue(whole.isOk(), whole.getReturnMessage());
+        assertEquals(limit, whole.getData().length);
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertNull(refused.getData());
+        assertEquals(Long.valueOf(limit + 1L), refused.getMetadata().getFirst().getSize());
+    }
+
+    private static void atThePart(final String sql, final AtomicInteger looks, final int statement, final Runnable step) {
+        if (PARTS.test(sql) && (looks.incrementAndGet() == statement)) {
+            step.run();
+        }
+    }
+
+    /** One version of the Data Object: its name, folder and media type, and the content which was committed with them. */
+    private static void assertAnswer(final Way way, final FetchDataResponse fetched, final Stored expected, final byte[] content) throws SQLException {
+        assertEquals((way == Way.OVER_THE_LIMIT) ? ReturnCode.CONTENT_TOO_LARGE.getCode() : ReturnCode.SUCCESS.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        final Metadata metadata = fetched.getMetadata().getFirst();
+        assertEquals(expected, new Stored(metadata.getDataName(), single(LockSql.METADATA_ID, metadata.getFolderId()), metadata.getMediaType(), metadata.getNameKey()));
+        assertEquals(Long.valueOf(content.length), metadata.getSize());
+        assertArrayEquals((way == Way.CONTENT) ? content : null, fetched.getData());
+    }
+
+    private static void assertNotFound(final FetchDataResponse fetched) {
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals(NOT_FOUND, fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    private static void assertDownloadNotFound(final EDSResponse answer) {
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        assertEquals("The Data Object could not be found.", answer.getReturnMessage());
+    }
+
+    /** A new name, a new media type and new content, in one request and so in one commit; the inline limit of the fetch is not the one of this request. */
+    private void replace(final String file, final byte[] content) {
+        final ProcessDataRequest request = replacing(file);
+        request.setData(content.clone());
+        withInlineLimit(Integer.parseInt(StandardSetting.DATA_MAX_INLINE_SIZE.getValue()), () -> commit(request));
+    }
+
+    private void moveAndDeleteTheFolder(final String file, final String from, final String to) {
+        commit(patch(file, null, to, null, null));
+        commit(delete(from));
+    }
+
+    private void removedAndRenamed(final String circle, final String file) {
+        // The request of the Member comes first here, as it needs the Trustee row; for the one who reads, both are committed at once.
+        commit(patch(file, AFTER, null, null, null));
+        removeTrustees(circle);
+    }
+
+    private ProcessDataResponse commit(final ProcessDataRequest request) {
+        final ProcessDataResponse response = inOwnTransaction(em -> prepareShareBean(em, settings).processData(request));
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response;
+    }
+
+    private static ProcessDataRequest delete(final String dataId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(Action.DELETE);
+        request.setDataId(dataId);
+
+        return request;
+    }
+
+    private static ProcessDataRequest update(final String dataId, final String name, final byte[] content) {
+        final ProcessDataRequest request = update(dataId, name);
+        request.setData(content);
+
+        return request;
+    }
+
+    /** Adds an object to a folder, with the given content or none. */
+    private String addWith(final String circleId, final String folderId, final byte[] content) {
+        final ProcessDataRequest request = add(circleId, folderId, BEFORE);
+        request.setData((content == null) ? null : content.clone());
+
+        return commit(request).getDataId();
+    }
+
+    private <T> T withInlineLimit(final int limit, final Supplier<T> work) {
+        final String key = StandardSetting.DATA_MAX_INLINE_SIZE.getKey();
+        final String before = settings.get(key);
+        settings.set(key, String.valueOf(limit));
+        try {
+            return work.get();
+        } finally {
+            settings.set(key, before);
+        }
+    }
+
+    private FetchDataResponse fetch(final EntityManager em, final String file, final Way way) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setDataId(file);
+
+        return prepareShareBean(em, settings).fetchData(request, way == Way.METADATA);
+    }
+
+    private FetchDataResponse fetchOvertaken(final String file, final Way way, final Moment... moments) {
+        return (way == Way.OVER_THE_LIMIT)
+                ? withInlineLimit(SMALL_LIMIT, () -> overtaken(em -> fetch(em, file, way), moments))
+                : overtaken(em -> fetch(em, file, way), moments);
+    }
+
+    /** Runs a request which reads, and the step of each moment as it comes; all of them must come. */
+    private static <T> T overtaken(final Function<EntityManager, T> request, final Moment... moments) {
+        final AtomicInteger come = new AtomicInteger();
+        final T answer = watched(request, sql -> {
+            final int next = come.get();
+            if ((next < moments.length) && moments[next].statement().test(sql)) {
+                come.incrementAndGet();
+                moments[next].step().run();
+            }
+        });
+        assertEquals(moments.length, come.get(), "The request did not come to each of the moments.");
+
+        return answer;
+    }
+
+    /**
+     * Runs a request which reads in a session whose connection shows each statement, in lower case, just before it is sent: those
+     * of Hibernate, and those which the store of the content sends itself. What is done then is done in the thread of the request,
+     * which holds no row, so what it commits is committed before the statement is sent.
+     */
+    private static <T> T watched(final Function<EntityManager, T> request, final Consumer<String> beforeStatement) {
+        try (Connection connection = database.dataSource().getConnection();
+             Session session = own.unwrap(SessionFactory.class).withOptions().connection(watched(connection, beforeStatement)).openSession()) {
+            session.getTransaction().begin();
+            try {
+                return request.apply(session);
+            } finally {
+                session.getTransaction().rollback();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Connection watched(final Connection connection, final Consumer<String> beforeStatement) {
+        return (Connection) Proxy.newProxyInstance(AbstractNameRaceTest.class.getClassLoader(), new Class<?>[] { Connection.class }, (_, method, arguments) -> {
+            if ("prepareStatement".equals(method.getName())) {
+                beforeStatement.accept(((String) arguments[0]).toLowerCase(Locale.ROOT));
+            }
+            try {
+                return method.invoke(connection, arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
     }
 
     // =========================================================================

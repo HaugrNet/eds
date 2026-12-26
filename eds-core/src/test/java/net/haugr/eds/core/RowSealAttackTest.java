@@ -49,6 +49,7 @@ import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.SanityDao;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -468,7 +469,9 @@ final class RowSealAttackTest extends DatabaseSetup {
 
         final DataDao data = new DataDao(entityManager);
         final MemberEntity forged = entityManager.find(MemberEntity.class, outsider);
-        assertThrows(RecordIntegrityException.class, () -> data.findDataByMemberAndExternalId(forged, dataId, Long.MAX_VALUE));
+        final MetadataEntity object = entityManager.createQuery("select m from MetadataEntity m where m.externalId = :id", MetadataEntity.class)
+                .setParameter("id", dataId).getSingleResult();
+        assertThrows(RecordIntegrityException.class, () -> data.findWholeObject(forged, object, Long.MAX_VALUE));
         entityManager.clear();
         assertThrows(RecordIntegrityException.class, () -> data.findMetadataByMemberAndExternalId(outsider, dataId));
         entityManager.clear();

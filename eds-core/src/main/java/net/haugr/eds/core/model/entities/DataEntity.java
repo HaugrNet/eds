@@ -75,13 +75,11 @@ import jakarta.persistence.Table;
         query = "select count(d.id) " +
                 "from DataEntity d " +
                 "where d.sanityStatus = :status")
-// The two queries below read small content as a whole: its parts are
-// fetched in the same statement, so a change or delete which commits
-// meanwhile can't leave the content without its parts, or with those of
-// another version (one statement sees one snapshot of the database). The
-// second also takes the most bytes the content may have as stored, checked
-// in the same statement: content which was replaced by longer content since
-// its caller measured it is not read at all.
+// Small content is read as a whole: its parts are fetched in the same
+// statement, so a change or delete which commits meanwhile can't leave the
+// content without its parts, or with those of another version (one statement
+// sees one snapshot of the database). The fetch of a Data Object reads its
+// row, folder and thumbnail in that statement too (DataDao.findWholeObject).
 @NamedQuery(name = "data.findByMetadata",
         query = "select d " +
                 "from DataEntity d " +
@@ -105,16 +103,6 @@ import jakarta.persistence.Table;
                 "  and d.sanityStatus = :status" +
                 "  and d.sanityChecked >= :since" +
                 "  and t.member = :member")
-@NamedQuery(name = "data.findByMemberAndExternalId",
-        query = "select d " +
-                "from DataEntity d" +
-                "  left join fetch d.parts," +
-                "     TrusteeEntity t " +
-                "where d.metadata.circle.id = t.circle.id" +
-                "  and d.metadata.externalId = :externalId" +
-                "  and t.member = :member" +
-                "  and t.trustLevel in :trustLevels" +
-                "  and (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e = d) <= :maxStored")
 @NamedQuery(name = "data.findIdsForSanityCheck",
         query = "select d.id " +
                 "from DataEntity d " +

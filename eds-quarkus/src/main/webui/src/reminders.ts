@@ -11,7 +11,8 @@ import { socket } from './socket';
 /**
  * Calls set for a time (FEATURES.md, "Presence and calls"): an event of a
  * room's calendar which is a call. Rune looks at the calendars of all rooms
- * of the person, and tells ten minutes before such a call and when it
+ * of the person when it joins them and every half an hour, and at that of one
+ * room when it changed. It tells ten minutes before such a call and when it
  * starts, with a button to join; a notification too, if the person chose
  * notifications. It only tells while it is open: who opens Rune during the
  * call is told then, and sees it in the calendar otherwise.
@@ -27,6 +28,8 @@ let timers: number[] = [];
 let again: number | undefined;
 let soon: number | undefined;
 let looking = 0;
+/** The calls due in each room whose calendar was read; a room is read again when it is taken out. */
+const calendars = new Map<string, DueCall[]>();
 let listeners: AbortController | null = null;
 
 function tell(circleId: string, call: DueCall, when: 'soon' | 'now' | 'on'): void {
@@ -59,26 +62,28 @@ async function eventsOf(circleId: string, now: Date): Promise<CalendarEvent[]> {
   });
 }
 
-/** Looks at the calendars of the rooms, tells what is due, and sets the clock for what comes. */
+/** Looks at the calendars which were not read yet, tells what is due in all, and sets the clock for what comes. A later look goes on where this one is. */
 async function look(): Promise<void> {
   const run = ++looking;
   const now = new Date();
-  const due: [string, DueCall][] = [];
+  const readable = (circleId: string) => usable(socket.featuresOf(circleId), 'calendar');
   for (const circleId of socket.rooms()) {
-    if (!usable(socket.featuresOf(circleId), 'calendar')) {
-      continue;
-    }
-    try {
-      for (const call of callsDue(await eventsOf(circleId, now), now, new Date(now.getTime() + AHEAD))) {
-        due.push([circleId, call]);
+    if (run === looking && !calendars.has(circleId) && readable(circleId)) {
+      try {
+        const found = callsDue(await eventsOf(circleId, now), now, new Date(now.getTime() + AHEAD));
+        if (run === looking) {
+          calendars.set(circleId, found);
+        }
+      } catch {
+        // A calendar which can't be read now is looked at the next time.
       }
-    } catch {
-      // A calendar which can't be read now is looked at the next time.
     }
   }
   if (run !== looking) {
     return;
   }
+  const due = [...calendars].filter(([circleId]) => readable(circleId))
+    .flatMap(([circleId, found]) => found.filter((call) => call.end.getTime() > Date.now()).map((call): [string, DueCall] => [circleId, call]));
   timers.forEach((timer) => window.clearTimeout(timer));
   timers = [];
   for (const [circleId, call] of due) {
@@ -97,8 +102,13 @@ async function look(): Promise<void> {
   }
 }
 
-/** Looks again a moment after the last thing which may have changed a calendar. */
-function lookSoon(): void {
+/** Looks again a moment after the last thing which may have changed a calendar: that of the room, or all. */
+function lookSoon(circleId?: string): void {
+  if (circleId) {
+    calendars.delete(circleId);
+  } else {
+    calendars.clear();
+  }
   window.clearTimeout(soon);
   soon = window.setTimeout(() => void look(), 2000);
 }
@@ -112,15 +122,15 @@ export function startReminders(): void {
   const signal = listeners.signal;
   for (const name of ['added', 'changed', 'removed', 'feature']) {
     socket.addEventListener(name, (event) => {
-      const feature = (event as CustomEvent<SocketFrame>).detail.feature;
+      const { circleId, feature } = (event as CustomEvent<SocketFrame>).detail;
       if (feature === 'calendar' || feature === 'calls') {
-        lookSoon();
+        lookSoon(circleId);
       }
     }, { signal });
   }
-  // A room joined, or joined again after the connection came back.
-  socket.addEventListener('joined', () => lookSoon(), { signal });
-  again = window.setInterval(() => void look(), AGAIN);
+  // A room joined, or joined again after the connection or the keys came back: its calendar may have changed, or can be read now.
+  socket.addEventListener('joined', (event) => lookSoon((event as CustomEvent<{ circleId: string }>).detail.circleId), { signal });
+  again = window.setInterval(() => lookSoon(), AGAIN);
   lookSoon();
 }
 
@@ -134,4 +144,5 @@ export function stopReminders(): void {
   timers.forEach((timer) => window.clearTimeout(timer));
   timers = [];
   told.clear();
+  calendars.clear();
 }

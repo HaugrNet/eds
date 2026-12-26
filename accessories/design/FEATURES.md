@@ -689,7 +689,7 @@ as a Member may have several devices.
 | `leave` | a device leaving | the room, or the other Member | | it left the call; a direct call ends |
 | `decline` | the Member called | the caller | | a direct call is not taken |
 | `taken` | the device which took a direct call | its own Member | | the other devices stop ringing |
-| `probe` | a device which joined the room on the socket | the room | | is a room call going on? |
+| `probe` | a device which joined the room on the socket; in a chamber its Member has not entered yet, when it is entered | the room | | is a room call going on? |
 | `ongoing` | every device in the room call | the Member who asked | `media`, `peers`: how many | yes |
 
 - **Who offers**: of two devices in a call, the one whose `peer` is the smaller text sends the

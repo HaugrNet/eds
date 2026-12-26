@@ -3,7 +3,7 @@ import { session } from './session';
 import { socket } from './socket';
 import { t } from './i18n';
 import { text, utf8 } from './e2e/bytes';
-import { base64Content, contentBytes, isChamberRoom, protect, reveal } from './e2e/rooms';
+import { base64Content, contentBytes, isChamberRoom, mayOpen, protect, reveal } from './e2e/rooms';
 import { listEntries, usable } from './features/features';
 import { presence, roomsWith } from './presence';
 import {
@@ -124,10 +124,10 @@ export class Calls extends EventTarget {
         this.inbox = this.inbox.then(() => this.signalled(frame)).catch(() => undefined);
       }
     });
-    // A room joined on the socket is asked once whether a call goes on in it.
+    // A room joined on the socket is asked once whether a call goes on in it; a chamber never entered when it is shown (`look`).
     socket.addEventListener('joined', (event) => {
       const circleId = (event as CustomEvent<{ circleId: string }>).detail.circleId;
-      if (this.usable(circleId) && !this.probed.has(circleId)) {
+      if (this.usable(circleId) && !this.probed.has(circleId) && mayOpen(circleId)) {
         this.probed.add(circleId);
         void this.send(circleId, { t: 'probe', call: ROOM_CALL });
       }

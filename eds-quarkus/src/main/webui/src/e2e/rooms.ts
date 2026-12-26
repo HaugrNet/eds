@@ -2,7 +2,7 @@ import { CredentialType, ResponseError, TrustLevel, type Circle, type Trustee } 
 import { friendly } from '../messages';
 import { api, session } from '../session';
 import { t } from '../i18n';
-import { checkKey, knownChambers, rememberChamber } from './device';
+import { checkKey, enteredRooms, knownChambers, rememberChambers, rememberEntered } from './device';
 import { createKeys, keyPair, keyState, loadKeys } from './identity';
 import {
   chamberVersion, decryptContent, E2EError, encryptContent, isChamber, isProtected, openSecretWithInvite, openSecretWithKey, openSharedValue,
@@ -48,11 +48,14 @@ export interface RoomState {
 
 const states = new Map<string, Promise<RoomState>>();
 const PLAIN: RoomState = { kind: 'room', keys: new Map() };
-/** What the lists of Circles said of each Circle: a chamber or not (the flag, the shared value, or this device's memory). */
+/**
+ * What the lists of Circles said of each Circle: a chamber or not (the flag, the shared value, or this device's memory).
+ * A kind never changes, so it is kept until the logout, and a chamber never becomes a room again.
+ */
 const listed = new Map<string, boolean>();
 /**
  * The room keys of chambers made in this session whose first secret may not be on the stone yet,
- * for the retry. Emptied by `forgetRooms()` (at logout), so a key never outlives the session.
+ * for the retry. Emptied by `forgetRooms()` (also at logout), so a key never outlives the session.
  */
 const madeKeys = new Map<string, RoomKey>();
 /** Stands for the Circle's ID in the shared value of version 1, which the request which makes the Circle must carry before the ID exists. */
@@ -61,30 +64,66 @@ const PLACEHOLDER_ID = 'pending';
 /** Fired on the document when what this device knows of a room's keys changed, with the Circle's ID. */
 export const ROOM_CHANGED = 'e2e-room-changed';
 
-/** Forgets what was opened, e.g. at logout, or for one room when its key may have changed. */
+/** Forgets what was opened, when the Member's keys changed, or for one room when its key may have changed. */
 export function forgetRooms(circleId?: string): void {
   if (circleId) {
     states.delete(circleId);
   } else {
     states.clear();
-    listed.clear();
     madeKeys.clear();
   }
 }
 
-/** Notes what a list of Circles says of each: a chamber is `chamber` true, or a shared value of the convention, or one this device knows as such. */
+/** Forgets all of the session, at logout: what was opened, and what the lists said. */
+export function forgetSession(): void {
+  forgetRooms();
+  listed.clear();
+}
+
+/**
+ * Notes what a list of Circles says of each: a chamber is `chamber` true, or a shared value of the convention, or one this
+ * device knows as such. The device remembers the chambers. What was opened as a room, and is a chamber for the list, is opened anew.
+ */
 export function noteCircles(circles: Circle[]): void {
-  const known = knownChambers(session()?.memberId ?? '');
+  const memberId = session()?.memberId ?? '';
+  const known = knownChambers(memberId);
+  const chambers: string[] = [];
   for (const circle of circles) {
-    if (circle.circleId) {
-      listed.set(circle.circleId, circle.chamber === true || isChamber(circle.circleKey) || known.has(circle.circleId));
+    const circleId = circle.circleId;
+    if (circleId && listed.get(circleId) !== true) {
+      const chamber = circle.chamber === true || isChamber(circle.circleKey) || known.has(circleId);
+      listed.set(circleId, chamber);
+      if (chamber) {
+        chambers.push(circleId);
+        states.delete(circleId);
+      }
     }
   }
+  rememberChambers(memberId, chambers);
 }
 
 /** What the lists said of a Circle; false if it was not in them (then `isChamberRoom` opens it). */
 export function listedAsChamber(circleId: string): boolean {
   return listed.get(circleId) === true;
+}
+
+/** True if a list said what the Circle is, a room or a chamber. */
+export function kindListed(circleId: string): boolean {
+  return listed.has(circleId);
+}
+
+/** Notes that the Member entered a room: they chose it here, or the stone has a receipt of theirs. */
+export function noteEntered(circleId: string): void {
+  rememberEntered(session()?.memberId ?? '', circleId);
+}
+
+/**
+ * True if Rune may open a room by itself, without the Member entering it: a room, or a chamber they entered before. Others decide
+ * in how many chambers a Member is, and each costs the stone work to open; so one never entered waits, and so does a Circle of
+ * which no list said what it is. This never says whether something is encrypted: that is `roomState`, always.
+ */
+export function mayOpen(circleId: string): boolean {
+  return listed.get(circleId) === false || enteredRooms(session()?.memberId ?? '').has(circleId);
 }
 
 /**
@@ -128,9 +167,10 @@ async function open(circleId: string): Promise<RoomState> {
   const shared = circle?.circleKey;
   const valued = isChamber(shared);
   if (!flagged && !valued) {
-    return knownChambers(memberId).has(circleId) ? { kind: 'stripped', keys: new Map() } : PLAIN;
+    return knownChambers(memberId).has(circleId) || listedAsChamber(circleId) ? { kind: 'stripped', keys: new Map() } : PLAIN;
   }
-  rememberChamber(memberId, circleId);
+  listed.set(circleId, true);
+  rememberChambers(memberId, [circleId]);
   if (!flagged) {
     // A shared value of a room: the two signals disagree, so it is not taken for a plain room.
     return { kind: 'stripped', keys: new Map() };
@@ -324,7 +364,7 @@ export async function makeChamber(name: string): Promise<string> {
   const response = await api.circles.postCircles({ processCircleRequest: { circleName: name, chamber: true, circleKey: await sharedValue(PLACEHOLDER_ID, room, []) } });
   const circleId = response.circleId ?? '';
   madeKeys.set(circleId, room);
-  rememberChamber(memberId, circleId);
+  rememberChambers(memberId, [circleId]);
   try {
     await finishChamber(circleId);
   } catch (error) {
@@ -416,7 +456,7 @@ export async function adoptInvitation(name: string, invite: Uint8Array): Promise
           memberId,
           processTrusteeRequest: { secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) },
         });
-        rememberChamber(memberId, circleId);
+        rememberChambers(memberId, [circleId]);
         forgetRooms(circleId);
       }
     }

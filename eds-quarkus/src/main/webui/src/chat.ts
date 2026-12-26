@@ -3,6 +3,7 @@ import { session } from './session';
 import { socket } from './socket';
 import { t } from './i18n';
 import { addEntry, changeEntry, completeEntry, decodeEntry, listEntries, allEntries, offerFeature, offeredFeatures, switchFeature, usable, type FeatureEntry } from './features/features';
+import { mayOpen, noteEntered } from './e2e/rooms';
 import { noteGiven, tally, type Given } from './reactions';
 
 /** A chat message, as the chat pane shows it. */
@@ -56,6 +57,8 @@ interface Room {
   received: number;
   read: number;
   newest: number;
+  /** There is an own marker, and it can't be read: none is written over it without the member reading. */
+  unreadable: boolean;
 }
 
 /**
@@ -109,8 +112,13 @@ export class ChatClient extends EventTarget {
       return 0;
     }
     const me = session()?.memberId;
-    const receipts = await listEntries<ReceiptBody>(circleId, FEATURE, { kind: 'receipt', limit: 200 });
-    const own = receipts.find((receipt) => receipt.memberId === me);
+    // Only the own marker is read: those of the others would open a chamber which the member never entered.
+    const marker = (await socket.list(circleId, FEATURE, { kind: 'receipt', limit: 200 })).find((receipt) => receipt.memberId === me);
+    if (marker && !mayOpen(circleId)) {
+      noteEntered(circleId);
+    }
+    const own = marker ? await decodeEntry<ReceiptBody>(circleId, FEATURE, marker) : undefined;
+    room.unreadable = own !== undefined && own.body === null;
     room.read = own?.body?.read ?? 0;
     room.received = own?.body?.received ?? 0;
     const unread = await socket.count(circleId, FEATURE, 'message', room.read);
@@ -208,12 +216,14 @@ export class ChatClient extends EventTarget {
     }
     room.read = position;
     room.received = Math.max(room.received, position);
+    room.unreadable = false;
     await addEntry<ReceiptBody>(circleId, FEATURE, 'receipt', { v: 1, received: room.received, read: room.read });
   }
 
   /**
    * Notes that the room's messages reached this client, read or not, so
-   * their authors see them as received. Once per room in half a second.
+   * their authors see them as received. Once per room in half a second. Not
+   * in a chamber the member never entered: writing there takes its key.
    */
   private received(circleId: string): void {
     if (this.receiving.has(circleId)) {
@@ -223,7 +233,7 @@ export class ChatClient extends EventTarget {
     setTimeout(() => {
       this.receiving.delete(circleId);
       const room = this.rooms.get(circleId);
-      if (!room || !socket.hasJoined(circleId) || !usable(room.features, FEATURE, true)) {
+      if (!room || room.unreadable || !mayOpen(circleId) || !socket.hasJoined(circleId) || !usable(room.features, FEATURE, true)) {
         return;
       }
       void (async () => {
@@ -241,7 +251,7 @@ export class ChatClient extends EventTarget {
   private room(circleId: string): Room {
     let room = this.rooms.get(circleId);
     if (!room) {
-      room = { features: [], messages: new Map(), reactions: new Map(), reactionsLoaded: false, received: 0, read: 0, newest: 0 };
+      room = { features: [], messages: new Map(), reactions: new Map(), reactionsLoaded: false, received: 0, read: 0, newest: 0, unreadable: false };
       this.rooms.set(circleId, room);
     }
     return room;
@@ -394,7 +404,7 @@ export class ChatClient extends EventTarget {
         break;
       }
       case 'receipt':
-        if (what !== 'removed') {
+        if (what !== 'removed' && mayOpen(frame.circleId)) {
           this.tellReceipt(await decodeEntry<ReceiptBody>(frame.circleId, FEATURE, entry));
         }
         break;

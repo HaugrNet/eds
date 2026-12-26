@@ -225,9 +225,30 @@ try {
   await fresh.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
   yes('the list is read with the stone lying', (await fresh.do('listRooms')) > 0);
   await fresh.do('fault', {});
+  await fresh.refused('a list which says room lets no name out in the clear', 'nameTry', chamber, 'plan.txt');
   await fresh.do('roomKind', chamber);
   yes('a chamber signal from the detail wins over the list', await fresh.do('chamberRoom', chamber));
   await fresh.do('forget');
+
+  step('what a list says of a chamber is remembered by the device, whatever the stone says later');
+  const lie = { rewrite: { leave: ['circleKey'], chamber: false } };
+  const lister = new User('admin, a device which only lists');
+  users.push(lister);
+  await lister.do('login', 'admin', ADMIN);
+  await lister.do('listRooms');
+  await lister.do('fault', lie);
+  await lister.refused('listed as a chamber, then a room for the stone: nothing plain goes into it', 'protectTry', chamber);
+  same('it is stripped', (await lister.do('roomKind', chamber)).kind, 'stripped');
+  // The other order: opened as a room first, and the list says chamber then.
+  const early = new User('admin, a device which was told room first');
+  users.push(early);
+  await early.do('login', 'admin', ADMIN);
+  await early.do('fault', lie);
+  same('a room at first', await early.do('protectTry', chamber), 'plai');
+  await early.do('fault', {});
+  await early.do('listRooms');
+  await early.do('fault', lie);
+  await early.refused('the list said chamber: what was opened as a room does not count any more', 'protectTry', chamber);
 
   step('a chamber is made in two requests: the kind and the value first, the creator\'s secret second; a lost second leaves a chamber, never a room');
   await alice.do('fault', { drop: { method: 'PUT', path: '/circles/[^/]+/secrets$', times: 1 } });
@@ -334,6 +355,33 @@ try {
   await hugo.do('expire');
   await hugo.do('accept', expired, PASS);
   same('hugo\'s session expired before the next try, which logs in again and takes the key over', await hugo.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
+
+  step('a chamber which nobody entered is not opened by the join at the login: no key is asked for, and no marker written');
+  await admin.do('offerFeature', 'calls');
+  const unasked = (await alice.do('createRoom', 'Flow unasked', true, ['chat', 'calls'])).circleId as string;
+  await alice.do('addMember', unasked, await alice.do('userId', 'flow-carol'), 'WRITE');
+  await alice.do('join', unasked);
+  await alice.do('send', unasked, 'did you see this?');
+  await alice.do('addTo', unasked, 'chat', 'receipt', { v: 1, received: 1, read: 1 });
+  await carol.do('listRooms');
+  await carol.do('record', true);
+  same('carol sees that there is a message', await carol.do('joinUnasked', unasked), 1);
+  // The marker and the question for a call go out within a second, if they do: the marker of a room which is joined later shows that the time is over.
+  const plaza = (await alice.do('createRoom', 'Flow plaza', false, ['chat', 'calls'])).circleId as string;
+  await alice.do('addMember', plaza, await alice.do('userId', 'flow-carol'), 'WRITE');
+  await alice.do('join', plaza);
+  await alice.do('send', plaza, 'and this?');
+  await carol.do('listRooms');
+  await carol.do('joinUnasked', plaza);
+  yes('in a room her app says that the message came', await alice.do('waitReceived', 'flow-carol', 1));
+  same('the chamber was not opened', (await carol.do('recorded')).filter((call: string) => call.includes(unasked) || /fetchTrustees$/.test(call)), []);
+  await carol.do('record', false);
+  same('and holds no marker of hers', (await alice.do('bodies', unasked, 'chat', 'receipt')).map((entry: any) => entry.by), ['flow-alice']);
+  await carol.do('join', unasked);
+  const asked = await carol.do('history', unasked);
+  same('she enters it, and reads', asked.map((m: any) => m.text), ['did you see this?']);
+  await carol.do('markRead', unasked, asked[0].id);
+  same('now it holds hers', (await alice.do('bodies', unasked, 'chat', 'receipt')).map((entry: any) => entry.by).sort(), ['flow-alice', 'flow-carol']);
 
   step('an invitation whose chamber was taken off it is accepted without a key: that is no failure');
   const taken = (await alice.do('createRoom', 'Flow taken off', true)).circleId as string;

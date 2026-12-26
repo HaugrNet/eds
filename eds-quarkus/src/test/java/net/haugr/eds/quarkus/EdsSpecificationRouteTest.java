@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelOutboundBuffer;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -107,6 +108,7 @@ final class EdsSpecificationRouteTest {
     private static final int EVENT_LOOPS = 8;
     private static final int READERS = 20;
     private static final int READ_EACH = 3;
+    private static final int IN_A_ROW = 100;
     private static final int READ_TIMEOUT_MILLIS = 20_000;
     private static final int WAITING_SECONDS = 20;
 
@@ -148,6 +150,10 @@ final class EdsSpecificationRouteTest {
     @ApplicationScoped
     static class Seen {
 
+        // The system takes this much of an answer to whoever asks so, twice that on Linux, and never more.
+        static final String LITTLE = "X-Test-Little: yes\r\n";
+        private static final int LITTLE_BYTES = 32 * 1024;
+
         private final Map<Integer, Connection> connections = new ConcurrentHashMap<>();
         private final AtomicInteger behind = new AtomicInteger();
 
@@ -157,6 +163,9 @@ final class EdsSpecificationRouteTest {
                     final Connection connection = connections.computeIfAbsent(context.request().remoteAddress().port(),
                             _ -> new Connection(((ConnectionBase) context.request().connection()).channel(), new AtomicInteger()));
                     context.addEndHandler(_ -> connection.ended().incrementAndGet());
+                    if (context.request().getHeader("X-Test-Little") != null) {
+                        connection.channel().config().setOption(ChannelOption.SO_SNDBUF, LITTLE_BYTES);
+                    }
                 }
                 context.next();
             }, 2800);
@@ -212,7 +221,7 @@ final class EdsSpecificationRouteTest {
     }
 
     /**
-     * Clients which ask for contracts and read none, until each has more to get than the stone can write to it. Each but the first
+     * Clients which ask for contracts and read none, until the stone has something left for each which it cannot write. Each but the first
      * asks for something else before, of a length of its own, so that what they can take ends at another place in the contract.
      */
     private final class Unread implements AutoCloseable {
@@ -239,32 +248,24 @@ final class EdsSpecificationRouteTest {
                 sent.put(socket, 0);
                 if (i > 0) {
                     send(socket, FILL + (i * step));
-                    assertTrue(within(() -> hasEnded(socket) && (seen.of(socket).unsent() == 0)), "The first answer is not on its way.");
+                    assertTrue(within(() -> hasEnded(socket) && !hasUnsent(socket)), "The first answer is not on its way.");
                 }
                 ask(socket);
             }
-            // The next is asked for when the one before has ended, so that none waits behind another. What the system takes for
-            // a client can grow, so all have to be full at once, and nothing may move any more.
+            // The next is asked for when the one before is out, so that none waits behind another. What the system takes for a
+            // client can grow, so the stone has to have something left for all of them at once, and nothing may move any more.
             final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAITING_SECONDS);
             List<Long> last = List.of();
-            while (!last.equals(unsent()) || !sent.keySet().stream().allMatch(this::isFull)) {
+            while (!last.equals(unsent()) || !sent.keySet().stream().allMatch(this::hasUnsent)) {
                 assertTrue(System.nanoTime() < until, "The stone could always write, so this shows nothing.");
                 for (final Socket socket : sent.keySet()) {
                     assertTrue(within(() -> isFull(socket) || hasEnded(socket)), "A contract was not sent.");
-                    if (!isFull(socket)) {
+                    if (hasEnded(socket) && !hasUnsent(socket)) {
                         ask(socket);
                     }
                 }
                 last = unsent();
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
-            }
-        }
-
-        /** Sends one request more behind the contract of each, and waits until the stone has it and reads no more. */
-        void sendBehind(final String request) throws IOException {
-            for (final Socket socket : sent.keySet()) {
-                write(socket, request);
-                assertTrue(within(() -> !seen.of(socket).channel().config().isAutoRead()), "The request does not wait.");
             }
         }
 
@@ -283,6 +284,11 @@ final class EdsSpecificationRouteTest {
             return (connection != null) && !connection.channel().isWritable();
         }
 
+        private boolean hasUnsent(final Socket socket) {
+            final Connection connection = seen.of(socket);
+            return (connection != null) && (connection.unsent() > 0);
+        }
+
         private boolean hasEnded(final Socket socket) {
             final Connection connection = seen.of(socket);
             return (connection != null) && (connection.ended().get() == sent.get(socket));
@@ -298,14 +304,13 @@ final class EdsSpecificationRouteTest {
             return sent.keySet().stream().map(socket -> (seen.of(socket) == null) ? 0L : seen.of(socket).unsent()).toList();
         }
 
-        /** Reads now all the contracts which the only client asked for, and gives what comes behind them. */
-        InputStream readAll(final byte[] contract) throws IOException {
+        /** Reads now all the contracts which the only client asked for. */
+        void readAll(final byte[] contract) throws IOException {
             assertEquals(1, sent.size(), "Others were given something else before.");
             final InputStream in = new BufferedInputStream(sent.keySet().iterator().next().getInputStream());
             for (int i = 0; i < contracts; i++) {
                 assertArrayEquals(contract, answer(in));
             }
-            return in;
         }
 
         @Override
@@ -325,6 +330,41 @@ final class EdsSpecificationRouteTest {
             if (failed != null) {
                 throw failed;
             }
+        }
+    }
+
+    /**
+     * A client which has asked for one contract and reads nothing, on a connection for which the system takes so little that most of
+     * the contract can't leave the stone, whatever happens. It leaves without another look at what is there: a client of TLS which
+     * closes its connection properly still reads, and the answer could go out to it.
+     */
+    private final class Stuck implements AutoCloseable {
+
+        private final Socket transport;
+        private final Socket client;
+
+        Stuck(final URL to) throws IOException, GeneralSecurityException {
+            this.transport = opened(to, SMALL_WINDOW);
+            this.client = over(to, transport);
+        }
+
+        /** Asks for the contract, and when the stone can write no more sends the request, and waits until the stone has that too. */
+        void askAndSendBehind(final String request) throws IOException {
+            write(client, head("GET", PATH) + Seen.LITTLE + "\r\n");
+            assertTrue(within(() -> (seen.of(client) != null) && !seen.of(client).channel().isWritable()), "The stone could write all of it.");
+            write(client, request);
+            assertTrue(within(() -> !seen.of(client).channel().config().isAutoRead()), "The request does not wait.");
+            assertEquals(0, seen.of(client).ended().get(), "The contract is not under way any more.");
+        }
+
+        InputStream input() throws IOException {
+            return client.getInputStream();
+        }
+
+        @Override
+        public void close() throws IOException {
+            transport.setSoLinger(true, 0);
+            transport.close();
         }
     }
 
@@ -422,13 +462,46 @@ final class EdsSpecificationRouteTest {
         }
     }
 
+    /** The next request goes out at the last byte of the answer before it, which can be a moment before the stone has ended that. */
+    @Test
+    void testAClientWhichReadsEachAnswerToItsEndIsServedAtOnce() throws IOException, GeneralSecurityException {
+        final byte[] contract = contract();
+        for (final URL to : List.of(plain, secured)) {
+            try (Socket socket = connected(to, LARGE_WINDOW); InputStream in = new BufferedInputStream(socket.getInputStream())) {
+                for (int i = 0; i < IN_A_ROW; i++) {
+                    // The contract has no ETag, so it is sent whole also to a client which names one.
+                    write(socket, head("GET", PATH) + ((i % 2 == 0) ? "" : "If-None-Match: \"known\"\r\n") + "\r\n");
+                    assertArrayEquals(contract, answer(in));
+                }
+                final Connection connection = seen.of(socket);
+                assertTrue(within(() -> (connection.ended().get() == IN_A_ROW) && connection.channel().config().isAutoRead()), "The connection is held.");
+                assertTrue(connection.channel().isOpen());
+            }
+        }
+    }
+
+    @Test
+    void testTheConnectionEndsWithTheContractIfTheClientWantsNoMore() throws IOException, GeneralSecurityException {
+        for (final URL to : List.of(plain, secured)) {
+            seen.forget();
+            try (Socket socket = connected(to, LARGE_WINDOW); InputStream in = new BufferedInputStream(socket.getInputStream())) {
+                write(socket, head("GET", PATH) + "Connection: close\r\n\r\n");
+                assertArrayEquals(contract(), answer(in));
+                assertEquals(-1, in.read());
+                assertTrue(within(seen::allGone), "The stone holds the connection.");
+            }
+        }
+    }
+
     /** The stone reads nothing from the connection while a request waits, and still learns that there is room again. */
     @Test
     void testARequestBehindAnUnreadContractIsServedWhenItIsRead() throws IOException, GeneralSecurityException {
         for (final URL to : List.of(plain, secured)) {
-            try (Unread unread = new Unread(1, to)) {
-                unread.sendBehind(version());
-                assertTrue(new String(answer(unread.readAll(contract())), StandardCharsets.UTF_8).contains("returnCode"));
+            try (Stuck stuck = new Stuck(to)) {
+                final InputStream in = new BufferedInputStream(stuck.input());
+                stuck.askAndSendBehind(version());
+                assertArrayEquals(contract(), answer(in));
+                assertTrue(new String(answer(in), StandardCharsets.UTF_8).contains("returnCode"));
             }
         }
     }
@@ -438,10 +511,10 @@ final class EdsSpecificationRouteTest {
         requests.begun();
         for (final URL to : List.of(plain, secured)) {
             seen.forget();
-            try (Unread unread = new Unread(3, to)) {
-                unread.sendBehind(head("POST", Constants.REST_API + Constants.REST_VERSION) + HeldRequests.COUNTED + "Content-Length: 0\r\n\r\n");
+            try (Stuck stuck = new Stuck(to)) {
+                stuck.askAndSendBehind(head("POST", Constants.REST_API + Constants.REST_VERSION) + HeldRequests.COUNTED + "Content-Length: 0\r\n\r\n");
             }
-            assertTrue(within(seen::allGone), "The stone did not see that the clients have gone.");
+            assertTrue(within(seen::allGone), "The stone did not see that the client has gone.");
             assertEquals(0, requests.begun());
         }
     }
@@ -470,6 +543,8 @@ final class EdsSpecificationRouteTest {
         try (Unread unread = new Unread(UNREAD, plain)) {
             assertEquals(0, seen.behind(), () -> "Of " + unread.asked() + " requests for the contract this many reached the endpoint.");
         }
+        assertEquals(200, given().when().get(PATH + '/').statusCode());
+        assertEquals(0, seen.behind(), "The path with a slash at its end reached the endpoint.");
     }
 
     @Test
@@ -614,12 +689,21 @@ final class EdsSpecificationRouteTest {
     }
 
     private static Socket connected(final URL to, final int receiveBuffer) throws IOException, GeneralSecurityException {
+        return over(to, opened(to, receiveBuffer));
+    }
+
+    /** The client on the connection, over TLS if the address says so. */
+    private static Socket over(final URL to, final Socket transport) throws IOException, GeneralSecurityException {
+        return "https".equals(to.getProtocol()) ? trusting().getSocketFactory().createSocket(transport, to.getHost(), to.getPort(), true) : transport;
+    }
+
+    private static Socket opened(final URL to, final int receiveBuffer) throws IOException {
         final Socket socket = SocketFactory.getDefault().createSocket();
         socket.setReceiveBufferSize(receiveBuffer);
         socket.setSoTimeout(READ_TIMEOUT_MILLIS);
         socket.setTcpNoDelay(true);
         socket.connect(new InetSocketAddress(to.getHost(), to.getPort()));
-        return "https".equals(to.getProtocol()) ? trusting().getSocketFactory().createSocket(socket, to.getHost(), to.getPort(), true) : socket;
+        return socket;
     }
 
     /** A TLS client which knows the certificate of the stone. */

@@ -62,7 +62,7 @@ final class PostgresMasterKeyRotationLockTest {
         masterKey.install(MasterKey.derive("a secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
                 DatabaseSetup.TEST_KDF_ITERATIONS), 1);
         masterKey.addVersion(MasterKey.derive("another secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
-                DatabaseSetup.TEST_KDF_ITERATIONS), 2);
+                DatabaseSetup.TEST_KDF_ITERATIONS), 2, masterKey.getKcv());
 
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
         try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(

@@ -1397,13 +1397,13 @@ function askAdministrator() {
 # secrets and the passphrase are sent via stdin, so they don't show in the
 # process list.
 function loadMasterKey() {
-    local withNext=false
-    if [[ "$*" == --next ]]; then
-        withNext=true
-    elif [[ $# -gt 0 ]]; then
-        usageError "Unknown option: ${1}"
-        return 1
-    fi
+    local withNext=false option
+    for option in "$@"; do
+        case "${option}" in
+            --next) withNext=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
     if [[ ! -s "${masterKeyFile}" ]]; then
         echo "The MasterKey file ${masterKeyFile#"${scriptDir}"/} doesn't exist."
         echo "Create one with '${script} masterkey generate'."

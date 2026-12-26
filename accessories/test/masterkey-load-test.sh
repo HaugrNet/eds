@@ -102,6 +102,15 @@ for script in "${eds}" "${stone}"; do
     check "${name}, an unknown option: status" 1 "${status}"
     check "${name}, an unknown option: nothing is sent" no "$([[ -e "${tmp}/stdin" ]] && echo yes || echo no)"
 
+    load "${script}" --next extra
+    check "${name}, --next and an unknown option: status" 1 "${status}"
+    check "${name}, --next and an unknown option: names the unknown one" yes "$(has "Unknown option: extra" "${tmp}/output")"
+    check "${name}, --next and an unknown option: nothing is sent" no "$([[ -e "${tmp}/stdin" ]] && echo yes || echo no)"
+
+    load "${script}" --next --next
+    check "${name}, --next twice is --next: status" 0 "${status}"
+    check "${name}, --next twice is --next: the next secret is sent" yes "$(has "${sentNext}" "${tmp}/stdin")"
+
     : > "${tmp}/masterkey.next"
     load "${script}" --next
     check "${name}, --next with an empty file: status" 1 "${status}"

@@ -164,7 +164,7 @@ permission: FETCH_DATA
 - ILLEGAL_ACTION: The Data Object is a folder.
 - RANGE_NOT_SATISFIABLE: The `Range` is outside the content; `Content-Range: bytes */<size>` gives the size.
 - INTEGRITY_ERROR: The stored content is damaged.
-- SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the response starts, try again shortly. A client which takes the content slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start) has its connection ended.
+- SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the response starts, try again shortly. Also if the place of the download goes to another request before the first byte of the content is sent. A client which takes the content slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start) has its connection ended.
 
 **Headers:**
 

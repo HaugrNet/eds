@@ -30,6 +30,7 @@ import net.haugr.eds.core.ShareBean;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer.ClientAbortException;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -139,6 +140,25 @@ final class CommonServiceLogTest {
 
                 assertThat(log.errors()).singleElement().asString().contains("with error (reference ");
                 assertThat(answer.getReturnMessage()).contains("reference");
+            }
+        }
+    }
+
+    /** The place of a download went to another request before its first byte: the client is told to try again, and the limit logs how many there were. */
+    @Test
+    void testADownloadWhichLostItsPlaceIsAnsweredAsBusy() {
+        final Throwable[] revocations = {
+                new ClientAbortException(new StreamLimit.Revoked()),
+                new IllegalStateException("wrapped", new ClientAbortException(new StreamLimit.Revoked(new IOException("Interrupted")))),
+        };
+        for (final Throwable revocation : revocations) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(revocation, "GET /x");
+
+                assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode());
+                assertEquals(StreamLimit.REVOKED, answer.getReturnMessage());
+                assertThat(log.errors()).isEmpty();
+                assertThat(log.warnings()).isEmpty();
             }
         }
     }

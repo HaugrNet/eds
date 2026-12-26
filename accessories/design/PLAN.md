@@ -1891,7 +1891,9 @@ stone would fail. The stone limits them instead of reading differently:
    source the same holds between its Members. The place is revoked: the stream which
    holds it fails at its next read or write, or at once if it waits in one, with
    "The stream was ended: the stone streamed all it allows, and its place went to
-   somebody who held fewer." Only when the shares are even is the request refused.
+   somebody who held fewer." An upload, and a download of which no byte was sent yet, are
+   answered `503` `SERVICE_BUSY` with that text; a download under way is cut short.
+   Only when the shares are even is the request refused.
 3. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of the
    response which the client doesn't take in that time is ended (`WriteDeadline`
    interrupts the writing thread, which Quarkus REST turns into an `IOException`; it is

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
@@ -34,6 +35,8 @@ import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpMethod;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -56,6 +59,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -73,6 +77,9 @@ final class EdsStreamingTest {
     private static final String ADMIN_CREDENTIAL = encode("Admin-Passphrase-For-Testing-Only");
     private static final String MEMBER_CREDENTIAL = encode("stream member pjvgr.yxupm-37i23.8kq4h_9s");
     private static final String CONTENT = "/data/{dataId}/content";
+
+    @Inject
+    EntityManager entityManager;
 
     @BeforeEach
     void apiRoot() {
@@ -555,6 +562,33 @@ final class EdsStreamingTest {
      * one content without the Authorization header, with ranges, and a
      * thumbnail is stored and found in the Metadata.
      */
+    /** The place of a download goes to another request before its first byte is sent: the client is told that the stone is busy, and the same request is served later. */
+    @Test
+    void testADownloadWhichLosesItsPlaceBeforeItsFirstByteIsAnsweredAsBusy() {
+        final String member = "revoked-member";
+        final String circleId = prepareMemberAndCircle(member, "Revoked Circle");
+        final String token = login(member);
+        final String dataId = given().header("Authorization", "Bearer " + token).contentType(ContentType.JSON)
+                .body("{\"circleId\": \"" + circleId + "\", \"dataName\": \"revoked\"}")
+                .when().post("/data").then().statusCode(200).extract().path("dataId");
+        final byte[] content = bytes(200_000);
+        given().header("Authorization", "Bearer " + token).contentType("application/octet-stream").body(content)
+                .when().put(CONTENT, dataId).then().statusCode(200);
+        BodyTestSupport.waitFor(() -> StreamLimit.SHARED.running() == 0);
+        final Object internalId = QuarkusTransaction.requiringNew().call(() -> entityManager
+                .createNativeQuery("select id from eds_members where name = :name").setParameter("name", member).getSingleResult());
+
+        given().header("Authorization", "Bearer " + token).header(RevokingResponseFilter.HEADER, internalId.toString())
+                .when().get(CONTENT, dataId)
+                .then().statusCode(503).contentType(ContentType.JSON)
+                .body("returnCode", equalTo(503)).body("returnMessage", equalTo(StreamLimit.REVOKED));
+
+        BodyTestSupport.waitFor(() -> StreamLimit.SHARED.running() == 0);
+        assertArrayEquals(content, given().header("Authorization", "Bearer " + token).when().get(CONTENT, dataId)
+                .then().statusCode(200).extract().asByteArray());
+        PassphraseActs.deleteCircle(member, MEMBER_CREDENTIAL, circleId);
+    }
+
     @Test
     void testDownloadTokenAndThumbnailOverHttp() {
         final String circleId = prepareMemberAndCircle("media-member", "Media Circle");

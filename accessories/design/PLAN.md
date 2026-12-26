@@ -580,7 +580,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
 | `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, only with `secret`, never with `url`, `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
-| `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
+| `newCredential` | Base64 of the new passphrase, at most 1024 bytes decoded | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):
 set when the request claimed a fresh stone, made a new recovery code or used the old one (`RECOVERY`,

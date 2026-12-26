@@ -160,14 +160,27 @@ async function open(circleId: string): Promise<RoomState> {
     : { kind: 'behind', keys };
 }
 
-async function ownTrustee(circleId: string): Promise<Trustee | undefined> {
+/**
+ * The memberships which the stone lists: the own ones, or those of the IDs. Their secrets come only with a `circleId`; without
+ * one every `secret` is null, whether there is one or not. The stone answers a failure with HTTP 200 and a return code: 403 and
+ * 404 say that there is no such membership, and all else is thrown, never taken for "none".
+ */
+export async function fetchMemberships(ids: { circleId?: string; memberId?: string } = {}): Promise<Trustee[]> {
   const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
     credentialType: CredentialType.Session,
     credential: session()?.token,
-    circleId,
-    memberId: session()?.memberId,
+    ...ids,
   } });
-  return response.trustees?.[0];
+  const none = response.returnCode === 404 || response.returnCode === 403;
+  if (!none && response.returnCode !== 200) {
+    throw new Error(friendly(response.returnMessage));
+  }
+  return none ? [] : response.trustees ?? [];
+}
+
+/** The own membership of a Circle, with the own secret; none for one who is not in it. */
+async function ownTrustee(circleId: string): Promise<Trustee | undefined> {
+  return (await fetchMemberships({ circleId, memberId: session()?.memberId }))[0];
 }
 
 /**
@@ -201,12 +214,12 @@ export function refusal(state: RoomState): string | null {
     case 'ready':
       return null;
     case 'behind':
-      return t('The key of this chamber was changed. The new one comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune, or list its members in Tolk.');
+      return t('The key of this chamber was changed. The new one comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune.');
     case 'waiting':
       // Without keys of their own nobody can give them the key of the chamber: that comes first, and is theirs to do.
       return keyState() === 'none'
         ? t('You have no keys for chambers yet. Make them under your name in the menu, in "Keys for chambers". The app of an administrator then gives you the key of this chamber, as soon as they have it open.')
-        : t('You have no key to this chamber yet. It comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune, or list its members in Tolk.');
+        : t('You have no key to this chamber yet. It comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune.');
     case 'locked':
       return t('This device does not have your keys yet. Enter your recovery key to read chambers here.');
     case 'stripped':
@@ -377,32 +390,35 @@ export async function secretFor(circleId: string, memberId: string, publicKey: s
  * which is wrapped under the invite secret is opened with it and wrapped to
  * the Member's own key, so the invite secret can be forgotten. A link with
  * an invite secret names a chamber: a Circle which the stone answers as a
- * room is refused (the stone and the link disagree).
+ * room is refused (the stone and the link disagree). What can't be read or
+ * done is an error: without this step nobody can open what waits under the
+ * invite secret, and it would look as if the Member had no key.
  */
 export async function adoptInvitation(name: string, invite: Uint8Array): Promise<void> {
   const pair = keyPair();
   const memberId = session()?.memberId;
   if (!pair || !memberId) {
-    return;
+    throw new Error(t('This device does not have your keys yet. Enter your recovery key first, under your name in the menu.'));
   }
-  const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: { credentialType: CredentialType.Session, credential: session()?.token } });
-  for (const trustee of response.trustees ?? []) {
-    if (trustee.circleId) {
+  // The list says which Circles; the secret comes with the own membership of each.
+  for (const { circleId } of await fetchMemberships()) {
+    if (circleId) {
       // The link carries an invite secret, which only a chamber has: a Circle which the stone answers as a room is not taken.
-      const circle = (await api.circles.getCircleById({ circleId: trustee.circleId })).circles?.[0];
+      const circle = (await api.circles.getCircleById({ circleId })).circles?.[0];
       if (circle?.chamber !== true) {
         throw new Error(t('The link says this is a chamber, and the stone says it is a room. Rune does not take it.'));
       }
-    }
-    if (trustee.circleId && secretKind(trustee.secret) === 'invite') {
-      const room = await openSecretWithInvite(trustee.secret as string, invite, trustee.circleId, name);
-      await api.circles.putCircleTrusteeById({
-        circleId: trustee.circleId,
-        memberId,
-        processTrusteeRequest: { secret: await wrapToKey(room, trustee.circleId, memberId, pair.publicPoint) },
-      });
-      rememberChamber(memberId, trustee.circleId);
-      forgetRooms(trustee.circleId);
+      const secret = (await ownTrustee(circleId))?.secret;
+      if (secretKind(secret) === 'invite') {
+        const room = await openSecretWithInvite(secret as string, invite, circleId, name);
+        await api.circles.putCircleTrusteeById({
+          circleId,
+          memberId,
+          processTrusteeRequest: { secret: await wrapToKey(room, circleId, memberId, pair.publicPoint) },
+        });
+        rememberChamber(memberId, circleId);
+        forgetRooms(circleId);
+      }
     }
   }
 }

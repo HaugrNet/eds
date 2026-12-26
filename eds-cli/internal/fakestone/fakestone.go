@@ -73,14 +73,13 @@ type account struct {
 type room struct {
 	id, name, avatar string
 	members          map[string]string // account name to trust level
-	// For chambers: the shared value, and the secrets by account name.
+	// For chambers: the shared value.
 	circleKey string
 	chamber   bool // the kind the stone keeps from the creation
-	secrets   map[string]string
 }
 
 func newRoom(id, name string) *room {
-	return &room{id: id, name: name, members: map[string]string{}, secrets: map[string]string{}}
+	return &room{id: id, name: name, members: map[string]string{}}
 }
 
 // Entry is a file or folder.
@@ -338,7 +337,7 @@ func (s *Stone) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			if level, ok := room.members[me.name]; ok {
 				list = append(list, response{"memberId": me.id, "accountName": me.name, "publicKey": me.publicKey, "circleId": room.id, "circleName": room.name,
-					"circleAvatar": room.avatar, "trustLevel": level, "secret": room.secrets[me.name]})
+					"circleAvatar": room.avatar, "trustLevel": level, "secret": nil}) // the list has no secrets
 			}
 		}
 		out["trustees"] = list

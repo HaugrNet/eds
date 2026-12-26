@@ -196,7 +196,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/StatusManager.java#pathFlaw
 1	eds-core/src/main/java/net/haugr/eds/core/managers/StatusManager.java#selectOne
 1	eds-core/src/main/java/net/haugr/eds/core/managers/StorageCeiling.java#confirm
-1	eds-core/src/main/java/net/haugr/eds/core/managers/StorageCeiling.java#remaining
 1	eds-core/src/main/java/net/haugr/eds/core/managers/UploadDataManager.java#isRevoked
 1	eds-core/src/main/java/net/haugr/eds/core/managers/UploadDataManager.java#perform
 3	eds-core/src/main/java/net/haugr/eds/core/managers/UploadDataManager.java#rolledBack

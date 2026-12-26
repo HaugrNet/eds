@@ -81,7 +81,8 @@ public final class Trustee implements Serializable {
     // Standard Object methods.
     /** Secret. */
     @Schema(description = "The Trustee's secret in the Circle: text which EDS stores without looking inside, e.g. a key of the Circle wrapped for this Member by a client. "
-            + "Only returned to the Member themselves and to the administrators of the Circle; null without one.",
+            + "Only returned by a request which names the Circle (circleId), to the Member themselves and to the administrators of the Circle. "
+            + "Null without one, and always null in a list over several Circles, which says nothing about whether there is a secret.",
             maxLength = Constants.MAX_SECRET_LENGTH)
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbNillable

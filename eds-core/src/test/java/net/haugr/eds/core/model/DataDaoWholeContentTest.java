@@ -17,6 +17,7 @@
 package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,25 +53,29 @@ final class DataDaoWholeContentTest extends DatabaseSetup {
     }
 
     @Test
-    void testFindByMemberAndExternalIdReadsThePartsWithTheData() {
-        assertContentIsWhole(dataDao -> dataDao.findDataByMemberAndExternalId(memberOne(), storeContent(), Long.MAX_VALUE));
+    void testFindWholeObjectReadsThePartsWithTheData() {
+        assertContentIsWhole(dataDao -> dataDao.findWholeObject(memberOne(), metadataOf(storeContent()), Long.MAX_VALUE).content());
     }
 
     /** The length is checked by the statement which reads the parts: content longer than the caller allows is not read at all. */
     @Test
-    void testFindByMemberAndExternalIdReadsNothingLongerThanTheBound() {
+    void testFindWholeObjectReadsNoContentLongerThanTheBound() {
         final DataDao dataDao = new DataDao(entityManager);
         final String dataId = storeContent();
-        final DataEntity whole = dataDao.findDataByMemberAndExternalId(memberOne(), dataId, Long.MAX_VALUE);
-        assertNotNull(whole);
-        final long id = whole.getId();
+        final DataDao.WholeObject whole = dataDao.findWholeObject(memberOne(), metadataOf(dataId), Long.MAX_VALUE);
+        assertTrue(whole.current());
+        final long id = whole.content().getId();
         final long stored = dataDao.withConnection(connection -> EncryptedDataStore.length(connection, id));
         assertTrue(stored > 1_000, "The stored content is longer than its plaintext.");
 
+        assertEquals(stored, whole.stored().storedLength());
+
         entityManager.clear();
-        assertNotNull(dataDao.findDataByMemberAndExternalId(memberOne(), dataId, stored), "Content as long as the bound is read.");
+        assertNotNull(dataDao.findWholeObject(memberOne(), metadataOf(dataId), stored).content(), "Content as long as the bound is read.");
         entityManager.clear();
-        assertNull(dataDao.findDataByMemberAndExternalId(memberOne(), dataId, stored - 1), "Content a byte longer than the bound is not read.");
+        final DataDao.WholeObject measured = dataDao.findWholeObject(memberOne(), metadataOf(dataId), stored - 1);
+        assertNull(measured.content(), "Content a byte longer than the bound is not read.");
+        assertEquals(whole.stored(), measured.stored(), "Its length and its first part are read all the same.");
     }
 
     private MemberEntity memberOne() {

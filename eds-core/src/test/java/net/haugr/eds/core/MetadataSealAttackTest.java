@@ -24,6 +24,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
@@ -177,5 +178,29 @@ final class MetadataSealAttackTest extends DatabaseSetup {
 
             assertIntegrity(fetch(dataId));
         }
+    }
+
+    /** What a fetch tells of the folder and of the thumbnail comes from their rows, which have seals of their own. */
+    @Test
+    void testAFetchRefusesTheChangedRowOfItsFolderAndOfItsThumbnail() {
+        final String folderId = add("docs", Constants.FOLDER_TYPENAME);
+        final ProcessDataRequest request = prepareAddDataRequest(MEMBER_2, CIRCLE_1_ID, A_FILE, 16);
+        request.setFolderId(folderId);
+        final String dataId = prepareShareBean().processData(request).getDataId();
+        final ProcessMemberRequest login = prepareRequest(ProcessMemberRequest.class, MEMBER_2);
+        login.setAction(Action.LOGIN);
+        final byte[] session = prepareManagementBean().processMember(login).getSession();
+        final String thumbnailId = prepareShareBean().storeThumbnail(session, dataId, "image/png", generateData(16)).getDataId();
+        entityManager.clear();
+        assertTrue(fetch(dataId).isOk());
+        entityManager.clear();
+
+        for (final String changed : new String[] { folderId, thumbnailId }) {
+            final String seal = text("SELECT row_mac FROM eds_metadata WHERE external_id = ?", changed);
+            sql(SET_SEAL, "", changed);
+            assertIntegrity(fetch(dataId));
+            sql(SET_SEAL, seal, changed);
+        }
+        assertTrue(fetch(dataId).isOk());
     }
 }

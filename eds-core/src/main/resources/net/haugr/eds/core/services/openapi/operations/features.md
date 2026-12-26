@@ -185,7 +185,7 @@ permission: FETCH_DATA
 - VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind; or, in a chamber, the content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the content of a chamber is sealed by its client. The same for the entry which a Member's own entry is replaced by.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
 - ILLEGAL_ACTION: The feature is read-only in the Circle, or the entry would be about a closed one.
-- INSUFFICIENT_STORAGE: The content and the amount counted for the new entry (or for the hidden folder of a feature which is switched on) would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects.
+- INSUFFICIENT_STORAGE: The content and the amount counted for the new entry (or for the hidden folder of a feature which is switched on) would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects. The Member's own entry which the new one replaces is given back, so one which isn't longer is always taken.
 
 **Fields:**
 
@@ -235,6 +235,7 @@ permission: FETCH_DATA
 - VERIFICATION_WARNING: Neither content nor name is given, the content isn't Base64, the name is too long, or the kind is no longer declared; or, in a chamber, the new content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`), checked before the name is written, so a refused request changes nothing.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
 - ILLEGAL_ACTION: Nobody may change an entry of the kind, the feature is read-only in the Circle, or the entry, or one it is about, is closed.
+- INSUFFICIENT_STORAGE: The new content is longer than the old one, and would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects.
 
 Changes the `content` of an entry, its `name`, or both; what isn't given stays. Who
 may is a rule of the kind. EDS notes the time of the change, and the entry keeps its

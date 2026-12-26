@@ -34,6 +34,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.TypedQuery;
@@ -54,7 +55,6 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -203,7 +203,7 @@ abstract class AbstractTrusteeStraddleTest extends DatabaseSetup {
         final SessionFactory factory = own.unwrap(SessionFactory.class);
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             final Future<Read> reader = executor.submit(() -> {
-                try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
+                try (Session session = factory.withOptions().statementInspector((UnaryOperator<String>) sql -> {
                     final String text = sql.toLowerCase(Locale.ROOT);
                     statements.add(text);
                     if (text.contains("from eds_trustees")) {

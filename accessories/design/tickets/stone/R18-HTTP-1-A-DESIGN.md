@@ -60,4 +60,13 @@ On top of `iteration/BATCH-1` (it changes `SocketHub` and `operations/features.m
 
 **What is left:** reads still park all workers (Medium), until R18-HTTP-1.
 
-**Not run:** anything of this paper; PostgreSQL makes no difference here.
+## What the trials gave (2026-12-26)
+
+- **48 KiB never waits,** plain and TLS, nor do 57,337 bytes. 65,000 bytes and more fill the connection. Whether a worker
+  then waits is a race: Vert.x is told on the event loop, and a fast worker may have written everything before. So the test
+  asks the connection whether it is full, not only whether a worker waits.
+- **The mapper of the stone counts what goes out,** to the byte.
+- **Criterion 1 needs the writes one after the other:** a Member may have 4 at once (`WriteLimit.PER_MEMBER`), and the others
+  of a burst are refused as busy, with small answers.
+
+**Not run:** PostgreSQL makes no difference here.

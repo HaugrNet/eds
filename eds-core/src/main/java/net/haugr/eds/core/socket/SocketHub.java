@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.socket;
 
+import net.haugr.eds.core.features.EntryContent;
 import net.haugr.eds.core.features.EntryQuery;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -527,7 +528,7 @@ public class SocketHub {
         });
         frame.setCircleId(event.circleId());
         frame.setFeature(event.feature());
-        frame.setEntry(announced(event.entry()));
+        frame.setEntry(EntryContent.withoutLong(event.entry()));
         tell(event.circleId(), SocketCodec.write(frame));
     }
 
@@ -937,31 +938,6 @@ public class SocketHub {
 
     /** The access versions a connection was checked against, for one Circle: of everyone, of the Circle, and of its Member. */
     private record Checked(long everyone, long circle, long member) {
-    }
-
-    /**
-     * An entry as it is announced: without a long content, which is fetched.
-     * The entry is the one the answer to the request is built from, so a
-     * copy is made; the answer keeps its content.
-     */
-    private static Entry announced(final Entry entry) {
-        if ((entry == null) || (entry.getContent() == null) || (entry.getContent().length() <= Constants.MAX_ANNOUNCED_CONTENT)) {
-            return entry;
-        }
-        final Entry copy = new Entry();
-        copy.setEntryId(entry.getEntryId());
-        copy.setCircleId(entry.getCircleId());
-        copy.setFeature(entry.getFeature());
-        copy.setKind(entry.getKind());
-        copy.setPosition(entry.getPosition());
-        copy.setAbout(entry.getAbout());
-        copy.setName(entry.getName());
-        copy.setMemberId(entry.getMemberId());
-        copy.setAccountName(entry.getAccountName());
-        copy.setAdded(entry.getAdded());
-        copy.setChanged(entry.getChanged());
-        copy.setClosed(entry.getClosed());
-        return copy;
     }
 
     // =========================================================================

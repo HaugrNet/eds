@@ -317,7 +317,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketEndpoint.java#ping
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#add
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#admit
-1	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#announced
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#answerUnexpected
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#applyAccess
 2	eds-core/src/main/java/net/haugr/eds/core/socket/SocketHub.java#beat

@@ -239,7 +239,8 @@ or an account recovery code in web storage: they are shown once.
   and warns that until the link is used it works for anyone who finds it, also in the browser's history ("Join
   now if you can"); it has the passphrase twice (at least 15 characters) and the link "I already have an account",
   which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys,
-  the room key of a chamber) is told and tried again without the steps before it (`AcceptProgress`). A tab which has a session says
+  the room key of a chamber) is told and tried again without the steps before it (`AcceptProgress`);
+  for the keys and the room key the next try logs in again, as the session may have ended meanwhile. A tab which has a session says
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone

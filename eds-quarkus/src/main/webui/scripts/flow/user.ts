@@ -160,6 +160,10 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     sessionEnded();
     mine = '';
   },
+  // The session ends on the stone alone, as when it expires: Rune still has its token, and the keys.
+  expire: async () => {
+    await api.members.logout({ processMemberRequest: { credentialType: CredentialType.Session, credential: session()?.token } });
+  },
   // Another op, with another passphrase for the acts which last: a wrong one, to see what Rune does with the answer.
   withPassphrase: async (passphrase: string, op: string, ...args: unknown[]) => {
     const kept = mine;

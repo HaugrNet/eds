@@ -91,8 +91,9 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
  *
  * `progress` notes each step done: called again after a failure, it goes on
  * with the step which failed (the login, the keys, the room key) with the
- * same passphrase. The session this tab had of another account is ended on
- * the stone once the new account is logged in, as the page says.
+ * same passphrase (for the keys and the room key after a new login). The
+ * session this tab had of another account is ended on the stone once the new
+ * account is logged in, as the page says.
  */
 export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode,
     progress: AcceptProgress = newAcceptProgress(), keepKey?: KeepCode): Promise<string | null> {
@@ -130,8 +131,10 @@ export async function acceptInvitation(invitation: Invitation, passphrase: strin
   if (!invitation.secret) {
     return null;
   }
+  // The session may end before a further try, which then would fail each time: until all is done, a further try logs in again.
+  progress.loggedIn = false;
+  await loadKeys();
   if (!progress.keysMade) {
-    await loadKeys();
     const made = await createKeys();
     progress.keysMade = true;
     if (keepKey) {

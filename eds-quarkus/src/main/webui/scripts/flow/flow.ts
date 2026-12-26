@@ -322,6 +322,15 @@ try {
   await finn.do('fault', {});
   await finn.do('logout');
   yes('finn\'s session ended before the next try: that he has no key to the chamber is told, not left out', /does not have your keys/.test(await finn.refused('no session and no keys', 'accept', cut, PASS)));
+  const hugo = new User('flow-hugo');
+  users.push(hugo);
+  const expired: string = (await alice.do('invite', reads, 'flow-hugo', 'WRITE')).fragment;
+  await hugo.do('fault', { answer: failure });
+  await hugo.refused('the list can not be read while hugo joins', 'accept', expired, PASS);
+  await hugo.do('fault', {});
+  await hugo.do('expire');
+  await hugo.do('accept', expired, PASS);
+  same('hugo\'s session expired before the next try, which logs in again and takes the key over', await hugo.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
 
   step('an invitation whose chamber was taken off it is accepted without a key: that is no failure');
   const taken = (await alice.do('createRoom', 'Flow taken off', true)).circleId as string;

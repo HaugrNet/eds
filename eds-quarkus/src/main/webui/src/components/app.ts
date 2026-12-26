@@ -297,7 +297,10 @@ export class EdsApp extends HTMLElement {
         return;
       }
       const waited = this.waitsIn === circleId;
-      this.waitsIn = tended && (tended.kind === 'waiting' || tended.kind === 'behind') ? circleId : undefined;
+      if (tended) {
+        // A look which failed says nothing: who waited for the key still does.
+        this.waitsIn = tended.kind === 'waiting' || tended.kind === 'behind' ? circleId : undefined;
+      }
       if (waited && tended?.kind === 'ready') {
         // The key came: the chamber is shown anew, readable.
         void this.circlesPane.load();

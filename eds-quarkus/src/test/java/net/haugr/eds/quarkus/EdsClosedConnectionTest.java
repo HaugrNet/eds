@@ -26,6 +26,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.net.impl.ConnectionBase;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -43,12 +45,20 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.SplittableRandom;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import javax.net.SocketFactory;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 
@@ -94,6 +104,9 @@ final class EdsClosedConnectionTest {
     @Inject
     RequestCounts counts;
 
+    @Inject
+    LeavingClients leaving;
+
     /** What closed connections left: the threads which still wait, their requests, and the greatest depth of the stack. */
     private record Outcome(long waiting, int begun, int ended, int passed, int unavailable, int deepest) {
     }
@@ -133,6 +146,69 @@ final class EdsClosedConnectionTest {
         Outcome since(final long waiting, final Outcome before) {
             return new Outcome(waiting, begun.get() - before.begun, ended.get() - before.ended, passed.get() - before.passed,
                     unavailable.get() - before.unavailable, deepest.getAndSet(0));
+        }
+    }
+
+    /**
+     * Closes the connection of a request which asks for it, when the head of its answer is about to be written: the client has
+     * left before the first byte of the content, so the connection never has too much to write and the worker never waits.
+     */
+    @ApplicationScoped
+    static class LeavingClients {
+
+        static final String HEADER = "X-Test-Leaves";
+
+        private final AtomicReference<HttpServerResponse> left = new AtomicReference<>();
+
+        void register(@Observes final Filters filters) {
+            filters.register(context -> {
+                if (context.request().getHeader(HEADER) != null) {
+                    context.addHeadersEndHandler(_ -> {
+                        ((ConnectionBase) context.request().connection()).channel().close();
+                        left.set(context.response());
+                    });
+                }
+                context.next();
+            }, 2600);
+        }
+
+        /** The answer whose client has left since the last call which gave one, null if there is none yet. */
+        HttpServerResponse left() {
+            return left.getAndSet(null);
+        }
+    }
+
+    /** What the classes which answer a request log as an error, from {@link #listening()} until it is closed. */
+    private static final class Errors extends Handler implements AutoCloseable {
+
+        // The jobs of the stone run beside the request, and what they log is not about it.
+        private static final List<String> OF_THE_REQUEST = List.of("io.quarkus.vertx.http.", "io.vertx.", "org.jboss.resteasy.",
+                "net.haugr.eds.core.services.", "net.haugr.eds.core.ShareBean");
+
+        private final List<String> told = new CopyOnWriteArrayList<>();
+
+        static Errors listening() {
+            final Errors errors = new Errors();
+            Logger.getLogger("").addHandler(errors);
+            return errors;
+        }
+
+        @Override
+        public void publish(final LogRecord entry) {
+            final String name = entry.getLoggerName();
+            if ((entry.getLevel().intValue() >= Level.SEVERE.intValue()) && (name != null) && OF_THE_REQUEST.stream().anyMatch(name::startsWith)) {
+                told.add(name + ": " + entry.getMessage());
+            }
+        }
+
+        @Override
+        public void flush() {
+            // Nothing is held.
+        }
+
+        @Override
+        public void close() {
+            Logger.getLogger("").removeHandler(this);
         }
     }
 
@@ -191,8 +267,35 @@ final class EdsClosedConnectionTest {
 
         final Outcome outcome = closed(1, 3, download.repeat(2) + unfinished());
 
-        assertEquals(0, StreamLimit.SHARED.running(), () -> "A download of a closed connection holds its place: " + outcome);
+        // The writer of a download which has begun gives the place back, a moment after its request has ended.
+        assertTrue(within(FREE_SECONDS, () -> StreamLimit.SHARED.running() == 0), () -> "A download of a closed connection holds its place: " + outcome);
         assertEquals(3, outcome.ended(), () -> "Not every request ended: " + outcome);
+    }
+
+    /**
+     * A download whose client has left is not read and decrypted to its end. The HTTP layer drops what is written to a closed
+     * connection without a word, and counts it all the same, so the count tells how far the worker went. It is read when no
+     * thread streams content any more, and not when the place is back, which says nothing about the worker. The close and the
+     * worker are two threads: the worker would have to read and decrypt the whole content before the close is told to lose
+     * this race for the stone, which is unlikely and not impossible. {@code ShareBeanDownloadTest} has the same without a race.
+     */
+    @Test
+    void testADownloadWhoseClientLeftIsNotWrittenToItsEnd() throws IOException {
+        final String download = download() + LeavingClients.HEADER + ": yes\r\n\r\n";
+        assertTrue(within(WAITING_SECONDS, () -> streamingThreads() == 0), "A stream of an earlier test still runs.");
+
+        try (Errors errors = Errors.listening();
+             Socket socket = SocketFactory.getDefault().createSocket(root.getHost(), root.getPort())) {
+            socket.getOutputStream().write(download.getBytes(StandardCharsets.US_ASCII));
+            final HttpServerResponse left = leftAnswer();
+            assertTrue(within(WAITING_SECONDS, () -> streamingThreads() == 0), "The download still runs.");
+
+            assertTrue(left.bytesWritten() < CONTENT_SIZE, () -> "The download ran to its end for a client which had left: " + left.bytesWritten());
+            assertTrue(within(FREE_SECONDS, () -> StreamLimit.SHARED.running() == 0), "The download holds its place.");
+            // The failure of the stream is logged, if it is, while the request is still being handled.
+            assertTrue(within(FREE_SECONDS, () -> handlingThreads() == 0), "The request is still being handled.");
+            assertEquals(List.of(), errors.told);
+        }
     }
 
     /**
@@ -330,10 +433,30 @@ final class EdsClosedConnectionTest {
         return method + " /api/v1/" + path + " HTTP/1.1\r\nHost: " + root.getAuthority() + "\r\n";
     }
 
+    private HttpServerResponse leftAnswer() {
+        final AtomicReference<HttpServerResponse> left = new AtomicReference<>();
+        assertTrue(within(WAITING_SECONDS, () -> {
+            left.compareAndSet(null, leaving.left());
+            return left.get() != null;
+        }), "The head of the answer was never written, so this shows nothing.");
+        return left.get();
+    }
+
     private static long waitingThreads() {
-        return Thread.getAllStackTraces().values().stream()
-                .filter(stack -> Arrays.stream(stack).anyMatch(frame -> WAITING_METHOD.equals(frame.getMethodName())))
-                .count();
+        return threads(frame -> WAITING_METHOD.equals(frame.getMethodName()));
+    }
+
+    private static long streamingThreads() {
+        return threads(frame -> ContentStreamer.class.getName().equals(frame.getClassName()));
+    }
+
+    private static long handlingThreads() {
+        return threads(frame -> frame.getClassName().startsWith("org.jboss.resteasy.reactive."));
+    }
+
+    /** The threads which are in such a method now. */
+    private static long threads(final Predicate<StackTraceElement> method) {
+        return Thread.getAllStackTraces().values().stream().filter(stack -> Arrays.stream(stack).anyMatch(method)).count();
     }
 
     private static boolean within(final int seconds, final BooleanSupplier reached) {

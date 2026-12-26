@@ -371,8 +371,8 @@ public final class ContentStreamer {
         }
 
         /**
-         * A write failed: the place went to another request or its time was
-         * over, which interrupted it, or as the deadline tells.
+         * A write failed: the place went to another request, its time was over
+         * or its request had ended, which interrupted it, or as the deadline tells.
          */
         private ClientAbortException failed(final WriteDeadline deadline, final IOException cause) {
             if ((place != null) && place.leave()) {

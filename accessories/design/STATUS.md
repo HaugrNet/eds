@@ -45,7 +45,9 @@ administrator needs.
 
 A value outside the range is refused with `SETTING_WARNING`. The settings are changed at run time by
 the Stone Administrator through the settings API; a changed load interval starts the recent load anew,
-as its samples were of another step.
+as its samples were of another step, and drops what was counted since the last sample. While the
+gathering is off nothing which was counted is kept, so the first sample after it is on again tells
+nothing of the time between.
 
 ## Who may ask
 

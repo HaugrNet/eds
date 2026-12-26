@@ -167,6 +167,47 @@ final class StatusCollectorTest {
         assertEquals(3L, collector.sampleLoad(7 * SECOND).getSequence());
     }
 
+    /** While the gathering is off nothing is kept of the requests, so the first sample after it is on again tells nothing of the time between. */
+    @Test
+    void testNothingIsKeptWhileTheLoadIsSwitchedOff() {
+        collector.loadDue(SECOND, 5);
+        collector.sampleLoad(SECOND);
+        countOne(7L);
+        assertFalse(collector.loadDue(2 * SECOND, 0));
+        countOne(9L);
+        assertFalse(collector.loadDue(3 * SECOND, 0));
+
+        assertTrue(collector.loadDue(4 * SECOND, 5));
+        assertNothingCounted(collector.sampleLoad(4 * SECOND).getValues());
+        // The total of the refused codes is of the time since the start.
+        assertEquals(2, collector.recoveryRefusedTotal());
+        countOne(11L);
+        assertEquals(1.0, collector.sampleLoad(9 * SECOND).getValues().get("requests"));
+    }
+
+    /** The first sample of another interval tells nothing of the old one, which may have been an hour. */
+    @Test
+    void testAnotherIntervalDropsTheUnfinishedStep() {
+        collector.loadDue(SECOND, 3600);
+        collector.sampleLoad(SECOND);
+        countOne(7L);
+
+        assertTrue(collector.loadDue(1000 * SECOND, 5));
+        assertNothingCounted(collector.sampleLoad(1000 * SECOND).getValues());
+    }
+
+    private void countOne(final long account) {
+        collector.request(2_000_000, true, 100, 200);
+        collector.active(account);
+        collector.recoveryRefused();
+    }
+
+    private static void assertNothingCounted(final Map<String, Double> values) {
+        for (final String name : List.of("requests", "failed", "bytesIn", "bytesOut", "recoveryRefused", "requestMillis", "requestMillisMax", "accounts")) {
+            assertEquals(0.0, values.get(name), name);
+        }
+    }
+
     @Test
     void testTheDayAddsUpItsSamples() {
         collector.loadDue(SECOND, 1);

@@ -223,7 +223,9 @@ public final class StatusCollector {
     // =========================================================================
 
     /**
-     * True if a sample of the load is due.
+     * True if a sample of the load is due. While the interval is 0, what was
+     * counted is dropped at each call, and so is an unfinished step when the
+     * interval changes: neither is of a step of the interval which comes next.
      *
      * @param nanos    The time, as of {@link System#nanoTime()}
      * @param interval The load interval in seconds; 0 for no gathering
@@ -231,6 +233,9 @@ public final class StatusCollector {
      */
     public boolean loadDue(final long nanos, final long interval) {
         synchronized (lock) {
+            if ((interval == 0) || ((loadInterval > 0) && (interval != loadInterval))) {
+                dropUnfinished();
+            }
             if (interval != loadInterval) {
                 // The interval changed: the samples so far were of another one.
                 loadInterval = interval;
@@ -239,6 +244,18 @@ public final class StatusCollector {
             }
             return (interval > 0) && ((lastLoadNanos == 0) || ((nanos - lastLoadNanos) >= (interval * 1_000_000_000L) - 50_000_000L));
         }
+    }
+
+    // Called with the lock held. The refused recovery codes keep their total, and count as told.
+    private void dropUnfinished() {
+        requests.reset();
+        failed.reset();
+        bytesIn.reset();
+        bytesOut.reset();
+        recoveryReported = recoveryRefused.sum();
+        requestNanos.reset();
+        longestNanos.set(0);
+        accounts.clear();
     }
 
     /**
@@ -438,15 +455,8 @@ public final class StatusCollector {
      */
     public void reset() {
         synchronized (lock) {
-            requests.reset();
-            failed.reset();
-            bytesIn.reset();
-            bytesOut.reset();
             recoveryRefused.reset();
-            recoveryReported = 0;
-            requestNanos.reset();
-            longestNanos.set(0);
-            accounts.clear();
+            dropUnfinished();
             recent.clear();
             day.clear();
             inventory.clear();

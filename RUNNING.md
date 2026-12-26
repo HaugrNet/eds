@@ -416,18 +416,28 @@ The size of a request body:
   105 KiB/s from the first second to arrive within 130 seconds; content which a
   slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
   The bodies of a class hold at most the pool of the class: a sixteenth, a
-  quarter and the rest of a budget of a quarter of the heap (at least 32 MiB),
-  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies. One
+  quarter and the rest of a budget of an eighth of the heap (at least 32 MiB),
+  4, 16 and 44 MiB at `-Xmx512m`, the large pool at least two large bodies. One
   source (see `EDS_TRUSTED_PROXIES`) holds at most its share of each pool, in bytes: a
   quarter of the first two and half of the large one, but never less than two bodies
   of the largest class of the pool (so two inline uploads of the full size fit, and a third
-  large body of any size is then answered `503` while they are held) (2, 8 and 44 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
-  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). At the largest inline size, 64 MiB, a large body is
-  87 MiB and the floor of the large pool is 173 MiB, so give the stone a heap of at least 1 GiB
-  when `eds.data.max.inline.size` is raised that far. The stone does not count the bodies of a source, only
+  large body of any size is then answered `503` while they are held) (1, 4 and 32 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
+  128 m and 256 m, 2, 8 and 44 at 1 g, 4, 16 and 88 at 2 g). A body costs up to seven times its bytes
+  while it is parsed, before the login is checked, so the heap must fit the largest inline content,
+  as the large pool always holds two such bodies:
+
+  | Heap (`-Xmx`) | `eds.data.max.inline.size` at most |
+  |---|---|
+  | 512 MB | 15 MiB (the default is 10) |
+  | 1 GB | 32 MiB |
+  | 2 GB | 64 MiB, the largest there is |
+
+  The stone does not check this. A heap of less than 512 MB is not recommended: there a few large
+  bodies, which need no account, can fill it. At 512 MB one source can hold so much of the large pool
+  that an inline content of more than about 8 MiB of anybody else is answered `503` meanwhile. The stone does not count the bodies of a source, only
   their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
   `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
-  (128 m) to 3.4 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
+  (128 m) to 1.7 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
   source answered `503` for as long as it sends (`SECURITY.md`, "The size of a request"). A flood of one class is
   answered `503` for that class while it runs, and does not touch the others: one of
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
@@ -2393,8 +2403,8 @@ Whichever proxy it is:
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
 | Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
 
-The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
-`-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are
+The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
+`-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
 for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `SECURITY.md`, "The
 size of a request".
 

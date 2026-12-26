@@ -95,9 +95,15 @@ The body of these answers is an answer of EDS with a `returnCode`: of the 413 it
 the 503 it is 503, and of the 411, the 408 and the 400 below it is 406 (`VERIFICATION_WARNING`,
 the request is invalid), with a text. A body is also answered 503 when the bodies of its kind under way
 together hold the part of the stone's memory (its heap) which is kept for that kind (the
-three parts are a sixteenth, a quarter and the rest of a quarter of the heap), not only when
+three parts are a sixteenth, a quarter and the rest of an eighth of the heap), not only when
 the address has as many as it allows; a flood of one kind does not use up another's part. These answers belong to every operation which takes a body; the JSON operations do not list
 them.
+
+The JSON of a body has at most 10,000 tokens (a brace, a bracket, a name and a value are one
+each), so one request can change about 4,990 settings; `setSecrets` with its 500 secrets has
+about 3,000. The name of a field, and so the key of a setting, has at most 768 bytes of UTF-8.
+A body with more is answered 400 with the returnCode 406; the changes are then sent in several
+requests.
 
 A path under `/api/v1` which is not written in its plain form is answered 400 before anything of
 the body is read, and the connection is closed: a segment which is empty (a trailing slash is

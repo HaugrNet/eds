@@ -75,7 +75,7 @@ import org.slf4j.LoggerFactory;
  *   <li>takes its bytes of the pool of its class, as they arrive, so holding memory costs the client as much
  *   bandwidth ({@link BodyGate}); beyond what the pool has left, or what its source may hold of the pool (the
  *   share of the source, see {@link BodyGate#share(BodyPool)}; the source of {@link SourceFilter}), it is answered
- *   as busy (503, {@code SERVICE_BUSY}). The pools share a quarter of the heap, and what one holds is never taken
+ *   as busy (503, {@code SERVICE_BUSY}). The pools share an eighth of the heap, and what one holds is never taken
  *   from another. The stone does not count the bodies of a source, only their bytes: a body of one byte holds one
  *   byte. Behind a proxy which the stone does not trust the whole group is one source, so one who really sends the
  *   share of a pool keeps every body of that pool of the group answered as busy for as long as he sends.</li>

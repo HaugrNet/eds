@@ -33,8 +33,11 @@ import jakarta.inject.Inject;
 import java.io.IOException;
 import java.net.URL;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.enums.StandardSetting;
@@ -168,6 +171,46 @@ final class EdsBodyLimitTest {
                 "Content-Type: application/json\r\nContent-Length: " + (large + 1) + "\r\n");
         assertTrue(refused.startsWith("HTTP/1.1 413"), refused);
         assertTrue(refused.contains("PUT /data/{dataId}/content"), refused);
+    }
+
+    @Test
+    void testABodyOfVeryManySmallPiecesIsRefusedWithoutALogin() {
+        // An empty object is three bytes of text and about thirty of the heap: six such bodies of 16 MiB ended a stone with 512 MB.
+        refusedAsJson("/trustees/setSecrets", "{\"secrets\":[" + "{},".repeat(9_999) + "{}]}");
+        refusedAsJson("/settings", IntStream.range(0, 6_000).mapToObj(i -> "\"s" + i + "\":\"\"").collect(Collectors.joining(",", "{\"settings\":{", "}}")));
+    }
+
+    @Test
+    void testAFieldWithAVeryLongNameIsRefusedWithoutALogin() {
+        // The reader keeps the names for all requests which follow, unknown ones too. A key of 768 bytes is still read.
+        readByItsEndpoint("/settings", "{\"settings\":{\"" + "\u20ac".repeat(256) + "\":\"\"}}");
+        refusedAsJson("/settings", "{\"settings\":{\"" + "s".repeat(769) + "\":\"\"}}");
+        refusedAsJson("/members/login", "{\"" + "u".repeat(769) + "\":\"\"}");
+    }
+
+    @Test
+    void testTheLargestRequestsOfTheContractAreRead() {
+        // As many secrets as one request may have, as long as the limit of the body lets them be, and the other fields: the endpoint
+        // answers, not the reader.
+        final String secret = "A".repeat(32_000);
+        readByItsEndpoint("/trustees/setSecrets", IntStream.range(0, Constants.MAX_SECRETS_PER_REQUEST)
+                .mapToObj(_ -> "{\"memberId\":\"" + UUID.randomUUID() + "\",\"secret\":\"" + secret + "\"}")
+                .collect(Collectors.joining(",", "{\"trustLevel\":\"READ\",\"circleId\":\"" + UUID.randomUUID() + "\",\"memberId\":\"" + UUID.randomUUID()
+                        + "\",\"secret\":\"" + secret + "\",\"circleKey\":\"" + secret + "\",\"keyVersion\":1,\"secrets\":[", "]}")));
+        // The largest inline content.
+        final byte[] content = new byte[Math.toIntExact(Settings.getInstance().getDataMaxInlineSize())];
+        readByItsEndpoint("/data/addData", "{\"data\":\"" + Base64.getEncoder().encodeToString(content) + "\"}");
+    }
+
+    private static void refusedAsJson(final String path, final String body) {
+        given().contentType(ContentType.JSON).body(body).when().post(path)
+                .then().statusCode(400).body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()))
+                .body("returnMessage", equalTo("The request could not be answered: Bad Request."));
+    }
+
+    private static void readByItsEndpoint(final String path, final String body) {
+        given().contentType(ContentType.JSON).body(body).when().post(path)
+                .then().statusCode(200).body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()));
     }
 
     @Test

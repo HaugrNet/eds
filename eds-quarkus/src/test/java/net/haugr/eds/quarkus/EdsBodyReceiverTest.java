@@ -165,7 +165,7 @@ final class EdsBodyReceiverTest {
     void testASourceWhichSendsItsWholeShareIsRefused() throws Exception {
         assumeASecondSource();
         // Accepted limit: behind a proxy which the stone does not trust a whole group is one source, and one
-        // who really sends the share of the requests before the authentication (1 MiB at a heap of 256 MiB, which costs
+        // who really sends the share of the requests before the authentication (1 MiB at a heap of 512 MiB, which costs
         // him about 0.8 Mbit/s) keeps every login of the group answered as busy. SECURITY.md names it; this pins it.
         final BodyGate small = smallGate();
         final BodyGate before = receiver.gate();
@@ -227,7 +227,7 @@ final class EdsBodyReceiverTest {
     @Test
     void testASourceHoldsTwoLargeBodiesAtASmallHeap() throws Exception {
         assumeASecondSource();
-        // The floor of the share: at a heap of 256 MiB the pool of the large bodies is 44 MiB and a source may hold 32,
+        // The floor of the share: at a heap of 512 MiB the pool of the large bodies is 44 MiB and a source may hold 32,
         // two bodies of the largest size, as it could before shares existed.
         final BodyGate small = smallGate();
         final BodyGate before = receiver.gate();
@@ -428,10 +428,10 @@ final class EdsBodyReceiverTest {
         }
     }
 
-    // A small heap, so that the shares are small too: 256 MiB, a pool of 4 MiB before the authentication, of 16 MiB for
+    // A small heap, so that the shares are small too: 512 MiB, a pool of 4 MiB before the authentication, of 16 MiB for
     // JSON and of 44 MiB for the large bodies.
     private BodyGate smallGate() {
-        return BodyGate.forHeap(256L * 1024 * 1024, BodyClass.LARGE.limit(Settings.getInstance()));
+        return BodyGate.forHeap(512L * 1024 * 1024, BodyClass.LARGE.limit(Settings.getInstance()));
     }
 
     // Slow bodies which together hold exactly the bytes: each announces one more byte than it sends, so none is complete.

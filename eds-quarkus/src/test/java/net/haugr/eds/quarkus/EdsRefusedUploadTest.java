@@ -72,7 +72,7 @@ final class EdsRefusedUploadTest {
     URL root;
 
     @Test
-    void testChunksBehindARefusalAreNotKept() throws Exception {
+    void testChunksBehindARefusalAreNotKept() throws IOException {
         final String name = "chunks";
         try (Socket socket = connected();
              InputStream in = new BufferedInputStream(socket.getInputStream())) {
@@ -86,7 +86,7 @@ final class EdsRefusedUploadTest {
     }
 
     @Test
-    void testABodyWithALengthBehindARefusalIsNotKept() throws Exception {
+    void testABodyWithALengthBehindARefusalIsNotKept() throws IOException {
         final String name = "length";
         try (Socket socket = connected();
              InputStream in = new BufferedInputStream(socket.getInputStream())) {
@@ -103,7 +103,7 @@ final class EdsRefusedUploadTest {
 
     /** Here the stream was read before the refusal: the limit is found while the body comes. */
     @Test
-    void testChunksBehindARefusalInTheMiddleOfTheBodyAreNotKept() throws Exception {
+    void testChunksBehindARefusalInTheMiddleOfTheBodyAreNotKept() throws IOException {
         final String name = "middle";
         final Settings settings = Settings.getInstance();
         final String limit = Long.toString(settings.getStreamMaxObjectSize());
@@ -124,7 +124,7 @@ final class EdsRefusedUploadTest {
     }
 
     @Test
-    void testAnUploadWhichIsTakenIsWhole() throws Exception {
+    void testAnUploadWhichIsTakenIsWhole() throws IOException {
         final String name = "whole";
         final Target target = target(name);
         final byte[] block = content();
@@ -146,7 +146,7 @@ final class EdsRefusedUploadTest {
 
     /** The 100 is no answer yet: the body which it asks for is read. */
     @Test
-    void testAnUploadWhichWaitsForTheContinueIsWhole() throws Exception {
+    void testAnUploadWhichWaitsForTheContinueIsWhole() throws IOException {
         final String name = "continue";
         final Target target = target(name);
         final byte[] block = content();

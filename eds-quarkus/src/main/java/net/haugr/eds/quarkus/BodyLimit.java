@@ -227,6 +227,11 @@ public class BodyLimit {
     void check(final RoutingContext context) {
         final HttpServerRequest request = context.request();
         if (isUpload(request.method(), context.normalizedPath())) {
+            // The HTTP layer reads on after the answer, and the stream of the body would collect all of it: with the head
+            // of the answer the stream is taken off, and what still comes is thrown away. The end of the body still
+            // arrives. This holds because the thread which reads the body writes the answer: a reader beside it would
+            // take a short body for a whole one.
+            context.addHeadersEndHandler(_ -> request.handler(null));
             context.next();
             return;
         }

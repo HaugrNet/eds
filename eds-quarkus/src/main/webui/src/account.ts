@@ -4,7 +4,7 @@ import { friendly } from './messages';
 import { api, base64, endSession, login, session } from './session';
 import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
-import { adoptInvitation, canFinish, changeKey, ensureKeys, finishChamber, forgetRooms, inviteSecret, listedAsChamber, makeChamber, memberKeyState, noteCircles, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
+import { adoptInvitation, canFinish, changeKey, ensureKeys, fetchMemberships, finishChamber, forgetRooms, inviteSecret, listedAsChamber, makeChamber, memberKeyState, noteCircles, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { secretKind } from './e2e/convention';
 import { switchFeature } from './features/features';
 import { issuedCode, readTypedCode } from './recovery-code';
@@ -91,8 +91,9 @@ export async function inviteToRoom(circleId: string, name: string, trustLevel: T
  *
  * `progress` notes each step done: called again after a failure, it goes on
  * with the step which failed (the login, the keys, the room key) with the
- * same passphrase. The session this tab had of another account is ended on
- * the stone once the new account is logged in, as the page says.
+ * same passphrase (for the keys and the room key after a new login). The
+ * session this tab had of another account is ended on the stone once the new
+ * account is logged in, as the page says.
  */
 export async function acceptInvitation(invitation: Invitation, passphrase: string, keep: KeepCode,
     progress: AcceptProgress = newAcceptProgress(), keepKey?: KeepCode): Promise<string | null> {
@@ -130,8 +131,10 @@ export async function acceptInvitation(invitation: Invitation, passphrase: strin
   if (!invitation.secret) {
     return null;
   }
+  // The session may end before a further try, which then would fail each time: until all is done, a further try logs in again.
+  progress.loggedIn = false;
+  await loadKeys();
   if (!progress.keysMade) {
-    await loadKeys();
     const made = await createKeys();
     progress.keysMade = true;
     if (keepKey) {
@@ -309,9 +312,9 @@ export async function repairRoom(circleId: string, members: Trustee[]): Promise<
   return repair(circleId, members);
 }
 
-/** What tending a chamber found: how this device stands to it, how many members got its key, and whether to look again. */
+/** What tending a chamber found: how this device stands to it (`unread`: that could not be read), how many members got its key, and whether to look again. */
 export interface Tended {
-  kind: RoomKind;
+  kind: RoomKind | 'unread';
   given: number;
   again: boolean;
 }
@@ -321,12 +324,13 @@ export interface Tended {
  * has to look for a place to hand a key over. An administrator gives the
  * key to the members who have keys and wait for it; `again` says that
  * someone is still without it. A member who waits is told so, to look again
- * until an administrator's app gave them the key. A room is left alone.
+ * until an administrator's app gave them the key; so is one whose chamber
+ * could not be read, which the panes tell. A room is left alone.
  */
 export async function tendChamber(circleId: string): Promise<Tended> {
-  const state = await roomState(circleId);
-  if (state.kind === 'waiting' || state.kind === 'behind') {
-    return { kind: state.kind, given: 0, again: true };
+  const state = await roomState(circleId).catch(() => null);
+  if (!state || state.kind === 'waiting' || state.kind === 'behind') {
+    return { kind: state?.kind ?? 'unread', given: 0, again: true };
   }
   if (state.kind !== 'ready' || !state.current) {
     return { kind: state.kind, given: 0, again: false };
@@ -348,22 +352,10 @@ export async function tendChamber(circleId: string): Promise<Tended> {
 /**
  * The memberships of the logged-in member, with their access. Not GET
  * /circles: with the default setting eds.show.all.circles, that lists every
- * Circle in EDS.
+ * Circle in EDS. They come without the secrets (`fetchMemberships`).
  */
 export async function myTrustees(): Promise<Trustee[]> {
-  const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
-  } });
-  if (response.returnCode !== 200) {
-    // A member without rooms has no Trustee records, which EDS reports as a
-    // warning; anything else is an error.
-    if (response.returnCode === 404 || response.returnCode === 403) {
-      return [];
-    }
-    throw new Error(friendly(response.returnMessage));
-  }
-  return response.trustees ?? [];
+  return fetchMemberships();
 }
 
 /** The rooms the logged-in member is in. */
@@ -421,11 +413,7 @@ export async function allRooms(): Promise<Circle[]> {
  */
 export async function isUnfinished(circleId: string): Promise<boolean> {
   const me = session()?.memberId;
-  const trustees = (await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
-    circleId,
-  } })).trustees ?? [];
+  const trustees = await fetchMemberships({ circleId });
   if (trustees.length !== 1 || trustees[0].memberId !== me || secretKind(trustees[0].secret) === 'key') {
     return false;
   }

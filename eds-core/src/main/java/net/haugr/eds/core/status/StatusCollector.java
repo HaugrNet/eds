@@ -64,6 +64,8 @@ public final class StatusCollector {
     public static final long DAY_STEP_SECONDS = 300;
     /** The steps of the day which are kept: 24 hours, the step which is being filled among them. */
     public static final int DAY_STEPS = 288;
+    /** The seconds until an inventory which failed is tried again, whatever the interval is. */
+    private static final long INVENTORY_RETRY_SECONDS = 60;
     /** The samples of the inventory which are kept. */
     public static final int INVENTORY_SAMPLES = 720;
 
@@ -106,6 +108,8 @@ public final class StatusCollector {
     private long inventoryInterval = 0;
     private long lastLoadNanos = 0;
     private long lastInventoryNanos = 0;
+    // Whether the last try of the inventory failed: the next one is then not a matter of the interval.
+    private boolean inventoryRetry = false;
     private long lastProcessorNanos = -1;
     private long lastProcessorAt = 0;
     private volatile double databaseMillis = Double.NaN;
@@ -256,7 +260,8 @@ public final class StatusCollector {
     }
 
     /**
-     * True if a sample of the inventory is due.
+     * True if a sample of the inventory is due: after the interval as it is
+     * now, but a minute after a try which failed.
      *
      * @param nanos    The time, as of {@link System#nanoTime()}
      * @param interval The inventory interval in seconds
@@ -265,7 +270,8 @@ public final class StatusCollector {
     public boolean inventoryDue(final long nanos, final long interval) {
         synchronized (lock) {
             inventoryInterval = interval;
-            return (lastInventoryNanos == 0) || ((nanos - lastInventoryNanos) >= (interval * 1_000_000_000L));
+            final long wait = inventoryRetry ? INVENTORY_RETRY_SECONDS : interval;
+            return (lastInventoryNanos == 0) || ((nanos - lastInventoryNanos) >= (wait * 1_000_000_000L));
         }
     }
 
@@ -352,6 +358,7 @@ public final class StatusCollector {
                 inventory.removeFirst();
             }
             lastInventoryNanos = nanos;
+            inventoryRetry = false;
         }
     }
 
@@ -362,7 +369,8 @@ public final class StatusCollector {
      */
     public void inventoryFailed(final long nanos) {
         synchronized (lock) {
-            lastInventoryNanos = nanos - Math.max(0, (inventoryInterval - 60)) * 1_000_000_000L;
+            lastInventoryNanos = nanos;
+            inventoryRetry = true;
         }
     }
 
@@ -461,6 +469,7 @@ public final class StatusCollector {
             inventoryInterval = 0;
             lastLoadNanos = 0;
             lastInventoryNanos = 0;
+            inventoryRetry = false;
             lastProcessorNanos = -1;
             databaseMillis = Double.NaN;
             connections.set(() -> 0);

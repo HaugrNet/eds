@@ -142,7 +142,8 @@ told: there are fewer than 288 then.
 
 Gathered when the stone has prepared its database (not before: the startup may still be creating tables;
 the wait is logged once at INFO) and then at the inventory interval, so its first sample may be older than
-a setting change; a failed gathering is tried again after a minute. The status says how old it is by the
+a setting change; a failed gathering is tried again after a minute, whatever the interval is or
+becomes meanwhile. The status says how old it is by the
 sample's time.
 
 | Name | From |

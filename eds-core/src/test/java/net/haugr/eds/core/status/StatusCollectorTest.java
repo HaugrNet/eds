@@ -35,6 +35,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The gathering for the status of a stone (STATUS.md): what is counted,
@@ -478,6 +480,33 @@ final class StatusCollectorTest {
         assertEquals(2, collector.inventory(true).getSamples().size());
         assertEquals(1.0, collector.inventory(true).getSamples().getFirst().getValues().get("files"));
         assertNotNull(collector.started());
+    }
+
+    /** The minute until the next try after a failure is no matter of the interval, which may be changed meanwhile, to a longer or a shorter one. */
+    @ParameterizedTest
+    @CsvSource({ "60, 3600", "3600, 60", "3600, 3600", "60, 60" })
+    void testAFailedInventoryIsTriedAgainAfterAMinuteWhateverTheIntervalBecomes(final long before, final long after) {
+        assertTrue(collector.inventoryDue(SECOND, before));
+        collector.inventoryFailed(SECOND);
+
+        assertFalse(collector.inventoryDue(2 * SECOND, after));
+        assertFalse(collector.inventoryDue(60 * SECOND, after));
+        assertTrue(collector.inventoryDue(61 * SECOND, after));
+
+        // From the next success on the interval counts again.
+        collector.sampleInventory(61 * SECOND, Map.of());
+        assertFalse(collector.inventoryDue((60 + after) * SECOND, after));
+        assertTrue(collector.inventoryDue((61 + after) * SECOND, after));
+    }
+
+    @Test
+    void testAResetForgetsTheTryAfterAFailure() {
+        collector.inventoryFailed(SECOND);
+        collector.reset();
+
+        assertTrue(collector.inventoryDue(2 * SECOND, 3600));
+        collector.sampleInventory(2 * SECOND, Map.of());
+        assertFalse(collector.inventoryDue(62 * SECOND, 3600));
     }
 
     @Test

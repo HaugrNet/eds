@@ -681,7 +681,8 @@ Administrator's passphrase can't be checked before the MasterKey is known, so:
 
 - a request with a `url` doesn't make a stone with accounts read that URL: the stone reads the source
   it is configured with (`EDS_MASTERKEY_URL`), once in ten seconds at most, and a failure is
-  answered at once as "Invalid credentials.", whatever went wrong (the log tells why);
+  answered at once as "Invalid credentials.", whatever went wrong (the log tells why). A `url` is never
+  sent with a `nextSecret` (406): send the `secret`;
 - the key is installed only once the Stone Administrator's passphrase (or account recovery code) is
   checked with it: until then every other request finds the stone locked, and a request which fails
   leaves it as it is;
@@ -757,17 +758,18 @@ source, so destroy the old copies, and the old source after the replacement is d
 **Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
 server (a file or a URL read at the start) for the days of the replacement: the lesser mechanism, for a group which does
 not mind. A group which keeps its MasterKey off the server (off the server, held by the operator, who gives it to a
-locked stone over HTTPS with `masterkey load`) gives the next MasterKey the same way: the MasterKey request (`POST /masterKey`) takes
-an optional `nextSecret` (Base64, as `secret`) beside the secret, from a locked or an unlocked stone, and the stone
-keeps it in memory only. Nothing is stored, logged or put on disk; it is gone at a restart and at the take-over.
+locked stone over HTTPS with `masterkey load`) gives the next MasterKey over HTTPS too: the MasterKey request (`POST /masterKey`) takes
+an optional `nextSecret` (Base64, as `secret`) beside the `secret`, never beside a `url`, on a locked or an unlocked stone, and the stone
+keeps it in memory only. `masterkey load` gives the current MasterKey only: a request with both is made by hand, with any
+client of `POST /masterKey`. Nothing is stored, logged or put on disk; it is gone at a restart, at the take-over, and when the stone locks itself.
 
 1. Make the new MasterKey once and give **the same** `nextSecret` to every stone of the database, with the current
    secret and the Stone Administrator's passphrase, before step 3 (which asks for the replacement as above; the
    replacement request carries no key). It has the strength of a MasterKey and is none this EDS used, or the request is
    refused as a whole (a locked stone stays locked); a stone which holds a next MasterKey takes the same one again, and
    refuses a different one until it is restarted.
-2. A stone which restarts while the replacement is under way is unlocked with both keys: `secret` and the `nextSecret`
-   of the replacement. After the take-over, until the old MasterKey is retired, it is unlocked with the old key as
+2. A stone which restarts or locks itself while the replacement is under way is unlocked with both keys: `secret` and the
+   `nextSecret` of the replacement; the current secret alone is not enough. After the take-over, until the old MasterKey is retired, it is unlocked with the old key as
    `secret` and the new key as `nextSecret`: it uses the new one as the current MasterKey and holds no next one. The
    rows still sealed with the old version can not be opened by that stone until the old MasterKey is retired, as for a
    stone started with both sources. An unlocked stone does not take this: its `secret` must be its current MasterKey.
@@ -776,7 +778,9 @@ keeps it in memory only. Nothing is stored, logged or put on disk; it is gone at
    way recovers with the next MasterKey from `EDS_MASTERKEY_NEXT_URL` at a restart (a known limit).
 
 A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
-says so in the log, and in the answer of every request ("EDS is locked"); restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request). A stone
+says so in the log, and in the answer of every request ("EDS is locked"); after the take-over, restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request);
+while the replacement runs, restart it with **both** sources, or give a stone without sources both keys in one request (`secret` and `nextSecret`), as the lock forgets the next
+MasterKey too. With the current key alone (`masterkey load`) it refuses, or locks itself again at the first value of the new version. A stone
 which is **down** while the replacement runs needs, when it starts, the sources of what the database uses: both while the replacement runs, the new one alone after it is done.
 Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal, or a value of
 which doesn't open where it is (a setting which was put in or deleted with SQL too), is never sealed anew: the job seals the others, names the row in the log

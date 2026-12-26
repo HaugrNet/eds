@@ -672,9 +672,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * An unknown name is answered as a wrong passphrase, and after the same
      * work: the passphrase's key is derived as for a new account, with a
-     * fixed salt, and thrown away. So neither the answer nor the
-     * time tells whether an account of the name exists. The derivation takes
-     * a place of the {@code PassphraseLimit} as any other.
+     * fixed salt, and thrown away. So the answer doesn't tell whether an
+     * account of the name exists, nor does the time of the derivation. What
+     * differs is the work of the database, by milliseconds, and by one more
+     * transaction where the lock of failed logins is on ({@code SECURITY.md},
+     * "Unknown names"). The derivation takes a place of the
+     * {@code PassphraseLimit} as any other.
      *
      * @param credential The passphrase given
      * @return The refusal
@@ -710,8 +713,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * Does the work of checking a passphrase against an account which has
-     * none to check it against, so a refusal takes as long as a wrong
-     * passphrase of an account which exists, and the time tells nothing.
+     * none to check it against, so the derivation of a refusal takes as long
+     * as that of a wrong passphrase of an account which exists. The work of
+     * the database is not made equal ({@code SECURITY.md}, "Unknown names").
      *
      * @param credential The passphrase given, or null
      */

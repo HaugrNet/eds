@@ -133,6 +133,27 @@ final class MasterKeyRotationStartCommitTest extends DatabaseSetup {
         assertEquals(List.of(), events);
     }
 
+    /**
+     * What the start made is forgotten (and wiped with it) at the rollback. The stone has no way to look at it, so the
+     * transaction ends a second time, with a commit: what is still held then would be loaded, as the one of a commit is.
+     */
+    @Test
+    void testAStartIsForgottenAtTheRollbackAndKeptAtTheCommit() {
+        registry.begin();
+        startInTransaction();
+        final FakeTransactionRegistry.Tx rolledBack = registry.detach();
+        registry.rollbackFrom(rolledBack);
+        registry.attach(rolledBack);
+        registry.commit();
+        assertFalse(loaded(), "the version of the start is held after the rollback");
+        removeTheNextRow();
+
+        registry.begin();
+        startInTransaction();
+        registry.commit();
+        assertTrue(loaded(), "the version of the start is gone at the commit");
+    }
+
     @Test
     void testAStartAfterARolledBackStartLoadsTheKeyOfTheRow() {
         registry.begin();

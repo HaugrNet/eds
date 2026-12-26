@@ -29,7 +29,7 @@ is said where it applies. The sources are at the end, as [S1] and so on.
 | Jackson | 2.21.8 | 2.21.10 (line 2.21); 2.23.1; 3.3.1 | CVE-2026-142547 (medium) and more | 2.21.10: no | the BOM, a habit |
 | PostgreSQL driver | 42.7.14 | 42.7.15 | three High, R20-LIB-4 | no | our own pin, a habit |
 | Hibernate ORM | 7.4.17 | 7.4.18 (8.0.0 has only candidates) | no advisory | no | the Quarkus extension is built on its inner classes, see below |
-| H2 | 2.5.252 | 2.6.260 | no advisory; a wait for a lock which never ended | not seen, notes read in part | must equal `quarkus.datasource.h2.db-version`, a fact; must equal the BOM, a habit |
+| H2 | 2.5.252 | 2.6.260 | no advisory; a wait for a lock which never ended | **yes** (tried): it refuses to delete a Circle with content, see A2 | that fault; must equal `quarkus.datasource.h2.db-version`, a fact; must equal the BOM, a habit |
 | Agroal | 3.2.1 | 3.3 | not looked at | not looked at | the BOM; `ConflictFailures` reads a text of 3.2.1. Leave it to Quarkus |
 
 ### Build and test only
@@ -126,10 +126,12 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - Size: about 95 lines of `pom.xml`.
 - R18-HTTP-4 (HTTP/1.1 only) closes the way to the first two rows on the application ports as well.
 
-**A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; H2 2.6.260 with `db-version`; Yasson 3.0.5.
+**A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; Yasson 3.0.5; SLF4J 2.0.18, the version of the BOM.
 - Not in A1, as it touches the deepest layer and has another proof: the lock, race and seal tests of eds-core on PostgreSQL, which then run for the first time in the normal gate on the Hibernate we ship.
 - `FakeEntityManager` and `FakeQuery` need the methods of JPA 3.2 first (read in R20-LIB-1).
-- If H2 2.6.260 makes trouble, it stays at 2.5.252 and the rest goes on: it is only the test database.
+- **H2 stays at 2.5.252.** With 2.6.260 a delete which cascades to a row and to the rows below it (`parent_id`, no cascade of its own) is refused on the
+  foreign key to the parent, so a Circle with content cannot be deleted. Tried with two tables and nothing else; 2.5.252 deletes
+  them, and PostgreSQL deletes such a Circle in our tests. It is only the test database. Look at the next release of H2 again.
 - Way back: revert; the schema and the rows stay as they are. Size: about 10 lines of `pom.xml`, 100 to 200 of tests.
 
 **A3. The tools which make the contract.** SmallRye OpenAPI 4.4.1 with Config, Jandex and JBoss Logging; MicroProfile OpenAPI 4.2; OpenAPI Generator 7.29.0; Jackson 2.23.1 in eds-testing. (The tests of eds-core have Jackson 2.20.0 through the OpenAPI scanner.)
@@ -264,7 +266,7 @@ Steps 2 and 3 are apart on purpose: first the new library with the old order, th
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | May a library be ahead of the Quarkus BOM? | **Yes**, with a check in the build that Netty, Vert.x, Jackson, Hibernate, H2 and the driver do not fall behind it. `slf4j` and JUnit are not in it yet (R20-LIB-10) |
+| 1 | May a library be ahead of the Quarkus BOM? | **Yes**, with a check in the build that Netty, Vert.x, Jackson, Hibernate, H2, the driver, SLF4J and JUnit do not fall behind it |
 | 2 | The two pre-releases which are in use | They stay, as named exceptions: `opentelemetry-api-incubator` (through Quarkus) and `ultraviolet` (in Tolk). Neither has a final version |
 | 3 | Shall the stone refuse text after the JSON of a request? | **Yes, already in 2.0** (R20-HTTP-5), so the contract does not change later |
 | 4 | Which PostgreSQL is the oldest we support? | **16** (R20-LIB-8) |

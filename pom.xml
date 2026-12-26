@@ -95,27 +95,29 @@
         <version.jakartaee-api>11.0.0</version.jakartaee-api>
         <version.microprofile-openapi-api>4.1.1</version.microprofile-openapi-api>
         <version.microprofile-health-api>4.0.1</version.microprofile-health-api>
-        <version.slf4j>2.0.17</version.slf4j>
+        <version.slf4j>2.0.18</version.slf4j>
         <version.jersey>4.0.2</version.jersey>
         <version.junit>5.13.1</version.junit>
         <version.assertj>3.27.7</version.assertj>
         <version.logback>1.5.30</version.logback>
-        <!-- These two are the versions of the tests and also the ones in the jar of
-             the stone, as they win over the Quarkus Platform BOM: they must match it.
-             H2 is also named in quarkus.datasource.h2.db-version of eds-quarkus. -->
+        <!-- These three are the versions of the tests and also the ones in the jar of
+             the stone, as they win over the Quarkus Platform BOM: never older than there
+             (the check in eds-quarkus). Hibernate stays on the line 7.4 of that BOM, as the
+             extension of Quarkus uses its inner classes.
+             H2 is also named in quarkus.datasource.h2.db-version of eds-quarkus. It is not 2.6.260,
+             which refuses to delete a Circle with content: a cascade which removes a row
+             together with the rows below it fails there on the foreign key to the parent. -->
         <version.h2>2.5.252</version.h2>
-        <version.postgresql>42.7.14</version.postgresql>
-        <version.hibernate-core>6.6.40.Final</version.hibernate-core>
-        <version.yasson>3.0.4</version.yasson>
+        <version.postgresql>42.7.15</version.postgresql>
+        <version.hibernate-core>7.4.18.Final</version.hibernate-core>
+        <version.yasson>3.0.5</version.yasson>
 
-        <!-- Quarkus versions, the Hibernate version must match the version
-             used by the Quarkus Platform BOM, see the Quarkus modules. -->
+        <!-- Quarkus versions -->
         <version.quarkus>3.40.2.1</version.quarkus>
         <!-- PWA build (RUNE.md): Quinoa builds src/main/webui of eds-quarkus with a pinned Node -->
         <version.quinoa>2.9.3</version.quinoa>
         <!-- Client generation from the contract: Java in eds-testing, TypeScript in eds-quarkus -->
         <version.openapi-generator>7.26.0</version.openapi-generator>
-        <version.hibernate-core.quarkus>7.4.17.Final</version.hibernate-core.quarkus>
         <!-- Ahead of the Quarkus BOM because of security fixes; remove each when the BOM has it -->
         <version.netty>4.1.142.Final</version.netty>
         <version.vertx>4.5.38</version.vertx>
@@ -162,8 +164,8 @@
              only eds-core declares these, so Quarkus keeps its own versions -->
         <version.smallrye-open-api>${version.smallrye-open-api-maven-plugin}</version.smallrye-open-api>
         <version.smallrye-config>3.13.4</version.smallrye-config>
-        <!-- Both need these; Hibernate brings older ones, which they only extend -->
-        <version.jboss-logging>3.6.1.Final</version.jboss-logging>
+        <!-- Both need these; the logging also Hibernate, at least in this version -->
+        <version.jboss-logging>3.6.3.Final</version.jboss-logging>
         <version.jandex>3.5.0</version.jandex>
     </properties>
 
@@ -279,7 +281,7 @@
             </dependency>
             <dependency>
                 <!-- Hibernate required dependency -->
-                <groupId>org.eclipse</groupId>
+                <groupId>org.eclipse.yasson</groupId>
                 <artifactId>yasson</artifactId>
                 <version>${version.yasson}</version>
                 <scope>test</scope>

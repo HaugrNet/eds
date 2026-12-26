@@ -85,7 +85,7 @@ final class PostgresLockModeTest {
                     "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                     "jakarta.persistence.jdbc.url", url,
                     "jakarta.persistence.jdbc.user", login.getProperty("user"),
-                    "jakarta.persistence.jdbc.password", login.getProperty("password")));
+                    "jakarta.persistence.jdbc.password", login.getProperty("password", "")));
                  EntityManager em = factory.createEntityManager()) {
                 em.getTransaction().begin();
                 // The account was inserted with SQL, with no seal: this test is about the lock, not the seal of the row.

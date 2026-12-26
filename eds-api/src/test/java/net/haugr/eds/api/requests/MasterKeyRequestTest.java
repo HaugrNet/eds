@@ -210,6 +210,23 @@ final class MasterKeyRequestTest {
                 errors.get(Constants.FIELD_NEXT_SECRET));
     }
 
+    /** The new passphrase has the bound of a credential, so nothing longer is ever normalised. */
+    @Test
+    void testTheNewCredentialIsBounded() {
+        final MasterKeyRequest request = new MasterKeyRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredentialType(CredentialType.RECOVERY);
+        request.setCredential(new byte[Constants.RECOVERY_KEY_BYTES]);
+        request.setSecret(convert("secret"));
+
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH]);
+        assertEquals(Map.of(), request.validate());
+
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        assertEquals(Map.of(Constants.FIELD_NEW_CREDENTIAL, "The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes."),
+                request.validate());
+    }
+
     /** The four secrets of the request are zeroed (the getters return the fields themselves). */
     @Test
     void testWipeZeroesTheFourSecretFields() {

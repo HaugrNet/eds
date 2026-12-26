@@ -48,6 +48,19 @@
                 <artifactId>hibernate-jcache</artifactId>
                 <version>${version.hibernate-core}</version>
             </dependency>
+            <!-- Both JDBC drivers, which have the scope of a test in the parent pom: they are in the JAR, so the SBOM must list them -->
+            <dependency>
+                <groupId>com.h2database</groupId>
+                <artifactId>h2</artifactId>
+                <version>${version.h2}</version>
+                <scope>runtime</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${version.postgresql}</version>
+                <scope>runtime</scope>
+            </dependency>
             <!-- Override parent pom's JUnit 5.x with the version used by the Quarkus BOM -->
             <dependency>
                 <groupId>org.junit.jupiter</groupId>
@@ -249,7 +262,7 @@
                         <configuration>
                             <rules>
                                 <requireUpperBoundDeps>
-                                    <!-- Without this the scope test is left out, which the root pom gives H2 and the driver -->
+                                    <!-- Without this the scope test is left out, which JUnit has -->
                                     <excludedScopes>
                                         <excludedScope>provided</excludedScope>
                                     </excludedScopes>

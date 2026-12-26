@@ -89,7 +89,10 @@ This produces the following files:
 
 The SBOM files are attached to the build, so they will also be installed or
 deployed together with the other artifacts when running ```mvn install -Psbom```
-or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included.
+or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included. What is
+in the JAR must therefore not have the scope of a test in ```eds-quarkus/pom.xml```:
+```./eds.sh build --sbom``` compares the aggregated SBOM with the JAR with Rune (name and
+version of each library) and fails if a library of the JAR is not listed.
 
 Note, the plugin needs online access to Maven repositories, so it is skipped
 when Maven runs in offline mode (```-o```).

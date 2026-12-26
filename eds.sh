@@ -474,7 +474,7 @@ function doBuild() {
     [[ "${withPodman}" == true ]] && tools=(podman)
     [[ ${#images[@]} -gt 0 && "${withPodman}" != true ]] && tools+=(podman)
     [[ "${buildTolk}" == true ]] && tools+=(go)
-    [[ "${withSbom}" == true ]] && tools+=(grype jq syft)
+    [[ "${withSbom}" == true ]] && tools+=(grype jq syft unzip)
     # The flow tests of Rune and Tolk need all three, with the tests; the script checks the rest
     local flowRuns=false
     [[ "${withTest}" == true && "${withFlow}" == true && "${buildEds}" == true && "${buildRune}" == true && "${buildTolk}" == true ]] && flowRuns=true
@@ -728,6 +728,7 @@ function sbomChecks() {
 
     section "SBOMs"
     sbomValidate "Maven" "${mavenSbom:-${targetDir}/eds-<version>-cyclonedx.json}" "1.6"
+    sbomCheckJar "Maven" "${mavenSbom}" "${appJar}"
     sbomValidate "Rune (npm)" "${runeSbom}" ""
     if [[ "${withTolk}" == true ]]; then
         sbomValidate "Tolk (Go)" "${tolkSbom}" ""
@@ -817,6 +818,39 @@ function sbomValidate() {
         else
             ok "${label}: CycloneDX ${actualSpec}, ${components} components ($(sbomCountMaven "${file}") Maven)"
         fi
+    fi
+}
+
+# Every library in the JAR must be in the Maven SBOM, as the scan sees only what is listed there: Quarkus
+# ships a library also when Maven gives it the scope test, which the SBOM leaves out. A library in the JAR
+# tells its name and version in its pom.properties. H2, the PostgreSQL driver and Hibernate have none, so
+# their versions are those of the root pom. The parts of Narayana are packed into one library, which is listed.
+#   $1 = label, $2 = SBOM file, $3 = JAR
+function sbomCheckJar() {
+    local label="${1}" file="${2}" jar="${3}"
+    # A missing or empty file is reported by sbomValidate
+    [[ -s "${file}" ]] || return 0
+
+    local shipped lacking name
+    shipped=$(unzip -p "${jar}" 'META-INF/maven/*/pom.properties' 2> /dev/null | tr -d '\r' | awk -F= '
+        { value[$1] = $2 }
+        ("groupId" in value) && ("artifactId" in value) && ("version" in value) {
+            print value["groupId"] "/" value["artifactId"] "@" value["version"]
+            split("", value)
+        }' | grep -v '^org\.jboss\.narayana')
+    if [[ -z "${shipped}" ]]; then
+        fail "${label}: the libraries in ${jar#"${scriptDir}"/} could not be read"
+        return
+    fi
+    for name in com.h2database/h2 org.postgresql/postgresql org.hibernate.orm/hibernate-core; do
+        shipped+=$'\n'"${name}@$(sed -n "s/.*<version\.${name#*/}>\(.*\)<.*/\1/p" "${scriptDir}/pom.xml")"
+    done
+    lacking=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "${shipped}") \
+        <(jq -r '.components[]?.purl? // empty' "${file}" | sed 's,^pkg:maven/,,; s,?.*,,; s,%2B,+,g' | LC_ALL=C sort -u))
+    if [[ -n "${lacking}" ]]; then
+        fail "${label}: in the JAR and not in the SBOM: ${lacking//$'\n'/, }"
+    else
+        ok "${label}: lists every library of ${jar##*/} ($(sort -u <<< "${shipped}" | wc -l | tr -d ' '))"
     fi
 }
 

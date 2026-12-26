@@ -355,3 +355,7 @@ Its tests (d) and (o) then cover the new field. Its rules 1 to 4 stay.
 
 - `refreshVersions` reads the key check value of the installed key **before it reads the rows** (before line 445), and hands that value on to `getNextSecret(beside)` and to the lock. Read after the rows, a slow look with old rows could lock a key which was installed meanwhile (I5, criterion 11). Test (q) changes the key while the rows are being read.
 - `loadStarted` also wipes the material when `addVersion` throws on a locked stone. `isCurrent` and `isLoaded` answer false when no key is installed.
+
+## After R3 and R4
+- Criterion 8 holds for the keys of a try too: `unlockIf` wipes a try which is not installed, and `forgetStarted` the version of a start which failed or was rolled back. **Deviation:** a version which a try loaded beside its key before the try locked itself is not wiped, as the lock takes it out of reach; `SECURITY.md` says so.
+- The PostgreSQL tests wait until the session waits for the lock, not for a time.

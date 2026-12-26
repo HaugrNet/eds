@@ -63,6 +63,8 @@ The prototype handed on after adding, so a joined part had up to 16,382 bytes; r
 
 400 bodies, cut at random into chunks and reads: all equal. The memory of the pool is the same.
 
+**On a stone** (the trial of R20-HTTP-11): with the cure of R20-HTTP-11 alone, 100 connections with 10,000 chunks of one byte held 3 MB together after their 401, before 93 MB. So this change is for uploads which wait for a worker, which the trial did not measure. It also saves time: a stored upload of 200,000 chunks of one byte took 0.08 s with the prototype and 3.2 to 4.4 s without it.
+
 ## Acceptance criteria
 
 *Base* is the finished R20-HTTP-3.

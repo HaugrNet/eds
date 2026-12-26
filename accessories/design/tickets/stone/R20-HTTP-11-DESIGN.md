@@ -68,7 +68,17 @@ A 401 without reading, then 20 MB (run by the review):
 | 10,900 tiny chunks before the 401, then large ones | 13,700 parts, 20 MB | 1 part, 1 byte |
 | Chunks; a length; a length with `Connection: close` | 20 MB | 0 |
 
-**On a stone:** not run yet; the trial waits for its turn.
+**On a stone** (512 MB of heap, plain HTTP on the loopback; heap in use after a collection). *Before* is a jar without R20-HTTP-3 and R20-HTTP-7, *with* is the same jar with the statement:
+
+| What a client without a session does | Before | With |
+|---|---|---|
+| One connection, 200 MB after its 401, in chunks | 68 to 268 MB | 70 to 70 MB |
+| The same with a length | 69 to 268 MB | 70 to 70 MB |
+| The same in chunks, with `Connection: close` | 68 to 269 MB | 70 to 70 MB |
+| 100 connections with 10,000 chunks of one byte each, after their 401 | 65 to 158 MB | 65 to 68 MB |
+| 30 refused uploads of 1 MB which do not end | 68 to 98 MB | 70 to 70 MB |
+
+R20-HTTP-3 and R20-HTTP-7 alone change nothing here (69 to 270 MB in the first row). In all jars: the next request after a refused upload got its 200, uploads of 0.2, 5 and 50 MB in chunks were stored byte for byte in about the same time as before, curl uploaded from a pipe with `Expect: 100-continue`, and no error for memory or leak was in the log. The statement together with R20-HTTP-3 was not run on a stone.
 
 ## Acceptance criteria
 
@@ -77,7 +87,7 @@ A running stone of the tests and a client on a raw socket. **Held** is what the 
 1. An upload without a session gets its 401. Then 20 MB and the end of the body are sent, and the next request on the connection is answered 200. Held: at most 64 KB. *Before: 20 MB.* Once with chunks, once with a length.
 2. An upload of a Member without a length which passes the limit gets its 413 in the middle of the body. Then the same as in 1. *Before: 20 MB.*
 3. An honest upload of 5 MB in chunks is stored byte for byte, and the next request on the connection is served. *Stays.*
-4. An upload with `Expect: 100-continue` gets the 100, then the 200, and is stored byte for byte. *Mutant: the stream is taken off at once instead of with the head.*
+4. An upload with `Expect: 100-continue` gets the 100, then the 200, and is stored byte for byte. *Stays.*
 5. Stay green: `EdsStreamingTest`, `EdsBodyLimitTest`, `EdsBodyReceiverTest`, `EdsPlainPathTest`, `EdsSlowReaderTest`.
 
 ## What remains

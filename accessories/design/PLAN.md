@@ -115,7 +115,7 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), `ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
@@ -1766,7 +1766,7 @@ parts, in the order a request meets them:
 
 | Part | Rule |
 |---|---|
-| HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
+| HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, at most 100 headers and 100 trailers (`HeadGuard`, a constant), request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed. So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body is `411` ("A request body needs a Content-Length."); a request with neither has no body. The refusal closes the connection |
 | `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives, a second line behind the check of the length: past the limit it is answered `413`, not received further and the connection closed. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
@@ -2340,8 +2340,17 @@ final release, never a release candidate; one with breaking changes gets an upgr
   (`Constants.WS_SOCKET`). Rune is at `/`, on the same origin, so there is no CORS for it.
   The stone speaks HTTP/1.1 only, in clear text and over TLS (`quarkus.http.http2=false`): no upgrade to
   HTTP/2, no prior knowledge of it, no protocol list (ALPN) in the handshake. A stone whose configuration
-  switches it on does not start (`SecureTransport`).
-  Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
+  switches it on does not start (`SecureTransport`). Nor does one which is told to read the PROXY protocol
+  (`quarkus.http.proxy.use-proxy-protocol`), with which the limit on the number of headers would be off.
+- **At most 100 headers** with a request, and 100 trailers: `HeadGuard`, an extension of Netty (`ChannelInitializerExtension`,
+  listed in `META-INF/services`), which Netty calls for each connection it accepts. At the first bytes in clear text it
+  replaces the decoder of Vert.x by the one of Netty, with the sizes of the configuration and headers which count
+  themselves. Neither Quarkus nor Vert.x has a setting for it. `HeadGuardStart` switches the extensions of Netty on
+  (`io.netty.bootstrap.extensions=serviceload`, whatever was given), first of all at the start, opens a listener inside the JVM
+  to see that Netty calls `HeadGuard`, and stops the start if it does not; `quarkus:dev`, where Netty is in another
+  class loader, only warns. The tests of `eds-quarkus` run with one class loader for the same reason
+  (`quarkus.test.flat-class-path`, set for surefire). Only the application ports have the limit.
+- Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
   HTTP/2 in clear text too and has none of the limits of the stone:
   `/q/health/ready`, `/q/health/group/sanity`.
 - **CORS** only for the origins named in `eds.cors.value` (a Rune showing the status of
@@ -3452,7 +3461,7 @@ the stone is locked).
   the value or the name of the method; any other violation (of the returned value, of a
   component inside the stone) and any other failure of validation is a failure of the stone:
   `ERROR` (500), logged with a reference like any other 500. The answers which Vert.x gives before the request is routed (414 for a line which is
-  too long, 431 for headers which are too large, and a 404 outside the API base, an HTML
+  too long, 431 for headers which are too large or more than 100, and a 404 outside the API base, an HTML
   "Resource not found") are not mapped by the stone and stay as they are.
 
 **The answer of a request which loses a race.** The check before the write is the answer to

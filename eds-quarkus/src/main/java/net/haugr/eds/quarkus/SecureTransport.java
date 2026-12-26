@@ -51,6 +51,7 @@ public class SecureTransport {
     private static final String[] LEGACY = { "quarkus.http.ssl.certificate.files", "quarkus.http.ssl.certificate.key-files", "quarkus.http.ssl.certificate.key-store-file" };
 
     private static final String HTTP2 = "quarkus.http.http2";
+    private static final String PROXY_PROTOCOL = "quarkus.http.proxy.use-proxy-protocol";
 
     private final TransportPolicy policy;
 
@@ -69,7 +70,8 @@ public class SecureTransport {
      *                               {@code QUARKUS_HTTP_INSECURE_REQUESTS} contradicts it); if both variables are set
      *                               and the TLS configuration of the stone has no key store (the same file); or if
      *                               {@code EDS_INSECURE_REQUESTS=disabled} and there is no certificate, which leaves
-     *                               nothing to serve; or if {@code quarkus.http.http2} is not {@code false}
+     *                               nothing to serve; or if {@code quarkus.http.http2} or {@code quarkus.http.proxy.use-proxy-protocol}
+     *                               is not {@code false}
      */
     @Inject
     public SecureTransport(final Config config) {
@@ -96,12 +98,18 @@ public class SecureTransport {
 
     /**
      * The stone speaks HTTP/1.1 only: its limits do not bound the streams of a connection of HTTP/2. The setting of the
-     * HTTP layer can be changed at the start, so a stone which was told to speak HTTP/2 does not start.
+     * HTTP layer can be changed at the start, so a stone which was told to speak HTTP/2 does not start. Nor does one which was
+     * told to read the PROXY protocol: its first bytes are not HTTP, and {@link HeadGuard} would be off without a word.
      */
     private static void checkTheProtocol(final Config config) {
         if (config.getOptionalValue(HTTP2, Boolean.class).orElse(false)) {
             throw new IllegalStateException("The stone speaks HTTP/1.1 only, and " + HTTP2 + " is not false:"
                     + " remove the setting (QUARKUS_HTTP_HTTP2 in the environment).");
+        }
+        if (config.getOptionalValue(PROXY_PROTOCOL, Boolean.class).orElse(false)) {
+            throw new IllegalStateException("The stone does not read the PROXY protocol, and " + PROXY_PROTOCOL + " is not false:"
+                    + " remove the setting (QUARKUS_HTTP_PROXY_USE_PROXY_PROTOCOL in the environment)"
+                    + " and let the proxy name the client in X-Forwarded-For (EDS_TRUSTED_PROXIES).");
         }
     }
 

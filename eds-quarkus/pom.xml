@@ -282,6 +282,12 @@
                         <eds.masterkey.url>${test.masterkey.url}</eds.masterkey.url>
                         <!-- Which of the two was built: EdsPwaTest or EdsStoneTest -->
                         <eds.stone>${eds.stone}</eds.stone>
+                        <!-- One class loader for the libraries and the stone, as in the JAR: otherwise Netty does not find
+                             the limit on the number of headers (HeadGuard), and the stone does not start. A static field
+                             keeps its value from one test profile to the next -->
+                        <quarkus.test.flat-class-path>true</quarkus.test.flat-class-path>
+                        <!-- Netty reads it once in each JVM, and a test without a stone may be the first to use Netty -->
+                        <io.netty.bootstrap.extensions>serviceload</io.netty.bootstrap.extensions>
                         <!-- The merged report is made by report-aggregate -->
                         <quarkus.jacoco.report>false</quarkus.jacoco.report>
                     </systemPropertyVariables>

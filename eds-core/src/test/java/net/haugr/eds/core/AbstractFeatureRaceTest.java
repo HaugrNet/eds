@@ -17,6 +17,7 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -40,6 +41,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -57,6 +59,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
@@ -118,6 +121,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     private static final String A_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? ORDER BY d.id FETCH FIRST 1 ROWS ONLY";
     private static final String LAST_EXPIRED_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? AND e.position = ?";
     private static final String COUNT_CONTENT_OF_CIRCLE = "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
+
+    private static final String CHANGE_DECLARATION = "UPDATE eds_features SET declaration = ? WHERE name = ?";
 
     private static final String TOO_LARGE = "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content.";
 
@@ -446,6 +451,249 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), outcome.code(), outcome.toString());
         }
+    }
+
+    // =========================================================================
+    // A declaration which is replaced while a request waits for the Circle:
+    // the request is judged by the one which counts when it has the lock.
+    // =========================================================================
+
+    @Test
+    void testAnAddWhichWaitedWhileItsKindCameToKeepAllDeletesNothing() throws Exception {
+        final Ruled ruled = ruledBy("keepcount", "'add': 'WRITE', 'keep': 'count:1', 'size': 100");
+        addNote(ruled, "first");
+
+        final Outcome outcome = answerAfter(em -> {
+            replace(em, ruled, "'add': 'WRITE', 'keep': 'all', 'size': 100");
+            for (final String text : List.of("second", "third")) {
+                accepted(new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", text)));
+            }
+        }, features -> features.addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "waited")));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), outcome.code(), outcome.toString());
+        assertEquals(List.of("waited", "third", "second", "first"), notes(ruled), "the entries of a kind which keeps all");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileItsKindCameToKeepAllOverwritesNothing() throws Exception {
+        final Ruled ruled = ruledBy("keepmember", "'add': 'WRITE', 'keep': 'member', 'size': 100");
+        addNote(ruled, "old");
+
+        final Outcome outcome = answerAfter(em -> replace(em, ruled, "'add': 'WRITE', 'keep': 'all', 'size': 100"),
+                features -> features.addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "waited")));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), outcome.code(), outcome.toString());
+        assertEquals(List.of("waited", "old"), notes(ruled), "the old entry of the Member is as it was");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileTheLevelOfItsKindWasRaisedIsRefused() throws Exception {
+        final Ruled ruled = ruledBy("raisedlevel", "'add': 'WRITE', 'size': 100");
+
+        assertAddIsRefused(ruled, em -> replace(em, ruled, "'add': 'ADMIN', 'size': 100"),
+                ReturnCode.AUTHORIZATION_WARNING, "Adding an entry of the kind 'note' needs the trust level ADMIN in the Circle.");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileTheSizeOfItsKindWasLoweredIsRefused() throws Exception {
+        final Ruled ruled = ruledBy("loweredsize", "'add': 'WRITE', 'size': 100");
+
+        assertAddIsRefused(ruled, em -> replace(em, ruled, "'add': 'WRITE', 'size': 3"),
+                ReturnCode.CONTENT_TOO_LARGE, "The content of an entry of the kind 'note' may have at most 3 bytes.");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileItsKindWasDroppedIsRefused() throws Exception {
+        final Ruled ruled = ruledBy("droppedkind", "'add': 'WRITE', 'size': 100");
+
+        assertAddIsRefused(ruled, em -> {
+            replaceDeclaration(em, ruled, declared(ruled.feature(), "other", "'add': 'WRITE', 'size': 100"));
+            switchOn(em, ruled);
+        }, ReturnCode.VERIFICATION_WARNING, "The feature 'droppedkind' declares no kind 'note'.");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileItsMemberWasDemotedIsToldTheLevelTheKindNeeds() throws Exception {
+        final Ruled ruled = ruledBy("demoted", "'add': 'WRITE', 'size': 100");
+
+        assertAddIsRefused(ruled, em -> trust(em, Action.ALTER, ruled.circleId(), TrustLevel.READ),
+                ReturnCode.AUTHORIZATION_WARNING, "Adding an entry of the kind 'note' needs the trust level WRITE in the Circle.");
+    }
+
+    @Test
+    void testAnAddWhichWaitedWhileTheDeclarationWasChangedInTheDatabaseIsRefusedByItsSeal() throws Exception {
+        final String rules = "'add': 'WRITE', 'size': 100";
+        final Ruled ruled = ruledBy("changedtext", rules);
+        try {
+            assertAddIsRefused(ruled, em -> {
+                switchOn(em, ruled);
+                assertEquals(1, em.createNativeQuery(CHANGE_DECLARATION).setParameter(1, declared(ruled.feature(), "note", "'add': 'READ', 'size': 100"))
+                        .setParameter(2, ruled.feature()).executeUpdate());
+            }, ReturnCode.INTEGRITY_ERROR, RecordIntegrityException.MESSAGE);
+        } finally {
+            update(CHANGE_DECLARATION, declared(ruled.feature(), "note", rules), ruled.feature());
+        }
+    }
+
+    @Test
+    void testAChangeARemovalAndAClosingWhichWaitedFollowTheNewDeclaration() throws Exception {
+        final String author = "'add': 'WRITE', 'change': ['author'], 'remove': ['author'], 'close': ['author'], 'size': 100";
+        final String nobody = "'add': 'WRITE', 'change': [], 'remove': [], 'close': [], 'size': 100";
+        final Ruled ruled = ruledBy("authorrules", author);
+
+        // An entry for each, so none is refused for what another one did.
+        final List<String> ids = List.of(addNote(ruled, "changed"), addNote(ruled, "removed"), addNote(ruled, "closed"), addNote(ruled, "enlarged"));
+        final List<String> answers = new ArrayList<>();
+        answers.add(answerUnder(ruled, author, nobody, features -> features.changeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), ids.get(0), body(null, "late"))));
+        answers.add(answerUnder(ruled, author, nobody, features -> features.removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), ids.get(1))));
+        answers.add(answerUnder(ruled, author, nobody, features -> features.closeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), ids.get(2), true)));
+        answers.add(answerUnder(ruled, author, "'add': 'WRITE', 'change': ['author'], 'size': 3",
+                features -> features.changeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), ids.get(3), body(null, "late"))));
+
+        assertEquals(List.of("405 Nobody may change an entry of the kind 'note'.", "405 Nobody may remove an entry of the kind 'note'.",
+                "405 Nobody may close an entry of the kind 'note'.", "413 The content of an entry of the kind 'note' may have at most 3 bytes."), answers);
+        assertEquals(List.of("enlarged", "closed", "removed", "changed"), notes(ruled), "the entries are as they were");
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileItsKindCameToKeepAllDeletesNothing() throws Exception {
+        final Ruled ruled = ruledBy("keepage", "'add': 'WRITE', 'keep': 'age:3600', 'size': 100");
+        addNote(ruled, "first");
+        addNote(ruled, "second");
+        ageNotes(ruled, 2);
+
+        final Outcome outcome = answerAfter(em -> replace(em, ruled, "'add': 'WRITE', 'keep': 'all', 'size': 100"),
+                features -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()));
+
+        assertEquals(ReturnCode.SUCCESS.getCode(), outcome.code(), outcome.toString());
+        assertEquals(List.of("second", "first"), notes(ruled), "the next listing shows what the new declaration keeps");
+    }
+
+    /** A write reads the declaration and doesn't hold it: a hold would let the writes of all Circles keep the Stone Administrator waiting. */
+    @Test
+    void testADeclarationIsReplacedWhileAWriteWhichHasReadItIsUnderWay() throws Exception {
+        final Ruled ruled = ruledBy("nohold", "'add': 'WRITE', 'keep': 'age:3600', 'size': 100");
+        addNote(ruled, "expired");
+        addNote(ruled, "fresh");
+        ageNotes(ruled, 1);
+        final long dataId = single(A_DATA_ROW, featureOf(ruled));
+
+        try (Connection holder = holder(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            try (PreparedStatement lock = holder.prepareStatement(LockSql.LOCK_DATA.text(database.dialect()))) {
+                lock.setLong(1, dataId);
+                lock.executeQuery().close();
+            }
+            final Future<String> adding = executor.submit(() -> addNote(ruled, "added"));
+            BlockedSessions.awaitStrict(database, 1, adding);
+            // The add has the Circle, has read the declaration, and waits in its prune.
+            executor.submit(() -> inOwnTransaction(em -> replaceDeclaration(em, ruled, declared(ruled.feature(), "note", "'add': 'WRITE', 'keep': 'all', 'size': 100"))))
+                    .get(30, TimeUnit.SECONDS);
+            assertFalse(adding.isDone(), "the add waits still");
+            holder.commit();
+            assertNotNull(adding.get(60, TimeUnit.SECONDS));
+        }
+
+        assertEquals(List.of("added", "fresh"), notes(ruled), "the add ends by the declaration it read");
+        ageNotes(ruled, 3);
+        addNote(ruled, "last");
+        assertEquals(List.of("last", "added", "fresh"), notes(ruled), "the next one follows the new declaration");
+    }
+
+    /** A Circle of member1, where member2 writes, with a feature of the test's own switched on, which has the one kind "note". */
+    private record Ruled(String circleId, String feature, byte[] owner) {
+    }
+
+    private Ruled ruledBy(final String feature, final String rules) {
+        final Ruled ruled = new Ruled(circleOf(MEMBER_1, "rules of " + feature), feature, session(MEMBER_1));
+        return inOwnTransaction(em -> {
+            replace(em, ruled, rules);
+            trust(em, Action.ADD, ruled.circleId(), TrustLevel.WRITE);
+            return ruled;
+        });
+    }
+
+    private static String declared(final String feature, final String kind, final String rules) {
+        return ("{'feature': '" + feature + "', 'version': 1, 'kinds': {'" + kind + "': {" + rules + "}}}").replace('\'', '"');
+    }
+
+    /** Replaces the rules of the kind, and takes the lock of the Circle, as the switch does, until the commit. */
+    private EDSResponse replace(final EntityManager em, final Ruled ruled, final String rules) {
+        replaceDeclaration(em, ruled, declared(ruled.feature(), "note", rules));
+        return switchOn(em, ruled);
+    }
+
+    private EDSResponse replaceDeclaration(final EntityManager em, final Ruled ruled, final String declaration) {
+        return accepted(new FeatureBean(em, settings).putFeature(sessionIn(em, Constants.ADMIN_ACCOUNT), ruled.feature(), declaration));
+    }
+
+    private EDSResponse switchOn(final EntityManager em, final Ruled ruled) {
+        return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), FeatureState.ON));
+    }
+
+    private void trust(final EntityManager em, final Action action, final String circleId, final TrustLevel level) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setCircleId(circleId);
+        request.setMemberId(MEMBER_2_ID);
+        request.setTrustLevel(level);
+        accepted(prepareManagementBean(em, settings).processTrustee(request));
+    }
+
+    private static <R extends EDSResponse> R accepted(final R response) {
+        assertTrue(response.isOk(), response.getReturnMessage());
+        return response;
+    }
+
+    /** The answer of a request which waited for the Circle while the given work, which takes its lock, was done and committed. */
+    private Outcome answerAfter(final Consumer<EntityManager> work, final Function<FeatureBean, EDSResponse> request) throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            return inOwnTransaction(em -> {
+                work.accept(em);
+                final Future<Outcome> waiting = executor.submit(() -> timed(() -> inOwnTransaction(other -> request.apply(new FeatureBean(other, settings)))));
+                try {
+                    BlockedSessions.awaitStrict(database, 1, waiting);
+                } catch (SQLException e) {
+                    throw new IllegalStateException(e);
+                }
+                return waiting;
+            }).get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    private String answerUnder(final Ruled ruled, final String before, final String after, final Function<FeatureBean, EDSResponse> request) throws Exception {
+        inOwnTransaction(em -> replace(em, ruled, before));
+        final Outcome outcome = answerAfter(em -> replace(em, ruled, after), request);
+        return outcome.code() + " " + outcome.message();
+    }
+
+    /** The add is one of member2, who writes: the owner passes every level. */
+    private void assertAddIsRefused(final Ruled ruled, final Consumer<EntityManager> work, final ReturnCode code, final String message) throws Exception {
+        final byte[] writer = session(MEMBER_2);
+        final Outcome outcome = answerAfter(work, features -> features.addEntry(writer, ruled.circleId(), ruled.feature(), body("note", "late")));
+
+        assertEquals(code.getCode(), outcome.code(), outcome.toString());
+        assertEquals(message, outcome.message());
+        assertEquals(0L, single(COUNT_ENTRIES, featureOf(ruled)), "nothing is stored");
+    }
+
+    private String addNote(final Ruled ruled, final String text) {
+        return accepted(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", text))))
+                .getEntries().getFirst().getEntryId();
+    }
+
+    private static long featureOf(final Ruled ruled) {
+        return single(FEATURE_ID, single(CIRCLE_ID, ruled.circleId()));
+    }
+
+    /** Makes the notes up to the position two hours old. */
+    private static void ageNotes(final Ruled ruled, final long position) {
+        update(AGE_TICKS, Utilities.newDate().minusHours(2), featureOf(ruled), 0L, position);
+    }
+
+    /** The texts of the entries, the newest first. */
+    private List<String> notes(final Ruled ruled) {
+        return accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all())))
+                .getEntries().stream().map(entry -> new String(Base64.getDecoder().decode(entry.getContent()), StandardCharsets.UTF_8)).toList();
     }
 
     // =========================================================================

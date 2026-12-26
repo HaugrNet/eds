@@ -1383,12 +1383,16 @@ database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle
-   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Every Trustee's row
+   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Pending invitations into
+   the Circle are deleted, **before** the Trustees are read: the acceptance of an invitation deletes its grant too,
+   and holds the account, not the Circle. If it came first, the start waits for its commit and then finds the new
+   Trustee with the others; if the start came first, the acceptance finds its grant gone and is undone as a whole
+   (`SERVICE_BUSY`), and the same token then gives the account without the Circle. Every Trustee's row
    gets the new secret wrapped to their public keys (§3: no session of theirs is needed) and keeps the
    retiring one beside it (`previous_key_id`, `previous_circle_key`). The external Circle key and the
-   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. Pending
-   invitations into the Circle are deleted. From here on, everything written to the Circle (uploads, new
-   content, copies and moves into it, entries of features) uses the new secret.
+   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. From
+   here on, everything written to the Circle (uploads, new content, copies and moves into it,
+   entries of features) uses the new secret.
 2. **The entries of those who left** (`RotationManager.removeLeft`, the first step of the job, repeated
    in a later round only while it has not gone through): of each feature of the Circle (whatever its state), the entries of the kinds which declare `leave: remove`
    (the shipped location's `position` and `track`) whose author, opened with either secret, is no longer a Trustee
@@ -1418,9 +1422,9 @@ database*).
    request reads an author, finds a Member's own entries and checks who may change one with either secret,
    and reads an entry's content with the secret it is on.
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
-   left on the retiring secret: a Trustee who joined with the retiring one only gets the new one, the
-   retiring copies and their `eds_keys` row are deleted, and `rotate_circle_key_due` is set (see above). Up
-   to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
+   start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -3586,6 +3590,11 @@ the last a transaction takes the classes below; a class which the request does n
 7. **The rows of `eds_versions`** (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
    taken only by a request which adds to the counted total (stored bytes, and objects), for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+**Invitations.** Grants are deleted under the lock of their Circle by the start of a rotation, a removal, a
+demotion, a leaving and the delete of the Circle; under the row of the invited account alone by its acceptance,
+renewal, removal and deletion. The start holds them while it takes the Trustee rows, so whoever waits for a grant
+without the lock of its Circle holds no Trustee row of that Circle which others see.
 
 **The Trustee row before the stored bytes.** The rule the tests enforce is "the Trustee row before the stored
 bytes, for every writer"; it is not one total order for all rows, there are two classes of writer. The Feature

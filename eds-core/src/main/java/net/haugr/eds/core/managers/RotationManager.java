@@ -179,6 +179,9 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         active.setStatus(Status.RETIRING);
         dao.save(active);
 
+        // The invitations go before the Trustees are read: an acceptance deletes its grant too. If it came first, this
+        // waits for its commit and the new Trustee is found below; if not, it finds the grant gone and fails as busy.
+        final int invitations = dao.deleteInvitations(circle);
         for (final TrusteeEntity trustee : dao.findTrustees(circle)) {
             final String own = (trustee.getExternalKey() != null) ? openTrusteeSecret(previous, trustee) : null;
             trustee.setPreviousKey(active);
@@ -193,7 +196,6 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
         // and a removal which comes while the rotation runs sets it to now.
         circle.setRotateCircleKeyDue(settings.nextCircleSecretRotation());
         dao.save(circle);
-        final int invitations = dao.deleteInvitations(circle);
         LOGGER.info("The Circle Secret of the Circle {} is rotated; {} pending invitations into it were deleted.", circle.getExternalId(), invitations);
 
         return new Rotation(circle.getId(), circle.getExternalId(), next.getId(), secret, active.getId(), previous);
@@ -389,8 +391,8 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
     /**
      * Ends the rotation, if no object is left on the retiring secret: the
      * retiring secret goes, with its wrapped copies, and the next rotation is
-     * due a period from now. A Trustee who joined with the retiring secret
-     * only, while the rotation started, gets the new one. The key row of the
+     * due a period from now. A Trustee who has the retiring secret only gets the
+     * new one, as a second line: the start leaves none such. The key row of the
      * retiring secret is locked first and not waited for: if a write which
      * put a row on the secret holds it, nothing is changed and more is to be done.
      *

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,6 +46,7 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.OptimisticLockException;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -53,6 +55,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -64,20 +67,25 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.CommonDao;
@@ -89,9 +97,11 @@ import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.setup.Seals;
+import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
@@ -2026,6 +2036,244 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertEquals(0L, single(LockSql.COUNT_DATA_OF_CIRCLE, circle));
     }
 
+    // =========================================================================
+    // An invitation accepted while a rotation starts
+    // -------------------------------------------------------------------------
+    // The acceptance holds the account, not the Circle, and the start holds the
+    // Circle, not the account. What they have in common is the grant of the
+    // invitation, which both delete: so one of them comes first, and whoever is
+    // a Trustee when the rotation has started has both secrets.
+
+    private static final String INVITED_SECRET = "a secret which came with the invitation";
+
+    /** Somebody invited into a Circle with content, and the rotation of its secret, which a request asked for and which has not started. */
+    private record Invited(String circleId, long circle, String name, ProcessMemberResponse invitation, CircleRotations.Handoff handoff) {
+    }
+
+    /**
+     * The acceptance has written the new Trustee and not committed when the
+     * rotation starts. The start read the Trustees without the newcomer, and
+     * found no invitation left to delete once the acceptance had committed,
+     * so the newcomer had the retiring secret only.
+     */
+    @Test
+    void testAnAcceptanceWhichIsCommittingWhenARotationStartsGetsBothSecrets() throws Exception {
+        final Invited invited = invitedBeforeARotation("accepted meanwhile");
+        try {
+            startWhileTheAcceptanceCommits(invited);
+
+            assertEquals("ACTIVE and RETIRING", secretsOf(invited));
+        } finally {
+            CircleRotations.forget(invited.circle());
+        }
+    }
+
+    /**
+     * What such a newcomer can do, and what others can do in the Circle: with
+     * the retiring secret only an object which the job had moved was not read,
+     * the Trustees could not be listed once the newcomer had a secret, and the
+     * rotation could not end once an Administrator had set another.
+     */
+    @Test
+    void testTheCircleOfANewcomerWhoCameWhileARotationStartedWorksAndTheRotationEnds() throws Exception {
+        final Invited invited = invitedBeforeARotation("at home meanwhile");
+        final String objectId = objectOf(dataRowOf(invited.circle()));
+        final byte[] content = read(objectId);
+        try {
+            final RotationManager.Rotation rotation = startWhileTheAcceptanceCommits(invited);
+            reencryptAll(rotation);
+
+            // In this order, as the secret which the Administrator sets is what the end has to open; each is reported.
+            assertAll(
+                    () -> assertArrayEquals(content, readAs(invited.name(), objectId)),
+                    () -> assertEquals(INVITED_SECRET, secretListedFor(invited)),
+                    () -> setSecretOf(invited, "another secret of the newcomer"),
+                    () -> assertEquals(RotationManager.Outcome.DONE, inOwnTransaction(em -> new RotationManager(settings, em, null).end(rotation))),
+                    () -> assertEquals("another secret of the newcomer", secretListedFor(invited)));
+        } finally {
+            CircleRotations.forget(invited.circle());
+        }
+    }
+
+    /** The other order: the whole start commits after the acceptance has read its grant and before it deletes it. */
+    @Test
+    void testAnAcceptanceWhichReadItsGrantBeforeARotationStartedIsRefusedAndKeepsItsToken() throws Exception {
+        final Invited invited = invitedBeforeARotation("grant read before");
+        final Throwable refused;
+        try (EntityManager accepting = own.createEntityManager()) {
+            accepting.getTransaction().begin();
+            try {
+                final ProcessMemberResponse accepted = accept(accepting, invited);
+                assertTrue(accepted.isOk(), accepted.getReturnMessage());
+
+                assertStarted(inOwnTransaction(em -> new RotationManager(settings, em, null).begin(invited.handoff())), invited.handoff());
+                refused = assertThrows(RuntimeException.class, () -> accepting.getTransaction().commit());
+            } finally {
+                rollbackIfActive(accepting);
+            }
+        } finally {
+            CircleRotations.finished(invited.handoff());
+            CircleRotations.forget(invited.circle());
+        }
+
+        assertRefusedAsTheGrantIsGone(refused);
+        assertTheTokenGivesTheAccountWithoutTheCircle(invited);
+    }
+
+    /** The start has deleted the grant and not committed: the acceptance waits for it, without a deadlock, and is refused. */
+    @Test
+    void testAnAcceptanceWhichWaitsForAStartingRotationIsRefusedAndKeepsItsToken() throws Exception {
+        final Invited invited = invitedBeforeARotation("start still open");
+        final Throwable refused;
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager starting = own.createEntityManager()) {
+            starting.getTransaction().begin();
+            try {
+                assertStarted(new RotationManager(settings, starting, null).begin(invited.handoff()), invited.handoff());
+                starting.flush();
+
+                final Future<ProcessMemberResponse> accepted = executor.submit(() -> inOwnTransaction(em -> accept(em, invited)));
+                BlockedSessions.awaitStrict(database, 1, accepted);
+                starting.getTransaction().commit();
+                refused = assertThrows(ExecutionException.class, () -> accepted.get(30, TimeUnit.SECONDS));
+            } finally {
+                rollbackIfActive(starting);
+            }
+        } finally {
+            CircleRotations.finished(invited.handoff());
+            CircleRotations.forget(invited.circle());
+        }
+
+        assertRefusedAsTheGrantIsGone(refused);
+        assertTheTokenGivesTheAccountWithoutTheCircle(invited);
+    }
+
+    private Invited invitedBeforeARotation(final String name) {
+        CircleRotations.install(null);
+        final String circleId = createCircleWithContent(name);
+        final long circle = circleIdOf(circleId);
+        final String newcomer = name + " newcomer";
+        final ProcessMemberResponse invitation = inOwnTransaction(em -> {
+            final ProcessMemberRequest invite = prepareRequest(ProcessMemberRequest.class, MEMBER_1);
+            invite.setAction(Action.INVITE);
+            invite.setNewAccountName(newcomer);
+            invite.setCircleId(circleId);
+            invite.setTrustLevel(TrustLevel.WRITE);
+            invite.setSecret(INVITED_SECRET);
+            return prepareManagementBean(em, settings).processMember(invite);
+        });
+        assertTrue(invitation.isOk(), invitation.getReturnMessage());
+
+        inOwnTransaction(em -> {
+            askable(em, circleId);
+            return null;
+        });
+        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        rotate.setAction(Action.ROTATE);
+        rotate.setCircleId(circleId);
+        final ProcessCircleResponse asked = inOwnTransaction(em -> new ManagementBean(em, null, settings, null, null).processCircle(rotate));
+        assertTrue(asked.isOk(), asked.getReturnMessage());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+        assertNotNull(handoff);
+        return new Invited(circleId, circle, newcomer, invitation, handoff);
+    }
+
+    private ProcessMemberResponse accept(final EntityManager em, final Invited invited) {
+        final ProcessMemberRequest accept = new ProcessMemberRequest();
+        accept.setAccountName(invited.name());
+        accept.setAction(Action.UPDATE);
+        accept.setCredentialType(CredentialType.INVITATION);
+        // A copy, as the stone overwrites the token of a request.
+        accept.setCredential(invited.invitation().getInvitation().clone());
+        accept.setNewCredential(credentialOf(invited.name()));
+        return prepareManagementBean(em, settings).processMember(accept);
+    }
+
+    /** The acceptance is flushed, the start of the rotation is seen waiting for it, and then the acceptance commits. */
+    private RotationManager.Rotation startWhileTheAcceptanceCommits(final Invited invited) throws Exception {
+        final RotationManager.Rotation rotation;
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager accepting = own.createEntityManager()) {
+            accepting.getTransaction().begin();
+            try {
+                final ProcessMemberResponse accepted = accept(accepting, invited);
+                assertTrue(accepted.isOk(), accepted.getReturnMessage());
+                accepting.flush();
+
+                final Future<RotationManager.Rotation> started = executor.submit(() -> inOwnTransaction(em ->
+                        new RotationManager(settings, em, null).begin(invited.handoff())));
+                BlockedSessions.awaitStrict(database, 1, started);
+                accepting.getTransaction().commit();
+                rotation = started.get(30, TimeUnit.SECONDS);
+            } finally {
+                rollbackIfActive(accepting);
+            }
+        } finally {
+            CircleRotations.finished(invited.handoff());
+        }
+        assertStarted(rotation, invited.handoff());
+        return rotation;
+    }
+
+    /** Ends what a failed test left open, before its connection and the thread which waits for it are closed. */
+    private static void rollbackIfActive(final EntityManager em) {
+        if (em.getTransaction().isActive()) {
+            em.getTransaction().rollback();
+        }
+    }
+
+    /** Refused as the row of the grant was gone, which the stone answers as busy; not as a deadlock or for a lock not had in time. */
+    private static void assertRefusedAsTheGrantIsGone(final Throwable refused) {
+        final List<Throwable> causes = new ArrayList<>();
+        for (Throwable cause = refused; (cause != null) && !causes.contains(cause); cause = cause.getCause()) {
+            causes.add(cause);
+        }
+        assertTrue(causes.stream().anyMatch(cause -> (cause instanceof StaleStateException) || (cause instanceof OptimisticLockException)), causes.toString());
+        assertTrue(causes.stream().noneMatch(SQLException.class::isInstance), causes.toString());
+        assertTrue(ConflictFailures.isConflict(refused), causes.toString());
+    }
+
+    private void assertTheTokenGivesTheAccountWithoutTheCircle(final Invited invited) throws SQLException {
+        assertEquals("not a Trustee", secretsOf(invited), "The refused acceptance left a Trustee");
+        final ProcessMemberResponse again = inOwnTransaction(em -> accept(em, invited));
+        assertTrue(again.isOk(), again.getReturnMessage());
+        assertEquals("not a Trustee", secretsOf(invited));
+        assertNotNull(inOwnTransaction(em -> sessionIn(em, invited.name())));
+    }
+
+    /** The status of the secret the newcomer has, and of the one kept beside it. */
+    private static String secretsOf(final Invited invited) throws SQLException {
+        try (Connection connection = database.dataSource().getConnection();
+             PreparedStatement statement = connection.prepareStatement("SELECT k.status, p.status FROM eds_trustees t JOIN eds_members m ON m.id = t.member_id "
+                     + "JOIN eds_keys k ON k.id = t.key_id LEFT JOIN eds_keys p ON p.id = t.previous_key_id WHERE t.circle_id = ? AND m.name = ?")) {
+            statement.setLong(1, invited.circle());
+            statement.setString(2, invited.name());
+            try (ResultSet row = statement.executeQuery()) {
+                return row.next() ? (row.getString(1) + " and " + row.getString(2)) : "not a Trustee";
+            }
+        }
+    }
+
+    /** The secret of the newcomer, as an Administrator of the Circle is told it. */
+    private String secretListedFor(final Invited invited) {
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        request.setCircleId(invited.circleId());
+        final FetchTrusteeResponse response = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchTrustees(request));
+        assertTrue(response.isOk(), response.getReturnMessage());
+        final List<Trustee> found = response.getTrustees().stream().filter(trustee -> invited.invitation().getMemberId().equals(trustee.getMemberId())).toList();
+        assertEquals(1, found.size());
+        return found.getFirst().getSecret();
+    }
+
+    private void setSecretOf(final Invited invited, final String secret) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.ALTER);
+        request.setCircleId(invited.circleId());
+        request.setMemberId(invited.invitation().getMemberId());
+        request.setSecret(secret);
+        final ProcessTrusteeResponse response = inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(request));
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    // =========================================================================
     // Internal helpers
     // =========================================================================
 
@@ -2141,7 +2389,11 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     private byte[] read(final String dataId) {
-        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        return readAs(MEMBER_1, dataId);
+    }
+
+    private byte[] readAs(final String account, final String dataId) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, account);
         request.setDataId(dataId);
         final FetchDataResponse response = inOwnTransaction(em -> prepareShareBean(em, settings).fetchData(request));
         assertTrue(response.isOk(), response.getReturnMessage());

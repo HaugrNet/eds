@@ -21,11 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.handler.codec.http.HttpRequest;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.vertx.core.http.HttpConnection;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.impl.ConnectionBase;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -113,6 +117,9 @@ final class EdsClosedConnectionTest {
         static final String HEADER = "X-Test-Leaves";
         static final String AT_THE_END = "X-Test-Leaves-At-The-End";
 
+        // The handler of the HTTP layer in the pipeline of a connection.
+        private static final String HTTP = "handler";
+
         private final AtomicReference<HttpServerResponse> left = new AtomicReference<>();
 
         void register(@Observes final Filters filters) {
@@ -124,11 +131,12 @@ final class EdsClosedConnectionTest {
                     });
                 }
                 if (context.request().getHeader(AT_THE_END) != null) {
+                    final HandingOn next = new HandingOn(context.request().connection());
                     final Channel channel = ((ConnectionBase) context.request().connection()).channel();
+                    channel.pipeline().addBefore(HTTP, null, next);
                     // The worker is inside end() here: its last bytes are written, and the answer is not marked as ended yet.
                     context.addBodyEndHandler(_ -> {
-                        // When this is done the bytes are out, and the handing on of the next request is in the queue.
-                        channel.eventLoop().submit(() -> { }).syncUninterruptibly();
+                        next.await();
                         channel.close();
                     });
                 }
@@ -139,6 +147,46 @@ final class EdsClosedConnectionTest {
         /** The answer whose client has left since the last call which gave one, null if there is none yet. */
         HttpServerResponse left() {
             return left.getAndSet(null);
+        }
+    }
+
+    /**
+     * Tells when the HTTP layer has the next request of a connection. Whoever ends an answer holds the lock of the connection, and
+     * the event loop needs it to hand the request on. So this waits on that lock, which gives it away meanwhile, as the HTTP layer
+     * does when it waits for room; any other wait for the event loop would be a deadlock.
+     */
+    private static final class HandingOn extends ChannelInboundHandlerAdapter {
+
+        private final HttpConnection connection;
+        private boolean done = false;
+
+        HandingOn(final HttpConnection connection) {
+            this.connection = connection;
+        }
+
+        @Override
+        public void channelRead(final ChannelHandlerContext context, final Object message) {
+            context.fireChannelRead(message);
+            if (message instanceof HttpRequest) {
+                synchronized (connection) {
+                    done = true;
+                    connection.notifyAll();
+                }
+            }
+        }
+
+        /** Ends without the request after a while: then the test finds that it was not handed on before the close. */
+        void await() {
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(FREE_SECONDS);
+            synchronized (connection) {
+                try {
+                    while (!done && (System.nanoTime() < until)) {
+                        connection.wait(TimeUnit.SECONDS.toMillis(1));
+                    }
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
     }
 

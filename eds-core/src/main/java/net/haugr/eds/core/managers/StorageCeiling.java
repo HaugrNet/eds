@@ -40,9 +40,9 @@ import org.hibernate.Session;
  * the server stops), 250 GiB on a production system. A positive value sets
  * the ceiling explicitly, as the opt-in to allow more.</p>
  *
- * <p>What a write replaces is given back, so a write which doesn't raise the
- * counted total is always taken, also when the total is above the ceiling,
- * as after the setting was lowered.</p>
+ * <p>What a write replaces is given back, so a replacement which doesn't raise
+ * the counted total is always taken, also when the total is above the
+ * ceiling, as after the setting was lowered.</p>
  *
  * <p>The check before the write is made without a lock, so writes running at
  * the same time can each pass it: a lock then would serialise all uploads,

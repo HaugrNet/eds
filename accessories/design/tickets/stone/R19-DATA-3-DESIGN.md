@@ -114,13 +114,19 @@ The text says: a replacement which does not raise the counted total is always ta
 | `RUNNING.md` | the row of the setting | a replacement which does not raise the total is not refused |
 | `RUNNING.md` | the paragraph on the ceiling | the same; and it needs real space until VACUUM frees the old rows |
 | `data.md` | the 507 of UPDATE, upload, thumbnail | the same |
+| `SettingDescriptions` | the setting | a replacement which does not raise the total is not refused |
 | `features.md` | the 507 of the entries | the same, for an entry changed or replaced |
-| `openapi.json` | generated from the two above | - |
+| `openapi.json` | generated from the three above | - |
 | Javadoc | `StorageCeiling`, `check`, `remaining`, `writeToTheEnd` | the new meaning of the parameter, the formula |
 
 FINDINGS.md: the row goes, at the closing.
 
 Size: production about 35 lines, tests about 150, documents about 25. Far below the 300 lines.
+The tests became 267 lines: the review asked for the exact limit on each way of writing (R2-1), and all are in one class with helpers of their own (R2-4).
+
+Accepted deviations:
+- The contract names the 507 for changing an entry too, which the stone answers and the contract did not tell; `openapi.json` has one new answer.
+- The replaced entry is tested with a kind which keeps one per Member, not with a vote (one per Member about a note); both use the same `replace`.
 
 ## Neighbours, order, overlap
 

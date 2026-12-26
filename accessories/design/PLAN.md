@@ -409,7 +409,7 @@ caller can correct, 5xx an error of the stone):
 | 500 | `ERROR` | 500 | an unexpected error; `returnMessage` has a reference, the log the details |
 | 502 | `NETWORK_ERROR` | 502 | a network resource (the MasterKey URL) could not be read |
 | 503 | `SERVICE_BUSY` | 503 | the stone is busy, or the request conflicted with another one (nothing was changed); send it again shortly |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size`; never for a write which doesn't raise the counted total |
+| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size`; never for a replacement which doesn't raise the counted total |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |

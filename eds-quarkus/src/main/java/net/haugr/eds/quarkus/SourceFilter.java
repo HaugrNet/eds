@@ -136,8 +136,8 @@ public class SourceFilter {
      * overwrite (the output stream of the response sets the exception and close handlers, so the end handler slot is the
      * one which stays); on a normal end it runs on the thread which ends the response, on a close on the thread of the
      * connection. The hook is registered in {@code DataService.content}, before the output stream of the response is created, so
-     * the handlers which the output stream sets later stay (its exception and close handlers wake a writer of an abandoned download,
-     * which then unwinds in about half a second); only the end handler slot is the hook's.
+     * the handlers which the output stream sets later stay (its exception and close handlers wake the writer of an abandoned download
+     * only if it waits; one which does not wait is ended by its place, see {@code StreamLimit}); only the end handler slot is the hook's.
      */
     static void onEnd(final RoutingContext context, final Runnable action) {
         try {

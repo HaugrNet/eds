@@ -260,7 +260,7 @@ Steps 2 and 3 are apart on purpose: first the new library with the old order, th
 
 ## 6. Waiting for Quarkus 3.40.3
 
-- It is not released yet (looked up 2026-12-25). It will mend R20-LIB-9 and hold versions which we name ourselves until then.
+- It is not released yet (looked up 2026-12-25). It will hold the correction of `VertxOutputStream` (CVE-2026-133200; the stone ends such downloads itself since aa6a1d1f) and versions which we name ourselves until then.
 
 ## 7. Decisions of the owner (2026-12-25)
 

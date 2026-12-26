@@ -463,7 +463,8 @@ With the defaults, a Member can hold six connections and the stone sixteen of th
 thirty, however many requests are made. When all sixteen are taken, they are shared
 out: a request whose source (the address it comes from, see `EDS_TRUSTED_PROXIES`)
 holds two or more fewer than the source which holds most gets a place of that source,
-of its Member who holds most, the one which moved the fewest bytes; within one source
+of its Member who holds most, the one which moved the fewest bytes, but first a
+download whose request has ended (its client has left); within one source
 the same holds between its Members. The download or upload which loses its place is
 ended (a download is cut off, an upload rolled back and answered `SERVICE_BUSY`) and may be asked for again; it
 gets a place again only while the shares are uneven. So a few Members who keep every

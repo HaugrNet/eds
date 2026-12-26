@@ -1316,8 +1316,9 @@ final class CircleRotationTest extends DatabaseSetup {
         final RotationManager manager = new RotationManager(mine, entityManager, null);
         assertTrue(manager.reencrypt(rotation, dataEntity(stored.dataId()).getId()));
 
-        // Member2 and member3 hold the retiring secret only, as if they had
-        // joined while the rotation started; member3 has a secret of their own.
+        // Member2 and member3 hold the retiring secret only, which the start of
+        // a rotation leaves nobody with (the end repairs it all the same);
+        // member3 has a secret of their own.
         final KeyEntity retiring = find(KeyEntity.class, rotation.previousKeyId());
         for (final TrusteeEntity trustee : trustees(room)) {
             if (!MEMBER_1_ID.equals(trustee.getMember().getExternalId())) {

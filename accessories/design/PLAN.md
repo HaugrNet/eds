@@ -1273,9 +1273,10 @@ the run of any step in place of the sequence.
   `7` `+` t, `2` z. A word with spaces is in its list without them, too.
 - **Separators.** The candidates are the symbols (by plain form) which occur at least twice, ordered by how many of their runs are as far from the
   run before as that one was from its own, then by their number, then by their first place. The secret is rated without the first one, two and three of them, and
-  without all its spaces and ASCII punctuation. Such a rating is that of the rest, + the log of the pool of each symbol left out (26, 10, 33, 32 of the plain form,
-  10 bits for a dense one), + the price of the places: for each symbol left out min(distance from the one before, 16) times the number m of
-  different ones left out, + which of them it is, and these numbers rated as binary data with a literal of 4 + log m.
+  (a text only) without all its spaces and ASCII punctuation; nothing is left out of a machine's bytes. Such a rating is that of the rest, + the log of the pool of each symbol left out (26, 10, 33, 32 of the plain form,
+  10 bits for a dense one; in binary data the literal of the data, the log of the number of different bytes), + the price of the places: for
+  each symbol left out min(distance from the one before, 16) times the number m of different ones left out, + which of them it is, and these
+  numbers rated as binary data with a literal of 4 + log m. The distance of the first one is its place counted from 1.
 - **Streams.** Taken apart into s = 2 or 3 streams (every s-th symbol) the secret costs the sum of the streams + log s; a secret in which every run of a
   symbol has a length which s divides costs what it does with the runs cut to that part, + log s. The literals are those of the whole secret.
 - **A machine's bytes** (`verifyMasterKeySource` and not UTF-8) have a literal of 8, unless the different ones are fewer than 0.7 of

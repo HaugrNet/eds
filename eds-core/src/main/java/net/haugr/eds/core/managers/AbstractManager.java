@@ -2231,7 +2231,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             entity.setMetadata(metadata);
             entity.setKey(trustee.getKey());
             entity.setData(DataFormat.encrypt(circleSecret, dataContext(entity), bytes));
-            StorageCeiling.check(settings, dataDao, -1, entity.getData().length);
+            // What this replaces is removed already.
+            StorageCeiling.check(settings, dataDao, 0, entity.getData().length);
             entity.setChecksum(crypto.generateChecksum(entity.getData()));
             entity.setSanityStatus(SanityStatus.OK);
             entity.setSanityChecked(Utilities.newDate());

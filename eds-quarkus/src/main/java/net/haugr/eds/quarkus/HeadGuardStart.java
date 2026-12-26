@@ -71,12 +71,10 @@ public class HeadGuardStart implements HttpServerOptionsCustomizer {
     /** Whether Netty calls the guard for a listener which is opened now. */
     static boolean called() {
         final int before = HeadGuard.LISTENERS.get();
-        final EventLoopGroup group = new DefaultEventLoopGroup(1);
-        try {
+        try (EventLoopGroup group = new DefaultEventLoopGroup(1)) {
             new ServerBootstrap().group(group).channel(LocalServerChannel.class).childHandler(new ChannelInboundHandlerAdapter())
                     .bind(new LocalAddress(HeadGuardStart.class)).syncUninterruptibly().channel().close().syncUninterruptibly();
-        } finally {
-            // Lets the listener finish, without a wait for more to do.
+            // Lets the listener finish, without a wait for more to do. Closing the group alone would refuse the last work of the listener.
             group.shutdownGracefully(0, 1, TimeUnit.SECONDS);
         }
 

@@ -210,7 +210,7 @@ abstract class OneAtATimeCases {
             assertTrue(next >= 0, () -> "The connection was closed: " + head);
             head.append((char) next);
         }
-        assertTrue(head.indexOf("HTTP/1.1 200 ") == 0, head::toString);
+        assertEquals(0, head.indexOf("HTTP/1.1 200 "), head::toString);
         final Matcher length = LENGTH.matcher(head.toString().toLowerCase(Locale.ROOT));
         assertTrue(length.find(), head::toString);
         final int expected = Integer.parseInt(length.group(1));

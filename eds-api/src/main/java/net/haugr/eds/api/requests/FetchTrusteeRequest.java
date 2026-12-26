@@ -50,7 +50,8 @@ public final class FetchTrusteeRequest extends Authentication implements CircleI
     private String memberId = null;
 
     /** CircleId. */
-    @Schema(description = "Optional ID of the Circle whose Trustees to fetch. Only with it do the records carry the secrets which the requester may see.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
+    @Schema(description = "Optional ID of the Circle whose Trustees to fetch. Only with it do the records carry the secrets which the requester"
+            + " may see.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
     @JsonbProperty(value = Constants.FIELD_CIRCLE_ID)
     @JsonbNillable
     private String circleId = null;

@@ -76,7 +76,6 @@ final class OneAtATimeTest {
         private int begun = 0;
         private int parts = 0;
         private int completed = 0;
-        // The part of a body at which the HTTP layer stops the reading, as it does when a body is taken slowly.
         private int stopAt = 0;
 
         Connection() {
@@ -107,6 +106,11 @@ final class OneAtATimeTest {
                     completed++;
                 }
             });
+        }
+
+        /** The HTTP layer stops the reading at this part of a body, as it does when a body is taken slowly. */
+        void stopAt(final int part) {
+            stopAt = part;
         }
 
         /** All of it with one read. */
@@ -249,7 +253,7 @@ final class OneAtATimeTest {
     void testTheBrakeOfABodyHoldsWhenItsRequestHasWaited() {
         try (Connection connection = new Connection()) {
             connection.receive(GET + PARTS + PART.repeat(20));
-            connection.stopAt = 9;
+            connection.stopAt(9);
             connection.write(ok());
             connection.out();
             assertEquals(20, connection.parts);
@@ -261,7 +265,7 @@ final class OneAtATimeTest {
     @Test
     void testReadingWhichTheHttpLayerStoppedIsNotSwitchedOn() {
         try (Connection connection = new Connection()) {
-            connection.stopAt = 9;
+            connection.stopAt(9);
             connection.receive(PARTS + PART.repeat(9) + END + PARTS + PART);
             assertEquals(1, connection.begun);
             connection.write(ok());
@@ -275,7 +279,7 @@ final class OneAtATimeTest {
     @Test
     void testReadingWhichTheHttpLayerSwitchesOnMeanwhileIsStoppedAgain() {
         try (Connection connection = new Connection()) {
-            connection.stopAt = 1;
+            connection.stopAt(1);
             connection.receive(PARTS + PART + END + PARTS + PART);
             assertFalse(connection.reading());
             connection.channel.config().setAutoRead(true);

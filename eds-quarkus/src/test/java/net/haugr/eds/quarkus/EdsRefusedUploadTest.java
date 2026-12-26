@@ -166,11 +166,12 @@ final class EdsRefusedUploadTest {
     private void assertServedAndNothingKept(final Socket socket, final InputStream in, final String name) throws IOException {
         send(socket, "POST " + Constants.REST_API + "/version HTTP/1.1\r\nHost: " + root.getAuthority() + "\r\nContent-Length: 0\r\n\r\n");
         answered(in, 200);
-        final InputStream body = KeepingResponseFilter.taken(name);
-        assertNotNull(body);
-        final long kept = body.transferTo(OutputStream.nullOutputStream());
+        try (InputStream body = KeepingResponseFilter.taken(name)) {
+            assertNotNull(body);
+            final long kept = body.transferTo(OutputStream.nullOutputStream());
 
-        assertTrue(kept <= MOST_KEPT, () -> "Bytes kept: " + kept);
+            assertTrue(kept <= MOST_KEPT, () -> "Bytes kept: " + kept);
+        }
     }
 
     private String upload(final String dataId, final String name, final String headers) {

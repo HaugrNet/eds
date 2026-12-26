@@ -32,9 +32,9 @@ import java.util.Deque;
 
 /**
  * <p>Hands the HTTP layer one request of a connection at a time: the next one goes on when the answer before it is out. The HTTP
- * layer itself (Vert.x 4.5.38) takes up to 128 while an answer is under way and links each to the one before, so that whoever still
- * holds the first, as an idle worker does, holds them all, also after the close. A client which reads nothing filled the memory of
- * the stone that way, without an account.</p>
+ * layer itself (Vert.x 4.5.38, with the limit of 128 which Netty's handler for the WebSocket extensions brings) takes many while an
+ * answer is under way and links each to the one before, so that whoever still holds the first, as an idle worker does, holds them
+ * all, also after the close. A client which reads nothing filled the memory of the stone that way, without an account.</p>
  *
  * <p>One request may wait, and nothing more is read meanwhile: an answer is whole for its client, by its length, a moment before the
  * stone has ended it, so a client which waits for each answer is early now and then. A second one closes the connection.</p>

@@ -14,6 +14,7 @@ import {
 } from '../../src/account';
 import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
+import { newAcceptProgress } from '../../src/invitation';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
 import { forgetRooms, isChamberRoom, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
@@ -128,6 +129,9 @@ async function sum(bytes: Uint8Array): Promise<string> {
 // The passphrase of the member this worker is, which Rune's page does not keep: its dialogs ask for it before an act which lasts. Here the
 // acts are given it from this, as the dialogs give what was typed.
 let mine = '';
+
+// The link this worker accepts, and how far that came, kept as Rune keeps it: a second try goes on with the step which failed.
+let accepting = { fragment: '', progress: newAcceptProgress() };
 
 const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   login: async (name: string, passphrase: string) => {
@@ -387,8 +391,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     if (!invitation) {
       throw new Error('not an invitation');
     }
+    if (accepting.fragment !== fragment) {
+      accepting = { fragment, progress: newAcceptProgress() };
+    }
     let accountCode = false;
-    const recoveryKey = await acceptInvitation(invitation, passphrase, async () => { accountCode = true; });
+    const recoveryKey = await acceptInvitation(invitation, passphrase, async () => { accountCode = true; }, accepting.progress);
     mine = passphrase;
     await chat.connect();
     return { recoveryKey, accountCode, hadSecret: !!invitation.secret, memberId: session()?.memberId };

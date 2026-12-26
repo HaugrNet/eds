@@ -767,20 +767,20 @@
         } ]
       },
       "FetchTrusteeRequest" : {
-        "description" : "Request for the Trustees of a Circle, optionally limited to one Member.",
+        "description" : "Request for the Trustees of a Circle, optionally limited to one Member, or for the Trustee records of a Member in all Circles.",
         "allOf" : [ {
           "$ref" : "#/components/schemas/Authentication"
         }, {
           "type" : "object",
           "properties" : {
             "memberId" : {
-              "description" : "Optional ID of a Member, to fetch only that Member's Trustee record.",
+              "description" : "Optional ID of a Member, to fetch only that Member's Trustee records.",
               "pattern" : "\\b[0-9a-fA-F]{8}\\b-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-\\b[0-9a-fA-F]{12}\\b",
               "type" : "string",
               "example" : "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a"
             },
             "circleId" : {
-              "description" : "ID of the Circle whose Trustees to fetch.",
+              "description" : "Optional ID of the Circle whose Trustees to fetch. Only with it do the records carry the secrets which the requester may see.",
               "pattern" : "\\b[0-9a-fA-F]{8}\\b-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-\\b[0-9a-fA-F]{12}\\b",
               "type" : "string",
               "example" : "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a"
@@ -1938,7 +1938,7 @@
             } ]
           },
           "secret" : {
-            "description" : "The Trustee's secret in the Circle: text which EDS stores without looking inside, e.g. a key of the Circle wrapped for this Member by a client. Only returned to the Member themselves and to the administrators of the Circle; null without one.",
+            "description" : "The Trustee's secret in the Circle: text which EDS stores without looking inside, e.g. a key of the Circle wrapped for this Member by a client. Only returned by a request which names the Circle (circleId), to the Member themselves and to the administrators of the Circle. Null without one, and always null in a list over several Circles, which says nothing about whether there is a secret.",
             "maxLength" : 65536,
             "type" : "string"
           },
@@ -9404,7 +9404,7 @@
     "/trustees/fetchTrustees" : {
       "post" : {
         "summary" : "Fetch trustees",
-        "description" : "Returns Trustee records of a Circle and/or a Member.\n\n**Fields:**\n\n| Field | Required | Notes |\n|---|---|---|\n| `circleId` | no | List the Trustees of this Circle (requires `READ` in it). |\n| `memberId` | no | List this Member's Trustee records. Other Members than the requester: an administrator only. |\n\nWith both fields, returns the one Trustee record of that Member in that Circle.\nWith neither, returns the requester's own Trustee records.\n\nA Trustee's `secret` (see `alterTrustee`) is returned with the requester's own\nrecords, and with all records of a Circle the requester administers. Nobody else\ngets it, also not the Stone Administrator.\n\n**Base permission:** trust level `READ` or higher in the Circle of the request; without a Circle, in at least one Circle. An administrator (the role `ADMIN`) passes this check, but operations using a Circle's key also require being its Trustee. The rules above may restrict it further.\n\n**Return codes:**\n\n| returnCode | Name | When |\n|---|---|---|\n| 200 | `SUCCESS` | The request was completed. |\n| 404 | `IDENTIFICATION_WARNING` | No Trustees match: the Circle has none or doesn't exist, the Member isn't a Trustee of the Circle, or a non-administrator asks about another Member. |\n| 401 | `AUTHENTICATION_WARNING` | The account is unknown, the credentials are wrong, or the session is unknown or expired. |\n| 403 | `AUTHORIZATION_WARNING` | The requesting Member lacks the required trust level or role. |\n| 406 | `VERIFICATION_WARNING` | The request is invalid: required fields are missing, values are too long or IDs are invalid. returnMessage lists the fields. |\n| 591 | `CRYPTO_ERROR` | A key could not be unlocked, or another cryptographic operation failed. |\n| 594 | `DATABASE_ERROR` | EDS is not ready (e.g. the database is invalid), or a database operation failed. |\n| 500 | `ERROR` | An unexpected error occurred. |\n| 503 | `SERVICE_BUSY` | The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second. |",
+        "description" : "Returns Trustee records of a Circle and/or a Member.\n\n**Fields:**\n\n| Field | Required | Notes |\n|---|---|---|\n| `circleId` | no | List the Trustees of this Circle (requires `READ` in it). |\n| `memberId` | no | List this Member's Trustee records. Other Members than the requester: an administrator only. |\n\nWith both fields, returns the one Trustee record of that Member in that Circle.\nWith neither, returns the requester's own Trustee records.\n\nA Trustee's `secret` (see `alterTrustee`) is returned only if `circleId` is given:\nwith the requester's own record, and with all records if the requester administers\nthe Circle. Nobody else gets it, also not the Stone Administrator. Without a\n`circleId`, `secret` is null in every record, also where there is one: each would cost\nthe unwrap of a Circle's key, and others decide how many Circles a Member is in. A\nclient which needs a secret asks for the record of that Circle, and never takes the\nnull of a list for \"there is no secret\".\n\n**Base permission:** trust level `READ` or higher in the Circle of the request; without a Circle, in at least one Circle. An administrator (the role `ADMIN`) passes this check, but operations using a Circle's key also require being its Trustee. The rules above may restrict it further.\n\n**Return codes:**\n\n| returnCode | Name | When |\n|---|---|---|\n| 200 | `SUCCESS` | The request was completed. |\n| 404 | `IDENTIFICATION_WARNING` | No Trustees match: the Circle has none or doesn't exist, the Member isn't a Trustee of the Circle, or a non-administrator asks about another Member. |\n| 401 | `AUTHENTICATION_WARNING` | The account is unknown, the credentials are wrong, or the session is unknown or expired. |\n| 403 | `AUTHORIZATION_WARNING` | The requesting Member lacks the required trust level or role. |\n| 406 | `VERIFICATION_WARNING` | The request is invalid: required fields are missing, values are too long or IDs are invalid. returnMessage lists the fields. |\n| 591 | `CRYPTO_ERROR` | A key could not be unlocked, or another cryptographic operation failed. |\n| 594 | `DATABASE_ERROR` | EDS is not ready (e.g. the database is invalid), or a database operation failed. |\n| 500 | `ERROR` | An unexpected error occurred. |\n| 503 | `SERVICE_BUSY` | The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second. |",
         "tags" : [ "Trustees" ],
         "requestBody" : {
           "content" : {

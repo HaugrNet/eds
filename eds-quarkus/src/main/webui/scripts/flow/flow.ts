@@ -291,6 +291,49 @@ try {
   same('alice reads carol', (await alice.do('history', chamber)).map((m: any) => m.text), ['secret words', 'carol here']);
   same('carol\'s secret is of her own key now', await alice.do('members', chamber), ['flow-alice:ADMIN:current', 'flow-carol:WRITE:current']);
 
+  step('a read of the memberships which fails is told, and never taken for "there is no key"');
+  const reads = (await alice.do('createRoom', 'Flow failed reads', true)).circleId as string;
+  // The stone answers a failure of this read with HTTP 200 and the return code of the failure.
+  const failure = { method: 'POST', path: '/trustees/fetchTrustees$', times: 1, status: 200, body: { returnCode: 591, returnMessage: 'The read failed, says the test.' } };
+  const isTold = (what: string, message: string) => yes(`${what}: the user is told why, not "${message}"`, message.includes('The read failed, says the test.'));
+  await alice.do('fault', { answer: failure });
+  isTold('opening a chamber', await alice.refused('the own row can not be read: the chamber does not "wait for an administrator"', 'roomKind', reads));
+  await alice.do('fault', { answer: failure });
+  isTold('an unfinished chamber', await alice.refused('whether it is unfinished is not known', 'isUnfinished', reads));
+  await alice.do('fault', {});
+  same('read again, the chamber is as it was', await alice.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
+  // Joining by a link reads the list of the memberships first, and then the own row of each.
+  for (const [name, what, skip] of [['flow-dora', 'the list of the memberships', 0], ['flow-emil', 'the own row', 1]] as const) {
+    const joiner = new User(name);
+    users.push(joiner);
+    const link: string = (await alice.do('invite', reads, name, 'WRITE')).fragment;
+    await joiner.do('fault', { answer: { ...failure, skip } });
+    isTold(`joining, ${what}`, await joiner.refused(`${what} can not be read while joining`, 'accept', link, PASS));
+    await joiner.do('fault', {});
+    await joiner.do('accept', link, PASS);
+    same(`${what} failed once: the next try took the key over`, await joiner.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
+  }
+  same('they have keys of their own to it', await alice.do('members', reads), ['flow-alice:ADMIN:current', 'flow-dora:WRITE:current', 'flow-emil:WRITE:current']);
+  const finn = new User('flow-finn');
+  users.push(finn);
+  const cut: string = (await alice.do('invite', reads, 'flow-finn', 'WRITE')).fragment;
+  await finn.do('fault', { answer: failure });
+  await finn.refused('the list can not be read while finn joins', 'accept', cut, PASS);
+  await finn.do('fault', {});
+  await finn.do('logout');
+  yes('finn\'s session ended before the next try: that he has no key to the chamber is told, not left out', /does not have your keys/.test(await finn.refused('no session and no keys', 'accept', cut, PASS)));
+
+  step('an invitation whose chamber was taken off it is accepted without a key: that is no failure');
+  const taken = (await alice.do('createRoom', 'Flow taken off', true)).circleId as string;
+  const gina = new User('flow-gina');
+  users.push(gina);
+  const off: string = (await alice.do('invite', taken, 'flow-gina', 'WRITE')).fragment;
+  // Removing a member deletes the invitations into the chamber which wait.
+  await alice.do('invite', taken, 'flow-erin', 'READ');
+  await alice.do('removeMember', taken, await alice.do('userId', 'flow-erin'));
+  await gina.do('accept', off, PASS);
+  same('gina has an account, and is in no room', await gina.do('rooms'), []);
+
   step('someone without keys is added, gets keys, and an administrator repairs');
   same('added at once', (await alice.do('invite', chamber, 'flow-bob', 'READ')).fragment, null);
   same('bob has no key to the chamber', (await bob.do('roomKind', chamber)).kind, 'waiting');

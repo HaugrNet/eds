@@ -528,7 +528,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 | `POST /circles/fetchCircles` | any Member | the Member's Circles (a list carries no shared value); with `circleId`: that one Circle, with its shared value for a Trustee; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
 | `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`); lowering an Administrator's level deletes the pending invitations into the Circle |
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated and the pending invitations into the Circle are deleted at once |
-| `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only to the Trustee and to the Circle's administrators |
+| `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only with a `circleId`, and only to the Trustee and to the Circle's administrators |
 
 Resource: `GET/POST /circles`, `GET/PUT /circles/{circleId}`, `PUT /circles/{circleId}/rotation`,
 `GET /circles/{circleId}/trustees`, `PUT/DELETE /circles/{circleId}/trustees/{memberId}`,
@@ -2639,7 +2639,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
   Secret rotated now, unless one is due, under way, or the secret is less than 10 minutes old (*Crypto* C6): with an administrator's request it starts at once, with
-  the Stone Administrator's at the next request of a Trustee which reads the secret (an idle chamber which became due is no longer started by a Member's list of Circles but by the first fetch of that Circle alone or any content or feature use of it, as for a room). A
+  the Stone Administrator's at the next request of a Trustee which reads the secret (an idle chamber which became due is no longer started by a Member's list of Circles or of memberships but by the first fetch of that Circle alone, of its secrets, or any content or feature use of it, as for a room). A
   Circle tells `secretRotated`, `rotationDue` and the `rotation` under way.
 - **Trustees**: `addTrustee` and `alterTrustee` need `ADMIN` in the Circle (the Circle
   Secret must be wrapped for a new Trustee, so the requester must be a Trustee, the Stone
@@ -2649,8 +2649,10 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   where the level would drop, can't leave, be removed or lowered; the Circle Secret is
   rotated after a removal. A removal, and the lowering of an Administrator's level, delete the pending
   invitations into the Circle. `secret` is a text of a client (at most 65536 characters) sealed
-  by the stone with a key derived from the Circle's key; it is returned with the requester's
-  own records and with all records of a Circle they administer, to nobody else.
+  by the stone with a key derived from the Circle's key; `fetchTrustees` with a `circleId`
+  returns it with the requester's own record and with all records of a Circle they administer,
+  to nobody else; a list over several Circles has no secrets, as each would cost the unwrap
+  of a Circle Secret, and others decide how many Circles a Member is in.
   `setSecrets` sets up to 500 Trustees' secrets and the Circle's `circleKey` in one step,
   all or none, with `keyVersion` guarding a chamber's key (`PRECONDITION_FAILED` on a
   mismatch, *E2E.md*). `fetchTrustees` lists a Circle's Trustees (`READ`), a Member's

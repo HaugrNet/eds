@@ -238,8 +238,8 @@ or an account recovery code in web storage: they are shown once.
   opened again. The page says "Welcome to Rune" and "You were invited as <name>. Choose a passphrase to join.",
   and warns that until the link is used it works for anyone who finds it, also in the browser's history ("Join
   now if you can"); it has the passphrase twice (at least 15 characters) and the link "I already have an account",
-  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys)
-  is tried again without the steps before it (`AcceptProgress`). A tab which has a session says
+  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys,
+  the room key of a chamber) is told and tried again without the steps before it (`AcceptProgress`). A tab which has a session says
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
@@ -487,7 +487,8 @@ are there.
   value of the convention: `ready`, `behind`, `waiting` or `locked` as the keys allow. The flag and no usable shared
   value: `stripped` for a Member who is a Trustee, `viewing` for one who is not (the Stone Administrator, who never
   gets the value): reading, no writing. No flag and a shared value: `stripped`. Neither: a room, unless this device
-  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content.
+  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content. A read
+  of the own record in the chamber which fails is an error which is told, never `waiting` or `viewing`.
 - **The keys of the Member**: `e2e/identity.ts` and `device.ts`. The account key is kept in the browser's key store
   (IndexedDB `rune-keys`, store `accounts`, keyed by member id) as a key which can derive and cannot be read again; the key pair is in the vault on the
   stone. Keys are made when the Member creates a chamber or joins one by a link, or with "Make my keys" (in the

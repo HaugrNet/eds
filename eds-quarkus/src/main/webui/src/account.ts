@@ -4,7 +4,7 @@ import { friendly } from './messages';
 import { api, base64, endSession, login, session } from './session';
 import { t } from './i18n';
 import { createKeys, loadKeys } from './e2e/identity';
-import { adoptInvitation, canFinish, changeKey, ensureKeys, finishChamber, forgetRooms, inviteSecret, listedAsChamber, makeChamber, memberKeyState, noteCircles, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
+import { adoptInvitation, canFinish, changeKey, ensureKeys, fetchMemberships, finishChamber, forgetRooms, inviteSecret, listedAsChamber, makeChamber, memberKeyState, noteCircles, repair, roomState, secretFor, type RoomKind } from './e2e/rooms';
 import { secretKind } from './e2e/convention';
 import { switchFeature } from './features/features';
 import { issuedCode, readTypedCode } from './recovery-code';
@@ -348,22 +348,10 @@ export async function tendChamber(circleId: string): Promise<Tended> {
 /**
  * The memberships of the logged-in member, with their access. Not GET
  * /circles: with the default setting eds.show.all.circles, that lists every
- * Circle in EDS.
+ * Circle in EDS. They come without the secrets (`fetchMemberships`).
  */
 export async function myTrustees(): Promise<Trustee[]> {
-  const response = await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
-  } });
-  if (response.returnCode !== 200) {
-    // A member without rooms has no Trustee records, which EDS reports as a
-    // warning; anything else is an error.
-    if (response.returnCode === 404 || response.returnCode === 403) {
-      return [];
-    }
-    throw new Error(friendly(response.returnMessage));
-  }
-  return response.trustees ?? [];
+  return fetchMemberships();
 }
 
 /** The rooms the logged-in member is in. */
@@ -421,11 +409,7 @@ export async function allRooms(): Promise<Circle[]> {
  */
 export async function isUnfinished(circleId: string): Promise<boolean> {
   const me = session()?.memberId;
-  const trustees = (await api.trustees.fetchTrustees({ fetchTrusteeRequest: {
-    credentialType: CredentialType.Session,
-    credential: session()?.token,
-    circleId,
-  } })).trustees ?? [];
+  const trustees = await fetchMemberships({ circleId });
   if (trustees.length !== 1 || trustees[0].memberId !== me || secretKind(trustees[0].secret) === 'key') {
     return false;
   }

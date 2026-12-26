@@ -129,6 +129,12 @@ In `CircleRotationTest`; 1 to 4 were **red on the base and green with the change
 
 Production is about 125, below the 300. **Undo:** revert the commit; nothing stored changes.
 
-## Not run
+## As built: what the design did not name
+
+- One function reads the memberships in Rune, `fetchMemberships` (`e2e/rooms.ts`): 200 gives the rows, 403 and 404 none, all else is thrown. `myTrustees` and `isUnfinished` (`account.ts`) use it too; the second took a failed read for "not unfinished".
+- `adoptInvitation` without the session or the keys (they ended between two tries) is an error; it returned in silence, and the page forgot the invite secret.
+- The view of the members tells a room which can't be opened: `open` now throws where it said `waiting`, and the fingerprints would have been left out without a word.
+
+## Not run at the design
 
 PostgreSQL; the tests of `eds-quarkus`; Rune's flow and a browser (only the type check and the trial above); FitNesse; the load test.

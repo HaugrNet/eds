@@ -1737,18 +1737,25 @@ public class SocketHub {
 
     /**
      * Counts a frame of an authenticated connection against its Member and the stone. If the stone has no room, the
-     * connections which are closed and still hold something are shut at once. If they hold enough, their room comes in
-     * a moment, and no open connection is closed for them; else the open one which holds most unsent is closed to make
-     * some, unless that is the one which sends. If there is still none, or the Member's share is full, the one which
-     * sends is the one which is closed (the caller).
+     * connections which are closed and still hold something are shut at once, and the frame is let in on what they
+     * hold (up to a bound, see {@link UnsentBudget#take(String, long, long)}). If the open ones hold too much without
+     * them, the open one which holds most unsent is closed to make room, unless that is the one which sends. If there is
+     * still none, or the Member's share is full, the one which sends is the one which is closed (the caller).
      */
     private boolean charge(final Client client, final String memberId, final long length) {
         UnsentBudget.Take took = unsent.take(memberId, length);
-        if ((took == UnsentBudget.Take.STONE_FULL) && (length <= unsent.budget()) && (endClosing() < length)) {
-            final Client largest = largest();
+        if ((took == UnsentBudget.Take.STONE_FULL) && (length <= unsent.budget())) {
+            final long ending = endClosing();
+            took = unsent.take(memberId, length, ending);
+            final boolean openHoldTooMuch = (took == UnsentBudget.Take.STONE_FULL) && (unsent.held() - ending + length > unsent.budget());
+            final Client largest = openHoldTooMuch ? largest() : null;
             if ((largest != null) && (largest != client) && (largest.sentCharacters() > client.sentCharacters())) {
                 budgetFull(largest);
                 took = unsent.take(memberId, length);
+                if (took == UnsentBudget.Take.STONE_FULL) {
+                    // What it holds is in its transport: that is shut too.
+                    took = unsent.take(memberId, length, endClosing());
+                }
             }
         }
         return took == UnsentBudget.Take.TAKEN;
@@ -2054,12 +2061,15 @@ public class SocketHub {
                 }
             }
 
-            /** Gives back what the frame counted: whoever takes it out of the queue, or runs it, does so once. */
+            /**
+             * Gives back what the frame counted: whoever takes it out of the queue, or runs it, does so once. The budget
+             * first: what it counts for a connection which is being shut is always seen there too, see charge().
+             */
             private void discard() {
-                sent.remove(length);
                 if (memberId != null) {
                     hub.unsent.give(memberId, length);
                 }
+                sent.remove(length);
             }
         }
 
@@ -2127,6 +2137,8 @@ public class SocketHub {
             if (aborted.compareAndSet(false, true)) {
                 SocketHub.abort(connection);
                 stop();
+                // Until the send has ended its frame is counted, and the connection is one of those which are being shut.
+                sender.close();
                 hub.closing.remove(this);
             }
         }

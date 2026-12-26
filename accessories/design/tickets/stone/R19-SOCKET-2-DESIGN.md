@@ -1,6 +1,6 @@
 # R19-SOCKET-2: what a closed connection still holds stays counted
 
-**Amended after R2** (`R19-SOCKET-2-R2.md`): its changes 1 to 6 are in, marked "R2". Read on `f310e4fe2` (the code of the stone is the same as in `9e6e13f16`). "Run" means tried in a copy; everything else is read.
+**Amended again after R3 and R4, see "The second attempt", which goes before what stands above it.** **Amended after R2** (`R19-SOCKET-2-R2.md`): its changes 1 to 6 are in, marked "R2". Read on `f310e4fe2` (the code of the stone is the same as in `9e6e13f16`). "Run" means tried in a copy; everything else is read.
 
 ## The rows
 | Row | Today | Branch |
@@ -87,18 +87,17 @@ At most one text frame of a connection is in the channel, as the sender waits fo
 - `transmit`: nothing is sent once the connection is `closed` or the sender is shut down (R2, change 3: `close` sends its frame before it calls `dispose`). `shutdown()` still runs a task which was just taken, and it must not go out behind the Close frame.
 - Comment in `refuse`: "until it is sent or the transport is shut".
 
-**`UnsentBudget`**: one sentence of the class Javadoc. No code.
-Not changed: `UnsentBudget.take`, `SocketEndpoint`, `SocketConnection`, `PongGuard`, the settings, the contract.
+**`UnsentBudget`**: one sentence of the class Javadoc; since the second attempt also `take` with what is being shut.
+Not changed: the settings, the contract.
 
 ## Tests
 | # | Test | Base | Change |
 |---|---|---|---|
 | T1 | `SocketHubUnsentTest`: a peer whose send ends by an interrupt and which records it, as the library does. Closed by a limit, by the peer, for silence and by a gap, grace 60 s: the send is not ended and the count is what it was; released, the count is 0 and never was negative | **red (run)**: "the send was ended while the channel holds the frame" | green (run, for the limit and the peer) |
 | T2 | The same class: closed connection holds, budget filled by others (share twice the budget, else the share binds first), grace 60 s: it is aborted within the wait, not before the budget is full, and its count is 0 | red (run): the grace was kept | green (run) |
-| T3 | `EdsSocketLimitTest` 13a, corrected: raw socket; wait until the **channel** holds over 16 Mi, then close by a message in two fragments, and by a Close frame. The count never falls while the channel is open; both end together | **red (run as a probe)**: 61 ms, channel open | green (run as a probe) |
+| T3 | `EdsSocketLimitTest`, the blocked page, corrected: raw socket; wait until the **channel** holds over 16 Mi, then close by a message in two fragments, and by a Close frame. The count never falls while the channel is open; both end together | **red (run as a probe)**: 61 ms, channel open | green (run as a probe) |
 | T4 (part of T1 as built) | A closed connection whose peer reads on: the count is back when the frame is sent, long before a grace of 60 s | guard | written |
 | T5 | A frame queued as the connection closes is not sent after the close, and is given back | guard | written |
-
 | T6 | R2, change 2: closed connections of one Member hold the budget, a slow open one holds a little, a third is sent a frame: the slow one stays, and a frame sent after the shutting arrives | red on the base, and with the design before R2 | written |
 
 As built T1 is four tests, one for each way of closing. A guard was added: what is held for connections without AUTH refuses no frame of the others.
@@ -122,15 +121,47 @@ T3 costs about 20 s more. The peer in 13a must not send one frame over 256 KiB, 
 9. The documents say what the list below asks for (read).
 
 ## Documents which must say this
-- `SECURITY.md`, "What waits to be sent": the sentence from "the one frame in the hands of the library" to "a peer which ignores the close" is **wrong**. New: the frame stays counted until the peer has read it or the transport is shut, 10 seconds after the close at the latest; if the budget is full, such transports are shut at once, and the peer may see 1006 in place of the close code and miss the ERROR frame. One frame which meets the full budget is refused, though its connection did nothing wrong (R2, changes 2 and 6).
+- `SECURITY.md`, "What waits to be sent": the sentence from "the one frame in the hands of the library" to "a peer which ignores the close" is **wrong**. New: the frame stays counted until the peer has read it or the transport is shut, 10 seconds after the close at the latest; if the budget is full, such transports are shut at once, and the peer may see 1006 in place of the close code and miss the ERROR frame. What is said of a refused frame follows the second attempt.
 - `SECURITY.md`, the limit "What a Member can still make the stone hold": true after the change. Add that a Member whose closed connections hold its share is refused with 1013 meanwhile.
 - `SECURITY.md`, "A close which the peer starts": "after the stone has given back its place, its share and its budget" becomes: the place at once, the share and the budget with the bytes.
 - `PLAN.md`, "Limits per connection": the 10 seconds end earlier when the budget is full, then without a close code. `PLAN.md`, the row `UnsentBudget`: a closed connection counts until its transport is shut.
 - `FEATURES.md`, the row "close codes": the same half sentence (R2, change 6).
 - `RUNNING.md`, the contract: nothing.
 
+## The second attempt (after R4 of `6ab1702eb`)
+**What was wrong (R4 F1, Medium).** The rule of R2, change 2, refused one frame, as the design saw it. But `endClosing` adds up also what is **being** shut, so every frame which came until the transports were shut was refused, and each closed an innocent receiver: 12 of 12 in the run of R4, 0 on the base. With TLS on the stone the shutting took 3 seconds.
+
+**The rule now.** `charge`, when the budget is full:
+1. The closed connections which hold something are shut (`endClosing`), and the frame is let in on what they hold: `UnsentBudget.take(member, length, ending)` lets the count pass the budget by `ending`, but by a quarter of the budget at the most.
+2. Refused as well, and the open ones hold too much even without what is being shut: the largest open holder is closed, as on the base. If the room is still missing, its frame is in its transport, which is shut too (R3, 1).
+3. Else the frame is refused, and no open connection is closed for it.
+
+**Against the proposal of R4** (`held()` read first, then `force`):
+- **Races.** Many threads could each read the same `held()` and each force a frame. `take` compares and sets, so the bound holds whatever the threads do. A transport which is shut between the sum and the `take` makes the sum too high for that one frame; the bound holds there too.
+- **The share.** `force` does not ask for it; `take` does, in the same step as before.
+- **Repeated passes.** With the sum alone the count grows with every hostile connection which is closed while others are being shut: only the shares bound it, so with n Members n shares (a quarter of the budget each, the whole budget at 256 MiB of heap). Therefore the quarter. Held by `testWhatIsLetInWhileTransportsAreBeingShutIsBounded`.
+- **Memory.** At 256 MiB of heap the budget is 64 Mi characters, so 80 Mi at the most, for as long as the shutting takes.
+- **What stays.** When the quarter is used up too, a frame is refused as in the first attempt. From 512 MiB of heap on one Member can not even fill the budget; at 256 MiB one Member can fill it, but not the quarter, as the share is as large as the budget.
+
+**Two windows closed with it.** A connection leaves `closing` only when its send has ended (`sender.close()` in `shut`), and a frame is given back to the budget before it leaves the backlog of its connection. Else a frame could find the budget full and nothing being shut, and an innocent one would pay.
+
+**TLS on the stone (R4 F2).** Netty waits 3 seconds for its close_notify to be written behind what the peer does not read. `SslHandler.setCloseNotifyFlushTimeoutMillis` is public, and `PongGuard` has the channel by a public way, so the runtime sets it to 1 ms (0 is no limit) before the forced close: `SocketTransportGuard.hasten`.
+
+| Test | On `6ab1702eb` |
+|---|---|
+| `testNobodyIsClosedWhileTheTransportsOfTheClosedConnectionsAreBeingShut`: 12 receivers, 4 rounds, one comes back in each | red: a reader gets no frame |
+| `testNobodyIsClosedUntilTheSendsOfTheShutConnectionsHaveEnded` | red, the same; also without `sender.close()` |
+| `testAFullBudgetEndsTheGrace...` turned round: the frame arrives | red: the reader gets no frame |
+| `testWhatIsLetInWhileTransportsAreBeingShutIsBounded` | red: nothing is let in; without the quarter 102,179 characters are held on a budget of 36,963 |
+| `testTheLargestHolderIsShutAtOnceWhenItsOneFrameIsTheRoomWhichIsNeeded` | red: the grace was kept |
+| `testTheStopGivesBackWhatAClosedConnectionHolds` | green, a guard; red without `closing.forEach(Client::stop)` |
+| `UnsentBudgetTest.testWhatIsBeingShutMakesRoom...` | does not compile, the method is new |
+| `PongGuardTest.testAHastenedCloseDoesNotWait...` | red without `hasten`: the close takes 3 s |
+
+The two corrections of the unstable tests are in `106901533`; parts of `SocketHubUnsentTest` around them came with `647af124a`.
+
 ## Size
-As built: 69 lines added of production code, 364 of tests, 8 of documents. Above the trigger of 300; the owner approved the size.
+SIZE
 
 ## Overlap
 | Lane | Its path | Result |
@@ -145,7 +176,7 @@ I compared with their worktrees as they are now (`git diff` against the merge ba
 **A frame over 256 KiB from a client which does not read is not forced shut.** The decoder of Netty writes the Close itself and closes the channel only when that is sent; the hub is never told. **Run on the base:** 20 s later the channel was still open and the page still counted. By reading, the heartbeat ends it after 10 minutes without a frame. Everything stays counted and the place stays taken, so nothing passes a bound. Proposed: Low, a row of its own. `SECURITY.md` says "closes the connection (1009)".
 
 ## Not run
-TLS on the stone itself (Netty may wait some seconds for its close message, then shuts; the count follows the channel), PostgreSQL, the whole suite, Sonar, load.
+TLS on a whole stone (only Netty with TLS, in `PongGuardTest`), PostgreSQL, the whole suite, Sonar, load.
 
 ## Questions for the owner
 None which blocks. Default taken: a Member who reconnects at once may get 1013 for up to 10 s when its closed connections hold its share; the share fits two of the largest pages at any heap from 256 MiB.

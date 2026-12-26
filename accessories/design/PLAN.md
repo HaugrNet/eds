@@ -2824,7 +2824,8 @@ pages of entries). A connection over a limit (its client doesn't read, or floods
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
 and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
 connection holds is counted until it is read or the transport is shut; if the budget of all connections is full, such
-transports are shut at once, and their peers may miss the reason and the close code (1006). Frames are handled one at a time per
+transports are shut at once, and their peers may miss the reason and the close code (1006); until they are shut the
+budget may be passed by what they hold, by a quarter at the most. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
@@ -4038,7 +4039,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |

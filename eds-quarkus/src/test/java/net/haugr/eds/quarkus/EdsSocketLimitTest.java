@@ -161,7 +161,7 @@ final class EdsSocketLimitTest {
 
         awaitTrue(() -> UnsentProbe.places(hub, memberId) == 0);
 
-        // 13a: a peer which does not read is asked for a page, and the connection is closed: by the stone, for a message
+        // A peer which does not read is asked for a page, and the connection is closed: by the stone, for a message
         // over the limit (in two fragments, as one frame of that size does not reach the hub), and by the peer.
         assertCountedWhileTheChannelHoldsIt("closed by the stone", session, circleId, characters, raw -> {
             raw.frame(0x01, "a".repeat(200_000));
@@ -235,11 +235,14 @@ final class EdsSocketLimitTest {
                                                      final long page, final Close close) throws Exception {
         final long before = UnsentProbe.held(hub);
         try (RawPeer raw = new RawPeer(socketUri)) {
+            raw.upgrade(socketUri);
             raw.frame(0x81, auth(session, null));
             assertTrue(raw.next().contains("READY"));
             raw.frame(0x81, join(circleId));
             assertTrue(raw.next().contains("JOINED"));
-            final Channel channel = PongProbe.channels(hub).getFirst();
+            final List<Channel> channels = PongProbe.channels(hub);
+            assertEquals(1, channels.size());
+            final Channel channel = channels.getFirst();
             raw.frame(0x81, list(circleId, PAGE));
             awaitTrue(() -> PongProbe.pending(channel) > (16L * 1024 * 1024));
 
@@ -253,7 +256,7 @@ final class EdsSocketLimitTest {
                         + pending + " bytes");
                 return held <= 0;
             });
-            LOGGER.infof("R9-HTTP-5 13a: %s: a page of %d characters which the peer did not read was given back after"
+            LOGGER.infof("%s: a page of %d characters which the peer did not read was given back after"
                     + " %d ms (the forced close is at 10000 ms)", way, page, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt));
             assertFalse(channel.isOpen());
         }
@@ -375,6 +378,10 @@ final class EdsSocketLimitTest {
             socket.connect(new InetSocketAddress(uri.getHost(), uri.getPort()));
             in = new DataInputStream(socket.getInputStream());
             out = new DataOutputStream(socket.getOutputStream());
+        }
+
+        /** The handshake, which is not made by the constructor, so that the socket is closed if it fails. */
+        void upgrade(final URI uri) throws IOException {
             out.write(("GET " + uri.getPath() + " HTTP/1.1\r\nHost: " + uri.getAuthority() + "\r\nUpgrade: websocket\r\n"
                     + "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));

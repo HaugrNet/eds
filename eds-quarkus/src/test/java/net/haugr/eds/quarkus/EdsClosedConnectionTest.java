@@ -26,6 +26,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.impl.ConnectionBase;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -84,6 +85,9 @@ final class EdsClosedConnectionTest {
     private static final int RECEIVE_BUFFER = 4096;
     private static final int WAITING_SECONDS = 20;
     private static final int FREE_SECONDS = 10;
+    // Answered by a filter of this test at once and whole, whatever the connection takes: it fills the buffers and never waits.
+    private static final String LARGE_PATH = "/large";
+    private static final int LARGE_SIZE = 750_000;
     // The method of the HTTP layer in which a worker waits for room in the connection.
     private static final String WAITING_METHOD = "awaitWriteable";
     private static final int LEAVING_SECONDS = 1;
@@ -133,7 +137,12 @@ final class EdsClosedConnectionTest {
             }, 2800);
             filters.register(context -> {
                 passed.incrementAndGet();
-                context.next();
+                if (context.request().path().endsWith(LARGE_PATH)) {
+                    // In a task of its own, or the next request would begin within this one.
+                    context.vertx().runOnContext(_ -> context.response().end(Buffer.buffer(new byte[LARGE_SIZE])));
+                } else {
+                    context.next();
+                }
             }, 2650);
         }
 
@@ -214,13 +223,13 @@ final class EdsClosedConnectionTest {
 
     @Test
     void testQueuedRequestsOfAClosedConnectionHoldNoThread() throws IOException {
-        final Outcome outcome = closed(CONNECTIONS, 15, description().repeat(10) + version().repeat(5));
+        final Outcome outcome = closed(CONNECTIONS, 15, large().repeat(10) + version().repeat(5));
         assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
     @Test
     void testQueuedRequestsBeforeAnUnfinishedOneHoldNoThread() throws IOException {
-        final Outcome outcome = closed(CONNECTIONS, 16, description().repeat(10) + version().repeat(5) + unfinished());
+        final Outcome outcome = closed(CONNECTIONS, 16, large().repeat(10) + version().repeat(5) + unfinished());
         assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
@@ -230,9 +239,9 @@ final class EdsClosedConnectionTest {
      */
     @Test
     void testEveryRequestOfAClosedConnectionIsEndedAndGoesNoFurther() throws IOException {
-        endedByTheGuard(CONNECTIONS, 15, description().repeat(10) + version().repeat(5));
-        endedByTheGuard(CONNECTIONS, 16, description().repeat(10) + version().repeat(5) + unfinished());
-        endedByTheGuard(1, 110, description().repeat(10) + version().repeat(100));
+        endedByTheGuard(CONNECTIONS, 15, large().repeat(10) + version().repeat(5));
+        endedByTheGuard(CONNECTIONS, 16, large().repeat(10) + version().repeat(5) + unfinished());
+        endedByTheGuard(1, 110, large().repeat(10) + version().repeat(100));
     }
 
     @Test
@@ -301,12 +310,12 @@ final class EdsClosedConnectionTest {
     /**
      * The close of a connection whose last request is not complete reaches the
      * answer under way. Only one request which waits stands before the
-     * unfinished one, so that this is the answer under way; the description of
-     * the API before it only fills the buffers and never waits.
+     * unfinished one, so that this is the answer under way; the large answers
+     * before it only fill the buffers and never wait.
      */
     @Test
     void testAnUnfinishedRequestBehindAnUnreadAnswerHoldsNoThread() throws IOException {
-        final Outcome outcome = closed(CONNECTIONS, 12, description().repeat(10) + version() + unfinished());
+        final Outcome outcome = closed(CONNECTIONS, 12, large().repeat(10) + version() + unfinished());
         assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
@@ -337,7 +346,7 @@ final class EdsClosedConnectionTest {
         final int sent = connections * each;
         assertEquals(sent, outcome.begun(), () -> "Not every request began: " + outcome);
         assertEquals(sent, outcome.ended(), () -> "Not every request ended: " + outcome);
-        // The ten descriptions, and the version whose answer waits; the versions behind it begin after the close.
+        // The ten large answers, and the version whose answer waits; the versions behind it begin after the close.
         assertEquals(connections * 11, outcome.passed(), () -> "Not only the requests before the close passed the guard: " + outcome);
         assertEquals(sent - outcome.passed(), outcome.unavailable(), () -> "A request which was not executed looks as if it was: " + outcome);
         assertTrue(outcome.deepest() < STACK_DEPTH, () -> "The requests began within each other: " + outcome);
@@ -416,8 +425,8 @@ final class EdsClosedConnectionTest {
         return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String description() {
-        return head("GET", "openapi.json") + "\r\n";
+    private String large() {
+        return head("GET", LARGE_PATH.substring(1)) + "\r\n";
     }
 
     private String version() {

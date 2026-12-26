@@ -285,7 +285,7 @@ public class BodyLimit {
      * Gives an answer written before the JAX-RS pipeline the CORS headers which {@link OriginFilter} gives the others,
      * so the page of an allowed origin can read it.
      */
-    private static void addCors(final String origin, final HttpServerResponse response) {
+    static void addCors(final String origin, final HttpServerResponse response) {
         for (final Map.Entry<String, String> header : new OriginFilter().headers(origin).entrySet()) {
             response.putHeader(header.getKey(), header.getValue());
         }

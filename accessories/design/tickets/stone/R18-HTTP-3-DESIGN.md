@@ -61,3 +61,15 @@ In a built stone, together with R20-HTTP-3 and R20-HTTP-7, 512 MB of heap, loopb
 **To be run again on the final code:** 100 unread connections, plain and TLS; the load test. **Not run:** nginx, Rune in a browser, 1,000 connections, criteria 2, 5 and 6.
 
 **Questions for the owner:** none.
+
+## As built (L3), where it differs
+
+- **Each piece is written in a task of its own,** not only the first. With the design as written criterion 4 failed: up to 811 KB waited on a connection of TLS, a whole contract. **Run** in a small Vert.x server: the TLS layer of Netty counts what it takes and tells only in a later task that the connection is full, so within one task `writeQueueFull()` stays false and all 46 pieces are written. In clear text it is told at once. The 140 KB of the design were one lucky place in the contract; the clients of the test now end at places all over it. The mutant of criterion 4 is therefore the next piece in the same task: the first piece alone no longer does harm.
+- **The handler for "has room" works once.** It can be told twice, by the news which comes late, and would send its piece twice. `SpecificationRouteTest` plays such a connection.
+- **A body of the GET is taken and thrown away.** Quarkus stops the reading of each request and goes on when the answer has ended (by reading). The answer now waits for the client, so a client which sends all of its body before it reads could wait for ever. The body is at most 64 KiB (`BodyLimit`), and on this computer the buffers of the kernel hide it: without the line the test over a real connection stays green, only `SpecificationRouteTest` shows it.
+- **It is counted with no time,** when it is begun, and with its bytes. As the answer of an endpoint its bytes were not counted: JAX-RS did not know the length.
+- **HEAD has no `Content-Length`,** today as before; every other header of GET and HEAD is the same.
+- **`EdsClosedConnectionTest` was missing in the list of callers.** It asked for contracts to fill the buffers and relied on it that they never wait. A filter of the test gives a large answer now.
+- **Criterion 6 is measured with the count of the JDK** (`BufferPoolMXBean`, "direct"): Netty counts only where `java.nio` is open to it, as in the jar of the stone, and not in the tests. In the built jar the memory was read with the native memory tracking of the JDK.
+- **R20-HTTP-3 is not in this branch.** The clients of the tests ask for the next contract only when the last answer has ended, so they stay within its rule; no criterion needs it.
+- One document more: `STATUS.md`, who counts the request.

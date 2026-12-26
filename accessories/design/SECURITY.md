@@ -713,6 +713,7 @@ Each limit is argued in its chapter; this is the list, one sentence each.
 - A MasterKey replacement does not cut off a copy of the database made before it.
 - The running stone's memory holds the MasterKey and, during a request, content of non-chamber Circles.
 - No header read deadline (a client which trickles its headers keeps a connection until the idle timeout), no limit of the HTTP connections open at once, and none of the sockets before AUTH beyond the places of the hub; the proxy bounds them (`RUNNING.md`, "Behind a Reverse Proxy": headers received completely with a deadline, connections limited by address). The sockets after AUTH are bounded by the stone itself, by Member and by memory (see "After AUTH").
+- A client without an account which asks for the contract (`GET /api/v1/openapi.json`) and does not read it leaves up to about 80 KiB unsent on its connection until the idle timeout: in clear text parts of the one buffer all clients share (`SpecificationRoute`), over TLS a copy, as it is encrypted; the number of connections is for the proxy.
 - DNS rebinding of a MasterKey source, for those who may name one.
 - A MasterKey source may be a pseudo-file such as `/proc/self/environ`, and the starting source is not refused for being readable by its group: only the operator names a source, and Kubernetes mounts secrets so.
 - Claims held by a database session stop rotations and the sanity job until the owner of the database ends it; the stone counts and tells.

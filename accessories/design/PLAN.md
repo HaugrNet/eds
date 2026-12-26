@@ -1227,6 +1227,63 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 - Known limit: word-based passphrases are rated per character (see "PBKDF2 stays for passphrases"); the
   bundled blocklist is small.
 
+### The estimate in numbers
+
+The parts of the secret are the edges of a graph from each place to a later one; the estimate is the cheapest way from the first place to
+the last. All logarithms are to the base 2, computed as `log(x) / log(2)` in double precision; `n` is the length of the
+part, `i` the place it starts at (from 0), `v` the price of its symbols which differ from their plain form (above: 0, 1 or the
+logarithm of the sum). A part is tried at every length from the shortest on.
+
+| Part | Shortest | Bits |
+|---|---|---|
+| One symbol (its *literal*) | 1 | log of the pool: the sum of 26 (a to z), 26 (A to Z), 10 (digits), 33 (other ASCII) and 32 (all others), each if the secret has one of the kind, at least 2. A letter of a dense script: 10, and it is in no pool. Binary data: log of the number of different bytes, at least 2 |
+| A part said before (it may overlap itself) | 3 | 1 + log i + log n, + v unless it is the same symbol for symbol |
+| A sequence, step -2 to 2 between code points | 3 | literal of the first + log 5 + log n; on the plain forms + v |
+| Two such sequences taking turns | 6 | literals of the first two + 2 log 5 + log n; on the plain forms + v |
+| A part of an ordered run, forwards or backwards | 4 | log ROWS + log n + v |
+| A walk on a keyboard, whose steps repeat after p = 1, 2 or 3 | 4 | log KEYS + p log 6 + log n + v |
+| A part said before, a key to the left or the right | 3 | 1 + log 6 (three keyboards, two sides) + log i + log n + v |
+| A word of the blocklist (at least 4 symbols), or a word of the context, such as the account name (at least 3) | the word | log of the number of words of both lists, at least 2, + v, + 1 if a symbol stands for a letter, + 1 for a word of the blocklist backwards |
+| A machine's bytes: a run of any constant step | 5 | literal of the first + log 511 + log n |
+
+In binary data only symbols, repeats, sequences and sequences taking turns are looked for; it has no plain forms. A machine's bytes have
+the run of any step in place of the sequence.
+
+- **The ordered runs** (ROWS = 1086, the symbols of all runs, twice for the two directions), by their plain forms:
+
+  ```
+  1234567890 qwertyuiop asdfghjkl zxcvbnm qwertzuiop yxcvbnm azertyuiop qsdfghjklm wxcvbn pyfgcrl
+  aoeuidhtns qjkxbmwvz qwfpgjluy arstdhneio абвгдеёжзийклмнопрстуфхцчшщъыьэюя йцукенгшщзхъ
+  фывапролджэ ячсмитьбю αβγδεζηθικλμνξοπρστυφχψω אבגדהוזחטיכלמנסעפצקרשת
+  ابتثجحخدذرزسشصضطظعغفقكلمنهوي 가나다라마바사아자차카타파하 ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ ㅁㄴㅇㄹㅎㅗㅓㅏㅣ ㅋㅌㅊㅍㅠㅜㅡ
+  일이삼사오육칠팔구십백천만 하나둘셋넷다섯여섯일곱여덟아홉열 零一二三四五六七八九十百千万億 〇一二三四五六七八九十 壹贰叁肆伍陆柒捌玖拾 甲乙丙丁戊己庚辛壬癸 子丑寅卯辰巳午未申酉戌亥
+  あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン
+  いろはにほへとちりぬるをわかよたれそつねならむうゐのおくやまけふこえてあさきゆめみしゑひもせす
+  ```
+- **The keyboards of the walks** (KEYS = 131), row by row, each row half a key to the right of the one above, so that a key touches six
+  others (left, right, above, above right, below left, below). A symbol of `!@#$%^&*()_+{}|:"<>?` is on the key of the same place in
+  `1234567890-=[]\;',./`. A symbol on no key is part of no walk and of no part a key to the side.
+
+  ```
+  1234567890-= qwertyuiop[] asdfghjkl;' zxcvbnm,./
+  1234567890ß qwertzuiopü+ asdfghjklöä# yxcvbnm,.-
+  1234567890 azertyuiop qsdfghjklmù wxcvbn,;:!
+  ```
+- **Symbols which stand for letters** in the words, after the plain form: `4` `@` a, `8` b, `(` c, `3` e, `6` g, `1` `!` i, `0` o, `5` `$` s,
+  `7` `+` t, `2` z. A word with spaces is in its list without them, too.
+- **Separators.** The candidates are the symbols (by plain form) which occur at least twice, ordered by how many of their runs are as far from the
+  run before as that one was from its own, then by their number, then by their first place. The secret is rated without the first one, two and three of them, and
+  without all its spaces and ASCII punctuation. Such a rating is that of the rest, + the log of the pool of each symbol left out (26, 10, 33, 32 of the plain form,
+  10 bits for a dense one), + the price of the places: for each symbol left out min(distance from the one before, 16) times the number m of
+  different ones left out, + which of them it is, and these numbers rated as binary data with a literal of 4 + log m.
+- **Streams.** Taken apart into s = 2 or 3 streams (every s-th symbol) the secret costs the sum of the streams + log s; a secret in which every run of a
+  symbol has a length which s divides costs what it does with the runs cut to that part, + log s. The literals are those of the whole secret.
+- **A machine's bytes** (`verifyMasterKeySource` and not UTF-8) have a literal of 8, unless the different ones are fewer than 0.7 of
+  256 (1 - (255/256)^n); then it is that of binary data. Sorted as a whole, up or down, from 16 bytes on, the source costs at most
+  1 + the sum of log((255 + k) / k) for k from 1 to its length.
+- **Part of this specification** are the files `entropy-blocklist.txt` (the words), `fixed-unicode.txt` (what is not visible, what is dense, the
+  plain forms) and `entropy-vectors.txt` (secrets with their estimates to four decimals, which every implementation must meet).
+
 ### Removed features
 
 No RSA and no signatures (no sign, verify or fetch-signature endpoints, no `eds_signatures` table, no

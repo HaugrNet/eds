@@ -214,12 +214,12 @@ export function refusal(state: RoomState): string | null {
     case 'ready':
       return null;
     case 'behind':
-      return t('The key of this chamber was changed. The new one comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune, or list its members in Tolk.');
+      return t('The key of this chamber was changed. The new one comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune.');
     case 'waiting':
       // Without keys of their own nobody can give them the key of the chamber: that comes first, and is theirs to do.
       return keyState() === 'none'
         ? t('You have no keys for chambers yet. Make them under your name in the menu, in "Keys for chambers". The app of an administrator then gives you the key of this chamber, as soon as they have it open.')
-        : t('You have no key to this chamber yet. It comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune, or list its members in Tolk.');
+        : t('You have no key to this chamber yet. It comes from an administrator of it: their app gives it to you as soon as they have the chamber open in Rune.');
     case 'locked':
       return t('This device does not have your keys yet. Enter your recovery key to read chambers here.');
     case 'stripped':

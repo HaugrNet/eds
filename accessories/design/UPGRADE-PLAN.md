@@ -6,8 +6,8 @@ State of 2026-12-25. Starting point: the `pom.xml` files with Quarkus 3.40.2.1 (
 pre-release in the code** (alpha, beta, milestone, release candidate), also none which a BOM brings along; the two exceptions are named in
 chapter 2. The decisions are in chapter 7.
 
-**How to read this:** nothing was built or run. "Read" means read in the registry, the notes, the sources or the class files. "Assumed"
-is said where it applies. The sources are at the end, as [S1] and so on.
+**How to read this:** nothing was built or run for the plan; "tried" is said where the work on a step did it later. "Read" means read
+in the registry, the notes, the sources or the class files. "Assumed" is said where it applies. The sources are at the end, as [S1] and so on.
 
 ## The short answer
 
@@ -38,7 +38,7 @@ is said where it applies. The sources are at the end, as [S1] and so on.
 |---|---|---|---|
 | Hibernate in the tests of eds-core | 6.6.40 | 7.4.18 | not what we ship (R9-OPS-3) |
 | JUnit in eds-api, eds-core, eds-testing | 5.13.1 | 6.1.3 | major; eds-quarkus is on 6.1.3 already |
-| Jersey, Yasson, AssertJ | 4.0.2, 3.0.4, 3.27.7 | 4.0.3, 3.0.5, 3.27.7 | |
+| Jersey, Yasson, AssertJ | 4.0.2, 3.0.4, 3.27.7 | 4.0.3, 3.0.7, 3.27.7 | Yasson has moved to the group `org.eclipse.yasson`; the old one ends at 3.0.5 |
 | Logback, SLF4J | 1.5.30, 2.0.17 | 1.6.10, 2.0.20 | 1.6 removes deprecated members; its advisories are for settings we do not use (assumed) |
 | MicroProfile OpenAPI, Health | 4.1.1, 4.0.1 | 4.2, 4.0.2 | OpenAPI with the contract tools |
 | SmallRye OpenAPI and its plugin | 4.2.0 | 4.4.1 | brings MicroProfile OpenAPI 4.2 and needs SmallRye Config 4 |
@@ -99,7 +99,7 @@ What speaks against it, and the answer:
 | Against | Answer |
 |---|---|
 | We are the first to run this set | the full gates and the load test, as for each update |
-| An override is forgotten and later holds a version *back* | the check of R20-LIB-2, in the same ticket: the build fails when Netty, Vert.x, Jackson, Hibernate, H2 or the driver is older than another library in the build asks for; those of Quarkus ask for the version of the BOM |
+| An override is forgotten and later holds a version *back* | the check of R20-LIB-2, in the same ticket: the build fails when Netty, Vert.x, Jackson, Hibernate, H2, the driver, SLF4J or JUnit is older than another library in the build asks for; those of Quarkus ask for the version of the BOM |
 | The parts of one library drift apart | name all parts: `netty-bom`, and each `io.vertx` library of the jar |
 
 **Hibernate is different.** The Quarkus extension uses its inner classes, and Quarkus ties Byte Buddy and the persistence API to it [S6]. A step of the last number is possible (7.4.18
@@ -126,7 +126,7 @@ Netty 4.1.142, Vert.x 4.5.38, Jackson 2.21.10. What they mend and what touches u
 - Size: about 95 lines of `pom.xml`.
 - R18-HTTP-4 (HTTP/1.1 only) closes the way to the first two rows on the application ports as well.
 
-**A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; Yasson 3.0.5; SLF4J 2.0.18, the version of the BOM.
+**A2. The database libraries (R20-LIB-4 and R9-OPS-3).** Driver 42.7.15; **one** property for Hibernate, 7.4.18, in the tests of eds-core and in the jar; Yasson 3.0.7; SLF4J 2.0.18, the version of the BOM.
 - Not in A1, as it touches the deepest layer and has another proof: the lock, race and seal tests of eds-core on PostgreSQL, which then run for the first time in the normal gate on the Hibernate we ship.
 - `FakeEntityManager` and `FakeQuery` need the methods of JPA 3.2 first (read in R20-LIB-1).
 - **H2 stays at 2.5.252.** With 2.6.260 a delete which cascades to a row and to the rows below it (`parent_id`, no cascade of its own) is refused on the

@@ -224,8 +224,9 @@ CREATE DATABASE eds WITH OWNER = eds_user;
 For a database on **another host**, say in the URL that the connection is encrypted and the
 server is the one meant: the PostgreSQL driver's default (`sslmode=prefer`) uses TLS only if
 the server offers it, and doesn't check its certificate, so someone on the network between
-could read and change what the stone and the database send. (Say it with `sslmode`, not with `ssl`: the
-driver takes only `true` or `false` there and refuses the connection for any other value, such as `ssl=require`.) Use
+could read and change what the stone and the database send. (Say it with `sslmode`, not with `ssl`,
+which the driver only looks at without `sslmode`: it takes `true` or `false`, an empty value counts as
+`true`, and any other value, such as `ssl=require`, is refused.) Use
 `EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`
 (the server needs a certificate for the name in the URL, signed by an authority in the Java trust
 store of the container; that is what `sslfactory` says. Without it the driver trusts only the

@@ -110,7 +110,7 @@
         <version.h2>2.5.252</version.h2>
         <version.postgresql>42.7.15</version.postgresql>
         <version.hibernate-core>7.4.18.Final</version.hibernate-core>
-        <version.yasson>3.0.5</version.yasson>
+        <version.yasson>3.0.7</version.yasson>
 
         <!-- Quarkus versions -->
         <version.quarkus>3.40.2.1</version.quarkus>

@@ -31,10 +31,21 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- The Hibernate of the parent pom, which has the scope of a test there: here it is shipped -->
+            <!-- The Hibernate of the parent pom, which has the scope of a test there: here it is shipped.
+                 The extension of Quarkus brings the other two, which are of the same release -->
             <dependency>
                 <groupId>org.hibernate.orm</groupId>
                 <artifactId>hibernate-core</artifactId>
+                <version>${version.hibernate-core}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.hibernate.orm</groupId>
+                <artifactId>hibernate-graalvm</artifactId>
+                <version>${version.hibernate-core}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.hibernate.orm</groupId>
+                <artifactId>hibernate-jcache</artifactId>
                 <version>${version.hibernate-core}</version>
             </dependency>
             <!-- Override parent pom's JUnit 5.x with the version used by the Quarkus BOM -->

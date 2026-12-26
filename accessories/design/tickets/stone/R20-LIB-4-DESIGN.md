@@ -13,7 +13,7 @@ Looked up on Maven Central on 2026-12-25; no pre-release is taken.
 | Hibernate in the jar | 7.4.17 | 7.4.18 | the same (8.0.0 has only candidates) |
 | Hibernate in the tests of `eds-core` | 6.6.40 | 7.4.18, the same property | the same |
 | H2, with `quarkus.datasource.h2.db-version` | 2.5.252 | **2.5.252, it stays**, see below | 2.6.260 |
-| Yasson (tests of `eds-core`) | 3.0.4 | 3.0.5, which has moved to the group `org.eclipse.yasson` | the same |
+| Yasson (tests of `eds-core`) | 3.0.4 | 3.0.7, in the group `org.eclipse.yasson`; the old group ends at 3.0.5 | the same (3.1.0 has only milestones) |
 | SLF4J API | 2.0.17 | 2.0.18, the version of the BOM | 2.0.20, with step A4 |
 | JUnit in `eds-quarkus` | 6.1.3 | 6.1.3, which is the version of the BOM; new in the check | the same |
 | JBoss Logging, Byte Buddy (tests of `eds-core`) | 3.6.1, 1.18.3 | 3.6.3, 1.18.14: what Hibernate 7.4.18 asks for and what the jar has | - |
@@ -22,14 +22,15 @@ Looked up on Maven Central on 2026-12-25; no pre-release is taken.
   `AuthorizationRaceH2Test` two): the cascade from the Circle removes a folder and what is in it, and H2 refuses the folder because of the foreign key
   `metadata_parent_fk` of a row which the same cascade removes. The same with plain JDBC and two tables: a parent and one child are refused by 2.6.260 and
   deleted by 2.5.252. 2.5.252 is what the BOM names. It is only the test database, but it is in the jar.
-- **One property**, `version.hibernate-core`. `version.hibernate-core.quarkus` goes.
+- **One property**, `version.hibernate-core`, also for `hibernate-graalvm` and `hibernate-jcache`, which the extension of Quarkus brings.
+  `version.hibernate-core.quarkus` goes.
 - **The check** of the versions (`maven-enforcer-plugin`, `eds-quarkus`) also compares `slf4j-api` and `junit-jupiter-engine`. `slf4j-api` gets
   the scope `compile` in `eds-quarkus`: it is in the jar, and the check leaves out `provided`.
 - **Tests:** `FakeEntityManager` and `FakeQuery` get the methods of JPA 3.2. Four test classes use the successors of two methods of the
   `SessionBuilder` which Hibernate 7 deprecates.
 - JUnit 5.13.1 of `eds-api` and `eds-core` stays: 6 is a new major version and belongs to step A4.
-- **One thing an operator can see:** driver 42.7.15 refuses a connection whose URL has another value than `true` or `false` for `ssl` (tried:
-  `ssl=require`, `ssl=verify-full`, SQL state 08001). Before, such a URL connected without a promise of TLS. We document `sslmode`; `RUNNING.md` says it.
+- **One thing an operator can see:** driver 42.7.15 refuses a connection whose URL has no `sslmode` and another value than `true`, `false`
+  or nothing for `ssl` (tried: `ssl=require`, `ssl=verify-full`, SQL state 08001). Before, such a URL connected without a promise of TLS. We document `sslmode`; `RUNNING.md` says it.
 - **No production code.** The compiled classes of `eds-core` are byte for byte the same against 6.6.40 and against 7.4.18.
 
 ## What depends on each library

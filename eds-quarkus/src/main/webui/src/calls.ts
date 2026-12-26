@@ -129,7 +129,8 @@ export class Calls extends EventTarget {
       const circleId = (event as CustomEvent<{ circleId: string }>).detail.circleId;
       if (this.usable(circleId) && !this.probed.has(circleId) && mayOpen(circleId)) {
         this.probed.add(circleId);
-        void this.send(circleId, { t: 'probe', call: ROOM_CALL });
+        // A chamber whose key isn't there yet can't be asked: it is at the next join, which follows the keys.
+        this.send(circleId, { t: 'probe', call: ROOM_CALL }).catch(() => this.probed.delete(circleId));
       }
       this.changed();
     });

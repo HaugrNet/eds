@@ -429,6 +429,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     return chat.join(circleId);
   },
   joinUnasked: (circleId: string) => chat.join(circleId),
+  joined: async (circleId: string) => socket.hasJoined(circleId),
+  // The room is left while it is being joined again, so the answer to that comes after the leaving.
+  leaveAtRejoin: async (circleId: string) => {
+    await Promise.all([socket.rejoin(), socket.leave(circleId)]);
+  },
   chatState: async (circleId: string) => chat.state(circleId),
   send: async (circleId: string, text: string, replyTo?: string) => shown(await chat.send(circleId, text, undefined, replyTo)),
   history: async (circleId: string) => (await chat.history(circleId)).map(shown),

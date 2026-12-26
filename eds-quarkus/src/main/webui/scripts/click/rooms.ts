@@ -76,6 +76,8 @@ const frames = (b: Browser, type: string): string[] => b.traffic.filter((call) =
 /** The requests, without those the pane makes again and again to see what changed. */
 const requests = (b: Browser): string[] => b.traffic.filter((call) => /^(GET|POST|PUT|DELETE) \//.test(call)
   && !/\/(circles|members|trustees\/fetchTrustees)$/.test(call)).sort();
+/** The rooms asked whether a call goes on; Rune sends no other signal of the calls here. */
+const probed = (b: Browser): string[] => [...new Set(frames(b, 'SIGNAL calls').map((call) => call.split(' ').pop() as string))].sort();
 const badge = (b: Browser, name: string): Promise<string | null> => b.run<string | null>(`(room) => {
   const button = [...document.querySelectorAll('eds-circles button.circle')].find((one) => one.querySelector('.circle-name-text').textContent === room);
   const count = button?.querySelector('.badge');
@@ -207,6 +209,7 @@ async function main(): Promise<void> {
   await load(page, 7);
   same('six chambers: none is opened', openings(page).filter((call) => !call.includes(id('Plaza'))), []);
   same('and the page asks for the same as with two', requests(page), few);
+  same('only the room is asked for a call', probed(page), [id('Plaza')]);
   step('the page is loaded with two chambers and with six: none is opened, and the requests are the same');
 
   same('the chambers have their mark, the room has none', await marks(page), [1, 2, 3, 4, 5, 6].map((n) => `Chamber ${n}`));
@@ -261,6 +264,7 @@ async function main(): Promise<void> {
   same('the calendars of the room and of the chamber she entered are read, no other', [...new Set(frames(page, 'LIST calendar event'))].sort(),
     [`LIST calendar event ${id('Plaza')}`, `LIST calendar event ${id('Chamber 1')}`].sort());
   yes('a call in a chamber she never entered is not told', !(await page.run<boolean>(`() => document.body.textContent.includes('Hidden talk')`)));
+  same('the room and the chamber she entered are asked for a call, no other', probed(page), [id('Plaza'), id('Chamber 1')].sort());
   step('a call set in the chamber she entered is told, and one in a chamber she never entered is not');
 
   // The keys come after the rooms were joined: the answer about the own account, which has them, is held back.
@@ -268,6 +272,8 @@ async function main(): Promise<void> {
   page.forgetTraffic();
   await page.reload();
   await until('every room counted without the keys', () => new Set(frames(page, 'COUNT chat')).size >= 7);
+  // Each room was joined once until now, so this is the question of the first join.
+  await until('the room asked for a call at its first join', () => probed(page).includes(id('Plaza')));
   await hanna.do('send', id('Chamber 1'), 'a late word');
   // The marker in the room goes out as soon as one in the chamber would: once it is there, the chamber had its time.
   const received = async (): Promise<number> => (await markersOfVera(id('Plaza')))[0]?.received ?? 0;
@@ -276,6 +282,8 @@ async function main(): Promise<void> {
   await until('the marker of vera in the room', async () => (await received()) > before);
   await giveKeys();
   await until('one unread message once the keys are there', async () => (await badge(page, 'Chamber 1')) === '1');
+  await until('the chamber she entered asked for a call once it can be', () => probed(page).includes(id('Chamber 1')));
+  same('and no other was asked', probed(page), [id('Plaza'), id('Chamber 1')].sort());
   yes('the marker of vera was not set back', ((await readOfVera(id('Chamber 1')))[0] ?? 0) >= read);
   step('the keys come later than the rooms: the counts are right after that, and the marker of vera is kept');
 

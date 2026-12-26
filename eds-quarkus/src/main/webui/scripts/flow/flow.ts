@@ -362,7 +362,7 @@ try {
   same('hugo\'s session expired before the next try, which logs in again and takes the key over', await hugo.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
 
   step('a chamber which nobody entered is not opened by the join at the login: no key is asked for, and no marker written');
-  // Whether a call is asked for is seen in the browser (scripts/click/rooms.ts): the users here have no calls.
+  // Whether a call is asked for is seen in the browser (scripts/click/rooms.ts).
   await admin.do('offerFeature', 'calls');
   const unentered = (await alice.do('createRoom', 'Flow unentered', true, ['chat', 'calls'])).circleId as string;
   await alice.do('addMember', unentered, await alice.do('userId', 'flow-carol'), 'WRITE');
@@ -388,10 +388,15 @@ try {
   same('she enters it, and reads', asked.map((m: any) => m.text), ['did you see this?']);
   await carol.do('markRead', unentered, asked[0].id);
   same('now it holds hers', (await alice.do('bodies', unentered, 'chat', 'receipt')).map((entry: any) => entry.by).sort(), ['flow-alice', 'flow-carol']);
+  await carol.do('leaveAtRejoin', plaza);
+  same('a room which is left while it is joined again stays left', await carol.do('joined', plaza), false);
+  await carol.do('joinUnasked', plaza);
   // The steps below ask who shares a room with whom.
   for (const circleId of [unentered, plaza]) {
     await alice.do('removeMember', circleId, await alice.do('userId', 'flow-carol'));
     await carol.do('waitLeft', circleId);
+    await carol.refused('she is no longer let into it', 'joinUnasked', circleId);
+    same('and a refused join leaves nothing behind', await carol.do('joined', circleId), false);
   }
 
   step('an invitation whose chamber was taken off it is accepted without a key: that is no failure');

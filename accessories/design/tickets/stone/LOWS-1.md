@@ -27,6 +27,10 @@ rows of R21: accounts and time lost (STATUS-1), a try after an hour or at once (
 - **R21-STATUS-1** `StatusCollector`. The counters of a request were added one by one while a sample emptied them. They are one object
   now, added to under a short lock and exchanged by a sample as a whole; it replaces the drop of R19-STATUS-1. The JVM and the callbacks
   are asked before any lock is taken, so a reader of the status does not wait for them either.
+  Cost, before and after, for a request and its account (two locks; 2 rounds, a busy machine): 13-19 and 12-22 million calls a second
+  with 1 thread, 37-41 and 4.5-8.5 with 16, 32-48 and 6-8 with 200; p99 with 200 threads 3 us and up to 3.8 ms, at some 160,000 calls a
+  second 6-17 us and 10 us to 6.6 ms. The milliseconds are not explained. Accepted: the worst round allows 4.5 million calls a second,
+  against some 4,300 requests, and the load test of the gate is compared with the one before.
 - **R21-STATUS-2** `StatusCollector`. The minute until the next try was a time moved back by the old interval, read with the new one. A
   failure is remembered as such now: the next try is a minute after it, until a success or a reset.
 - **R20-HTTP-10**, no fault, so only a test (`EdsPlainPathTest`). The endpoint of a locked stone does log the ID unchecked, but no

@@ -824,10 +824,12 @@ function sbomValidate() {
     fi
 }
 
-# Every library in the JAR must be in the Maven SBOM, as the scan sees only what is listed there: Quarkus
-# ships a library also when Maven gives it the scope test, which the SBOM leaves out. A library in the JAR
-# tells its name and version in its pom.properties. H2, the PostgreSQL driver and Hibernate have none, so
-# their versions are those of the root pom. The parts of Narayana are packed into one library, which is listed.
+# Every library which names itself in the JAR must be in the Maven SBOM, as the scan sees only what is listed
+# there: Quarkus ships a library also when Maven gives it the scope test, which the SBOM leaves out. A library
+# in the JAR tells its name and version in its pom.properties. H2, the PostgreSQL driver and Hibernate have
+# none, so their versions are those of the root pom. The parts of Narayana are packed into one library, which is
+# listed. Any other library without a pom.properties (Caffeine, OpenTelemetry, JCTools, hibernate-models and
+# Typesafe Config, for example) is not seen here, and would pass if the SBOM did not list it.
 #   $1 = label, $2 = SBOM file, $3 = JAR
 function sbomCheckJar() {
     local label="${1}" file="${2}" jar="${3}"
@@ -853,7 +855,7 @@ function sbomCheckJar() {
     if [[ -n "${lacking}" ]]; then
         fail "${label}: in the JAR and not in the SBOM: ${lacking//$'\n'/, }"
     else
-        ok "${label}: lists every library of ${jar##*/} ($(sort -u <<< "${shipped}" | wc -l | tr -d ' '))"
+        ok "${label}: every library which names itself in ${jar##*/} is listed ($(sort -u <<< "${shipped}" | wc -l | tr -d ' '))"
     fi
 }
 

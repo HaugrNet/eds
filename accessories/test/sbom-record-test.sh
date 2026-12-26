@@ -535,7 +535,7 @@ function jarCase() {
     sbomCheckJar "Maven" "${tmp}/jar.json" "${tmp}/eds.jar" 2>&1
 }
 listed=(io.netty/netty-buffer@4.1.142.Final org.example/plus@1.0.0%2Ba org.postgresql/postgresql@42.7.15 org.hibernate.orm/hibernate-core@7.4.18.Final)
-check "every library is listed" "  [OK]   Maven: lists every library of eds.jar (5)" "$(jarCase "${listed[@]}" com.h2database/h2@2.5.252)"
+check "every library is listed" "  [OK]   Maven: every library which names itself in eds.jar is listed (5)" "$(jarCase "${listed[@]}" com.h2database/h2@2.5.252)"
 check "H2 is not listed" "  [FAIL] Maven: in the JAR and not in the SBOM: com.h2database/h2@2.5.252" "$(jarCase "${listed[@]}")"
 check "another version is listed" "  [FAIL] Maven: in the JAR and not in the SBOM: io.netty/netty-buffer@4.1.142.Final" \
     "$(jarCase "${listed[@]:1}" com.h2database/h2@2.5.252 io.netty/netty-buffer@4.1.139.Final)"

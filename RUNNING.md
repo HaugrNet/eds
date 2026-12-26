@@ -91,8 +91,9 @@ The SBOM files are attached to the build, so they will also be installed or
 deployed together with the other artifacts when running ```mvn install -Psbom```
 or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included. What is
 in the JAR must therefore not have the scope of a test in ```eds-quarkus/pom.xml```:
-```./eds.sh build --sbom``` compares the aggregated SBOM with the JAR with Rune (name and
-version of each library) and fails if a library of the JAR is not listed.
+```./eds.sh build --sbom``` compares the aggregated SBOM with the JAR with Rune, and
+fails if a library which names itself in the JAR (by its ```pom.properties```), H2, the PostgreSQL driver or
+Hibernate is not listed with its version. Other libraries without that file (Caffeine, for example) are not checked.
 
 Note, the plugin needs online access to Maven repositories, so it is skipped
 when Maven runs in offline mode (```-o```).

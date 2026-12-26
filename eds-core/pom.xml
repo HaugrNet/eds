@@ -44,6 +44,13 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
+            <!-- It asks for an older Byte Buddy, which would win over the one Hibernate asks for and the stone has -->
+            <exclusions>
+                <exclusion>
+                    <groupId>net.bytebuddy</groupId>
+                    <artifactId>byte-buddy</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <!-- The logging of the tests: off by logback-test.xml, but tests
              can capture what a class logs (LogCapture). The jar of logback
@@ -76,7 +83,7 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>org.eclipse</groupId>
+            <groupId>org.eclipse.yasson</groupId>
             <artifactId>yasson</artifactId>
         </dependency>
         <!-- Runs the OpenAPI filter as the smallrye-open-api-maven-plugin

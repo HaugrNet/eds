@@ -157,15 +157,16 @@ final class MasterKeyRequestTest {
         assertTrue(request.validate().isEmpty());
     }
 
-    /** The next MasterKey goes with a URL as with a secret, and does not stand alone. */
+    /** The next MasterKey is given with the secret only: not with a URL, and not alone. */
     @Test
-    void testTheNextSecretGoesWithTheUrlAndNotAlone() {
+    void testTheNextSecretGoesNeitherWithTheUrlNorAlone() {
         final MasterKeyRequest withUrl = new MasterKeyRequest();
         withUrl.setAccountName(Constants.ADMIN_ACCOUNT);
         withUrl.setCredential(convert(Constants.ADMIN_ACCOUNT));
         withUrl.setUrl("https://javadog.io/");
         withUrl.setNextSecret(convert("the next secret"));
-        assertTrue(withUrl.validate().isEmpty());
+        assertEquals(Map.of(Constants.FIELD_NEXT_SECRET, "The next MasterKey is given together with the secret of the current one, not with a URL."),
+                withUrl.validate());
 
         final MasterKeyRequest alone = new MasterKeyRequest();
         alone.setAccountName(Constants.ADMIN_ACCOUNT);

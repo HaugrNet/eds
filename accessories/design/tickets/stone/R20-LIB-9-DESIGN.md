@@ -103,3 +103,10 @@ About 60 lines of production code with Javadoc (the trial: 46 added, 14 removed)
 - **R18-HTTP-6** (a stream the stone ended, whose connection does not close): there the request never ends, and the writer gives the place back. Not changed here.
 
 **Questions for the owner:** none.
+
+## As built
+
+- As designed. The boolean of `revoke` became `stop` with a reason; `goesBefore` holds the condition of `slowest`.
+- Beside the design: two comments, in `ContentStreamer.ClientOutput.failed` (it names the third reason) and in `RequestEnd` (the worker may still be at work); a line in the trade-offs of `SECURITY.md` for what is tolerated; a clause on the fair shares in `SECURITY.md` and `PLAN.md`.
+- Criterion 7 was seen red on the unchanged code: 24,000,000 bytes written after the client had left. With the change, 40 repeats wrote 131,143 to 393,287 bytes.
+- Criterion 8, the upload whose client left, has a test without a clock: the end of the request comes at once (`ShareBeanUploadTest`).

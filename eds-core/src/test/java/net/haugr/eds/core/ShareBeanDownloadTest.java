@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import jakarta.ws.rs.core.Response;
@@ -614,11 +615,140 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
     }
 
     /**
+     * The request ends (its client has left) within the first write, which returns normally, as the HTTP layer drops what is
+     * written to a closed connection: there is no second write, and the end is not damage.
+     */
+    @Test
+    void testADownloadWhoseRequestEndsWritesNoMore() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "left early", null, generateData(SIZE));
+        final int before = StreamLimit.SHARED.running();
+        final List<Runnable> ends = new ArrayList<>();
+        RequestEnd.install(ends::add);
+        try (Response response = new DataService(bean).downloadContent(dataId, bearer(token), null, null, null);
+             AtTheFirstWrite output = new AtTheFirstWrite(() -> ends.getFirst().run())) {
+            final StreamingOutput stream = (StreamingOutput) response.getEntity();
+            final ContentStreamer.ClientAbortException ended = assertThrows(ContentStreamer.ClientAbortException.class, () -> stream.write(output));
+            assertEquals(1, output.writes);
+            assertEquals("The stream was ended: its request had ended.", ended.getMessage());
+            assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the end is cleared.");
+            assertEquals(before, StreamLimit.SHARED.running());
+            assertNotEquals(SanityStatus.FAILED, statusOf(bean.prepareContent(token, dataId, null, null).dataId()));
+        } finally {
+            RequestEnd.install(null);
+        }
+    }
+
+    /**
+     * The place of a download whose request has ended is counted until its stream is over: it holds its thread and its
+     * connection of the database until then, and the next download is refused. Then the next one gets the place.
+     */
+    @Test
+    void testThePlaceOfADownloadWhoseRequestEndedIsCountedUntilItsStreamIsOver() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "still counted", null, generateData(SIZE));
+        final ContentDownload next = bean.prepareContent(token, dataId, null, null);
+        final int before = StreamLimit.SHARED.running();
+        final List<Integer> counted = new ArrayList<>();
+        final List<ReturnCode> second = new ArrayList<>();
+        final List<Runnable> ends = new ArrayList<>();
+        final String member = StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER.getKey();
+        settings.set(member, "1");
+        RequestEnd.install(ends::add);
+        try (Response response = new DataService(bean).downloadContent(dataId, bearer(token), null, null, null);
+             AtTheFirstWrite output = new AtTheFirstWrite(() -> {
+                 ends.getFirst().run();
+                 counted.add(StreamLimit.SHARED.running());
+                 second.add(reserved(bean, next));
+             })) {
+            final StreamingOutput stream = (StreamingOutput) response.getEntity();
+            assertThrows(ContentStreamer.ClientAbortException.class, () -> stream.write(output));
+            assertEquals(List.of(before + 1), counted);
+            assertEquals(List.of(ReturnCode.SERVICE_BUSY), second);
+            assertEquals(before, StreamLimit.SHARED.running());
+            assertEquals(ReturnCode.SUCCESS, reserved(bean, next));
+        } finally {
+            RequestEnd.install(null);
+            settings.set(member, StandardSetting.STREAM_MAX_DOWNLOADS_PER_MEMBER.getValue());
+        }
+    }
+
+    /** The request ends as every request does, after the download is written: nobody notices, however often it is told. */
+    @Test
+    void testTheEndOfTheRequestAfterAWholeDownloadChangesNothing() throws IOException {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final byte[] content = generateData(SIZE);
+        final String dataId = upload(bean, token, "whole", null, content);
+        final int before = StreamLimit.SHARED.running();
+        final List<Runnable> ends = new ArrayList<>();
+        RequestEnd.install(ends::add);
+        try (Response response = new DataService(bean).downloadContent(dataId, bearer(token), null, null, null);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            ((StreamingOutput) response.getEntity()).write(output);
+            assertEquals(before, StreamLimit.SHARED.running());
+
+            ends.getFirst().run();
+            ends.getFirst().run();
+            assertArrayEquals(content, output.toByteArray());
+            assertFalse(Thread.currentThread().isInterrupted());
+            assertEquals(before, StreamLimit.SHARED.running());
+        } finally {
+            RequestEnd.install(null);
+        }
+    }
+
+    /** The request ends in another thread, that of the connection, while a write waits: the write is woken, and told why. */
+    @Test
+    void testTheEndOfTheRequestWakesAWriteWhichWaits() throws Exception {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = upload(bean, token, "waits", null, generateData(SIZE));
+        final int before = StreamLimit.SHARED.running();
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch never = new CountDownLatch(1);
+        final List<Runnable> ends = new ArrayList<>();
+        final CompletableFuture<Boolean> told = new CompletableFuture<>();
+        final String timeout = StandardSetting.STREAM_WRITE_TIMEOUT.getKey();
+        // Low, so that a write which nobody wakes ends soon, with another text.
+        settings.set(timeout, "5");
+        RequestEnd.install(ends::add);
+        try (Response response = new DataService(bean).downloadContent(dataId, bearer(token), null, null, null);
+             AtTheFirstWrite output = new AtTheFirstWrite(() -> {
+                 writing.countDown();
+                 waitFor(never);
+             })) {
+            final StreamingOutput stream = (StreamingOutput) response.getEntity();
+            final Thread connection = Thread.ofVirtual().start(() -> {
+                try {
+                    final boolean waited = writing.await(30, TimeUnit.SECONDS);
+                    ends.getFirst().run();
+                    told.complete(waited);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    told.completeExceptionally(e);
+                }
+            });
+            final ContentStreamer.ClientAbortException ended = assertThrows(ContentStreamer.ClientAbortException.class, () -> stream.write(output));
+            assertTrue(told.get(30, TimeUnit.SECONDS), "The download never wrote.");
+            connection.join();
+            assertEquals("The stream was ended: its request had ended.", ended.getMessage());
+            assertFalse(Thread.currentThread().isInterrupted(), "The interrupt of the end is cleared.");
+            assertEquals(before, StreamLimit.SHARED.running());
+        } finally {
+            RequestEnd.install(null);
+            settings.set(timeout, StandardSetting.STREAM_WRITE_TIMEOUT.getValue());
+        }
+    }
+
+    /**
      * The place of a download is taken before the response is written, and the writer gives it back; a response which is never
      * written (a filter failed, the client went) is told by the HTTP layer to the core, which gives it back when the request ends.
      */
     @Test
-    void testThePlaceOfADownloadWhichIsNeverWrittenIsGivenBackWhenTheRequestEnds() throws IOException {
+    void testThePlaceOfADownloadWhichIsNeverWrittenIsGivenBackWhenTheRequestEnds() {
         final ShareBean bean = prepareShareBean();
         final byte[] token = login(MEMBER_1);
         final String dataId = upload(bean, token, "never written", null, generateData(1000));
@@ -632,8 +762,11 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
 
             ends.getFirst().run();
             assertEquals(before, StreamLimit.SHARED.running());
-            // A writer which comes all the same gives it back again: nothing fails, and nothing is given back twice.
-            ((StreamingOutput) response.getEntity()).write(new ByteArrayOutputStream());
+            // A writer which comes all the same writes nothing, as its request is over; nothing is given back twice.
+            final ByteArrayOutputStream output = new ByteArrayOutputStream();
+            final StreamingOutput late = (StreamingOutput) response.getEntity();
+            assertThrows(ContentStreamer.ClientAbortException.class, () -> late.write(output));
+            assertEquals(0, output.size());
             assertEquals(before, StreamLimit.SHARED.running());
         } finally {
             RequestEnd.install(null);
@@ -887,6 +1020,63 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    /** Takes all which is written, and does something within the first write; counts the writes. */
+    private static final class AtTheFirstWrite extends OutputStream {
+
+        private final Runnable action;
+        private int writes = 0;
+
+        private AtTheFirstWrite(final Runnable action) {
+            this.action = action;
+        }
+
+        @Override
+        public void write(final int value) throws IOException {
+            written();
+        }
+
+        @Override
+        public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+            written();
+        }
+
+        private void written() throws IOException {
+            writes++;
+            if (writes == 1) {
+                try {
+                    action.run();
+                } catch (UncheckedIOException e) {
+                    throw e.getCause();
+                }
+            }
+        }
+    }
+
+    /** Waits as a write to a client which does not read, until it is interrupted. */
+    private static void waitFor(final CountDownLatch never) {
+        try {
+            never.await();
+        } catch (InterruptedException e) {
+            throw new UncheckedIOException(new InterruptedIOException(e.getMessage()));
+        }
+    }
+
+    /** Asks for a place for the download, and gives it back if there is one: SUCCESS, or the refusal. */
+    private static ReturnCode reserved(final ShareBean bean, final ContentDownload download) {
+        ReturnCode told;
+        try {
+            bean.reserveStream(download).release();
+            told = ReturnCode.SUCCESS;
+        } catch (EDSException e) {
+            told = e.getReturnCode();
+        }
+        return told;
+    }
+
+    private static String bearer(final byte[] token) {
+        return "Bearer " + Base64.getEncoder().encodeToString(token);
+    }
 
     private static void replace(final Connection connection, final long id, final byte[] stored) {
         try {

@@ -717,7 +717,7 @@ source, so destroy the old copies, and the old source after the replacement is d
 1. Make the new source **once**, as the first one, and give the **same** source to every stone of the database (copy the file
    byte for byte to each stone's `.next` file): a stone whose next source is another than the one the database uses can't take
    over: from about a minute and a half after the start of the replacement on, requests on it fail which meet a value sealed with
-   the new MasterKey, and it locks itself at the take-over at the latest (at a restart meanwhile, too). Its log warns of it at the start and every minute ("The next
+   the new MasterKey, and it locks itself at the take-over at the latest (a restart meanwhile may lock it earlier). Its log warns of it at the start and every minute ("The next
    MasterKey of this stone is not the key of the MasterKey version ..."). `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
    makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
    alone; the requirement is that of the first source (random, from a CSPRNG: 16 bytes is the least the

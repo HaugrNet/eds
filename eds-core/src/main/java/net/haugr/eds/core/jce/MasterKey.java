@@ -1023,7 +1023,7 @@ public final class MasterKey {
                         + "both with the MasterKey request.", version);
                 message += " The stone is locked until it is started with that MasterKey.";
             } else {
-                // It has the source of the MasterKey which replaces the current one, and loads the version when it is told; or it
+                // It has a next MasterKey, and loads the version when it is told if that is the key which replaces the current one; or it
                 // has loaded the version, was given another MasterKey, or is locked already, since the value was read. No reason to lock it.
                 message += " The stone has a next MasterKey and loads it if it is the one of this version (else its log says so), "
                         + "or its MasterKey changed or it was locked meanwhile: try again.";

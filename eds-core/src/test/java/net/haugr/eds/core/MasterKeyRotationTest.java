@@ -84,6 +84,7 @@ import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * <p>The replacement of the MasterKey: a populated database (Members, Trustees, a pending invitation, settings, Circles
@@ -110,6 +111,10 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     private static final String LAST_NOTE = "written while the job runs";
     // Requests are made between the first batches; a stream which never ends would keep the job from ending, as it should.
     private static final int WRITES_UNTIL = 12;
+
+    /** The files of the MasterKey sources, gone after each test. */
+    @TempDir
+    java.nio.file.Path sources;
 
     @AfterEach
     void forgetTheNextSource() {
@@ -1633,7 +1638,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     // =========================================================================
 
     private void writeSource(final String property, final String secret) throws java.io.IOException {
-        final java.nio.file.Path file = java.nio.file.Files.createTempFile("masterkey-", ".txt");
+        final java.nio.file.Path file = java.nio.file.Files.createTempFile(sources, "masterkey-", ".txt");
         java.nio.file.Files.write(file, bytes(secret));
         System.setProperty(property, file.toUri().toString());
     }

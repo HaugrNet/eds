@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.ReturnCode;
@@ -187,7 +188,7 @@ final class MasterKeyTest extends DatabaseSetup {
 
         masterKey.unlockIf(current, 1, () -> {
             joinQuietly(Thread.ofVirtual().start(() -> {
-                masterKey.install(current, 1);
+                masterKey.install(deriveTestKey(TEST_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 1);
                 masterKey.addVersion(other, 2, current.kcv());
                 masterKey.switchTo(2);
             }));
@@ -196,6 +197,8 @@ final class MasterKeyTest extends DatabaseSetup {
 
         assertEquals(2, masterKey.getVersion());
         assertEquals(java.util.List.of(1, 2), masterKey.loadedVersions());
+        assertArrayEquals(new byte[current.valueKey().length], current.valueKey(), "the keys of the trial are wiped");
+        assertFalse(Arrays.equals(new byte[other.valueKey().length], other.valueKey()), "those of the stone are not");
         installTestMasterKey();
     }
 

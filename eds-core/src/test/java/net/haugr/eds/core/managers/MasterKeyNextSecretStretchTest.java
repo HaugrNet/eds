@@ -16,8 +16,10 @@
  */
 package net.haugr.eds.core.managers;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,10 +27,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.MasterKeyRequest;
+import net.haugr.eds.api.requests.MasterKeyRotationRequest;
+import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.core.AuthLimitBean;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.enums.MasterKeyState;
@@ -114,6 +120,63 @@ final class MasterKeyNextSecretStretchTest extends DatabaseSetup {
         assertEquals(without + 1, stretches(WRONG, NEXT, true));
         assertEquals(without + 1, stretches(WRONG, WEAK, true));
         assertFalse(MasterKey.getInstance().isUnlocked());
+    }
+
+    /** A stone whose first account is not made yet, and which is locked. */
+    private void beforeTheClaim() {
+        entityManager.createNativeQuery("DELETE FROM eds_members").executeUpdate();
+        deleteCircles(entityManager);
+        entityManager.createQuery("delete from MasterKeyEntity").executeUpdate();
+        entityManager.createQuery("delete from SettingEntity").executeUpdate();
+        entityManager.clear();
+        MasterKey.getInstance().lock();
+    }
+
+    /** A next key with a URL is refused whatever the state of the stone, before a source is read: nothing is stretched. */
+    @Test
+    void testANextKeyWithAUrlIsRefusedBeforeAnythingIsRead() throws IOException {
+        final String url = write(TEST_MASTERKEY_SECRET);
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, url);
+        try {
+            for (final Runnable state : List.<Runnable>of(DatabaseSetup::installTestMasterKey, MasterKey.getInstance()::lock, this::beforeTheClaim)) {
+                state.run();
+                final boolean unlocked = MasterKey.getInstance().isUnlocked();
+                final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+                request.setUrl(url);
+                request.setNextSecret(bytes(NEXT));
+                final int before = MasterKeyManager.derivations();
+
+                final MasterKeyResponse response = prepareManagementBean().masterKey(request);
+
+                assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+                assertTrue(response.getReturnMessage().contains(Constants.FIELD_NEXT_SECRET), response.getReturnMessage());
+                assertEquals(before, MasterKeyManager.derivations(), "no source was read and stretched");
+                assertTrue(MasterKey.startUnauthenticatedRead(), "nor was one read which failed");
+                MasterKey.forgetUnauthenticatedRead();
+                assertEquals(unlocked, MasterKey.getInstance().isUnlocked());
+                assertFalse(MasterKey.getInstance().hasNextSecret());
+            }
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+        }
+    }
+
+    /** What the start of a replacement made is wiped when its request is rolled back, and not loaded. */
+    @Test
+    void testAVersionWhichIsForgottenIsWiped() {
+        MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        final MasterKeyRotationManager manager = new MasterKeyRotationManager(settings, entityManager);
+        manager.limitAttempts(new AuthLimitBean(entityManager, settings));
+        assertTrue(manager.perform(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        final MasterKey.Material made = manager.startedMaterial();
+        assertFalse(Arrays.equals(new byte[made.valueKey().length], made.valueKey()));
+
+        manager.forgetStarted();
+        manager.loadStarted();
+
+        assertArrayEquals(new byte[made.valueKey().length], made.valueKey());
+        assertNull(manager.startedMaterial());
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
     }
 
     private static void installOther() {

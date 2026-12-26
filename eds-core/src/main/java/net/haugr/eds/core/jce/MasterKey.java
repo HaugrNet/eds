@@ -476,7 +476,8 @@ public final class MasterKey {
      * version: {@code MasterKeyManager.refreshVersions} loads it later.</p>
      *
      * <p>A trial holds no secret of a next MasterKey. If it replaces what is installed, the secret which was held beside
-     * that goes with it; if it does not, the stone keeps the one it holds.</p>
+     * that goes with it; if it does not, the stone keeps the one it holds, and the keys of the trial are wiped, the given
+     * material included.</p>
      *
      * @param material The material, which matches the key check value of the version
      * @param version  The version
@@ -492,22 +493,35 @@ public final class MasterKey {
         }
         final AtomicReference<Installed> trial = new AtomicReference<>(new Installed(Map.of(version, material), version));
         final T result;
+        boolean kept = false;
         TRIAL.set(trial);
         try {
             result = check.get();
+            final Installed tried = trial.get();
+            if (tried == null) {
+                throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
+            }
+            final Installed before = installed.getAndUpdate(current -> isNewer(tried, current) ? tried : current);
+            kept = isNewer(tried, before);
+            if (kept) {
+                forgetNext(before);
+            }
         } finally {
             TRIAL.remove();
-        }
-        final Installed tried = trial.get();
-        if (tried == null) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
-        }
-        final Installed before = installed.getAndUpdate(current -> isNewer(tried, current) ? tried : current);
-        if (isNewer(tried, before)) {
-            forgetNext(before);
+            if (!kept) {
+                discard(material, trial.get());
+            }
         }
 
         return result;
+    }
+
+    /** Wipes the keys of a trial which is not installed: the one tried, and those loaded beside it unless the trial locked itself. */
+    private static void discard(final Material material, final Installed tried) {
+        material.wipe();
+        if (tried != null) {
+            tried.versions().values().forEach(Material::wipe);
+        }
     }
 
     private static boolean isNewer(final Installed tried, final Installed current) {
@@ -1010,8 +1024,8 @@ public final class MasterKey {
                 message += " The stone is locked until it is started with that MasterKey.";
             } else {
                 // It has the source of the MasterKey which replaces the current one, and loads the version when it is told; or it
-                // has loaded the version, or was given another MasterKey, since the value was read. No reason to lock it.
-                message += " The stone has the source of the next MasterKey and loads it, or its MasterKey changed meanwhile: try again.";
+                // has loaded the version, was given another MasterKey, or is locked already, since the value was read. No reason to lock it.
+                message += " The stone has the source of the next MasterKey and loads it, or its MasterKey changed or it was locked meanwhile: try again.";
             }
         }
 

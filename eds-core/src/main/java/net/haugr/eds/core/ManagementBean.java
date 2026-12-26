@@ -385,6 +385,9 @@ public class ManagementBean {
                 MasterKeyRotations.tell();
                 MasterKeyRotations.start();
             });
+            SettingsSharing.afterRollback(transactions, manager::forgetStarted);
+        } else {
+            manager.forgetStarted();
         }
 
         return response;

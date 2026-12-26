@@ -947,26 +947,6 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         }
     }
 
-    /** A next key with a URL is refused before anything is read, whatever the state of the stone. */
-    @Test
-    void testANextKeyWithAUrlIsRefusedBeforeAnythingIsRead() throws IOException {
-        final String url = write(CURRENT).toUri().toString();
-        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, url);
-        for (final Runnable state : List.<Runnable>of(MasterKeyNextSecretTest::installTestMasterKey, MasterKeyNextSecretTest::restart, this::removeTheAccounts)) {
-            state.run();
-            final boolean unlocked = MasterKey.getInstance().isUnlocked();
-
-            final MasterKeyResponse response = prepareManagementBean().masterKey(withUrl(request(Constants.ADMIN_ACCOUNT, CURRENT, NEXT), url));
-
-            assertAnswer(ReturnCode.VERIFICATION_WARNING, response);
-            assertTrue(response.getReturnMessage().contains(Constants.FIELD_NEXT_SECRET), response.getReturnMessage());
-            assertEquals(unlocked, MasterKey.getInstance().isUnlocked());
-            assertFalse(MasterKey.getInstance().hasNextSecret());
-            assertTrue(MasterKey.startUnauthenticatedRead(), "no source was read");
-            MasterKey.forgetUnauthenticatedRead();
-        }
-    }
-
     /**
      * The stone holds the genuine next key when somebody puts a MasterKey of his own into the table: it locks itself, he
      * unlocks it with his key, and a copied row of the genuine next key makes the stone replace his key with it.

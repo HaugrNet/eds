@@ -168,8 +168,8 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         final byte[] next = masterKey.getNextSecret(beside);
         if (next == null) {
             throw new IllegalActionException("This stone was started without the source of the next MasterKey (EDS_MASTERKEY_NEXT_URL), or it was refused "
-                    + "(it is a MasterKey this EDS used before, the current one or a replaced one, or it is too weak). Every stone must be started with it beside "
-                    + "the current one.");
+                    + "(it is a MasterKey this EDS used before, the current one or a replaced one, or it is too weak), "
+                    + "or the stone locked itself since, which forgets it. Every stone must be started with it beside the current one.");
         }
 
         try {
@@ -191,6 +191,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             final byte[] salt = MasterKey.newSalt();
             final int iterations = MasterKey.DEFAULT_ITERATIONS;
             final MasterKey.Material material = MasterKey.derive(next, salt, iterations);
+            started = material;
             final MasterKeyEntity entity = new MasterKeyEntity();
             entity.setVersion(version);
             entity.setKcv(material.kcv());
@@ -198,7 +199,6 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             entity.setKdfIterations(iterations);
             entity.setState(MasterKeyState.NEXT);
             dao.save(entity);
-            started = material;
             startedVersion = version;
             startedBeside = beside;
 
@@ -238,6 +238,19 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
                 LOGGER.warn("The new version {} of the MasterKey was not loaded, as this stone is locked.", version, e);
             }
         }
+    }
+
+    /** Wipes the version which the request made, if it is not loaded: for a request which failed or was rolled back. */
+    public void forgetStarted() {
+        if (started != null) {
+            started.wipe();
+            started = null;
+        }
+    }
+
+    /** For the tests: what the request made, until it is loaded or forgotten. */
+    MasterKey.Material startedMaterial() {
+        return started;
     }
 
     private static final int MAX_VERSION = 0xFFFF;

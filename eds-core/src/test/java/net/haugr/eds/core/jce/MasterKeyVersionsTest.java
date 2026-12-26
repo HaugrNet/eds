@@ -394,18 +394,33 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         final byte[] sealed = masterKey.seal(MasterKey.Purpose.VALUES, AAD, PLAIN);
         sealed[2] = 9;
         masterKey.setKnownVersions(List.of(1, 9));
-        final MasterKey.Material material = other();
 
         for (final Runnable check : List.<Runnable>of(
                 masterKey::lock,
                 () -> assertTrue(assertThrows(CryptoException.class, () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, sealed)).getMessage().contains("is locked")),
                 () -> masterKey.open(MasterKey.Purpose.VALUES, AAD, "nothing".getBytes(StandardCharsets.UTF_8)))) {
+            final MasterKey.Material material = other();
             assertThrows(EDSException.class, () -> masterKey.unlockIf(material, 5, () -> {
                 check.run();
                 return true;
             }));
             assertHolds(1, true);
+            assertArrayEquals(new byte[material.valueKey().length], material.valueKey(), "wiped");
         }
+    }
+
+    @Test
+    void testAVersionLoadedInATryWhichFailsIsWiped() {
+        final MasterKey.Material beside = test();
+
+        assertThrows(IllegalStateException.class, () -> masterKey.unlockIf(other(), 5, () -> {
+            assertTrue(masterKey.addVersion(beside, 6, other().kcv()));
+            throw new IllegalStateException("refused");
+        }));
+
+        assertArrayEquals(new byte[beside.rowKey().length], beside.rowKey());
+        assertHolds(1, false);
+        assertEquals(List.of(1), masterKey.loadedVersions());
     }
 
     @Test

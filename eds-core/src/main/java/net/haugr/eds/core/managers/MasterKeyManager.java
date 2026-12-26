@@ -97,7 +97,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     public static final String ANOTHER_NEXT =
             "This stone already holds another next MasterKey; it is forgotten at a restart.";
     /** The answer to a next MasterKey whose current one is not the current one of the stone any more. */
-    public static final String KEY_CHANGED = "The MasterKey of this stone changed meanwhile: the next MasterKey was not kept, send the request again.";
+    public static final String KEY_CHANGED = "The next MasterKey was not kept, as this stone was locked or got another MasterKey meanwhile. "
+            + "If a replacement took over, it is not needed any more; else send the request again.";
     /** The answer to a next MasterKey in the request which sets the MasterKey of a stone up. */
     public static final String NEXT_AFTER_SETUP = "Give the next MasterKey after the stone is set up.";
     /** The answer to a secret which isn't the MasterKey of an unlocked stone. */

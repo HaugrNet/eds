@@ -67,7 +67,7 @@ import net.haugr.eds.core.services.BodyCounter;
  *
  * <p>How long a body may take, and how many may be under way, is
  * {@link BodyReceiver}'s, which receives the body of every request of the API
- * before it is handed on.</p>
+ * before it is handed on; one of a GET of the contract never gets there, {@link SpecificationRoute} throws it away.</p>
  *
  * <p>The upload of content ({@code PUT .../content}) is streamed and limited
  * by its endpoint. It is told by the normalized path, the one requests are
@@ -290,7 +290,7 @@ public class BodyLimit {
      * Gives an answer written before the JAX-RS pipeline the CORS headers which {@link OriginFilter} gives the others,
      * so the page of an allowed origin can read it.
      */
-    private static void addCors(final String origin, final HttpServerResponse response) {
+    static void addCors(final String origin, final HttpServerResponse response) {
         for (final Map.Entry<String, String> header : new OriginFilter().headers(origin).entrySet()) {
             response.putHeader(header.getKey(), header.getValue());
         }

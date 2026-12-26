@@ -24,6 +24,7 @@ import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
@@ -37,6 +38,11 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag;
  * {@code openapi.json} from the eds-api jar, byte for byte as checked in. The
  * build ensures that it describes the running code (OpenApiContractTest), so
  * nothing is derived at runtime.</p>
+ *
+ * <p>A GET does not come here on a stone: {@code SpecificationRoute} of
+ * eds-quarkus answers it before, with the same headers, from one buffer for
+ * all clients. This service answers HEAD, describes the operation for the
+ * contract, and holds the bytes.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -75,6 +81,15 @@ public class SpecificationService {
                 .header("Cache-Control", "no-cache")
                 .header("X-Content-Type-Options", "nosniff")
                 .build();
+    }
+
+    /**
+     * The contract as it is served, for who sends it without this service.
+     *
+     * @return The bytes, which can't be changed
+     */
+    public static ByteBuffer contract() {
+        return ByteBuffer.wrap(SPECIFICATION).asReadOnlyBuffer();
     }
 
     private static byte[] load() {

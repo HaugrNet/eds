@@ -89,8 +89,9 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     void testALockedStoneCanNotAddOrSwitchToAVersion() {
         masterKey.lock();
         final MasterKey.Material material = other();
+        final String installed = test().kcv();
 
-        assertThrows(EDSException.class, () -> masterKey.addVersion(material, 2, test().kcv()));
+        assertThrows(EDSException.class, () -> masterKey.addVersion(material, 2, installed));
         assertThrows(EDSException.class, () -> masterKey.switchTo(1));
         assertFalse(masterKey.isLoaded(1));
         assertEquals(List.of(), masterKey.loadedVersions());
@@ -412,9 +413,11 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
     @Test
     void testAVersionLoadedInATryWhichFailsIsWiped() {
         final MasterKey.Material beside = test();
+        final MasterKey.Material tried = other();
+        final String triedKcv = tried.kcv();
 
-        assertThrows(IllegalStateException.class, () -> masterKey.unlockIf(other(), 5, () -> {
-            assertTrue(masterKey.addVersion(beside, 6, other().kcv()));
+        assertThrows(IllegalStateException.class, () -> masterKey.unlockIf(tried, 5, () -> {
+            assertTrue(masterKey.addVersion(beside, 6, triedKcv));
             throw new IllegalStateException("refused");
         }));
 
@@ -436,7 +439,8 @@ final class MasterKeyVersionsTest extends DatabaseSetup {
         assertArrayEquals(new byte[material.rowKey().length], material.rowKey());
         final MasterKey.Material late = other();
         masterKey.lock();
-        assertThrows(EDSException.class, () -> masterKey.addVersion(late, 2, test().kcv()));
+        final String installed = test().kcv();
+        assertThrows(EDSException.class, () -> masterKey.addVersion(late, 2, installed));
         assertArrayEquals(new byte[late.hmacKey().length], late.hmacKey());
     }
 

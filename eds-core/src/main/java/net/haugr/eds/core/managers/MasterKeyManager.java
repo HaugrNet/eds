@@ -459,10 +459,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * @return True if the current version changed here
      */
     public boolean refreshVersions() {
-        if (!masterKey.isUnlocked()) {
-            return false;
-        }
-        final String beside = masterKey.getKcv();
+        // The check value is taken before the rows are read: another key which the stone gets meanwhile is not this look's.
+        return masterKey.isUnlocked() && refreshVersions(masterKey.getKcv());
+    }
+
+    private boolean refreshVersions(final String beside) {
         final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
         masterKey.setKnownVersions(unretired(rows));
         final MasterKeyEntity current = dao.findCurrentMasterKey();
@@ -1072,7 +1073,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return new MasterKeyResponse(ReturnCode.SUCCESS, "MasterKey unlocked.");
     }
 
-    private void confirmSource(final String url, final MasterKeyEntity stored, final String kcv) {
+    private static void confirmSource(final String url, final MasterKeyEntity stored, final String kcv) {
         final long started = System.nanoTime();
         byte[] read = null;
         try {

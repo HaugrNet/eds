@@ -1007,9 +1007,10 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     @Test
     void testANextKeyWhichComesLateIsNotKeptBesideAnotherKey() {
         restart();
-        final EntityManager slow = acting("masterkey.findAllByVersion", false, () -> onAnotherThread(MasterKeyNextSecretTest::installOther));
 
-        final MasterKeyResponse response = prepareManagementBean(slow, settings).masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, NEXT));
+        final MasterKeyResponse response = prepareManagementBean(
+                acting("masterkey.findAllByVersion", false, () -> onAnotherThread(MasterKeyNextSecretTest::installOther)), settings)
+                .masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, NEXT));
 
         assertAnswer(ReturnCode.ILLEGAL_ACTION, response);
         assertEquals(MasterKeyManager.KEY_CHANGED, response.getReturnMessage());
@@ -1021,12 +1022,12 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     @Test
     void testALookLocksOnlyTheKeyItBeganWith() {
         putRow(6, passphraseOf("A Third MasterKey"), MasterKeyState.ACTIVE);
-        final EntityManager slow = acting("masterkey.findAllByVersion", false, () -> {
+        final MasterKeyManager slow = new MasterKeyManager(settings, acting("masterkey.findAllByVersion", false, () -> {
             installOther();
             MasterKey.getInstance().setNextSecret(bytes(NEXT));
-        });
+        }));
 
-        assertFalse(new MasterKeyManager(settings, slow).refreshVersions());
+        assertFalse(slow.refreshVersions());
 
         assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
         assertArrayEquals(bytes(NEXT), held());

@@ -67,7 +67,7 @@ final class InlineLimitFormatTest extends DatabaseSetup {
         settings.set(KEY, limitBefore);
     }
 
-    /** Twice as long as stored than content of the limit in chunks of the default size: only its header shows that it is within the limit. */
+    /** As stored, about twice as long as content of the limit in chunks of the default size: only its header shows that it is within the limit. */
     @Test
     void testContentInSmallChunksWithinTheLimitIsAnswered() {
         final byte[] content = generateData(LIMIT);

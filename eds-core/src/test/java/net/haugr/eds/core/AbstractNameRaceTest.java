@@ -496,7 +496,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     /** The statement of Hibernate which looks at content with its parts, in lower case: the only one of a fetch which names the table of the parts. */
     private static final String CONTENT_READ = "eds_data_parts";
 
-    /** The fetch has measured 500 bytes; an upload of 300,000 is committed before the fetch reads the content. */
+    /** The content has 500 bytes; an upload of 300,000 is committed just before the fetch looks at the content. */
     @Test
     void testAnInlineFetchNeverLoadsContentAnUploadMadeLargerSinceItsSizeWasChecked() {
         final String circle = createCircle("fetch replaced");
@@ -565,7 +565,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(500, fetched.getData().length);
     }
 
-    /** The content is shorter when it is read than when it was measured: it is read, and answered as it is now. */
+    /** The content becomes shorter just before the fetch looks at the content: it is read, and answered as it is now. */
     @Test
     void testAnInlineFetchWhoseContentBecameShorterSinceItWasCheckedAnswersTheNewContent() {
         final String circle = createCircle("fetch shrunk");
@@ -583,7 +583,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertArrayEquals(shorter, fetched.getData());
     }
 
-    /** The Data Object is deleted between the check of its content and the read: answered as a request which comes afterwards. */
+    /** The Data Object is deleted just before the fetch looks at the content: answered as a request which comes afterwards. */
     @Test
     void testAnInlineFetchOfAnObjectDeletedSinceItsContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch deleted");
@@ -604,7 +604,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertNull(fetched.getData());
     }
 
-    /** The Member is taken out of the Circle between the check of the content and the read: not busy, but as a request which comes afterwards. */
+    /** The Member is taken out of the Circle just before the fetch looks at the content: not busy, but as a request which comes afterwards. */
     @Test
     void testAnInlineFetchOfAMemberTakenOutOfTheCircleSinceTheContentWasCheckedIsAnsweredAsNotFound() {
         final String circle = createCircle("fetch left");
@@ -659,8 +659,8 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     /**
-     * Fetches the Data Object with its content, with the given inline limit. Each time the fetch is about to read the content
-     * (it has measured it then, and holds no row), a statement inspector of its session runs the given step in the thread of
+     * Fetches the Data Object with its content, with the given inline limit. Each time, just before the fetch looks at the content
+     * (it holds no row then), a statement inspector of its session runs the given step in the thread of
      * the fetch, so what the step commits is committed before the read is sent.
      *
      * @param file        The Data Object

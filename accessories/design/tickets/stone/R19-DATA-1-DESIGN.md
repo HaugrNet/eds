@@ -110,6 +110,7 @@ For 1 to 5 that is the check of the Trustee row after the lookup, which the old 
 1. UPDATE of name, type and content in the window: the inline, metadata and 413 answers are all new. Fails.
 2. MOVE and delete of the old folder: answered with the new folder; inline, empty object, metadata. Fails.
 3. Object deleted before the first look for the content: not found, three ways. Fails. Its Circle deleted, or the Member removed: not found.
+   One way is green on the base: the inline fetch of a removed Member, as the old read of the content asked for the Trustee row already.
 4. First content of an empty object: answered whole. Fails.
 5. The download: type and disposition belong to the bytes. Fails. Object deleted: not found.
 6. Content replaced before the first and before the second statement on the content: neither "damaged" nor an internal id, for download and token. Fails.
@@ -119,6 +120,8 @@ For 1 to 5 that is the check of the Trustee row after the lookup, which the old 
    checksum or its tags, and is marked as before (`DamageMarkTest`). Content has no row seal.
 9. (R2 1) A rename before the first look; then an upload in place and a new media type before the second: the answer has the new name, type and bytes. Fails if the
    content of the first look is kept.
+   On the base, which never looks again, it is red only because of the old name; that the content is let go is proved by a mutation: without the detach
+   the test fails with the old bytes.
 10. (R2 2) The Member is removed and the object renamed before the statement of the download: not found, and the new name is not told. Fails.
 11. (R2 5) Content of exactly the limit is returned, one byte more is 413; content in small chunks within the limit is returned.
 

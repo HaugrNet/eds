@@ -443,7 +443,8 @@ The size of a request body:
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
   class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
   of the large class inline content, secrets and entries. So clients which send their bodies slowly hold no
-  thread of the stone. The bytes of a request are held until its response ends.
+  thread of the stone. The bytes of a request count until its response ends, or, if its client
+  left before, until the thread which works on it is done.
   Reserving the large class for the authenticated is a candidate for 2.1.
 
 The streaming settings are EDS settings, changed with the settings request:

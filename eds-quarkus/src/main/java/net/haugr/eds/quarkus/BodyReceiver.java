@@ -31,6 +31,8 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.lang.ref.Cleaner;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,7 +41,9 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.stream.RateFloor;
+import org.jboss.resteasy.reactive.common.core.ResteasyReactiveCallbackContext;
 import org.jboss.resteasy.reactive.server.ServerRequestFilter;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -81,8 +85,10 @@ import org.slf4j.LoggerFactory;
  *   share of a pool keeps every body of that pool of the group answered as busy for as long as he sends.</li>
  * </ul>
  *
- * <p>The bytes stay held until the response ends, not only until the body has arrived: a request which then
- * waits (for a lock, the database) keeps them.</p>
+ * <p>The bytes stay held until nothing of the stone holds the body any more, not only until it has arrived: a request
+ * which then waits (for a lock, the database, or for longer after a wrong passphrase) keeps them. They go back when the
+ * response ends, or, if the client leaves before, when the thread which works on the request is done with it: it does not
+ * notice that the client has gone, and holds the body as before.</p>
  *
  * <p>This is a pre-matching filter of RESTEasy, not of the HTTP layer: here
  * the request is RESTEasy's already, and
@@ -116,6 +122,9 @@ public class BodyReceiver {
     // One line a minute for the whole stone: any anonymous client can make a source hold its share, so it is neither
     // a line for each nor a warning.
     private static final long SOURCE_FULL_LOG_NANOS = TimeUnit.MINUTES.toNanos(1);
+
+    // For a body whose end nobody told: an error (no memory) can end the work on a request without a word.
+    private static final Cleaner CLEANER = Cleaner.create();
 
     private final Settings settings;
     private final AtomicLong lastSourceFullLog = new AtomicLong(System.nanoTime() - SOURCE_FULL_LOG_NANOS);
@@ -235,6 +244,17 @@ public class BodyReceiver {
     }
 
     /**
+     * What a body has taken of its pool. It knows nothing of the request, as the cleaner holds it for as long as the body lives.
+     */
+    private record Held(BodyGate gate, String source, BodyPool pool, AtomicLong bytes) {
+
+        // Several may call it, on any thread: the bytes go back once, to the pool they came from.
+        void release() {
+            gate.give(source, pool, bytes.getAndSet(0));
+        }
+    }
+
+    /**
      * A body which is being received. Everything of it runs on the event loop
      * of its request, one thing at a time.
      */
@@ -253,7 +273,11 @@ public class BodyReceiver {
         // Let go of once the body is handed on as bytes, so it is held once.
         private Buffer body = Buffer.buffer();
         private long received = 0;
-        private final AtomicLong taken = new AtomicLong(0);
+        private final Held held;
+        // The request as RESTEasy has it, which tells when it is done with it.
+        private final ResteasyReactiveCallbackContext work = CurrentRequestManager.get();
+        // Whether RESTEasy has the body, and with it the thread which works on the request.
+        private volatile boolean handedOn = false;
         private volatile boolean over = false;
         private volatile long timer = -1;
 
@@ -266,6 +290,7 @@ public class BodyReceiver {
             this.bodyClass = bodyClass;
             this.pool = bodyClass.pool();
             this.limit = bodyClass.limit(settings);
+            this.held = new Held(taking, source, pool, new AtomicLong(0));
             if (pool == BodyPool.LARGE) {
                 // The limit may have been raised since the gate was made.
                 taking.raiseLargeLimit(limit);
@@ -274,10 +299,9 @@ public class BodyReceiver {
         }
 
         void start() {
-            // Whatever ends the request gives back what its body holds.
-            context.addEndHandler(_ -> release());
+            context.addEndHandler(_ -> ended());
             final HttpServerRequest request = context.request();
-            request.exceptionHandler(_ -> release());
+            request.exceptionHandler(_ -> ended());
             request.handler(this);
             request.endHandler(_ -> arrived());
             if ("100-continue".equalsIgnoreCase(request.getHeader(HttpHeaders.EXPECT))) {
@@ -300,7 +324,7 @@ public class BodyReceiver {
             } else {
                 final BodyGate.Fit fit = taking.take(source, pool, part.length());
                 if (fit == BodyGate.Fit.TAKEN) {
-                    taken.addAndGet(part.length());
+                    held.bytes().addAndGet(part.length());
                     body.appendBuffer(part);
                 } else {
                     busy(fit);
@@ -360,7 +384,11 @@ public class BodyReceiver {
             stop();
             final byte[] bytes = body.getBytes();
             body = null;
-            requestContext.setEntityStream(new ByteArrayInputStream(bytes));
+            final InputStream stream = new ByteArrayInputStream(bytes);
+            handedOn = true;
+            CLEANER.register(stream, held::release);
+            work.registerCompletionCallback(_ -> held.release());
+            requestContext.setEntityStream(stream);
             outcome.complete(null);
         }
 
@@ -389,13 +417,14 @@ public class BodyReceiver {
             }
         }
 
-        // The answer is out, or the connection gone: nothing of the body is held any more. Whatever ends the
-        // request calls it, so it gives once: what was taken goes back to the pool it came from, then no more.
-        private void release() {
+        // The answer is out, or the connection is gone. If it is gone while a thread works on the request, that one still
+        // holds the body: the bytes go back when RESTEasy is done with the request, answered or not.
+        private void ended() {
             stop();
             body = null;
-            // The end handler and the exception handler may both run: the bytes go back once.
-            taking.give(source, pool, taken.getAndSet(0));
+            if (!handedOn || context.response().ended()) {
+                held.release();
+            }
         }
     }
 }

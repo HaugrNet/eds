@@ -409,7 +409,7 @@ caller can correct, 5xx an error of the stone):
 | 500 | `ERROR` | 500 | an unexpected error; `returnMessage` has a reference, the log the details |
 | 502 | `NETWORK_ERROR` | 502 | a network resource (the MasterKey URL) could not be read |
 | 503 | `SERVICE_BUSY` | 503 | the stone is busy, or the request conflicted with another one (nothing was changed); send it again shortly |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size` |
+| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size`; never for a replacement which doesn't raise the counted total |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
@@ -1614,7 +1614,8 @@ Non-goals:
 - `Content-Length` is the normal case and is given whenever the client knows it.
   With it, content above `eds.stream.max.object.size` is refused with `413`
   (`CONTENT_TOO_LARGE`, "The content is larger than the allowed N bytes.") before
-  the body is read, and the storage ceiling is checked up front (`507`). The
+  the body is read, and the storage ceiling is checked up front (`507`), with what the
+  upload replaces given back (the content and its thumbnails). The
   length is not checked against what arrives later than by the write: a body which
   ends early fails the upload (rolled back, `VERIFICATION_WARNING` "The upload
   failed and was rolled back: the body ended early, it arrived too slowly, or the
@@ -1622,8 +1623,9 @@ Non-goals:
 - Without `Content-Length` (chunked transfer, e.g. from a pipe) the body is read to
   its end and the same format is written; which chunk is last is found by reading
   one byte ahead. The limits are enforced while reading: the plaintext is cut off
-  where it passes the smaller of the maximum object size (`413`) and what is left
-  below the storage ceiling (`507`), and the stored length is checked against the
+  where it passes the smaller of the maximum object size (`413`) and what may be written
+  under the storage ceiling (`507`; at least as much as the upload replaces, thumbnails
+  included, also above the ceiling), and the stored length is checked against the
   ceiling again after the write. The transaction is rolled back either way, and the
   previous content stays.
 - `If-Match: <etag>` (an exact ETag as returned earlier, several of them separated by
@@ -1951,8 +1953,11 @@ default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production
 system; a positive value (at most 1 PiB) sets it explicitly. Beyond it a write is
 `507` `INSUFFICIENT_STORAGE`, "The content cannot be stored, the storage limit of EDS
 is reached." (the usage of the stone isn't told to the Member; the text is the same for
-a folder, which is acceptable). Replaced content
-doesn't count; a move of an object without a thumbnail adds nothing. The version
+a folder, which is acceptable). What a write replaces
+is given back (the content with its thumbnails, a thumbnail, an entry), so a replacement
+which doesn't raise the counted total is always taken, also when the total is above the
+ceiling because the setting was lowered; a move of an object without a thumbnail adds
+nothing. The version
 operation and the status report the ceiling in effect (`storageCeiling`).
 
 - **What counts, and what the data capacity is.** The counted total is `SUM(stored_bytes)
@@ -2012,9 +2017,18 @@ operation and the status report the ceiling in effect (`storageCeiling`).
   after the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`), so the row
   isn't held while the content streams, nor while the write waits for its Trustee row. An
   upload deletes the old thumbnails after the content is written.
-- **The check** (`StorageCeiling.check`): `storedBytes()` (the counted total: the sum of the rows plus the
-  changes held) less the stored length of the content being replaced, before the write,
-  with no lock, so uploads don't wait for each other while they stream.
+- **The check** (`StorageCeiling.check`), before the write: the stored length of the new content must be within
+  `StorageCeiling.remaining`, the largest of 0, `ceiling - storedBytes() + replaced` (what is free below the
+  ceiling) and `replaced - storedBytesAdded()` (what may be written without raising the
+  total). `storedBytes()` is the counted total, the sum of the rows plus the changes held;
+  `storedBytesAdded()` is what the request changed it by until now; `replaced` is what the
+  request will still remove. That is 0 where the old content is deleted before the new is
+  written (`processData`, a thumbnail, an entry). An upload deletes its thumbnails after the
+  content, so it counts them here: `DataDao.countedOfContent`, the stored length of the
+  content, and for each thumbnail its stored length and `OBJECT_BYTES`. An upload without a
+  length is cut off at the same `remaining`, so both kinds are decided alike. The check takes
+  no lock, so uploads don't wait for each other while they stream. A thumbnail stored while
+  the upload waited for its rows may go during the stream: then the last check decides.
 - **The last check, before the commit** (`StorageCeiling.confirm`): writes which each
   passed the check could together pass the ceiling. So a request which adds to the counted
   total (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
@@ -2118,7 +2132,9 @@ Connections are held for as short a time as the work allows:
   flush can't overwrite it. For the first content the object's row is held while it
   is made, so a second upload waits and then finds it.
 - Order inside the write: locks of the content and its thumbnails (in ID order), key
-  switch, the ceiling check, the streamed write, deletion of the thumbnails, a check
+  switch, the ceiling check (which reads there what the upload replaces: the content row is
+  held only now, as an inline update may have replaced it while the upload waited), the streamed write,
+  deletion of the thumbnails, a check
   that the Member may still write in the Circle at the commit
   (`confirmUsedTrustees`), the last ceiling check.
 #### S3: Download and ranges

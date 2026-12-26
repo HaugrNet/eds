@@ -97,7 +97,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     private static final String NOT_SWITCHED_ON = " isn't switched on in the Circle.";
     private static final String MEDIA_TYPE = "application/octet-stream";
-    /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain is reached. */
+    /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain stored under one declaration is reached. */
     private static final int MAX_DEPTH = FeatureDeclaration.MAX_ABOUT_DEPTH;
     /** The default number of entries in a listing. */
     public static final int DEFAULT_PAGE = 50;
@@ -432,6 +432,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             final EntryEntity own = dao.findOwnEntry(circleFeature, kind.name(), ownerTags(circleSecret, circleId), (kind.keep() == FeatureDeclaration.Keep.MEMBER_ABOUT) ? about.getId() : null);
             if (own != null) {
                 refuseClosed(own);
+                refuseCycle(own, about);
                 final EntryResponse replaced = replace(trustee, circleFeature, circleSecret, own, about, name, content);
                 StorageCeiling.confirm(settings, dao);
                 return replaced;
@@ -551,9 +552,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         refuseClosedBelow(entry, 0);
 
         final EntryResponse response = new EntryResponse("The entry was successfully removed.");
-        final List<Entry> removed = new ArrayList<>();
-        remove(entry, circleId, circleSecret, removed, 0);
-        response.setEntries(removed);
+        response.setEntries(removeAll(List.of(entry), circleId, circleSecret));
 
         return response;
     }
@@ -589,10 +588,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
         allowed(kind.close(), kind, trustee, entry, circleSecret, circleId, close ? "close" : "open");
         // An entry which is about a closed one stays as it is.
-        final EntryEntity above = dao.findEntryById(entry.getAboutId());
-        if (above != null) {
-            refuseClosed(above);
-        }
+        refuseClosedAbove(entry);
 
         entry.setClosed(closed);
         dao.save(entry);
@@ -844,12 +840,39 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** Refuses if the entry is closed, or what it is about, and so on upwards. */
     private void refuseClosed(final EntryEntity entry) {
-        EntryEntity current = entry;
-        for (int depth = 0; (current != null) && (depth < MAX_DEPTH); depth++) {
-            // The first is the entry itself.
+        throwConditionalException(Boolean.TRUE.equals(entry.getClosed()),
+                ReturnCode.ILLEGAL_ACTION, "The entry is closed.");
+        refuseClosedAbove(entry);
+    }
+
+    /**
+     * Refuses if what the entry is about is closed, and so on upwards. The entry is not above itself: in a
+     * cycle, which an older stone let entries come into, the way up ends where it comes back to the entry.
+     */
+    private void refuseClosedAbove(final EntryEntity entry) {
+        EntryEntity current = dao.findEntryById(entry.getAboutId());
+        for (int depth = 0; (current != null) && !current.getId().equals(entry.getId()) && (depth < MAX_DEPTH); depth++) {
             throwConditionalException(Boolean.TRUE.equals(current.getClosed()),
-                    ReturnCode.ILLEGAL_ACTION, (depth == 0) ? "The entry is closed." : "The entry is about a closed one.");
+                    ReturnCode.ILLEGAL_ACTION, "The entry is about a closed one.");
             current = dao.findEntryById(current.getAboutId());
+        }
+    }
+
+    /**
+     * Refuses to move a stored entry under one which is about it, directly or through others. No declaration has a
+     * cycle, but the kinds of entries stored under one may be about each other the other way round in the next. The
+     * way up has no bound of levels, as a chain stored under several declarations can be longer than one of them
+     * allows; it ends where it comes to an entry again, in a cycle which an older stone let entries come into.
+     */
+    private void refuseCycle(final EntryEntity entry, final EntryEntity about) {
+        if ((about != null) && !about.getId().equals(entry.getAboutId())) {
+            final Set<Long> met = new HashSet<>();
+            EntryEntity current = about;
+            while ((current != null) && met.add(current.getId())) {
+                throwConditionalException(current.getId().equals(entry.getId()),
+                        ReturnCode.ILLEGAL_ACTION, "The entry would be about itself, through what it is about.");
+                current = dao.findEntryById(current.getAboutId());
+            }
         }
     }
 
@@ -993,22 +1016,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return response;
     }
 
-    /** Removes an entry with what is about it, the deepest first. */
-    private void remove(final EntryEntity entry, final String circleId, final SecretEDSKey circleSecret, final List<Entry> removed, final int depth) {
-        if (depth < MAX_DEPTH) {
-            for (final EntryEntity child : dao.findEntriesAbout(entry.getId())) {
-                remove(child, circleId, circleSecret, removed, depth + 1);
-            }
-        }
-        final Entry gone = convert(entry, circleId, circleSecret, false);
-        final MetadataEntity metadata = entry.getMetadata();
-        dao.delete(entry);
-        dao.deleteContent(metadata);
-        dao.delete(metadata);
-        removed.add(gone);
-        events.add(new FeatureEvent(FeatureEvent.Change.REMOVED, circleId, gone.getFeature(), gone));
-    }
-
     /** Removes what a kind no longer keeps: entries past their age, or beyond their number. */
     private void prune(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone;
@@ -1023,10 +1030,12 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Removes the entries with what is about them, as deep as {@link #remove} goes, in a few statements for all of
-     * them. Each entry is told as removed once, the deepest first.
+     * Removes the entries with what is about them, {@link #MAX_DEPTH} levels deep, in a few statements for all of
+     * them. Each entry is told as removed once, the deepest first, so before the one it is about.
+     *
+     * @return The entries which were removed, without their content
      */
-    private void removeAll(final List<EntryEntity> roots, final String circleId, final SecretEDSKey circleSecret) {
+    private List<Entry> removeAll(final List<EntryEntity> roots, final String circleId, final SecretEDSKey circleSecret) {
         final List<List<EntryEntity>> levels = new ArrayList<>();
         final Set<Long> known = new HashSet<>();
         List<EntryEntity> level = roots;
@@ -1044,12 +1053,16 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         for (int depth = levels.size() - 1; depth >= 0; depth--) {
             gone.addAll(levels.get(depth));
         }
+        final List<Entry> removed = new ArrayList<>(gone.size());
         for (int from = 0; from < gone.size(); from += CONVERT_BATCH) {
             for (final Entry entry : convert(gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH)), circleId, circleSecret, false, false)) {
+                removed.add(entry);
                 events.add(new FeatureEvent(FeatureEvent.Change.REMOVED, circleId, entry.getFeature(), entry));
             }
         }
         dao.deleteEntries(gone);
+
+        return removed;
     }
 
     /** The entries which are about the given ones and not among those already met: an entry about another of the set is told once, at the level it was first met. */

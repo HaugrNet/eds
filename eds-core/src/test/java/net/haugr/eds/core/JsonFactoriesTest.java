@@ -24,11 +24,13 @@ import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.stream.JsonParsingException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The one place which reads JSON text from outside: a text nested too deeply
- * for the parser is a {@code JsonException} like any other text which is not
- * JSON, and nothing else is changed.
+ * for the parser, or with a number it can't take, is a {@code JsonException}
+ * like any other text which is not JSON, and nothing else is changed.
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -59,6 +61,24 @@ final class JsonFactoriesTest {
         final JsonException exception = assertThrows(JsonException.class, () -> JsonFactories.readObject(text));
 
         assertEquals(RuntimeException.class, exception.getCause().getClass());
+    }
+
+    /** Objects with a number the parser can't take: an exponent out of range, one of too many digits, and more characters than 1100. */
+    public static String[] numbersOutOfRange() {
+        return new String[] { "{\"a\":1e-2147483648}", "{\"a\":1e99999999999}", "{\"a\":" + "1".repeat(1101) + "}", "{\"a\":[0." + "1".repeat(1101) + "]}" };
+    }
+
+    @ParameterizedTest
+    @MethodSource("numbersOutOfRange")
+    void testANumberOutOfRangeIsAJsonException(final String text) {
+        final JsonException exception = assertThrows(JsonException.class, () -> JsonFactories.readObject(text));
+
+        assertEquals("A number of the JSON is out of range.", exception.getMessage());
+    }
+
+    @Test
+    void testTheLongestNumberTheParserAcceptsIsRead() {
+        assertEquals(1, JsonFactories.readObject("{\"a\":" + "1".repeat(1100) + "}").size());
     }
 
     @Test

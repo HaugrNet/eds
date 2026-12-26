@@ -2726,7 +2726,8 @@ entries as `Entry`. The stone knows nothing of what a feature is for.
 message sent as several frames is at most 256 Ki characters in all, 64 Ki before AUTH, counted
 by the endpoint, and over it the connection is closed with **1009**); fields
 which don't apply are omitted; `ref`, chosen by the client (at most 256 characters), is returned
-in the answer to the frame. A frame which isn't a JSON object or has no known `type` is answered
+in the answer to the frame. A frame which isn't a JSON object, or holds a number the parser can't
+take (more than 1100 characters, or a huge exponent), or has no known `type` is answered
 `VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). The
 Origin isn't checked: a cross-site page can't use a browser's connection without the token.
 

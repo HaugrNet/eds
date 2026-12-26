@@ -115,12 +115,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), `ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
 1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
-   `ClosedConnectionGuard` (2700; ends a request whose connection is closed), `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
    `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
    the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
    `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
@@ -2291,7 +2291,7 @@ final release, never a release candidate; one with breaking changes gets an upgr
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the HTTP filters (`ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the limits of a connection (`HeadGuard`, `OneAtATime`), the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).
@@ -2323,6 +2323,14 @@ final release, never a release candidate; one with breaking changes gets an upgr
   to see that Netty calls `HeadGuard`, and stops the start if it does not; `quarkus:dev`, where Netty is in another
   class loader, only warns. The tests of `eds-quarkus` run with one class loader for the same reason
   (`quarkus.test.flat-class-path`, set for surefire). Only the application ports have the limit.
+- **One request at a time on a connection:** `OneAtATime`, a handler of Netty for each connection, which `HeadGuard` puts
+  between the decoder and the handler of Vert.x (`handler`) with the first bytes in clear text. It hands Vert.x the next
+  request when the last bytes of the answer before it are out (its `LastHttpContent`, not one of a 1xx answer), in a task of its
+  own. One request may wait, with at most 128 parts of its body, and the reading is stopped meanwhile (`setAutoRead(false)`);
+  a second one closes the connection, and so does an answer which could not be sent. When the request goes on, the reading is
+  switched on first, and only if this handler had stopped it: Vert.x stops it for a body as well. Nothing is handed on behind a
+  request or an answer with `Connection: close`, nor when the connection is closed; it is released. At 101 the handler leaves.
+  Neither Quarkus nor Vert.x has a setting for this.
 - Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
   HTTP/2 in clear text too and has none of the limits of the stone:
   `/q/health/ready`, `/q/health/group/sanity`.

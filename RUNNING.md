@@ -2331,6 +2331,10 @@ Whichever proxy it is:
   `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`; not verified here).
 - **Speak HTTP/1.1 to the stone.** The stone has no HTTP/2: a proxy set to HTTP/2 towards it gets no answer. To its
   clients the proxy may speak HTTP/2. Nor does the stone read the PROXY protocol: do not send it (nginx: `proxy_protocol`).
+- **One request at a time on a connection.** A client, or the proxy, sends the next request when it has the answer to the last
+  one, as browsers, nginx, `curl` and the HTTP libraries do. The stone lets one more wait and closes the connection at the next
+  one, without an answer: a script which writes several requests in one go, or a load tool which is told to pipeline (`wrk` with a
+  pipeline script), sees closed connections. Several connections are not limited by this.
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).

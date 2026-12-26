@@ -119,7 +119,7 @@ final class TlsListenerTest {
         }
     }
 
-    private static SSLContext trusting() throws GeneralSecurityException, IOException {
+    static SSLContext trusting() throws GeneralSecurityException, IOException {
         final KeyStore trust = KeyStore.getInstance("PKCS12");
         trust.load(null, null);
         trust.setCertificateEntry("stone", Secured.certificate());

@@ -98,8 +98,8 @@ No worker parked, no `OutOfMemoryError`, `version` answered in 0.13 s at most. T
 
 ## Limits
 
-- The number of connections is not bounded. At about 0.25 MB each at worst (R2-4: two heads of 70 KB, one read, the buffers), 512 MB take about 2,000 and 1 GB about 4,000 (calculated). The proxy limits them.
-- Until the shared contract is in, an unread contract holds a copy of 742 KB outside of the heap: R18-HTTP-3.
+- The number of connections is not bounded. Run on the final code with 1,000 connections, one unread contract and one request with 18 KB of headers waiting on each: about 0.1 MB each besides the contract. The calculation is 0.25 MB at worst (R2-4: two heads of 70 KB, one read, the buffers). The proxy limits them.
+- Until the shared contract is in, an unread contract holds a copy of 742 KB outside of the heap, so with 512 MB about 700 connections end in an `OutOfMemoryError` with this change too, also with nothing waiting (run); the stone answers again when they have gone: R18-HTTP-3.
 - At a stop of the stone a request which waits behind the last answer is dropped, not answered (second R2-7).
 - While a request waits, the stone does not read, so it sees that a client has left only at the next write or by the idle timeout.
 - An account still parks one worker for each connection with a large answer: ticket 3 (`R18-HTTP-1-DESIGN.md`).

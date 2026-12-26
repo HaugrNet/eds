@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.vertx.core.Vertx;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.net.NetClient;
+import io.vertx.core.net.NetClientOptions;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -96,21 +97,27 @@ final class BodyTestSupport {
      * @throws Exception If the connection fails, or is not closed in time
      */
     static String untilClosed(final Vertx vertx, final String host, final int port, final String request) throws Exception {
-        return exchange(vertx, host, port, request, false);
+        return untilClosed(vertx, new NetClientOptions(), host, port, request);
+    }
+
+    /** As {@link #untilClosed(Vertx, String, int, String)}, with a client which connects as the options say (over TLS). */
+    static String untilClosed(final Vertx vertx, final NetClientOptions options, final String host, final int port, final String request) throws Exception {
+        return exchange(vertx, options, host, port, request, false);
     }
 
     /**
-     * As {@link #untilClosed}, but returns as soon as the head of the answer is in, and then closes: for an answer
+     * As {@link #untilClosed(Vertx, String, int, String)}, but returns as soon as the head of the answer is in, and then closes: for an answer
      * after which the connection stays open (the upgrade to a WebSocket).
      */
     static String headOnly(final Vertx vertx, final String host, final int port, final String request) throws Exception {
-        return exchange(vertx, host, port, request, true);
+        return exchange(vertx, new NetClientOptions(), host, port, request, true);
     }
 
-    private static String exchange(final Vertx vertx, final String host, final int port, final String request, final boolean head) throws Exception {
+    private static String exchange(final Vertx vertx, final NetClientOptions options, final String host, final int port, final String request,
+            final boolean head) throws Exception {
         final CompletableFuture<String> answer = new CompletableFuture<>();
         final Buffer received = Buffer.buffer();
-        final NetClient client = vertx.createNetClient();
+        final NetClient client = vertx.createNetClient(options);
         try {
             client.connect(port, host).onSuccess(socket -> {
                 socket.handler(buffer -> {

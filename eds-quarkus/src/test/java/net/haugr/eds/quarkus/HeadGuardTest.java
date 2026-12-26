@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.netty.bootstrap.ChannelInitializerExtension;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.TooLongHttpHeaderException;
@@ -50,7 +51,7 @@ final class HeadGuardTest {
     private static final String ALLOWED = FIRST + ONE.repeat(99) + "\r\n";
     private static final String TOO_MANY = FIRST + ONE.repeat(100) + "\r\n";
 
-    private static List<ChannelInitializerExtension> loaded() {
+    static List<ChannelInitializerExtension> loaded() {
         return ServiceLoader.load(ChannelInitializerExtension.class).stream().map(ServiceLoader.Provider::get).toList();
     }
 
@@ -59,6 +60,7 @@ final class HeadGuardTest {
         final EmbeddedChannel channel = new EmbeddedChannel();
         loaded().forEach(extension -> extension.postInitializeServerChildChannel(channel));
         channel.pipeline().addLast(DECODER, new VertxHttpRequestDecoder(new HttpServerOptions()));
+        channel.pipeline().addLast("handler", new ChannelInboundHandlerAdapter());
 
         return channel;
     }
@@ -120,7 +122,7 @@ final class HeadGuardTest {
         assertEquals("any", assertInstanceOf(ByteBuf.class, passed).toString(StandardCharsets.US_ASCII));
         ReferenceCountUtil.release(passed);
         assertNull(channel.pipeline().get(DECODER));
-        // The handler of the limit took itself out.
+        // The handler of the limit took itself out, and nothing else came in.
         assertEquals(handlers - 1, channel.pipeline().names().size());
         channel.finishAndReleaseAll();
     }

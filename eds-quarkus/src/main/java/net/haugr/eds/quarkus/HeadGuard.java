@@ -41,8 +41,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Netty calls this extension for each connection it accepts ({@link HeadGuardStart} makes sure of it). At the first bytes in
  * clear text (with TLS, behind the handler which decrypts) the decoder of Vert.x is replaced by the one of Netty with the same
- * sizes, whose headers count themselves. Later is too late, as a head may be under way. A connection which has no such decoder then
- * is left alone: that is the management port, where no limit of the stone holds.</p>
+ * sizes, whose headers count themselves, and {@link OneAtATime} is put before the HTTP layer. Later is too late, as a head may be
+ * under way. A connection which has no such decoder then is left alone: that is the management port in clear text, where no limit of
+ * the stone holds.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -55,6 +56,7 @@ public final class HeadGuard extends ChannelInitializerExtension {
     // The names Vert.x gives its handlers; the tests fail if they change.
     private static final String DECODER = "httpDecoder";
     private static final String TLS = "ssl";
+    private static final String HTTP = "handler";
 
     /** How many listeners Netty has told this class of, which shows whether it calls it. */
     static final AtomicInteger LISTENERS = new AtomicInteger();
@@ -123,7 +125,7 @@ public final class HeadGuard extends ChannelInitializerExtension {
         channel.pipeline().addLast(new FirstBytes(false));
     }
 
-    /** Waits for the first bytes of a connection, puts the counting decoder in and takes itself out. */
+    /** Waits for the first bytes of a connection, puts the counting decoder and {@link OneAtATime} in and takes itself out. */
     private static final class FirstBytes extends ChannelInboundHandlerAdapter {
 
         private final boolean decrypted;
@@ -139,6 +141,7 @@ public final class HeadGuard extends ChannelInitializerExtension {
                 pipeline.addAfter(TLS, null, new FirstBytes(true));
             } else if (pipeline.get(DECODER) != null) {
                 pipeline.replace(DECODER, DECODER, new HttpRequestDecoder(DECODING.get()));
+                pipeline.addBefore(HTTP, null, new OneAtATime());
             }
             // Out before the bytes go on: they may make the HTTP layer clear the pipeline (an upgrade on the management port).
             pipeline.remove(this);

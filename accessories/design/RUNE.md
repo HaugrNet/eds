@@ -88,7 +88,7 @@ convention both clients follow; this file says what Rune does in each. The twelv
   `generate-sources`, from the contract `openapi.json` unpacked from the `eds-api`
   artifact, output `src/api/` (git-ignored), before Quinoa runs. Never
   hand-edited: change the API, update the contract, regenerate.
-- Versions: Quinoa 2.9.3, Node 24.22.0, Vite 8.3.4, TypeScript 6.0.3;
+- Versions: Quinoa 2.9.3, Node 24.22.0, Vite 8.4.6, TypeScript 6.0.3;
   `package-lock.json` is checked in. Runtime packages: `@fontsource/inter` and
   `@fontsource/space-grotesk` 5.3.0 (OFL, so Rune makes no requests to font
   services) and `marked` 18.3.0 (the Markdown lexer, see "Documents"). Development

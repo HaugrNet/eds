@@ -63,7 +63,6 @@ long-term line. The tests use `postgres:18`, also moving (18.7). PostgreSQL 19.0
 
 | What | Now | Latest | Remark |
 |---|---|---|---|
-| Vite | 8.3.4 | 8.4.6 | **a critical advisory** (code execution) is mended in 8.3.7. It is a tool of the build and of development, not shipped. 8.3.7 or later can go in before the rest |
 | TypeScript | 6.0.3 | 7.1.2 | major: a ticket of its own |
 | marked | 18.3.0 | 18.4.4 | |
 | Fonts (Inter, Space Grotesk) | 5.3.0 | 5.3.2, 5.3.1 | |

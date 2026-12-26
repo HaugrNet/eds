@@ -1,0 +1,63 @@
+# R18-HTTP-3: one contract in memory (design, L2)
+
+Read and run on `1a661e28c` (Vert.x 4.5.38, Netty 4.1.142, Quarkus 3.40.2.1). The route was passed by the third review in `R18-HTTP-1-R2.md`; its change 1 and the one of `R18-HTTP-3-R2.md` (how the client of criteria 3, 4 and 6 fills the buffers) are worked in. **After `R20-HTTP-3-DESIGN.md`** (one request at a time), which was part of this paper before.
+
+**The issue.** Each `GET /api/v1/openapi.json` (742,225 bytes, no account) copies the whole contract into a direct buffer, which stays until the client has read it. Today one connection can collect up to 128 copies; after R20-HTTP-3 one. That still makes 742 MB outside of the heap for 1,000 connections (calculated).
+
+**Must hold.** (1) An unread contract costs a connection no copy in clear text, and a small one over TLS. (2) It parks no worker. (3) The answer is the one of today.
+
+## Options
+
+| Option | Judgement |
+|---|---|
+| Accept and document | No: no account needed, and a proxy with `proxy_buffering off` passes it through |
+| The simplest: rely on R20-HTTP-3 alone | One copy for each connection stays |
+| A writer of RESTEasy which sends the shared buffer | Tried twice, Jackson's writer was chosen instead |
+| **A route in front of JAX-RS with one shared buffer** | **Chosen** |
+
+## The change
+
+**New `SpecificationRoute`**, a route filter with priority 500 (after all others), for `GET /api/v1/openapi.json`, with or without the slash at the end. `PlainPath` refuses other spellings of the path, so nothing goes around it.
+
+- **One direct, unreleasable buffer for the stone,** sent as slices of 16 KiB on the event loop, the next only when the connection has room (`drainHandler`). Only slices are written, never the whole buffer: a slice makes its own view for each write and is safe on several event loops, the whole is not. This goes into the Javadoc.
+- **The first piece goes out in a task of its own:** within the read loop Vert.x postpones the flush, and the TLS layer then took the whole contract at once (run).
+- **The headers of today,** and CORS by `BodyLimit.addCors`.
+- **It counts itself in `StatusCollector` before the first piece,** once, as not failed, with 742,225 bytes. At the end it would count the time of the transfer, and a slow reader without an account would set the longest and the average time in the status.
+- **`Accept` is not looked at:** `Accept: text/html` is answered 406 today and 200 then (run). HTTP allows it; a browser gets 200 today.
+
+New surface: one route for one path. No lock, setting, table, or change of the contract.
+
+## Callers and writers (CodeQL)
+
+| Entry | Account |
+|---|---|
+| `SpecificationService.SPECIFICATION`: `specification()` only | Gets a second reader, the route. HEAD stays with JAX-RS |
+| `BodyLimit.addCors`: `refuse` only (which `PlainPath.check` calls too) | Made visible in the package, not changed |
+| `StatusCollector.request`: `StatusFilter` only | Gets a second caller, on the event loop; its counters are `LongAdder` and atomic |
+| By HTTP: `EdsResourceApiTest`, `EdsPwaTest` | Stay as they are |
+
+## What was run
+
+In a built stone, together with R20-HTTP-3 and R20-HTTP-7, 512 MB of heap, loopback: 100 connections with unread contracts: heap 28 to 31 MB, resident memory 332 to 397 MB (without the route 309 to 429), `version` answered in 0.01 s. No worker takes part. The prototype has neither CORS nor the count.
+
+## Acceptance criteria
+
+**An unread contract, in criteria 3, 4 and 6.** One contract fits into the network buffers of the machine, so a client which reads nothing leaves no copy in the stone, and criterion 6 would be green on the base. The client first fills those buffers: it asks for contracts one after the other, reads none, and stops when the stone cannot write any more to its connection. Only then is anything measured, the memory with Netty's `PlatformDependent.usedDirectMemory()`: the resident memory of the process says little.
+
+1. The answer is byte for byte the file, with and without the slash, with the headers of today; with an allowed `Origin` the CORS headers; HEAD as today; `Accept: text/html` gets 200. *Base: 406 for the last; the rest stays.*
+2. Twenty connections on several event loops read the contract at the same time, some slowly: each gets the file byte for byte.
+3. While contracts are unread, no worker of the stone has begun a request for them (a filter behind the route is not passed). *Base: each has.*
+4. Over TLS an unread contract leaves at most 200 KB in the outbound buffer of its connection. *Mutant: the first piece without its own task.*
+5. A contract which was read and one which was cut off are each counted once, and the time in the status does not grow with a slow reader. *Mutant: counted at the end.*
+6. The direct memory which Netty counts (`PlatformDependent.usedDirectMemory()`) grows by less than one contract for 20 connections with an unread one in clear text. *Base: what is left of 20 copies.*
+
+## Limits
+
+- Each connection may leave up to 64 KiB unread, about 140 KB over TLS, until the idle timeout.
+- Other large answers need an account: ticket 3.
+
+**Documents.** `SECURITY.md`: "Known limits"; `PLAN.md`: the package table and the order of the filters; the Javadoc of `SpecificationService`. **Size (estimate).** Production about 90 lines with Javadoc, tests 150, documents 10. **Undo:** the class.
+
+**To be run again on the final code:** 100 unread connections, plain and TLS; the load test. **Not run:** nginx, Rune in a browser, 1,000 connections, criteria 2, 5 and 6.
+
+**Questions for the owner:** none.

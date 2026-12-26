@@ -294,7 +294,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             if (row.getVersion() < current) {
                 LOGGER.warn("The MasterKey version {} is older than the current one, and is not loaded: a value which is still sealed with it can't be "
                         + "opened by this stone.", row.getVersion());
-            } else if (!loadWith(row, beside, next)) {
+            } else if (!loadWith(row, beside, next) && ((next == null) || (next.length == 0))) {
+                // Another next key than the one of the version is told by loadWith.
                 LOGGER.warn("This stone has no source for the MasterKey version {} ({}), which the database still uses: it is locked when it meets a value "
                         + "sealed with it. Start it with the sources of both ({} and {}).", row.getVersion(), row.getState(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
             }
@@ -313,7 +314,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         return rows.stream().filter(row -> row.getState() != MasterKeyState.RETIRED).map(MasterKeyEntity::getVersion).toList();
     }
 
-    /** Loads a version with the next key, if that is its key; true if it is, also if the stone has another current key by now. */
+    /**
+     * Loads a version with the next key, if that is its key; true if it is, also if the stone has another current key by now.
+     * A next key which is not its key is told in the log: the stone can't open what is sealed with that version, which the job
+     * begins with soon after the start of the replacement, and is locked when it takes over.
+     */
     private boolean loadWith(final MasterKeyEntity row, final String beside, final byte[] next) {
         boolean fits = false;
         if ((next != null) && (next.length > 0)) {
@@ -323,6 +328,10 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 add(material, row, beside);
             } else {
                 material.wipe();
+                LOGGER.warn("The next MasterKey of this stone is not the key of the MasterKey version {} ({}): the replacement was started with another one. "
+                        + "This stone can't open what is sealed with that version, from about a minute and a half after the start of the replacement on, and "
+                        + "is locked when it takes over. Restart it with the next MasterKey which the replacement was started with ({}, or the MasterKey request).",
+                        row.getVersion(), row.getState(), NEXT_URL_ENV);
             }
         }
 
@@ -390,10 +399,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         if (kept != MasterKey.Kept.HELD) {
             LOGGER.warn("The source of the next MasterKey is not kept ({}): a request gave this stone another MasterKey, or another next one, during its start.",
                     kept);
-        } else if (running != null) {
-            LOGGER.info("The source of the next MasterKey is loaded: the replacement of the MasterKey by version {} is under way.", running.getVersion());
-        } else {
+        } else if (running == null) {
             LOGGER.info("The source of the next MasterKey is loaded: a replacement of the MasterKey can be started.");
+        } else if (masterKey.isLoaded(running.getVersion())) {
+            // If it is not, the source is another one than the replacement was started with, which loadWith told.
+            LOGGER.info("The source of the next MasterKey is loaded: the replacement of the MasterKey by version {} is under way.", running.getVersion());
         }
     }
 

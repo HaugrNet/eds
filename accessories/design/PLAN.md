@@ -4299,7 +4299,8 @@ stays in `eds_masterkey` as a record.
 
 They learn over the peers' channel (`masterkey`: a version added, taken over, retired), at a gap, and from the
 database once a minute (`MasterKeyManager.refreshVersions`): the new MasterKey is loaded when a stone has the
-next source (a stretch with the salt of the row, compared with its check value), the current one is switched,
+next source (a stretch with the salt of the row, compared with its check value; one which does not fit is a WARN
+at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over), the current one is switched,
 a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value

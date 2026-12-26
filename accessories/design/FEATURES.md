@@ -127,7 +127,9 @@ mistyped rule is never silently no rule.
   them. Tolk keeps copies of five (chat, calendar, plans, location, calls) and offers only those; it has none of
   tickets and documents. A replaced declaration counts
   for what is written afterwards and for how stored entries are pruned; it is parsed anew on
-  each use. One that a Circle has, switched on or off, cannot be removed. A stone keeps the
+  each use. A write of an entry, and a listing which deletes, read it anew once they have the lock of the Circle.
+  One which has the lock already ends by the one it read, and can only remove or replace what was stored under that
+  one or an older one. A declaration that a Circle has, switched on or off, cannot be removed. A stone keeps the
   declaration it was given: a kind the stone's declaration lacks is answered with "declares no kind".
   **A replaced declaration which drops a kind** strands the entries of that kind, in every
   Circle which has the feature, as the declaration is the stone's and not the Circle's: they
@@ -255,7 +257,7 @@ mistyped rule is never silently no rule.
 - **The storage ceiling** counts entries like any content (`PLAN.md`, Streaming).
 - **Locks**: every write locks the Circle row (`lockCircle`) before it reads the entries or
   takes the next position; the Circle Secret is unwrapped before the lock so other writers do
-  not wait for it, and the Trustee row, the trust level and the feature state are checked
+  not wait for it, and the Trustee row, the trust level, the feature state and the declaration are checked
   again under the lock. Two requests cannot both create a folder or both take a position.
 
 ### Rules in the checks, and the answers

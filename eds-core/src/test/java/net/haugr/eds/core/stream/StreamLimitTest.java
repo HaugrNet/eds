@@ -304,6 +304,96 @@ final class StreamLimitTest {
         assertEquals(StreamLimit.REVOKED, next.getMessage());
     }
 
+    /** Why a stream was ended is told as it was at first: what happens to its place, or its request, after that changes nothing. */
+    @Test
+    void testTheFirstReasonToEndAStreamStays() throws IOException {
+        // The request ended, then the place went to another request.
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place left = full(limit);
+        left.begin();
+        left.requestEnded();
+        limit.take(2, "203.0.113.2", 2, 0, HOUR);
+        assertEquals(StreamLimit.REQUEST_ENDED, assertThrows(IOException.class, left::enter).getMessage());
+
+        // The place went to another request, then the request ended.
+        final StreamLimit other = new StreamLimit();
+        final StreamLimit.Place given = full(other);
+        given.begin();
+        other.take(2, "203.0.113.2", 2, 0, HOUR);
+        given.requestEnded();
+        assertThrows(StreamLimit.Revoked.class, given::enter);
+
+        // The time of the place was over, then the request ended; and the other way round.
+        final StreamLimit timed = new StreamLimit();
+        final StreamLimit.Place late = timed.take(1, 10, 0, 0);
+        late.begin();
+        assertEquals(0, timed.running());
+        late.requestEnded();
+        assertEquals(StreamLimit.EXPIRED, assertThrows(IOException.class, late::enter).getMessage());
+        final StreamLimit.Place leftAndLate = timed.take(1, 10, 0, 0);
+        leftAndLate.begin();
+        leftAndLate.requestEnded();
+        assertEquals(0, timed.running());
+        assertEquals(StreamLimit.REQUEST_ENDED, assertThrows(IOException.class, leftAndLate::enter).getMessage());
+    }
+
+    /** The end of a request interrupts its stream only within a write: before it and after it, the thread is left alone. */
+    @Test
+    void testTheEndOfARequestInterruptsNobodyOutsideAWrite() throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place before = limit.take(1, 10, 0, HOUR);
+        before.begin();
+        before.requestEnded();
+        // Asked and cleared, so a failure here doesn't reach the tests which follow.
+        assertFalse(Thread.interrupted());
+
+        final StreamLimit.Place after = limit.take(1, 10, 0, HOUR);
+        after.begin();
+        after.enter();
+        assertFalse(after.leave());
+        after.requestEnded();
+        assertFalse(Thread.interrupted());
+        assertTrue(after.revoked());
+    }
+
+    /** Whoever comes first gives the place back: the end of the request if no stream has begun, and it doesn't begin then; else the stream. */
+    @Test
+    void testTheEndOfARequestGivesThePlaceBackOnlyBeforeItsStreamBegins() throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place unwritten = limit.take(1, 10, 0, HOUR);
+        unwritten.requestEnded();
+        assertEquals(0, limit.running());
+        assertEquals(StreamLimit.REQUEST_ENDED, assertThrows(ContentStreamer.ClientAbortException.class, unwritten::begin).getMessage());
+
+        final StreamLimit.Place streaming = limit.take(1, 10, 0, HOUR);
+        streaming.begin();
+        streaming.requestEnded();
+        assertEquals(1, limit.running());
+        streaming.release();
+        assertEquals(0, limit.running());
+    }
+
+    /** The stone is full, and one of the places is about to come free, as its request has ended: that one goes, whatever it moved, and no live stream is cut. */
+    @Test
+    void testAPlaceWhoseRequestEndedGoesBeforeALiveOne() throws IOException {
+        final StreamLimit limit = new StreamLimit();
+        final StreamLimit.Place slow = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        final StreamLimit.Place left = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        final StreamLimit.Place stalled = limit.take(1, "198.51.100.1", 3, 0, HOUR);
+        slow.moved(10);
+        left.moved(1_000_000);
+        left.begin();
+        left.requestEnded();
+
+        limit.take(2, "203.0.113.2", 3, 0, HOUR);
+        assertFalse(slow.revoked());
+        assertFalse(stalled.revoked());
+        // Two live ones and the new one are counted: it is the left one which went.
+        assertEquals(3, limit.running());
+        left.release();
+        assertEquals(3, limit.running());
+    }
+
     @Test
     void testAPlaceWhichIsNotRevokedLeavesTheThreadAlone() throws IOException {
         final StreamLimit limit = new StreamLimit();

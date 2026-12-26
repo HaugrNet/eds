@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
@@ -62,12 +63,12 @@ public final class StatusCollector {
     public static final int RECENT_SAMPLES = 720;
     /** The seconds of one step of the day. */
     public static final long DAY_STEP_SECONDS = 300;
-    /** The steps of the day which are kept: 24 hours. */
+    /** The steps of the day which are kept: 24 hours, the step which is being filled among them. */
     public static final int DAY_STEPS = 288;
     /** The samples of the inventory which are kept. */
     public static final int INVENTORY_SAMPLES = 720;
 
-    private static final StatusCollector INSTANCE = new StatusCollector();
+    private static final StatusCollector INSTANCE = new StatusCollector(Utilities::newDate);
     private static final double NANOS_PER_MILLI = 1_000_000.0;
     // The names of the values of a sample, as the status gives them.
     private static final String KEY_REQUESTS = "requests";
@@ -104,7 +105,8 @@ public final class StatusCollector {
     private final Deque<StatusSample> recent = new ArrayDeque<>();
     private final Deque<StatusSample> day = new ArrayDeque<>();
     private final Deque<StatusSample> inventory = new ArrayDeque<>();
-    private final LocalDateTime started = Utilities.newDate();
+    private final Supplier<LocalDateTime> clock;
+    private final LocalDateTime started;
 
     private long loadSequence = 0;
     private long inventorySequence = 0;
@@ -119,8 +121,14 @@ public final class StatusCollector {
     private final AtomicReference<IntSupplier> claimsOverdue = new AtomicReference<>(() -> 0);
     private Step step = null;
 
-    private StatusCollector() {
-        // A singleton, like the Settings.
+    /**
+     * A singleton, like the Settings; the tests make their own, with a clock.
+     *
+     * @param clock Gives the time, in UTC
+     */
+    StatusCollector(final Supplier<LocalDateTime> clock) {
+        this.clock = clock;
+        this.started = clock.get();
     }
 
     /**
@@ -329,7 +337,7 @@ public final class StatusCollector {
 
             final StatusSample sample = new StatusSample();
             sample.setSequence(++loadSequence);
-            sample.setTime(Utilities.newDate());
+            sample.setTime(clock.get());
             sample.setValues(values);
             recent.addLast(sample);
             while (recent.size() > RECENT_SAMPLES) {
@@ -352,7 +360,7 @@ public final class StatusCollector {
         synchronized (lock) {
             final StatusSample sample = new StatusSample();
             sample.setSequence(++inventorySequence);
-            sample.setTime(Utilities.newDate());
+            sample.setTime(clock.get());
             sample.setValues(values);
             inventory.addLast(sample);
             while (inventory.size() > INVENTORY_SAMPLES) {
@@ -401,7 +409,8 @@ public final class StatusCollector {
 
     /**
      * The load of the last 24 hours in steps, with the step which is still
-     * being filled as the last.
+     * being filled as the last. A step of before is not told, however few
+     * samples came since.
      *
      * @return The series
      */
@@ -409,6 +418,7 @@ public final class StatusCollector {
         synchronized (lock) {
             final StatusSeries series = new StatusSeries();
             series.setInterval(DAY_STEP_SECONDS);
+            dropOldSteps(stepOf(clock.get()));
             final List<StatusSample> samples = new ArrayList<>(day);
             if (step != null) {
                 samples.add(step.sample());
@@ -479,7 +489,7 @@ public final class StatusCollector {
 
     /** Adds a sample of the load to the step of the day it falls into. */
     private void fold(final StatusSample sample) {
-        final long key = sample.getTime().toEpochSecond(ZoneOffset.UTC) / DAY_STEP_SECONDS;
+        final long key = stepOf(sample.getTime());
         if ((step != null) && (step.key != key)) {
             day.addLast(step.sample());
             while (day.size() > DAY_STEPS) {
@@ -491,6 +501,20 @@ public final class StatusCollector {
             step = new Step(key);
         }
         step.add(sample.getValues());
+        dropOldSteps(key);
+    }
+
+    private static long stepOf(final LocalDateTime time) {
+        return time.toEpochSecond(ZoneOffset.UTC) / DAY_STEP_SECONDS;
+    }
+
+    /** Drops the steps which began a day or more before the present one, the unfinished one too: after a pause none of the samples may be of the last 24 hours. */
+    private void dropOldSteps(final long present) {
+        final long oldest = present - DAY_STEPS + 1;
+        day.removeIf(sample -> sample.getSequence() < oldest);
+        if ((step != null) && (step.key < oldest)) {
+            step = null;
+        }
     }
 
     /**

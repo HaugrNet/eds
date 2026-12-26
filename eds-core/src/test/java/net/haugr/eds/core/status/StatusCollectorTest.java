@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +42,7 @@ import org.junit.jupiter.api.TestReporter;
 final class StatusCollectorTest {
 
     private static final long SECOND = 1_000_000_000L;
+    private static final LocalDateTime NOON = LocalDateTime.of(2026, 12, 24, 12, 0);
     private final StatusCollector collector = StatusCollector.getInstance();
 
     @BeforeEach
@@ -206,6 +209,58 @@ final class StatusCollectorTest {
         for (final String name : List.of("requests", "failed", "bytesIn", "bytesOut", "recoveryRefused", "requestMillis", "requestMillisMax", "accounts")) {
             assertEquals(0.0, values.get(name), name);
         }
+    }
+
+    /** The day is 24 hours, not 288 samples: with one an hour, those of the last 24 hours are told. */
+    @Test
+    void testTheDayIsTwentyFourHoursHoweverFewTheSamples() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector hourly = new StatusCollector(now::get);
+        for (int hour = 0; hour <= 48; hour++) {
+            now.set(NOON.plusHours(hour));
+            hourly.sampleLoad((hour + 1) * SECOND);
+        }
+
+        final List<StatusSample> day = hourly.day().getSamples();
+        assertEquals(24, day.size());
+        assertEquals(NOON.plusHours(25), day.getFirst().getTime());
+        assertEquals(NOON.plusHours(48), day.getLast().getTime());
+    }
+
+    /** After a pause of the gathering a read tells no step which is older than a day, the one being filled neither. */
+    @Test
+    void testTheDayForgetsWhatIsOlderDuringAPause() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector paused = new StatusCollector(now::get);
+        paused.sampleLoad(SECOND);
+        now.set(NOON.plusHours(1));
+        paused.sampleLoad(2 * SECOND);
+
+        now.set(NOON.plusHours(23));
+        assertEquals(2, paused.day().getSamples().size());
+        now.set(NOON.plusHours(24));
+        assertEquals(List.of(NOON.plusHours(1)), paused.day().getSamples().stream().map(StatusSample::getTime).toList());
+        now.set(NOON.plusHours(25));
+        assertTrue(paused.day().getSamples().isEmpty());
+
+        // The next sample begins the day anew.
+        paused.sampleLoad(3 * SECOND);
+        assertEquals(List.of(NOON.plusHours(25)), paused.day().getSamples().stream().map(StatusSample::getTime).toList());
+    }
+
+    /** With a sample in every step the day has 288, the one being filled among them. */
+    @Test
+    void testAFullDayHasAllItsSteps() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector full = new StatusCollector(now::get);
+        for (int i = 0; i < 300; i++) {
+            now.set(NOON.plusSeconds(i * StatusCollector.DAY_STEP_SECONDS));
+            full.sampleLoad((i + 1) * SECOND);
+        }
+
+        final List<StatusSample> day = full.day().getSamples();
+        assertEquals(StatusCollector.DAY_STEPS, day.size());
+        assertEquals(now.get(), day.getLast().getTime());
     }
 
     @Test

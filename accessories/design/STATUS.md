@@ -134,7 +134,9 @@ filled) last, with the step's start as its time and its number as its sequence. 
 (`requests`, `failed`, `bytesIn`, `bytesOut`, `recoveryRefused`); `requestMillis` is the request-weighted average and
 `requestMillisMax` the peak; `databaseMillis`, `processShare` and `systemLoad` are averaged and their peak
 is `<name>Max`; `accounts`, `connections`, `claimsOverdue`, `memoryUsed` and `threads` are the highest in
-the step; `samples` counts the samples folded into the step.
+the step; `samples` counts the samples folded into the step. A step without a sample (a long load
+interval, or the gathering switched off) is missing, and one which began more than a day ago is never
+told: there are fewer than 288 then.
 
 ### Inventory
 

@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -200,6 +201,22 @@ final class EdsBodyLimitTest {
         // The largest inline content.
         final byte[] content = new byte[Math.toIntExact(Settings.getInstance().getDataMaxInlineSize())];
         readByItsEndpoint("/data/addData", "{\"data\":\"" + Base64.getEncoder().encodeToString(content) + "\"}");
+    }
+
+    @Test
+    void testALongTextWhichGrowsInLowerCaseIsRefusedAsAnId() {
+        // U+0130 has two characters in lower case, and the JDK copies the whole text for each: 80,000 took 2.6 s (LongTextTest counts the work).
+        final String grows = "\u0130".repeat(20_000);
+        given().contentType(ContentType.JSON).body("{\"circleId\":\"" + grows + "\",\"secrets\":[{\"memberId\":\"" + grows + "\",\"secret\":\"s\"}]}")
+                .when().post("/trustees/setSecrets")
+                .then().statusCode(200).body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()))
+                .body("returnMessage", containsString("Every secret needs a valid Member Id."));
+        // The ID of a Member twice, in the letters of the client: put in lower case as it is read.
+        final String member = UUID.randomUUID().toString();
+        given().contentType(ContentType.JSON).body("{\"secrets\":[{\"memberId\":\"" + member + "\",\"secret\":\"s\"},{\"memberId\":\""
+                        + member.toUpperCase(Locale.ROOT) + "\",\"secret\":\"s\"}]}")
+                .when().post("/trustees/setSecrets")
+                .then().statusCode(200).body("returnMessage", containsString("The secret of a Member may be given once only."));
     }
 
     private static void refusedAsJson(final String path, final String body) {

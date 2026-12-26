@@ -65,7 +65,7 @@ import org.slf4j.LoggerFactory;
 public class SourceFilter {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SourceFilter.class);
-    // Before every other route filter of this module except HostGuard, so nothing of a request is handled without its source.
+    // Before every other route filter of this module except ClosedConnectionGuard and HostGuard, so nothing of a request is handled without its source.
     private static final int PRIORITY = 2500;
     private static final String FORWARDED_FOR = "X-Forwarded-For";
 

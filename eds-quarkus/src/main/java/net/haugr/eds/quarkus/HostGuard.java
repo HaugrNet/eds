@@ -29,8 +29,8 @@ import jakarta.enterprise.event.Observes;
  * {@code Host} is thereby refused as HTTP/1.1 is. The answer is the bare 400 of the HTTP layer, with no return code and without
  * the headers of the API.</p>
  *
- * <p>It runs before every route filter of this module (the HTTP layer's own check of the authority runs earlier still), so a
- * plain request without a usable authority is told 400 and not 426 or the redirect of {@link SecureTransport}.</p>
+ * <p>It runs before every other route filter of this module except {@link ClosedConnectionGuard} (the HTTP layer's own check of
+ * the authority runs earlier still), so a plain request without a usable authority is told 400 and not 426 or the redirect of {@link SecureTransport}.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -38,7 +38,7 @@ import jakarta.enterprise.event.Observes;
 @ApplicationScoped
 public class HostGuard {
 
-    // Before every other route filter of this module, so nothing of a request without an authority is read.
+    // Before every other route filter of this module except ClosedConnectionGuard, so nothing of a request without an authority is read.
     private static final int PRIORITY = 2600;
     private static final int BAD_REQUEST = 400;
 

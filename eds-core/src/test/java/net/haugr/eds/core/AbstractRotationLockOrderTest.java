@@ -46,6 +46,7 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.EntryResponse;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.EntityTransaction;
 import jakarta.persistence.OptimisticLockException;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
@@ -662,17 +663,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         final byte[] before = externalKeyOf(circle);
         assertNotNull(before);
 
-        // A rotation which is due, and the secrets a Trustee's request offered it.
-        inOwnTransaction(em -> {
-            askable(em, circleId);
-            return null;
-        });
-        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
-        rotate.setAction(Action.ROTATE);
-        rotate.setCircleId(circleId);
-        assertTrue(inOwnTransaction(em -> new ManagementBean(em, null, settings, null, null).processCircle(rotate)).isOk());
-        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
-        assertNotNull(handoff);
+        final CircleRotations.Handoff handoff = askForARotation(circleId, circle, settings);
 
         final Future<?> requested;
         final byte[] stored;
@@ -2107,7 +2098,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 assertTrue(accepted.isOk(), accepted.getReturnMessage());
 
                 assertStarted(inOwnTransaction(em -> new RotationManager(settings, em, null).begin(invited.handoff())), invited.handoff());
-                refused = assertThrows(RuntimeException.class, () -> accepting.getTransaction().commit());
+                final EntityTransaction transaction = accepting.getTransaction();
+                refused = assertThrows(RuntimeException.class, transaction::commit);
             } finally {
                 rollbackIfActive(accepting);
             }
@@ -2162,19 +2154,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
             return prepareManagementBean(em, settings).processMember(invite);
         });
         assertTrue(invitation.isOk(), invitation.getReturnMessage());
-
-        inOwnTransaction(em -> {
-            askable(em, circleId);
-            return null;
-        });
-        final ProcessCircleRequest rotate = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
-        rotate.setAction(Action.ROTATE);
-        rotate.setCircleId(circleId);
-        final ProcessCircleResponse asked = inOwnTransaction(em -> new ManagementBean(em, null, settings, null, null).processCircle(rotate));
-        assertTrue(asked.isOk(), asked.getReturnMessage());
-        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
-        assertNotNull(handoff);
-        return new Invited(circleId, circle, newcomer, invitation, handoff);
+        return new Invited(circleId, circle, newcomer, invitation, askForARotation(circleId, circle, settings));
     }
 
     private ProcessMemberResponse accept(final EntityManager em, final Invited invited) {
@@ -2304,8 +2284,8 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         });
     }
 
-    /** Starts a rotation of the Circle: the new secret is there, the content still on the retiring one. */
-    private static RotationManager.Rotation beginRotation(final String circleId, final long circle, final Settings settings) {
+    /** Asks for a rotation of the Circle, which is made due: the secrets which the request offers it, for a rotation which has not started. */
+    private static CircleRotations.Handoff askForARotation(final String circleId, final long circle, final Settings settings) {
         inOwnTransaction(em -> {
             askable(em, circleId);
             return null;
@@ -2317,6 +2297,12 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
         assertTrue(asked.isOk(), asked.getReturnMessage());
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
         assertNotNull(handoff);
+        return handoff;
+    }
+
+    /** Starts a rotation of the Circle: the new secret is there, the content still on the retiring one. */
+    private static RotationManager.Rotation beginRotation(final String circleId, final long circle, final Settings settings) {
+        final CircleRotations.Handoff handoff = askForARotation(circleId, circle, settings);
         try {
             final RotationManager.Rotation rotation = inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
             assertStarted(rotation, handoff);

@@ -52,6 +52,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import javax.net.SocketFactory;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.socket.SocketHub;
@@ -368,11 +369,12 @@ final class EdsSocketLimitTest {
     /** A WebSocket on a plain socket with a small receive buffer: what is not asked for with next() stays in the stone. */
     private static final class RawPeer implements AutoCloseable {
 
-        private final Socket socket = new Socket();
+        private final Socket socket;
         private final DataInputStream in;
         private final DataOutputStream out;
 
         RawPeer(final URI uri) throws IOException {
+            socket = SocketFactory.getDefault().createSocket();
             socket.setReceiveBufferSize(1024);
             socket.setSoTimeout((int) TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
             socket.connect(new InetSocketAddress(uri.getHost(), uri.getPort()));

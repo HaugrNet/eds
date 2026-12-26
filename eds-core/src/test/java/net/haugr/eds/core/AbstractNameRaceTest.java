@@ -762,7 +762,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     @Test
-    void testAFetchOfAnObjectWithoutContentAnswersTheFolderItWasMovedToWhenItsOldOneIsDeleted() throws Exception {
+    void testAFetchOfAnObjectWithoutContentAnswersTheFolderItWasMovedToWhenItsOldOneIsDeleted() {
         final String circle = createCircle("fetch empty moved");
         final String from = addCommitted(circle, "From", Constants.FOLDER_TYPENAME);
         final String to = addCommitted(circle, "To", Constants.FOLDER_TYPENAME);

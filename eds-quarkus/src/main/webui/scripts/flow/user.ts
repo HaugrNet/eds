@@ -42,8 +42,9 @@ chat.addEventListener('message', (event) => messages.push((event as CustomEvent<
 chat.addEventListener('edited', (event) => edited.push((event as CustomEvent<ChatMessage>).detail));
 chat.addEventListener('deleted', (event) => deleted.push((event as CustomEvent<{ messageId: string }>).detail.messageId));
 chat.addEventListener('receipt', (event) => {
-  const { receipt } = (event as CustomEvent<{ receipt: ChatReceipt }>).detail;
+  const { circleId, receipt } = (event as CustomEvent<{ circleId: string; receipt: ChatReceipt }>).detail;
   receipts.set(receipt.accountName ?? '', receipt);
+  receipts.set(`${circleId} ${receipt.accountName ?? ''}`, receipt);
 });
 chat.addEventListener('typing', (event) => typing.push((event as CustomEvent<{ accountName: string }>).detail.accountName));
 chat.addEventListener('left', (event) => left.push((event as CustomEvent<{ circleId: string }>).detail.circleId));
@@ -437,8 +438,10 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   waitDeleted: (messageId: string) => until(`the deletion of ${messageId}`, () => deleted.includes(messageId)),
   waitReceipt: async (name: string, read: number) =>
     until(`a marker of ${name} at ${read}`, () => ((receipts.get(name)?.readPosition ?? 0) >= read ? receipts.get(name) : undefined)),
-  waitReceived: async (name: string, position: number) =>
-    until(`a marker of ${name} received ${position}`, () => ((receipts.get(name)?.receivedPosition ?? 0) >= position ? receipts.get(name) : undefined)),
+  waitReceived: async (circleId: string, name: string, position: number) => {
+    const of = `${circleId} ${name}`;
+    return until(`a marker of ${name} in ${circleId} received ${position}`, () => ((receipts.get(of)?.receivedPosition ?? 0) >= position ? receipts.get(of) : undefined));
+  },
   waitTyping: (name: string) => until(`${name} typing`, () => typing.includes(name)),
   waitLeft: (circleId: string) => until(`leaving ${circleId}`, () => left.includes(circleId)),
   react: (circleId: string, messageId: string, reaction: string) => chat.react(circleId, messageId, reaction),

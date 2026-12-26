@@ -48,8 +48,8 @@ function eventOf(uid: string, title: string, inMinutes?: number): CalendarEvent 
   const month = new Date().toISOString().slice(0, 7);
   const clock = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString().slice(0, 16);
   return inMinutes === undefined
-    ? { uid: `${uid}@example.org`, title, allDay: true, start: `${month}-10`, end: `${month}-11` }
-    : { uid: `${uid}@example.org`, title, allDay: false, start: clock(inMinutes), end: clock(inMinutes + 30), zone: 'UTC', call: 'audio' };
+    ? { uid: `${uid}@example.org`, title, allDay: true, start: `${month}-10`, end: `${month}-11`, other: [] }
+    : { uid: `${uid}@example.org`, title, allDay: false, start: clock(inMinutes), end: clock(inMinutes + 30), zone: 'UTC', call: 'audio', other: [] };
 }
 
 async function addEvent(circleId: string, event: CalendarEvent): Promise<void> {
@@ -103,10 +103,10 @@ async function quiet(b: Browser): Promise<void> {
   });
 }
 
-async function signIn(name: string): Promise<Browser> {
+async function signIn(name: string, account = 'vera'): Promise<Browser> {
   const b = await Browser.start(name, `${base}/`, problems, port + browsers.length);
   browsers.push(b);
-  await b.fill('Username', 'vera');
+  await b.fill('Username', account);
   await b.fill('Password', PASS);
   await b.click('Sign in');
   await b.waitFor('document.querySelector("eds-app") !== null', 'the app');
@@ -122,8 +122,43 @@ async function giveKey(b: Browser, recoveryKey: string): Promise<void> {
   await b.click('Close', 'dialog[open]');
 }
 
-async function readOfVera(circleId: string): Promise<number[]> {
-  return (await hanna.do('bodies', circleId, 'chat', 'receipt')).filter((entry: any) => entry.memberId === veraId).map((entry: any) => entry.body?.read);
+async function markersOfVera(circleId: string): Promise<{ read: number; received: number }[]> {
+  return (await hanna.do('bodies', circleId, 'chat', 'receipt')).filter((entry: any) => entry.memberId === veraId).map((entry: any) => entry.body);
+}
+
+const readOfVera = async (circleId: string): Promise<number[]> => (await markersOfVera(circleId)).map((marker) => marker.read);
+
+/** From the next load of the page on, its first request for the list of the rooms fails. */
+async function loseList(b: Browser): Promise<void> {
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let left = 1; window.fetch = (input, init) => {
+    const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
+    if (left > 0 && method === 'GET' && url.endsWith('/circles')) { left--; window.__lost = true; return Promise.reject(new TypeError('the test lost this request')); }
+    return real(input, init); }; })();` });
+}
+
+/**
+ * From the next load of the page on, `__holdRead()` keeps back the last of the three questions of the next reading of a calendar.
+ * `__readUpTo` is true once the two others are answered; the question goes out a moment after the page was told of a new event.
+ */
+async function holdReading(b: Browser): Promise<void> {
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = WebSocket.prototype.send; const heard = new WeakSet();
+    let refs = null; let release = null; window.__readUpTo = false; window.__holdRead = () => { refs = []; };
+    WebSocket.prototype.send = function (data) {
+      if (!heard.has(this)) {
+        heard.add(this);
+        this.addEventListener('message', (event) => {
+          const frame = JSON.parse(event.data);
+          if (release && refs.includes(frame.ref)) { refs = refs.filter((ref) => ref !== frame.ref); window.__readUpTo = refs.length === 0; }
+          if (release && frame.type === 'ADDED' && frame.feature === 'calendar') { setTimeout(release, 100); release = null; }
+        });
+      }
+      const frame = JSON.parse(data);
+      if (refs && !release && frame.type === 'LIST' && frame.feature === 'calendar') {
+        if (refs.length === 2) { release = () => { refs = null; real.call(this, data); }; return; }
+        refs.push(frame.ref);
+      }
+      real.call(this, data);
+    }; })();` });
 }
 
 async function main(): Promise<void> {
@@ -201,7 +236,8 @@ async function main(): Promise<void> {
   step('a chamber is entered: it alone is opened, and its messages are read');
 
   await addEvent(id('Chamber 1'), eventOf('weekly', 'Weekly talk', 8));
-  await addEvent(id('Chamber 4'), eventOf('hidden', 'Hidden talk', 8));
+  // Vera has the key of this one, so nothing but the rule keeps the call from her.
+  await addEvent(id('Chamber 5'), eventOf('hidden', 'Hidden talk', 8));
   await page.see(/The call "Weekly talk" in Chamber 1 starts in/, 'body', 30_000);
   await load(page, 7);
   await page.see(/The call "Weekly talk" in Chamber 1 starts in/, 'body', 30_000);
@@ -217,7 +253,11 @@ async function main(): Promise<void> {
   await page.reload();
   await until('every room counted without the keys', () => new Set(frames(page, 'COUNT chat')).size >= 7);
   await hanna.do('send', id('Chamber 1'), 'a late word');
-  await sleep(1500);
+  // The marker in the room goes out as soon as one in the chamber would: once it is there, the chamber had its time.
+  const received = async (): Promise<number> => (await markersOfVera(id('Plaza')))[0]?.received ?? 0;
+  const before = await received();
+  await hanna.do('send', id('Plaza'), 'a word for the room');
+  await until('the marker of vera in the room', async () => (await received()) > before);
   await held.releaseAll();
   await until('one unread message once the keys are there', async () => (await badge(page, 'Chamber 1')) === '1');
   yes('the marker of vera was not set back', ((await readOfVera(id('Chamber 1')))[0] ?? 0) >= read);
@@ -229,17 +269,33 @@ async function main(): Promise<void> {
   await until('the count once the recovery key was given', async () => (await badge(second, 'Chamber 1')) === '1');
   step('on a new device the count is right as soon as it has the recovery key');
 
-  // The list of the rooms fails once.
-  await second.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let left = 1; window.fetch = (input, init) => {
-    const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
-    if (left > 0 && method === 'GET' && url.endsWith('/circles')) { left--; return Promise.reject(new TypeError('the test lost this request')); }
-    return real(input, init); }; })();` });
+  await loseList(second);
   second.forgetTraffic();
   await second.reload();
   await until('every room counted without the list', () => new Set(frames(second, 'COUNT chat')).size >= 7);
   await until('the marks after the next look', async () => (await marks(second)).length === 6, 60_000);
   same('no chamber but the one she entered was opened meanwhile', openings(second).filter((call) => call.startsWith('GET') && !call.includes(id('Chamber 1')) && !call.includes(id('Plaza'))), []);
   step('the list of the rooms fails once: nothing is opened for that, and the marks come with the next look');
+
+  // A change which comes while the calendar is being read, after the stone gave the old one.
+  await holdReading(page);
+  await load(page, 7);
+  await page.run(`() => { window.__holdRead(); }`);
+  await addEvent(id('Plaza'), eventOf('flea-market', 'Flea market'));
+  await page.waitFor('window.__readUpTo === true', 'the old calendar to be read');
+  await addEvent(id('Plaza'), eventOf('sudden', 'Sudden talk', 8));
+  await page.see(/The call "Sudden talk" in Plaza starts in/, 'body', 30_000);
+  step('a call is set while the calendar of the room is being read: it is told');
+
+  // A person who is in one plain room and in no chamber, so no mark tells that the list came.
+  await hanna.do('addMember', id('Plaza'), await keeper.do('createUser', 'otto', PASS), 'WRITE');
+  const plain = await signIn('otto', 'otto');
+  await until('the room of otto', async () => (await badge(plain, 'Plaza')) !== null);
+  await loseList(plain);
+  await plain.reload();
+  await until('the list of the rooms to fail', () => plain.run<boolean>('() => window.__lost === true'));
+  await plain.see(/The call "Sudden talk" in Plaza starts in/, 'body', 60_000);
+  step('the list of the rooms fails once for a person in a plain room: the call set there is told after the next look');
 }
 
 function report(failure?: unknown): never {

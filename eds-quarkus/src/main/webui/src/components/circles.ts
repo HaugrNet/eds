@@ -179,10 +179,12 @@ export class EdsCircles extends HTMLElement {
     if (generation !== this.generation || this.leaving.size > 0) {
       return;
     }
-    // What the lists are made of; a failed look changes nothing by itself.
+    // What the lists are made of; a failed look changes nothing by itself. That a kind is known now is a change, also of a room:
+    // it was joined as one which may not be opened.
+    const kindOf = (circleId: string): string => (!kindListed(circleId) ? 'unknown' : listedAsChamber(circleId) ? 'chamber' : 'room');
     const seen = trustees.status === 'fulfilled' && users.status === 'fulfilled'
       ? JSON.stringify([
-        trustees.value.map((trustee) => [trustee.circleId, trustee.circleName, trustee.circleAvatar, trustee.trustLevel, listedAsChamber(trustee.circleId ?? '')]),
+        trustees.value.map((trustee) => [trustee.circleId, trustee.circleName, trustee.circleAvatar, trustee.trustLevel, kindOf(trustee.circleId ?? '')]),
         everyRoom.map((circle) => [circle.circleId, circle.circleName, circle.avatar, circle.chamber]),
         users.value.map((user) => [user.memberId, user.accountName, user.avatar, user.memberRole, user.firstAdministrator]),
       ])

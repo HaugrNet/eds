@@ -1,6 +1,7 @@
 import type { Circle } from './api';
 import type { ChatMessage } from './chat';
 import { chat } from './chat';
+import { kindListed } from './e2e/rooms';
 import { session } from './session';
 import { socket } from './socket';
 import { t } from './i18n';
@@ -101,16 +102,19 @@ export function countAnew(): void {
   counted.clear();
 }
 
-/** Joins the rooms of the member, for their unread counts and new messages; one which is joined and counted is left as it is. */
+/** Joins the rooms of the member, for their unread counts and new messages; one which is joined and counted is left as it is. It is counted once its kind is known and the own marker can be read. */
 export async function watchRooms(rooms: Circle[]): Promise<void> {
   const run = counting;
   for (const { circleId, circleName } of rooms) {
     if (circleId) {
       names.set(circleId, circleName ?? '');
       if (!counted.has(circleId) || !socket.hasJoined(circleId)) {
+        const known = kindListed(circleId);
         chat.join(circleId).then((n) => {
           if (run === counting) {
-            counted.add(circleId);
+            if (known && !chat.markerUnreadable(circleId)) {
+              counted.add(circleId);
+            }
             setCount(circleId, n);
           }
         }).catch(() => undefined);

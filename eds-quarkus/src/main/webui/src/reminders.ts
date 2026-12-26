@@ -3,7 +3,7 @@ import { calls } from './calls';
 import { startRoomCall } from './components/call-panel';
 import { notice } from './components/notices';
 import { callsDue, monthPrefix, parseEvent, REPEATING, type CalendarEvent, type DueCall, type EventBody } from './features/calendar';
-import { allEntries, usable } from './features/features';
+import { allEntries, usable, type FeatureEntry } from './features/features';
 import { mayOpen } from './e2e/rooms';
 import { t } from './i18n';
 import { announce, roomName } from './notifications';
@@ -29,7 +29,7 @@ let timers: number[] = [];
 let again: number | undefined;
 let soon: number | undefined;
 let looking = 0;
-/** The calls due in each room whose calendar was read; a room is read again when it is taken out. */
+/** The calls due in each room whose calendar was read whole; a room is read again when it is taken out. */
 const calendars = new Map<string, DueCall[]>();
 let listeners: AbortController | null = null;
 
@@ -53,11 +53,14 @@ function tell(circleId: string, call: DueCall, when: 'soon' | 'now' | 'on'): voi
   void announce(circleId, { quiet: t('A call in Rune'), room: t('A call is due'), full: text }, undefined, 'call-');
 }
 
-async function eventsOf(circleId: string, now: Date): Promise<CalendarEvent[]> {
+async function entriesOf(circleId: string, now: Date): Promise<FeatureEntry<EventBody>[]> {
   const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const prefixes = [REPEATING, monthPrefix(now.getFullYear(), now.getMonth() + 1), monthPrefix(next.getFullYear(), next.getMonth() + 1)];
-  const pages = await Promise.all(prefixes.map((prefix) => allEntries<EventBody>(circleId, 'calendar', 'event', undefined, prefix)));
-  return pages.flat().flatMap((entry) => {
+  return (await Promise.all(prefixes.map((prefix) => allEntries<EventBody>(circleId, 'calendar', 'event', undefined, prefix)))).flat();
+}
+
+function eventsOf(entries: FeatureEntry<EventBody>[]): CalendarEvent[] {
+  return entries.flatMap((entry) => {
     const event = entry.body && typeof entry.body.ics === 'string' ? parseEvent(entry.body.ics) : null;
     return event ? [event] : [];
   });
@@ -69,12 +72,14 @@ async function look(): Promise<void> {
   const now = new Date();
   // A chamber never entered is not opened for its calendar: the person is not told of a call there until they enter it.
   const readable = (circleId: string) => usable(socket.featuresOf(circleId), 'calendar') && mayOpen(circleId);
+  // The calls of a calendar with an entry which can't be read now, e.g. for want of a key: told, and read again at the next look.
+  const partly = new Map<string, DueCall[]>();
   for (const circleId of socket.rooms()) {
     if (run === looking && !calendars.has(circleId) && readable(circleId)) {
       try {
-        const found = callsDue(await eventsOf(circleId, now), now, new Date(now.getTime() + AHEAD));
+        const entries = await entriesOf(circleId, now);
         if (run === looking) {
-          calendars.set(circleId, found);
+          (entries.some((entry) => entry.problem) ? partly : calendars).set(circleId, callsDue(eventsOf(entries), now, new Date(now.getTime() + AHEAD)));
         }
       } catch {
         // A calendar which can't be read now is looked at the next time.
@@ -84,7 +89,7 @@ async function look(): Promise<void> {
   if (run !== looking) {
     return;
   }
-  const due = [...calendars].filter(([circleId]) => readable(circleId))
+  const due = [...calendars, ...partly].filter(([circleId]) => readable(circleId))
     .flatMap(([circleId, found]) => found.filter((call) => call.end.getTime() > Date.now()).map((call): [string, DueCall] => [circleId, call]));
   timers.forEach((timer) => window.clearTimeout(timer));
   timers = [];
@@ -104,8 +109,9 @@ async function look(): Promise<void> {
   }
 }
 
-/** Looks again a moment after the last thing which may have changed a calendar: that of the room, or all. */
+/** Looks again a moment after the last thing which may have changed a calendar: that of the room, or all. What is being read now may be the old one, and is not taken. */
 function lookSoon(circleId?: string): void {
+  looking++;
   if (circleId) {
     calendars.delete(circleId);
   } else {

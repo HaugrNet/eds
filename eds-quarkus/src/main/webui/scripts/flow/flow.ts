@@ -221,14 +221,19 @@ try {
   await fresh.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
   same('flag false, no value, on a device which never saw it: a room (the residual of E2E-3)', (await fresh.do('roomKind', chamber)).kind, 'room');
   await fresh.do('fault', {});
-  // A list which says room does not outweigh the detail which says chamber (names are protected by this answer).
-  await fresh.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
-  yes('the list is read with the stone lying', (await fresh.do('listRooms')) > 0);
-  await fresh.do('fault', {});
-  await fresh.refused('a list which says room lets no name out in the clear', 'nameTry', chamber, 'plan.txt');
-  await fresh.do('roomKind', chamber);
-  yes('a chamber signal from the detail wins over the list', await fresh.do('chamberRoom', chamber));
-  await fresh.do('forget');
+  // A list which says room does not outweigh the detail which says chamber (names are protected by this answer). A device of its
+  // own for each question: one which opened the chamber knows it as one, whatever the list said.
+  const misled = async (what: string): Promise<User> => {
+    const device = new User(`admin, a device whose list lied, ${what}`);
+    users.push(device);
+    await device.do('login', 'admin', ADMIN);
+    await device.do('fault', { rewrite: { leave: ['circleKey'], chamber: false } });
+    yes('the list is read with the stone lying', (await device.do('listRooms')) > 0);
+    await device.do('fault', {});
+    return device;
+  };
+  await (await misled('for a name')).refused('a list which says room lets no name out in the clear', 'nameTry', chamber, 'plan.txt');
+  yes('a chamber signal from the detail wins over the list', await (await misled('for the kind')).do('chamberRoom', chamber));
 
   step('what a list says of a chamber is remembered by the device, whatever the stone says later');
   const lie = { rewrite: { leave: ['circleKey'], chamber: false } };
@@ -357,31 +362,37 @@ try {
   same('hugo\'s session expired before the next try, which logs in again and takes the key over', await hugo.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
 
   step('a chamber which nobody entered is not opened by the join at the login: no key is asked for, and no marker written');
+  // Whether a call is asked for is seen in the browser (scripts/click/rooms.ts): the users here have no calls.
   await admin.do('offerFeature', 'calls');
-  const unasked = (await alice.do('createRoom', 'Flow unasked', true, ['chat', 'calls'])).circleId as string;
-  await alice.do('addMember', unasked, await alice.do('userId', 'flow-carol'), 'WRITE');
-  await alice.do('join', unasked);
-  await alice.do('send', unasked, 'did you see this?');
-  await alice.do('addTo', unasked, 'chat', 'receipt', { v: 1, received: 1, read: 1 });
+  const unentered = (await alice.do('createRoom', 'Flow unentered', true, ['chat', 'calls'])).circleId as string;
+  await alice.do('addMember', unentered, await alice.do('userId', 'flow-carol'), 'WRITE');
+  await alice.do('join', unentered);
+  await alice.do('send', unentered, 'did you see this?');
+  await alice.do('addTo', unentered, 'chat', 'receipt', { v: 1, received: 1, read: 1 });
   await carol.do('listRooms');
   await carol.do('record', true);
-  same('carol sees that there is a message', await carol.do('joinUnasked', unasked), 1);
-  // The marker and the question for a call go out within a second, if they do: the marker of a room which is joined later shows that the time is over.
+  same('carol sees that there is a message', await carol.do('joinUnasked', unentered), 1);
+  // The marker goes out within a second, if it does: the marker of a room which is joined later shows that the time is over.
   const plaza = (await alice.do('createRoom', 'Flow plaza', false, ['chat', 'calls'])).circleId as string;
   await alice.do('addMember', plaza, await alice.do('userId', 'flow-carol'), 'WRITE');
   await alice.do('join', plaza);
   await alice.do('send', plaza, 'and this?');
   await carol.do('listRooms');
   await carol.do('joinUnasked', plaza);
-  yes('in a room her app says that the message came', await alice.do('waitReceived', 'flow-carol', 1));
-  same('the chamber was not opened', (await carol.do('recorded')).filter((call: string) => call.includes(unasked) || /fetchTrustees$/.test(call)), []);
+  yes('in a room her app says that the message came', await alice.do('waitReceived', plaza, 'flow-carol', 1));
+  same('the chamber was not opened', (await carol.do('recorded')).filter((call: string) => call.includes(unentered) || /fetchTrustees$/.test(call)), []);
   await carol.do('record', false);
-  same('and holds no marker of hers', (await alice.do('bodies', unasked, 'chat', 'receipt')).map((entry: any) => entry.by), ['flow-alice']);
-  await carol.do('join', unasked);
-  const asked = await carol.do('history', unasked);
+  same('and holds no marker of hers', (await alice.do('bodies', unentered, 'chat', 'receipt')).map((entry: any) => entry.by), ['flow-alice']);
+  await carol.do('join', unentered);
+  const asked = await carol.do('history', unentered);
   same('she enters it, and reads', asked.map((m: any) => m.text), ['did you see this?']);
-  await carol.do('markRead', unasked, asked[0].id);
-  same('now it holds hers', (await alice.do('bodies', unasked, 'chat', 'receipt')).map((entry: any) => entry.by).sort(), ['flow-alice', 'flow-carol']);
+  await carol.do('markRead', unentered, asked[0].id);
+  same('now it holds hers', (await alice.do('bodies', unentered, 'chat', 'receipt')).map((entry: any) => entry.by).sort(), ['flow-alice', 'flow-carol']);
+  // The steps below ask who shares a room with whom.
+  for (const circleId of [unentered, plaza]) {
+    await alice.do('removeMember', circleId, await alice.do('userId', 'flow-carol'));
+    await carol.do('waitLeft', circleId);
+  }
 
   step('an invitation whose chamber was taken off it is accepted without a key: that is no failure');
   const taken = (await alice.do('createRoom', 'Flow taken off', true)).circleId as string;

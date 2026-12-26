@@ -53,6 +53,8 @@ const PLAIN: RoomState = { kind: 'room', keys: new Map() };
  * A kind never changes, so it is kept until the logout, and a chamber never becomes a room again.
  */
 const listed = new Map<string, boolean>();
+/** The rooms the Member entered in this session, for a browser which keeps nothing; the device remembers them otherwise. */
+const entered = new Set<string>();
 /**
  * The room keys of chambers made in this session whose first secret may not be on the stone yet,
  * for the retry. Emptied by `forgetRooms()` (also at logout), so a key never outlives the session.
@@ -74,10 +76,11 @@ export function forgetRooms(circleId?: string): void {
   }
 }
 
-/** Forgets all of the session, at logout: what was opened, and what the lists said. */
+/** Forgets all of the session, at logout: what was opened and entered, and what the lists said. */
 export function forgetSession(): void {
   forgetRooms();
   listed.clear();
+  entered.clear();
 }
 
 /**
@@ -114,6 +117,7 @@ export function kindListed(circleId: string): boolean {
 
 /** Notes that the Member entered a room: they chose it here, or the stone has a receipt of theirs. */
 export function noteEntered(circleId: string): void {
+  entered.add(circleId);
   rememberEntered(session()?.memberId ?? '', circleId);
 }
 
@@ -123,7 +127,7 @@ export function noteEntered(circleId: string): void {
  * which no list said what it is. This never says whether something is encrypted: that is `roomState`, always.
  */
 export function mayOpen(circleId: string): boolean {
-  return listed.get(circleId) === false || enteredRooms(session()?.memberId ?? '').has(circleId);
+  return listed.get(circleId) === false || entered.has(circleId) || enteredRooms(session()?.memberId ?? '').has(circleId);
 }
 
 /**

@@ -162,6 +162,7 @@ What Rune keeps in the browser, and where (the stone never sees any of it):
 | `localStorage` `rune.location.<member>` | what this device reports to which room |
 | `localStorage` `rune.stones.<member>` | the other stones of the status screen, with their status keys |
 | `localStorage` `rune.chambers.<member>`, `rune.keys.seen.<member>` | which rooms this device knows as chambers (a JSON array of room ids); the public keys it has seen, for the warning of a changed key (a JSON object, member id to public key) |
+| `localStorage` `rune.entered.<member>` | the rooms the person entered on this device, or has read on another (a JSON array of room ids): Rune opens no other chamber by itself; kept after a logout, and after leaving the room |
 | `localStorage` `rune.hint.home-screen`, `rune.calls.told`, `rune.server.persistent` | the closed home-screen hint (`1`); that the call notice was shown (`yes`); what the stone last said of its database (for the maintenance page) |
 | IndexedDB `rune-keys` (version 1, one store `accounts`, keyed by member id) | the account key of each Member who used the device, as a key which can derive and cannot be read again |
 | IndexedDB `rune` (version 1, one store `downloads`, keyed by `key`) | the records of downloads (`storage.ts`) |
@@ -464,8 +465,9 @@ and decide every text, time and date of Rune.
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is
   open or being typed stays. A new room or user shows after 20 seconds at most; being removed shows at once. A list
-  shown anew joins on the socket, and counts the unread messages of, only the rooms which are new in it; all are counted again after
-  the keys of the Member changed or the connection was lost.
+  shown anew joins on the socket, and counts the unread messages of, only the rooms which are new in it, or whose kind or own
+  marker it could not read before. After the keys of the Member changed all are counted again at once; after a lost
+  connection, the next time the list is shown anew, not at the reconnect.
 - **A chamber is opened when somebody enters it** (`mayOpen` in `e2e/rooms.ts`). Others put a person into chambers, as many
   as they like, and to open one costs the stone two requests and two unwraps. So by itself Rune opens only rooms,
   and the chambers the person has entered: chosen on this device (`rune.entered.<memberId>` in the browser's storage), or

@@ -129,6 +129,11 @@ export class ChatClient extends EventTarget {
     return unread;
   }
 
+  /** True if the own marker in a room can't be read now, so the count of its unread messages is only a guess. */
+  markerUnreadable(circleId: string): boolean {
+    return this.rooms.get(circleId)?.unreadable === true;
+  }
+
   async leave(circleId: string): Promise<void> {
     this.rooms.delete(circleId);
     await socket.leave(circleId);

@@ -788,7 +788,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // Locked and read again before it is changed: a change of the
         // passphrase which came first has given the account new keys, which
         // the passphrase of this request doesn't open, and a small change
-        // (an avatar) mustn't write the old keys back.
+        // (an avatar) mustn't be sealed with the old keys.
         if (!lockAndRereadMember(member) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
             throw new AuthenticationException(WRONG_CREDENTIALS);
         }
@@ -1062,8 +1062,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
         trustees.forEach(dao::delete);
-        // The account is locked by now, and read again, so that what another
-        // change of it committed while this waited is not written back.
+        // The account is locked by now, and read again, so that its seal is
+        // made with what another change of it committed while this waited.
         dao.refresh(member);
 
         // The credential of the request has already been overwritten with

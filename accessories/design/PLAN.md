@@ -3636,12 +3636,13 @@ roll them back.
 ### Locking and stale writes
 
 A lock takes the row; it doesn't reload an entity which the persistence context holds already, and Hibernate
-writes every column of an entity it saves. A request which read the Circle, waited for a lock the rotation
-held and then saved would write the rotation's work back to what it had read (the new external key would be
-lost). The rules:
+writes every column of an entity it saves, but for Circle, Member and Metadata, which write the changed ones. A
+request which read a row, waited for a lock another held and then saved would write the other's work back to what
+it had read, or, with the changed columns only, leave a seal which was made with the old values and fails. The rules:
 
-- **Lock, then read, then change.** A row which is written whole is locked and read anew before it is
-  changed; what was read before the lock isn't used for what is written. `CommonDao.lockCircle` does it
+- **Lock, then read, then change.** A row is locked and read anew before it is changed, also one which writes its
+  changed columns only: its seal is made from the whole entity. What was read before the lock isn't used for what
+  is written. `CommonDao.lockCircle` does it
   (`refresh(circle, PESSIMISTIC_WRITE)`), as does `findAndLockCircle`. A change made to the entity before the
   call is written first (only its changed columns), then read over. The queries which lock
   (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their callers read it with
@@ -3692,8 +3693,12 @@ lost). The rules:
   the request waits for the chain or the Circle was not locked and is answered SERVICE_BUSY ("The invitation
   expired while the request waited; try again."); the retry finds it expired and locks it. A pending
   invitation is not locked, so it does not block its own acceptance.
-- **A second line: `@DynamicUpdate` on the Circle**, so a save of one column writes that column only, and
-  never the external key which a rotation stored. It doesn't replace the lock.
+- **A second line: `@DynamicUpdate` on Circle, Member and Metadata.** A save writes the changed columns only, so
+  it never writes back the external key of a Circle which a rotation stored, and it does not wait for those who
+  hold the row `FOR KEY SHARE` because a name in it is stored compressed or moved out: PostgreSQL takes a column
+  of a unique constraint which is written with its own value for changed then. It does not replace the lock.
+  `KeyColumnUpdateGuardTest` finds an entity which needs it and lacks it, `HeldRowsPostgresTest` shows the job
+  passing an open copy into such a folder, and `AbstractChangedColumnsTest` loads the rows after every kind of change.
 - **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
   which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
   only turns a missed refresh into an error, which the test of each writer catches in the build.
@@ -4094,8 +4099,8 @@ answers as a wrong passphrase) clears the context first (`CommonDao.clear`).
 **Rules which follow.** A decision which reads authority loads the entity; a column query (the
 name of the first account while the stone is locked) only picks whom to spend the cost on.
 A covered column changes by a flush of the entity, never by a statement
-(`SealedEntitiesTest` scans the main sources for it). `CircleEntity` updates only the columns
-which changed (`@DynamicUpdate`). The tests which write a covered column with SQL seal the row
+(`SealedEntitiesTest` scans the main sources for it). `CircleEntity`,
+`MemberEntity` and `MetadataEntity` update only the columns which changed (`@DynamicUpdate`). The tests which write a covered column with SQL seal the row
 anew (`Seals`); test data is made with the same entities (`GenerateTestData`).
 
 **A row which fails.** A bad row fails the whole call, also a listing, with `INTEGRITY_ERROR`

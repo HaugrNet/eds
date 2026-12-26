@@ -29,6 +29,7 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * <p>EDS Metadata Entity, maps the Metadata table from the Database.</p>
@@ -50,10 +51,16 @@ import jakarta.persistence.Table;
  * of the stone. What the type means is not in the row but in the type, see
  * {@link DataTypeEntity}.</p>
  *
+ * <p>An update writes the changed columns only ({@code @DynamicUpdate}). PostgreSQL takes a key column which is
+ * written with its own value for changed when the stored value is compressed, and the write would then wait for
+ * everybody who holds the row {@code FOR KEY SHARE}. The seal is made from the whole entity, so a sealed column is
+ * only changed on a row which was locked and read anew: a stale copy would leave a seal which fails.</p>
+ *
  * @author Kim Jensen
  * @since EDS 1.0
  */
 @Entity
+@DynamicUpdate
 @NamedQuery(name = "metadata.findByMemberAndExternalId",
         query = "select m " +
                 "from MetadataEntity m," +

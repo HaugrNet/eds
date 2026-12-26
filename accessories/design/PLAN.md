@@ -3019,7 +3019,8 @@ an entry holds (a client may encrypt it before the stone gets it).
 Rules of a kind: `add` (required: `READ`, `WRITE` or `ADMIN`, the trust level to add); `change`,
 `remove`, `close` (each a list of `author`, `adders` (everyone who may add) and `administrators`;
 empty or absent: nobody); `keep` (`all`, the default; `member` one entry per Member, a new one
-replaces the old and keeps its ID and gets a new position; `member-about` one per Member about each
+replaces the old and keeps its ID and gets a new position, and is refused if it would make the entry
+about itself, through what it is about; `member-about` one per Member about each
 entry, which needs `about`; `age:<seconds>`; `count:<number>`, the newest); `about` (the kind an
 entry of this kind is about, which must be declared; such an entry names the other when it is added
 and goes when the other is removed; a chain of `about` is at most 16 kinds deep and never comes
@@ -3803,15 +3804,18 @@ which it then finds is taken after the row of the object, and a thumbnail writer
 row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
 503), nothing is damaged, and a retry works.
 
-**Removing entries.** The removal of a feature, a prune of entries and the sweep of the entries of those who left
-(`RotationManager.removeLeft`, one batch of at most 100 in a transaction of its own, so one group) take the order
-as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
+**Removing entries.** The removal of a feature, the removal of an entry with what is about it, a prune of entries and
+the sweep of the entries of those who left (`RotationManager.removeLeft`, one batch of at most 100 in a transaction
+of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
 rows of the Data Objects (4), then the stored bytes taken down by the sum of the parts (6), and the rows deleted
-last. The removal of a feature does it in the same statements for any number of entries; a prune does it in
-groups of 500, holds the stored bytes until the last group and writes them once, so no group locks content rows
+last. The removal of a feature does it in the same statements for any number of entries; the removal of an entry and
+a prune (both `FeatureManager.removeAll`) do it in groups of 500, hold the stored bytes until the last group and write them once, so no group locks content rows
 after the stored bytes. An add which prunes has written the stored bytes of its own new content before (6 before
 3; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past
-its age and the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
+its age and the feature is on. Under it, it reads again the Trustee, the feature, its declaration with the ages, the
+entry which the page is to be about and the Circle Secret, and prunes and reads the page by those. A feature which was
+switched off or removed meanwhile, or an entry in `about` which is gone or past its age by then, is answered as not
+found (404); a feature which became read-only is read, and nothing is deleted.
 
 **The delete of a Circle** locks the Circle, then all its content rows, then all its Data Objects and folders
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the

@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -33,7 +34,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +58,7 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
@@ -64,6 +68,7 @@ import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -82,7 +87,8 @@ import org.junit.jupiter.api.Test;
  * takes the stored bytes of the Circle down by exactly the bytes it removed, and is far from the time
  * a transaction has. Only PostgreSQL shows the real cost of a statement and
  * the order in which it locks the rows, so that is the run which counts for the time. A page whose content is
- * more than a page may hold is refused here too, and a page is measured and read by one statement, on either database.</p>
+ * more than a page may hold is refused here too, and a page is measured and read by one statement, on either database.
+ * So is an entry which would come to be about itself, and one in a cycle of an older stone is opened and removed.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -121,6 +127,10 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     private static final String A_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? ORDER BY d.id FETCH FIRST 1 ROWS ONLY";
     private static final String LAST_EXPIRED_DATA_ROW = "SELECT d.id FROM eds_data d JOIN eds_entries e ON e.metadata_id = d.metadata_id WHERE e.circle_feature_id = ? AND e.position = ?";
     private static final String COUNT_CONTENT_OF_CIRCLE = "SELECT COUNT(*) FROM eds_data d JOIN eds_metadata m ON m.id = d.metadata_id WHERE m.circle_id = ?";
+
+    /** The rules of the kinds of the cycles; a Member's plan moves with each add under the step it names. */
+    private static final String PLAIN = "'add': 'WRITE', 'remove': ['author'], 'close': ['author'], 'size': 100";
+    private static final String PLAN_MOVES = "'plan': {" + PLAIN + ", 'about': 'step', 'keep': 'member'}";
 
     private static final String CHANGE_DECLARATION = "UPDATE eds_features SET declaration = ? WHERE name = ?";
 
@@ -422,7 +432,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             assertTrue(changing.removeCircleFeature(owner, circleId, FEATURE).isOk());
             assertTrue(changing.setCircleFeature(owner, circleId, FEATURE, FeatureState.ON).isOk());
             // The transaction holds the lock of the Circle: the listing finds entries past their age, and waits for it.
-            final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em2 -> new FeatureBean(em2, settings, null, limit).entries(owner, circleId, FEATURE, EntryQuery.all()))));
+            final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em2 ->
+                    new FeatureBean(em2, settings, null, limit).entries(owner, circleId, FEATURE, EntryQuery.all()))));
             BlockedSessions.awaitStrict(database, 1, listing);
             em.getTransaction().commit();
             final Outcome outcome = listing.get(60, TimeUnit.SECONDS);
@@ -569,6 +580,92 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(List.of("second", "first"), notes(ruled), "the next listing shows what the new declaration keeps");
     }
 
+    @Test
+    void testAListingWhichWaitedWhileTheAgesOfTwoKindsWereSwappedShowsWhatIsKept() throws Exception {
+        inACircleOfItsOwn("agesswapped", ruled -> {
+            declare(ruled, kept("note", "age:3600"), kept("tick", "age:14400"));
+            final String note = turn(ruled, "note", null);
+            turn(ruled, "tick", null);
+            ageNotes(ruled, 2);
+
+            final EntryResponse page = pageAfter(em -> declareIn(em, ruled, kept("note", "age:14400"), kept("tick", "age:3600")), ruled, EntryQuery.all());
+
+            assertEquals(List.of(note), idsOf(page), "the page of the listing which waited");
+            assertEquals(1L, single(COUNT_ENTRIES, featureOf(ruled)), "the tick is deleted, by the ages the page is read by");
+            assertEquals(List.of("note"), notes(ruled));
+        });
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileItsKindCameToKeepAllShowsAllOfIt() throws Exception {
+        inACircleOfItsOwn("ageskeptall", ruled -> {
+            declare(ruled, kept("note", "age:3600"));
+            final String old = turn(ruled, "note", null);
+            ageNotes(ruled, 1);
+            final List<String> fresh = new ArrayList<>();
+
+            final EntryResponse page = pageAfter(em -> {
+                declareIn(em, ruled, kept("note", "all"));
+                fresh.addAll(idsOf(new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "fresh"))));
+            }, ruled, EntryQuery.all().kind("note"));
+
+            assertEquals(List.of(fresh.getFirst(), old), idsOf(page), "the page of the listing which waited");
+        });
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileWhatItIsAboutCameToBePastItsAgeIsAnsweredNotFound() throws Exception {
+        inACircleOfItsOwn("agesabout", ruled -> {
+            final String reply = "'reply': {" + PLAIN + ", 'about': 'note'}";
+            declare(ruled, kept("note", "age:14400"), kept("tick", "age:3600"), reply);
+            final String note = turn(ruled, "note", null);
+            turn(ruled, "reply", note);
+            turn(ruled, "tick", null);
+            ageNotes(ruled, 3);
+
+            final EntryResponse page = pageAfter(em -> declareIn(em, ruled, kept("note", "age:3600"), kept("tick", "age:3600"), reply), ruled, EntryQuery.all().about(note));
+
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), page.getReturnCode(), page.getReturnMessage());
+        });
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileTheFeatureWasSwitchedOffOrRemovedIsAnsweredNotFound() throws Exception {
+        inACircleOfItsOwn("agesoff", ruled -> {
+            declare(ruled, kept("note", "age:3600"));
+            turn(ruled, "note", null);
+            ageNotes(ruled, 1);
+
+            final EntryResponse off = pageAfter(em -> turnTo(em, ruled, FeatureState.OFF), ruled, EntryQuery.all());
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), off.getReturnCode(), off.getReturnMessage());
+            assertEquals(1L, single(COUNT_ENTRIES, featureOf(ruled)), "a feature which is off keeps its entries");
+
+            inOwnTransaction(em -> switchOn(em, ruled));
+            final EntryResponse removed = pageAfter(em -> accepted(new FeatureBean(em, settings).removeCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature())),
+                    ruled, EntryQuery.all());
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), removed.getReturnCode(), removed.getReturnMessage());
+        });
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileTheFeatureCameToBeReadOnlyDeletesNothing() throws Exception {
+        inACircleOfItsOwn("agesreadonly", ruled -> {
+            declare(ruled, kept("note", "age:3600"));
+            turn(ruled, "note", null);
+            final String fresh = turn(ruled, "note", null);
+            ageNotes(ruled, 1);
+
+            final EntryResponse page = pageAfter(em -> turnTo(em, ruled, FeatureState.READONLY), ruled, EntryQuery.all());
+
+            assertEquals(List.of(fresh), idsOf(accepted(page)), "the page of the listing which waited shows nothing past its age");
+            assertEquals(2L, single(COUNT_ENTRIES, featureOf(ruled)), "a feature which is read-only keeps its entries");
+        });
+    }
+
+    private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {
+        return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), state));
+    }
+
     /** A write reads the declaration and doesn't hold it: a hold would let the writes of all Circles keep the Stone Administrator waiting. */
     @Test
     void testADeclarationIsReplacedWhileAWriteWhichHasReadItIsUnderWay() throws Exception {
@@ -646,10 +743,23 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** The answer of a request which waited for the Circle while the given work, which takes its lock, was done and committed. */
     private Outcome answerAfter(final Consumer<EntityManager> work, final Function<FeatureBean, EDSResponse> request) throws Exception {
+        return after(work, () -> timed(() -> inOwnTransaction(em -> request.apply(new FeatureBean(em, settings)))));
+    }
+
+    /** The page of a listing which waited for the Circle in the same way. */
+    private EntryResponse pageAfter(final Consumer<EntityManager> work, final Ruled ruled, final EntryQuery query) throws Exception {
+        return after(work, () -> inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(), query)));
+    }
+
+    private static List<String> idsOf(final EntryResponse response) {
+        return accepted(response).getEntries().stream().map(Entry::getEntryId).toList();
+    }
+
+    private static <T> T after(final Consumer<EntityManager> work, final Callable<T> request) throws Exception {
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             return inOwnTransaction(em -> {
                 work.accept(em);
-                final Future<Outcome> waiting = executor.submit(() -> timed(() -> inOwnTransaction(other -> request.apply(new FeatureBean(other, settings)))));
+                final Future<T> waiting = executor.submit(request);
                 try {
                     BlockedSessions.awaitStrict(database, 1, waiting);
                 } catch (SQLException e) {
@@ -731,7 +841,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         }
 
         // Only what a request may answer: done, or the Member is no longer there to be allowed, or busy.
-        final List<Integer> expected = List.of(ReturnCode.SUCCESS.getCode(), ReturnCode.AUTHORIZATION_WARNING.getCode(), ReturnCode.IDENTIFICATION_WARNING.getCode(), ReturnCode.SERVICE_BUSY.getCode());
+        final List<Integer> expected = List.of(ReturnCode.SUCCESS.getCode(), ReturnCode.AUTHORIZATION_WARNING.getCode(),
+                ReturnCode.IDENTIFICATION_WARNING.getCode(), ReturnCode.SERVICE_BUSY.getCode());
         assertEquals(List.of(), outcomes.stream().filter(outcome -> !expected.contains(outcome.code())).toList(), "the answers which are none of those");
         assertTrue(written.get() >= 5, "Entries were written before the removal.");
 
@@ -885,6 +996,77 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // Cycles: no declaration has one, the entries stored under two could
+    // =========================================================================
+
+    @Test
+    void testAnEntryIsNotMovedUnderOneWhichIsAboutIt() throws Exception {
+        inACircleOfItsOwn("turnsrefused", ruled -> {
+            declare(ruled, "'plan': {" + PLAIN + "}", "'step': {" + PLAIN + ", 'about': 'plan'}");
+            final String plan = turn(ruled, "plan", null);
+            final String step = turn(ruled, "step", plan);
+            declare(ruled, PLAN_MOVES, "'step': {" + PLAIN + "}");
+
+            final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("plan", step, "moved")));
+
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals("The entry would be about itself, through what it is about.", refused.getReturnMessage());
+            final Entry after = accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entry(ruled.owner(), ruled.circleId(), ruled.feature(), plan))).getEntries().getFirst();
+            assertNull(after.getAbout());
+            assertEquals(1L, after.getPosition());
+            assertEquals(List.of("step", "plan"), notes(ruled));
+        });
+    }
+
+    @Test
+    void testAnEntryOfAnOldCycleIsOpenedAndMovedOutOfIt() throws Exception {
+        inACircleOfItsOwn("turnsopened", ruled -> {
+            final OldCycle cycle = oldCycle(ruled);
+            accepted(close(ruled, cycle.plan(), true));
+
+            final EntryResponse opened = close(ruled, cycle.plan(), false);
+            assertTrue(opened.isOk(), opened.getReturnMessage());
+            final String other = turn(ruled, "step", null);
+            assertEquals(cycle.plan(), turn(ruled, "plan", other));
+
+            final Entry moved = accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entry(ruled.owner(), ruled.circleId(), ruled.feature(), cycle.plan()))).getEntries().getFirst();
+            assertEquals(other, moved.getAbout());
+        });
+    }
+
+    @Test
+    void testAnEntryAboutAClosedOneOfAnOldCycleIsNotOpened() throws Exception {
+        inACircleOfItsOwn("turnsclosed", ruled -> {
+            final OldCycle cycle = oldCycle(ruled);
+            accepted(close(ruled, cycle.beside(), true));
+            accepted(close(ruled, cycle.plan(), true));
+
+            for (final EntryResponse refused : List.of(close(ruled, cycle.beside(), false), close(ruled, cycle.step(), true))) {
+                assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+                assertEquals("The entry is about a closed one.", refused.getReturnMessage());
+            }
+        });
+    }
+
+    @Test
+    void testAnOldCycleIsRemovedWithWhatIsAboutIt() throws Exception {
+        inACircleOfItsOwn("turnsremoved", ruled -> {
+            final OldCycle cycle = oldCycle(ruled);
+            final long circle = single(CIRCLE_ID, ruled.circleId());
+
+            final EntryResponse removed = inOwnTransaction(em -> new FeatureBean(em, settings).removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), cycle.plan()));
+
+            assertTrue(removed.isOk(), removed.getReturnMessage());
+            final List<String> told = removed.getEntries().stream().map(Entry::getEntryId).toList();
+            assertEquals(3, told.size());
+            assertEquals(Set.of(cycle.plan(), cycle.step(), cycle.beside()), Set.copyOf(told));
+            assertTrue(told.indexOf(cycle.beside()) < told.indexOf(cycle.plan()), "what is about an entry is told before it");
+            assertEquals(0L, single(COUNT_ENTRIES, featureOf(ruled)));
+            assertEquals(sumOfParts(circle), storedBytes(circle), "the stored bytes are the bytes of the parts which are left");
+        });
+    }
+
+    // =========================================================================
     // Helpers
     // =========================================================================
 
@@ -1003,6 +1185,75 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         }
     }
 
+    /** What a test does in the Circle it was given. */
+    @FunctionalInterface
+    private interface CircleTest {
+        void run(Ruled ruled) throws Exception;
+    }
+
+    /** The test has a Circle and a feature of its own, which go again whatever it found. */
+    private void inACircleOfItsOwn(final String feature, final CircleTest test) throws Exception {
+        final Ruled ruled = new Ruled(circleOf(MEMBER_1, "circle of " + feature), feature, session(MEMBER_1));
+        try {
+            test.run(ruled);
+        } finally {
+            removeAll(ruled.circleId(), feature);
+        }
+    }
+
+    private void declare(final Ruled ruled, final String... kinds) {
+        inOwnTransaction(em -> declareIn(em, ruled, kinds));
+    }
+
+    /** Replaces the kinds, and takes the lock of the Circle, as the switch does, until the commit. */
+    private EDSResponse declareIn(final EntityManager em, final Ruled ruled, final String... kinds) {
+        replaceDeclaration(em, ruled, ("{'feature': '" + ruled.feature() + "', 'version': 1, 'kinds': {" + String.join(", ", kinds) + "}}").replace('\'', '"'));
+        return switchOn(em, ruled);
+    }
+
+    private static String kept(final String kind, final String keep) {
+        return "'" + kind + "': {" + PLAIN + ", 'keep': '" + keep + "'}";
+    }
+
+    /** A plan and a step which are about each other, as an older stone let them become, and a note about the plan. */
+    private record OldCycle(String plan, String step, String beside) {
+    }
+
+    /** The link which closes the cycle is written past the rules, with a right seal. */
+    private OldCycle oldCycle(final Ruled ruled) {
+        declare(ruled, PLAN_MOVES, "'step': {" + PLAIN + "}", "'note': {" + PLAIN + ", 'about': 'plan'}");
+        final String step = turn(ruled, "step", null);
+        final String plan = turn(ruled, "plan", step);
+        final String beside = turn(ruled, "note", plan);
+        inOwnTransaction(em -> {
+            entity(em, step).setAboutId(entity(em, plan).getId());
+            return null;
+        });
+
+        return new OldCycle(plan, step, beside);
+    }
+
+    private static EntryEntity entity(final EntityManager em, final String entryId) {
+        return em.createQuery("select e from EntryEntity e where e.metadata.externalId = :id", EntryEntity.class)
+                .setParameter("id", entryId).getSingleResult();
+    }
+
+    private String turn(final Ruled ruled, final String kind, final String about) {
+        return accepted(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body(kind, about, kind))))
+                .getEntries().getFirst().getEntryId();
+    }
+
+    private EntryResponse close(final Ruled ruled, final String entryId, final boolean closed) {
+        return inOwnTransaction(em -> new FeatureBean(em, settings).closeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), entryId, closed));
+    }
+
+    private static EntryRequest body(final String kind, final String about, final String text) {
+        final EntryRequest body = body(kind, text);
+        body.setAbout(about);
+
+        return body;
+    }
+
     private static EntryRequest body(final String kind, final String text) {
         final EntryRequest body = new EntryRequest();
         body.setKind(kind);
@@ -1038,13 +1289,17 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** The database of the class is shared and commits: the content, the declaration and the Circle go again, whatever the test found. */
     private void removeAlbum(final String circleId) {
+        removeAll(circleId, ALBUM);
+    }
+
+    private void removeAll(final String circleId, final String feature) {
         final byte[] admin = session(Constants.ADMIN_ACCOUNT);
         final byte[] owner = session(MEMBER_1);
         try {
-            inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).removeCircleFeature(owner, circleId, ALBUM));
+            inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).removeCircleFeature(owner, circleId, feature));
         } finally {
             try {
-                inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).deleteFeature(admin, ALBUM));
+                inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).deleteFeature(admin, feature));
             } finally {
                 inOwnTransaction(em -> deleteCircle(em, circleId));
             }

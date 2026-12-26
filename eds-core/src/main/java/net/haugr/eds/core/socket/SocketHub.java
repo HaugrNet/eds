@@ -197,6 +197,8 @@ public class SocketHub {
     private static final String TOO_MANY_WAITING = "Too many connections wait for AUTH";
     private static final String SESSION_EXPIRED = "The Session has expired.";
     private static final String TOO_MANY_CONNECTIONS = "Too many connections";
+    /** The thread which shuts a transport by force, with the ID of its connection. */
+    private static final String ABORT_THREAD = "eds-socket-abort-";
 
     private final FeatureBean features;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
@@ -1624,7 +1626,7 @@ public class SocketHub {
 
     /** After the delay the transport is forced shut, on a virtual thread; a transport which is closed by then is left as it is. */
     private void abortAfterTimeout(final SocketConnection connection, final long delayMillis) {
-        later(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)), delayMillis);
+        later(() -> Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(() -> abort(connection)), delayMillis);
     }
 
     /**
@@ -2089,7 +2091,7 @@ public class SocketHub {
 
         /** The graceful close, if it hasn't been made, then the transport is forced shut: on a virtual thread of its own. */
         private void forceClose(final int code, final String reason) {
-            Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> {
+            Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(() -> {
                 try {
                     close(code, reason);
                 } catch (RuntimeException e) {
@@ -2104,7 +2106,7 @@ public class SocketHub {
         /** The transport is forced shut without a graceful close, if it isn't yet: on a virtual thread of its own. */
         private void abort() {
             if (!aborted.get()) {
-                Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(this::shut);
+                Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(this::shut);
             }
         }
 

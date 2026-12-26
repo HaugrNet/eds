@@ -275,7 +275,6 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
      * the way: each part is written as it has arrived.
      */
     private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final ChamberContent.Verdict verdict, final Target target, final long maxSize, final HashAlgorithm algorithm) {
-        final long id = target.id();
         final long room = StorageCeiling.remaining(settings, dao, target.replaced());
         if (room <= 0) {
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, StorageCeiling.REACHED);
@@ -286,6 +285,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // owns and closes; closing it here would close that body.
         final BoundedStream bounded = new BoundedStream(verdict.watch(body), Math.min(maxSize, room));
         final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
+        final long id = target.id();
         final long stored;
         try {
             stored = dao.writeContent(target.circleId(), id, connection -> waitLongerAtTheEnd(connection,

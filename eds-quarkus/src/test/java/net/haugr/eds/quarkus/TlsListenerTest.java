@@ -316,4 +316,25 @@ final class TlsListenerTest {
         assertEquals(401, response.statusCode());
         assertEquals("max-age=31536000", response.headers().firstValue("Strict-Transport-Security").orElse(null));
     }
+
+    /** Sends the head and returns what the stone answers until it closes the connection. */
+    private static String answerTo(final String head) throws IOException, GeneralSecurityException {
+        try (SSLSocket socket = (SSLSocket) trusting().getSocketFactory().createSocket(HOST, TLS_PORT)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(("POST /api/v1/version HTTP/1.1\r\nHost: " + HOST + "\r\nContent-Length: 0\r\n" + head).getBytes(StandardCharsets.US_ASCII));
+
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @Test
+    void testOneHundredHeadersAreServedAndOneMoreIsRefused() throws Exception {
+        // Host, Content-Length and Connection are three of them.
+        final String served = answerTo("Connection: close\r\n" + "X: y\r\n".repeat(97) + "\r\n");
+        assertTrue(served.startsWith("HTTP/1.1 200 "), served);
+        final String refused = answerTo("Connection: close\r\n" + "X: y\r\n".repeat(98) + "\r\n");
+        assertTrue(refused.startsWith("HTTP/1.1 431 "), refused);
+        final String unfinished = answerTo("X: y\r\n".repeat(100));
+        assertTrue(unfinished.startsWith("HTTP/1.1 431 "), unfinished);
+    }
 }

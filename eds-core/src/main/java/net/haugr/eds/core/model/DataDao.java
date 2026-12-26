@@ -427,8 +427,8 @@ public class DataDao extends CommonDao {
         final String folderId = ((MetadataEntity) row[4]).getExternalId();
         final String thumbnailId = (row[5] instanceof MetadataEntity thumbnail) ? thumbnail.getExternalId() : null;
         // Content without a part, which only a damaged database has, has a length of 0 and no first bytes.
-        final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null
-                : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), (row[8] instanceof byte[] first) ? first : new byte[0]);
+        final byte[] first = (row[8] instanceof byte[] bytes) ? bytes : new byte[0];
+        final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), first);
         DataEntity content = (row[9] instanceof DataEntity data) ? data : null;
         if (!current && (content != null)) {
             detach(content);

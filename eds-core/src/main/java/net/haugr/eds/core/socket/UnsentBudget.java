@@ -116,7 +116,6 @@ final class UnsentBudget {
      * @return What became of it
      */
     Take take(final String memberId, final long length, final long ending) {
-        final long most = budget + Math.min(ending, budget / 4);
         final boolean[] fits = {false};
         members.compute(memberId, (id, now) -> {
             final long total = ((now == null) ? 0 : now) + length;
@@ -129,6 +128,7 @@ final class UnsentBudget {
         if (!fits[0]) {
             return Take.MEMBER_FULL;
         }
+        final long most = budget + Math.min(ending, budget / 4);
         for (;;) {
             final long now = held.get();
             if (now + length > most) {

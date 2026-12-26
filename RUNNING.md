@@ -19,7 +19,7 @@ build EDS, Rune and Tolk, and to control the EDS container:
 ./eds.sh start [stone] [--masterkey] | stop [--remove] | restart
 ./eds.sh status | logs
 ./eds.sh fitnesse start | fitnesse stop
-./eds.sh masterkey generate [--force | --next] | masterkey load | masterkey rotate | masterkey finish
+./eds.sh masterkey generate [--force | --next] | masterkey load [--next] | masterkey rotate | masterkey finish
 ./eds.sh install [--remove] | completion
 ```
 
@@ -765,8 +765,8 @@ server (a file or a URL read at the start) for the days of the replacement: the 
 not mind. A group which keeps its MasterKey off the server (off the server, held by the operator, who gives it to a
 locked stone over HTTPS with `masterkey load`) gives the next MasterKey over HTTPS too: the MasterKey request (`POST /masterKey`) takes
 an optional `nextSecret` (Base64, as `secret`) beside the `secret`, never beside a `url`, on a locked or an unlocked stone, and the stone
-keeps it in memory only. `masterkey load` gives the current MasterKey only: a request with both is made by hand, with any
-client of `POST /masterKey`. Nothing is stored, logged or put on disk; it is gone at a restart, at the take-over, and when the stone locks itself.
+keeps it in memory only. `./eds.sh masterkey load --next` (`stone masterkey load --next`) sends both files, the MasterKey file and the
+`.next` one beside it, through stdin; `masterkey load` alone sends the current MasterKey only. Any client of `POST /masterKey` can do it too. Nothing is stored, logged or put on disk; it is gone at a restart, at the take-over, and when the stone locks itself.
 
 1. Make the new MasterKey once and give **the same** `nextSecret` to every stone of the database, with the current
    secret and the Stone Administrator's passphrase, before step 3 (which asks for the replacement as above; the
@@ -785,7 +785,7 @@ client of `POST /masterKey`. Nothing is stored, logged or put on disk; it is gon
 A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
 says so in the log, and in the answer of every request ("EDS is locked"); after the take-over, restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request);
 while the replacement runs, restart it with **both** sources, or give a stone without sources both keys in one request (`secret` and `nextSecret`), as the lock forgets the next
-MasterKey too. With the current key alone (`masterkey load`) it refuses, or locks itself again at the first value of the new version. A stone
+MasterKey too. With the current key alone (`masterkey load` without `--next`) it refuses, or locks itself again at the first value of the new version. A stone
 which is **down** while the replacement runs needs, when it starts, the sources of what the database uses: both while the replacement runs, the new one alone after it is done.
 Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal, or a value of
 which doesn't open where it is (a setting which was put in or deleted with SQL too), is never sealed anew: the job seals the others, names the row in the log
@@ -1464,7 +1464,8 @@ safe copy of it.
 read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load`
 (for a locked EDS: an unlocked one takes only its own secret, and refuses another)
 asks for the Stone Administrator's account name and passphrase (or takes
-`EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
+`EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); with `--next` it sends the next MasterKey too (see "Replacing the
+MasterKey"); on a new EDS, the name and the
 passphrase given become those of the Stone Administrator (see below), and the
 passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
 needs an estimated 128 bits (e.g. 20 random characters or 16 random bytes). The secret, the

@@ -161,6 +161,9 @@ EDS - Encrypted Data Share Control Script
                                  its one-time claim code is needed: taken
                                  from EDS_CLAIM_CODE, else from the log of the
                                  container, else asked for
+    masterkey load --next        The same, and send the next MasterKey with it
+                                 (generate --next): for the replacement on an
+                                 EDS which is not started with both files
 
   FitNesse:
     fitnesse start               Start the FitNesse test suite in the
@@ -1387,12 +1390,26 @@ function askAdministrator() {
 # with the given passphrase; later, it unlocks EDS after a start without a
 # source. A running, unlocked EDS takes only its own MasterKey again: this
 # request never changes the MasterKey, so another file is refused (405);
-# 'masterkey rotate' replaces it. The secret and the passphrase are sent via
-# stdin, so they don't show in the process list.
+# 'masterkey rotate' replaces it. With --next, the MasterKey which is to
+# replace it is sent too, for a stone which is not started with both files. The
+# secrets and the passphrase are sent via stdin, so they don't show in the
+# process list.
 function loadMasterKey() {
+    local withNext=false
+    if [[ "$*" == --next ]]; then
+        withNext=true
+    elif [[ $# -gt 0 ]]; then
+        usageError "Unknown option: ${1}"
+        return 1
+    fi
     if [[ ! -s "${masterKeyFile}" ]]; then
         echo "The MasterKey file ${masterKeyFile#"${scriptDir}"/} doesn't exist."
         echo "Create one with '${script} masterkey generate'."
+        return 1
+    fi
+    if [[ "${withNext}" == true && ! -s "${masterKeyNextFile}" ]]; then
+        echo "The next MasterKey file ${masterKeyNextFile#"${scriptDir}"/} doesn't exist. If another stone of the database has one, copy that"
+        echo "file here; make one with '${script} masterkey generate --next' only if no stone has one: every stone must have the same."
         return 1
     fi
     if [[ -z "$(edsVersion)" ]]; then
@@ -1418,8 +1435,11 @@ function loadMasterKey() {
     local claim=""
     [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
 
+    local next=""
+    [[ "${withNext}" == true ]] && next=$(printf ',"nextSecret":"%s"' "$(base64 -w0 < "${masterKeyNextFile}")")
+
     local response returnCode message
-    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s%s}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${next}" "${claim}" \
         | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
@@ -1430,7 +1450,7 @@ function loadMasterKey() {
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from EDS} (${returnCode:-?})"
-    if [[ "${returnCode}" == "405" ]]; then
+    if [[ "${returnCode}" == "405" && "${withNext}" == false ]]; then
         echo "EDS is unlocked, and this file is not its MasterKey. This request never changes the MasterKey:"
         echo "the file to use is the one EDS was set up with, kept as it was. To replace it, see"
         echo "RUNNING.md, 'Replacing the MasterKey' ('${script} masterkey generate --next')."
@@ -1725,7 +1745,8 @@ _eds_sh() {
             stop | install) words=(--remove) ;;
             masterkey)
                 if [[ ${COMP_CWORD} -eq 2 ]]; then words=(generate load rotate finish)
-                elif [[ "${COMP_WORDS[2]}" == generate ]]; then words=(--next --force); fi ;;
+                elif [[ "${COMP_WORDS[2]}" == generate ]]; then words=(--next --force)
+                elif [[ "${COMP_WORDS[2]}" == load ]]; then words=(--next); fi ;;
             fitnesse) [[ ${COMP_CWORD} -eq 2 ]] && words=(start stop) ;;
         esac
         given=" ${COMP_WORDS[*]:2:COMP_CWORD-2} "
@@ -1776,7 +1797,7 @@ case "${command}" in
         [[ $# -gt 0 ]] && shift
         case "${action}" in
             generate) generateMasterKey "$@" ;;
-            load) noOptions "$@" && loadMasterKey ;;
+            load) loadMasterKey "$@" ;;
             rotate) noOptions "$@" && rotateMasterKey ;;
             finish) [[ $# -eq 0 || ( $# -eq 1 && "${1}" == --yes ) ]] || { usageError "Unknown option: ${1}"; exit 1; }; finishMasterKey "$@" ;;
             *) usageError "Unknown command: masterkey ${action}" ;;

@@ -373,6 +373,9 @@ stone - runs an EDS stone on this host
                                  the claim code from the log or EDS_CLAIM_CODE.
                                  An unlocked stone takes only its own
                                  MasterKey, never another
+    masterkey load --next        The same, and send the next MasterKey with
+                                 it: for the replacement on a stone which is
+                                 not started with both files
     masterkey rotate             Replace the MasterKey by the next one, as the
                                  Stone Administrator (see 'help masterkey')
     masterkey finish             After the replacement: the next MasterKey file
@@ -734,6 +737,10 @@ The MasterKey
            masterKeyVersion, and the old one is retired (RUNNING.md)
       $ @SCRIPT@ masterkey finish             4. on every stone: the next
       $ @SCRIPT@ restart                         file becomes the MasterKey
+
+  A stone which gets its MasterKey by hand can be given both by hand, too:
+  'masterkey load --next' instead of the restart in step 2, and again each
+  time the stone starts or locks itself before step 4.
 
   Destroy masterkey.retired and its copies afterwards: with an old copy of
   the database it still opens what that copy holds.
@@ -1921,14 +1928,28 @@ function askAdministrator() {
 # created with the given passphrase and the claim code; later, it unlocks a
 # stone which started without a source. An unlocked stone takes only its own
 # MasterKey again: this request never changes the MasterKey, so another file
-# is refused (405); 'masterkey rotate' replaces it. The secret, the passphrase
-# and the claim code are sent via stdin, so they don't show in the process
-# list.
+# is refused (405); 'masterkey rotate' replaces it. With --next, the MasterKey
+# which is to replace it is sent too, for a stone which was not started with
+# both files. The secrets, the passphrase and the claim code are sent via
+# stdin, so they don't show in the process list.
 function loadMasterKey() {
+    local withNext=false
+    if [[ "$*" == --next ]]; then
+        withNext=true
+    elif [[ $# -gt 0 ]]; then
+        usageError "Unknown option: ${1}"
+        return 1
+    fi
     command -v curl > /dev/null 2>&1 || { echo "This needs curl."; return 1; }
     if [[ ! -s "${masterKeyFile}" ]]; then
         echo "The MasterKey file ${masterKeyFile} doesn't exist."
         echo "Create one with '${script} masterkey generate'."
+        return 1
+    fi
+    if [[ "${withNext}" == true && ! -s "${masterKeyNextFile}" ]]; then
+        echo "The next MasterKey file ${masterKeyNextFile} doesn't exist. If another stone of the database has one, copy that"
+        echo "file here (see '${script} help masterkey'); make one with '${script} masterkey generate --next' only if no stone"
+        echo "has one: every stone must have the same."
         return 1
     fi
     if ! isRunning; then
@@ -1953,9 +1974,12 @@ function loadMasterKey() {
     local claim=""
     [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
 
+    local next=""
+    [[ "${withNext}" == true ]] && next=$(printf ',"nextSecret":"%s"' "$(base64 -w0 < "${masterKeyNextFile}")")
+
     local response returnCode message
-    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" \
-            "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s%s}' "${adminAccount}" \
+            "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${next}" "${claim}" \
         | apiPost /masterKey)
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
@@ -1967,7 +1991,7 @@ function loadMasterKey() {
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from the stone} (${returnCode:-?})"
     [[ -z "${returnCode}" ]] && tlsHint
-    if [[ "${returnCode}" == "405" ]]; then
+    if [[ "${returnCode}" == "405" && "${withNext}" == false ]]; then
         echo "The stone is unlocked, and this file is not its MasterKey. This request never changes the"
         echo "MasterKey: the file to use is the one the stone was set up with, kept as it was. To replace"
         echo "it, see '${script} help masterkey'."
@@ -2209,7 +2233,7 @@ case "${command}" in
         [[ $# -gt 0 ]] && shift
         case "${action}" in
             generate) generateMasterKey "$@" ;;
-            load) noOptions "$@" && loadMasterKey ;;
+            load) loadMasterKey "$@" ;;
             rotate) noOptions "$@" && rotateMasterKey ;;
             finish) finishMasterKey "$@" ;;
             *) usageError "Unknown command: masterkey ${action}" ;;

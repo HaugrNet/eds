@@ -1865,12 +1865,16 @@ stone would fail. The stone limits them instead of reading differently:
    from a count of the stone (`eds.stream.max.downloads`, 16) and of the Member
    (`eds.stream.max.downloads.per.member`, 6); 0 means no limit. The place is taken
    when the download is prepared (after the checks, before the response starts) or the
-   upload's checks have passed, and given back when it ends, however it ends. A place is
-   also given back when the request has ended, answered or not, or its connection was
-   closed (the HTTP layer tells the core, `RequestEnd`), so a download which was
-   cancelled before its response was written does not keep one; a place whose request
-   never ended expires after the stream transaction timeout. A stream which still
-   holds a place then is ended, at once if it waits for its client, with "The stream was
+   upload's checks have passed, and given back when it ends, however it ends. The HTTP
+   layer tells the core when the request of a download has ended, answered or not, or its
+   connection was closed (`RequestEnd`). If its stream has not begun, the place is given
+   back then, and no stream begins any more. A stream under way is ended, with "The stream
+   was ended: its request had ended.", at once if it waits for its client, else at its next
+   write, and gives the place back itself when it is over, so it is counted while it still
+   holds its thread and its connection, unless its place went to another request or its
+   time is over. An upload is not ended by it: one whose body has arrived is stored. A
+   place whose request never ended expires after the stream transaction timeout. A stream
+   which still holds a place then is ended, at once if it waits for its client, with "The stream was
    ended: it took longer than a stream may.", as it is not counted any more: at the next
    place which is taken, or the next write which is counted. An upload is answered as one
    which arrived too slowly.
@@ -1885,7 +1889,8 @@ stone would fail. The stone limits them instead of reading differently:
    below the pool.
 2. **Fair shares.** When the stone is full, a request whose source holds two or more
    fewer places than the source which holds most takes that source's slowest place
-   (the one of its Member who holds most there, by bytes a second so far); within a
+   (the one of its Member who holds most there, by bytes a second so far; one whose
+   request has ended goes before the live ones); within a
    source the same holds between its Members. The place is revoked: the stream which
    holds it fails at its next read or write, or at once if it waits in one, with
    "The stream was ended: the stone streamed all it allows, and its place went to

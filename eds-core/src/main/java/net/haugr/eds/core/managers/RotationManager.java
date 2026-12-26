@@ -57,10 +57,10 @@ import org.slf4j.LoggerFactory;
  * run in a transaction of its own by the RotationBean:</p>
  *
  * <ol>
- *   <li>{@link #begin}: a new Circle Secret, wrapped for every Trustee to
+ *   <li>{@link #begin}: a new Circle Secret; pending invitations into the
+ *   Circle deleted, and only then the secret wrapped for every Trustee to
  *   their public keys, beside the retiring one; the external Circle key and
- *   the Trustees' secrets sealed anew; pending invitations into the Circle
- *   deleted. It is short, as it holds the lock of the Circle. Or, for a
+ *   the Trustees' secrets sealed anew. It is short, as it holds the lock of the Circle. Or, for a
  *   rotation under way, the check that the offered secrets are still the
  *   Circle's.</li>
  *   <li>{@link #removeLeft}: the entries of kinds which declare {@code leave: remove}, whose author is no longer a

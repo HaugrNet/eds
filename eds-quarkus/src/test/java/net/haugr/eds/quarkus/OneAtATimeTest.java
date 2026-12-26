@@ -271,6 +271,26 @@ final class OneAtATimeTest {
         }
     }
 
+    /** The HTTP layer goes on reading when somebody takes the body before, whatever waits behind it: one read comes, and no more. */
+    @Test
+    void testReadingWhichTheHttpLayerSwitchesOnMeanwhileIsStoppedAgain() {
+        try (Connection connection = new Connection()) {
+            connection.stopAt = 1;
+            connection.receive(PARTS + PART + END + PARTS + PART);
+            assertFalse(connection.reading());
+            connection.channel.config().setAutoRead(true);
+            connection.receive(PART);
+            assertFalse(connection.reading());
+            assertEquals(1, connection.begun);
+
+            connection.write(ok());
+            connection.out();
+            assertEquals(2, connection.begun);
+            assertEquals(3, connection.parts);
+            assertTrue(connection.reading());
+        }
+    }
+
     @Test
     void testABodyWaitsWithAtMost128Parts() {
         try (Connection connection = new Connection()) {

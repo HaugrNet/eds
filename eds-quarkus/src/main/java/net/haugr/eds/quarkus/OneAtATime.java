@@ -40,10 +40,14 @@ import java.util.Deque;
  * stone has ended it, so a client which waits for each answer is early now and then. A second one closes the connection.</p>
  *
  * <p>What comes behind the last request of a connection ({@code Connection: close}) is released here; the HTTP layer throws it away
- * and keeps its memory. A request which waits when the connection closes never begins, as its answer would hold a worker for good.
- * The state of the channel is asked on the event loop, which also tells the close, so a request which begins is told of it. A worker
- * may still be inside {@code end()} of the answer before, whose bytes are out: the HTTP layer then keeps that one request until the
- * answer is marked as ended, and begins it next, as {@code end()} holds the lock of the connection until then.</p>
+ * and keeps its memory. A request which waits here when the connection closes never begins, as it would not be told of the close, and
+ * its answer would hold a worker for good.</p>
+ *
+ * <p>One which was handed on a moment before the close may still begin after it. A worker can be inside {@code end()} of the answer
+ * before, whose bytes are out: the HTTP layer then keeps the request until that answer is marked as ended. {@code end()} holds the
+ * lock of the connection until the mark is in the queue of the event loop, and the request needs that lock, so the mark comes before
+ * the news of a close which follows. The request is told of the close like one which began in time: it runs to its end, a write is
+ * done, nobody gets the answer, and no worker is held.</p>
  *
  * <p>{@link HeadGuard} puts it before the handler of the HTTP layer with the first bytes in clear text, as the HTTP layer answers
  * some requests itself, before any filter. All of it runs on the event loop of the connection.</p>
@@ -54,6 +58,7 @@ import java.util.Deque;
 final class OneAtATime extends ChannelDuplexHandler {
 
     // They come with the read which brought the request, 64 KB at most: about ten parts, unless a client cuts its body into tiny ones.
+    // If the HTTP layer had stopped the reading for the body before, it may switch it on again meanwhile: then one more read comes.
     private static final int MOST_PARTS = 128;
 
     // The request which waits, with the parts of its body.

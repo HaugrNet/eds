@@ -58,6 +58,8 @@ import org.junit.jupiter.api.Test;
  */
 abstract class OneAtATimeCases {
 
+    private static final String END_OF_HEAD = "\r\n\r\n";
+    private static final String LAST = "Connection: close" + END_OF_HEAD;
     private static final int BEHIND_THE_END = 20_000_000;
     // What the other connections of the stone may take or give back meanwhile.
     private static final int TOLERANCE = 4_000_000;
@@ -128,7 +130,7 @@ abstract class OneAtATimeCases {
         final String circleId = circle();
         final String body = "{\"circleId\": \"%s\", \"dataName\": \"waited\", \"mediaType\": \"text/plain\", \"data\": \"%s\"}".formatted(circleId, content);
         final String session = session();
-        final String add = head("POST", "/data") + "Authorization: Bearer " + session + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n";
+        final String add = head("POST", "/data") + "Authorization: Bearer " + session + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + END_OF_HEAD;
 
         try (ExecutorService client = Executors.newVirtualThreadPerTaskExecutor();
              Socket socket = connected();
@@ -158,7 +160,7 @@ abstract class OneAtATimeCases {
     @Test
     void testRequestsWhichTheHttpLayerAnswersItselfAreCountedFromTheFirstByte() throws Exception {
         final String invalid = "GET /| HTTP/1.1\r\nHost: " + root().getAuthority() + "\r\n";
-        final String alone = untilClosed(invalid + "\r\n" + version() + "Connection: close\r\n\r\n");
+        final String alone = untilClosed(invalid + "\r\n" + version() + LAST);
         assertTrue(alone.startsWith("HTTP/1.1 400 ") && alone.contains("HTTP/1.1 200 "), alone);
 
         assertEquals("", untilClosed((invalid + "\r\n").repeat(3)));
@@ -167,12 +169,12 @@ abstract class OneAtATimeCases {
     /** The HTTP layer throws away what comes behind the last request of a connection, and does not release it. */
     @Test
     void testWhatComesBehindTheLastRequestIsGivenBack() throws Exception {
-        final byte[] more = new byte[1_000_000];
         final long before = activeBytes();
         try (Socket socket = connected()) {
-            send(socket, version() + HeldRequests.HELD + "Connection: close\r\n\r\n");
+            send(socket, version() + HeldRequests.HELD + LAST);
             final HeldRequests.Held first = requests.next();
-            send(socket, head("POST", "/version") + "Content-Length: " + BEHIND_THE_END + "\r\n\r\n");
+            send(socket, head("POST", "/version") + "Content-Length: " + BEHIND_THE_END + END_OF_HEAD);
+            final byte[] more = new byte[1_000_000];
             for (int sent = 0; sent < BEHIND_THE_END; sent += more.length) {
                 socket.getOutputStream().write(more);
             }
@@ -203,7 +205,7 @@ abstract class OneAtATimeCases {
     /** Reads one answer, which is a success and says its length, and returns its body. */
     private static String served(final InputStream in) throws IOException {
         final StringBuilder head = new StringBuilder();
-        while (head.indexOf("\r\n\r\n") < 0) {
+        while (head.indexOf(END_OF_HEAD) < 0) {
             final int next = in.read();
             assertTrue(next >= 0, () -> "The connection was closed: " + head);
             head.append((char) next);

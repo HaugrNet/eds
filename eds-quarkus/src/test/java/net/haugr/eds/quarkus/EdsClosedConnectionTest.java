@@ -20,6 +20,7 @@ import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.netty.channel.Channel;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.vertx.http.runtime.filters.Filters;
@@ -110,6 +111,7 @@ final class EdsClosedConnectionTest {
     static class LeavingClients {
 
         static final String HEADER = "X-Test-Leaves";
+        static final String AT_THE_END = "X-Test-Leaves-At-The-End";
 
         private final AtomicReference<HttpServerResponse> left = new AtomicReference<>();
 
@@ -119,6 +121,15 @@ final class EdsClosedConnectionTest {
                     context.addHeadersEndHandler(_ -> {
                         ((ConnectionBase) context.request().connection()).channel().close();
                         left.set(context.response());
+                    });
+                }
+                if (context.request().getHeader(AT_THE_END) != null) {
+                    final Channel channel = ((ConnectionBase) context.request().connection()).channel();
+                    // The worker is inside end() here: its last bytes are written, and the answer is not marked as ended yet.
+                    context.addBodyEndHandler(_ -> {
+                        // When this is done the bytes are out, and the handing on of the next request is in the queue.
+                        channel.eventLoop().submit(() -> { }).syncUninterruptibly();
+                        channel.close();
                     });
                 }
                 context.next();
@@ -168,6 +179,27 @@ final class EdsClosedConnectionTest {
     @Test
     void testARequestWhichWaitsWhenItsConnectionClosesNeverBegins() throws Exception {
         closed(fetch(), version());
+    }
+
+    /**
+     * The HTTP layer has the next request already when the connection closes, as the worker has not left the end of the answer before
+     * it: the request begins, and holds no thread, although its answer is larger than what a connection takes unread.
+     */
+    @Test
+    void testARequestWhichWasHandedOnJustBeforeTheCloseHoldsNoThread() throws Exception {
+        final String first = head("POST", "version") + LeavingClients.AT_THE_END + ": yes\r\nContent-Length: 0\r\n\r\n";
+        final String second = fetch(LeavingClients.HEADER + ": yes\r\n");
+        requests.begun();
+
+        try (Socket socket = SocketFactory.getDefault().createSocket(root.getHost(), root.getPort())) {
+            socket.getOutputStream().write((first + second).getBytes(StandardCharsets.US_ASCII));
+            final HttpServerResponse left = leftAnswer();
+
+            assertTrue(within(FREE_SECONDS, () -> handlingThreads() == 0), () -> "A thread waits for a closed connection: " + waitingThreads());
+            assertTrue(left.closed(), "The request was not told of the close.");
+            requests.settle();
+            assertEquals(2, requests.begun());
+        }
     }
 
     /** The close of a connection reaches the answer under way, also when a request behind it is not complete. */
@@ -287,10 +319,14 @@ final class EdsClosedConnectionTest {
 
     /** A Data Object as JSON, content and all. */
     private String fetch() {
+        return fetch("");
+    }
+
+    private String fetch(final String header) {
         final String dataId = made().inline();
         final String body = "{\"credentialType\": \"SESSION\", \"credential\": \"" + session() + "\", \"dataId\": \"" + dataId + "\"}";
 
-        return head("POST", "data/fetchData") + "Content-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
+        return head("POST", "data/fetchData") + header + "Content-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
     }
 
     private String version() {

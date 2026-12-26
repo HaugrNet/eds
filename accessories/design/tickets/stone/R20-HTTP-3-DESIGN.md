@@ -21,7 +21,7 @@ Second design; the first (a budget, branch `wt/R20-HTTP-3`) did not hold. Read a
 
 ## How many may wait: one (the owner, 2026-12-26)
 
-One constant, `MOST_WAITING`. Reading stops with the first which waits, so more can only come with the same read (64 KB at most).
+Reading stops with the first which waits, so more can only come with the same read (64 KB at most), or with one more read if Vert.x had stopped the reading for the body before and switches it on meanwhile. **Built without the constant `MOST_WAITING`** which stood here: with one, "does anything wait" is the whole question, and a number would only pretend that another one can be set.
 
 | | **1 (chosen)** | 8 |
 |---|---|---|
@@ -90,7 +90,7 @@ No worker parked, no `OutOfMemoryError`, `version` answered in 0.13 s at most. T
 3. A waiting request begins only when the last bytes before it are out (`EmbeddedChannel`, the write is held); if that write fails, the connection closes and it never begins; if it fails because the connection is closed already, what waits is released and nothing is thrown (second R2-1). An answer which names the end of the connection by itself, with a request waiting, closes it (second R2-2). *Mutant "when it is written".*
 4. **The brake** (second R2-5): `EmbeddedChannel` with a handler behind which stops reading at the ninth part of a body which waited: reading is off afterwards. If reading was off for another reason before the request waited, it stays off. *Mutant: reading switched on after the parts (R2: 197 MB).* An upload of 200 MB which waited in small parts is run by hand.
 5. A waiting `POST` of 1.3 MB is stored; more than 128 waiting parts close the connection (`EmbeddedChannel`: over a socket, reading stops too early to reach it for sure).
-6. Close with one request waiting behind a `fetchData` of 8 MB: it never begins, its buffers are released, no thread is parked, the stop takes no 30 s. *Mutant: passed on at the close.*
+6. Close with one request waiting behind a `fetchData` of 8 MB: it does not begin (one handed on just before the close may, is told of the close and holds no thread: a test of its own), its buffers are released, no thread is parked, the stop takes no 30 s. *Mutant: passed on at the close.*
 7. **R20-HTTP-8** (second R2-3): `GET /|` three times in one packet, as the first bytes: the connection is closed without an answer, as the first answer is not out before the third request comes. *Base: three times 400.* Also over TLS.
 8. **R20-HTTP-9** (second R2-4): the answer of a request with `Connection: close` is held by the filter of the test, and 20 MB are sent behind it: the active bytes of `PooledByteBufAllocator.DEFAULT` do not grow, and do not after the close. *Base: about 20 MB more, also after the close.* Also over TLS. The reference count of what is thrown away is 0 (`EmbeddedChannel`).
 9. 100 and 103 finish nothing; HEAD, 204, 304, a file and a range do; 101 takes the handler out and reading goes on.
@@ -108,4 +108,4 @@ No worker parked, no `OutOfMemoryError`, `version` answered in 0.13 s at most. T
 
 **Size (estimate).** Production about 130 lines with Javadoc, 70 removed; tests 300; documents 30. **Undo:** the class and its line in the hook, and the guard back.
 
-**Order:** R20-HTTP-7, this, R18-HTTP-3, R20-HTTP-4, ticket 3. **To be run again on the final code:** the tables, plain and TLS; the load test in both profiles without a failed request. **Not run:** the shapes of the review over TLS, 1,000 connections, nginx, Rune in a browser, Tolk, PostgreSQL.
+**Order:** R20-HTTP-7, this, R18-HTTP-3, R20-HTTP-4, ticket 3. **To be run again on the final code:** the tables, plain and TLS; the load test in both profiles without a failed request. **Run on the final code since:** the shapes of the review and 1,000 connections, in clear text and over TLS ("Limits"). With 100 connections the heap of the whole stone was 28 MB before and 33 (clear text) or 37 MB (TLS) with one request waiting on each: the same count as the 30 to 37 MB above. The "9 MB of heap at most" in the commit message is the growth, 28 to 37. **Not run by the implementer:** the load test, nginx, Rune in a browser, Tolk, PostgreSQL.

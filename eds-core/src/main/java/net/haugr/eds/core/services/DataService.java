@@ -298,8 +298,8 @@ public class DataService {
                 return Response.status(e.getReturnCode().getHttpCode()).type(CommonService.PRODUCES)
                         .entity(new EDSResponse(e.getReturnCode(), e.getMessage())).build();
             }
-            // The place is also given back when the request ends, if the response is never written (a filter failed, the client went).
-            RequestEnd.onEnd(place::release);
+            // The end of the request ends the stream too (the client went), and gives the place back if the response is never written (a filter failed).
+            RequestEnd.onEnd(place::requestEnded);
             builder.entity(streamOf(download, place, request));
         }
 
@@ -344,6 +344,7 @@ public class DataService {
     private StreamingOutput streamOf(final ContentDownload download, final StreamLimit.Place place, final ContentRequest request) {
         return output -> {
             try {
+                place.begin();
                 streamPrepared(download, request, output, place);
             } finally {
                 place.release();

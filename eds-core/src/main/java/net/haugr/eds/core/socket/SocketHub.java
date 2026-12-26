@@ -196,9 +196,16 @@ public class SocketHub {
     private static final String TOO_MANY_WAITING = "Too many connections wait for AUTH";
     private static final String SESSION_EXPIRED = "The Session has expired.";
     private static final String TOO_MANY_CONNECTIONS = "Too many connections";
+    /** The thread which shuts a transport by force, with the ID of its connection. */
+    private static final String ABORT_THREAD = "eds-socket-abort-";
 
     private final FeatureBean features;
     private final Map<String, Client> clients = new ConcurrentHashMap<>();
+    /**
+     * The connections which are closed and whose transport is not forced shut yet: what the library still holds for
+     * them counts until it is sent, or the transport is shut.
+     */
+    private final Set<Client> closing = ConcurrentHashMap.newKeySet();
     /** Guards who is shown in which Circle, so that coming and going are told once and in order. */
     private final Object presenceLock = new Object();
     private final ScheduledExecutorService timer;
@@ -314,9 +321,11 @@ public class SocketHub {
         }
         for (final Client client : clients.values()) {
             leave(client);
-            client.dispose();
+            client.stop();
         }
         clients.clear();
+        closing.forEach(Client::stop);
+        closing.clear();
     }
 
     /**
@@ -494,7 +503,9 @@ public class SocketHub {
             leave(client);
             gone(client);
             client.dispose();
-            abortAfterTimeout(client.connection, timeout);
+            // Before the task is scheduled: a timer which has stopped runs it at once, and it takes the client out again.
+            closing.add(client);
+            later(client::abort, timeout);
         }
     }
 
@@ -1627,6 +1638,8 @@ public class SocketHub {
      * graceful close waiting behind what it doesn't take.
      */
     private void forceAfterTimeout(final Client client, final int code, final String reason) {
+        // Before the task is scheduled, as in closed().
+        closing.add(client);
         later(() -> client.forceClose(code, reason), closeTimeout(client));
     }
 
@@ -1637,7 +1650,7 @@ public class SocketHub {
 
     /** After the delay the transport is forced shut, on a virtual thread; a transport which is closed by then is left as it is. */
     private void abortAfterTimeout(final SocketConnection connection, final long delayMillis) {
-        later(() -> Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> abort(connection)), delayMillis);
+        later(() -> Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(() -> abort(connection)), delayMillis);
     }
 
     /**
@@ -1680,7 +1693,7 @@ public class SocketHub {
             stopWaiting(client);
             leave(client);
             gone(client);
-            // What waits stops counting at once; the frame in the hands of the library stays until its send returns.
+            // What waits stops counting at once; the frame in the hands of the library stays until it is sent, or the transport is shut.
             client.discardUnsent();
             final String id = client.connection.id();
             if (client.identity() == null) {
@@ -1726,19 +1739,46 @@ public class SocketHub {
 
     /**
      * Counts a frame of an authenticated connection against its Member and the stone. If the stone has no room, the
-     * connection which holds most unsent is closed to make some, unless that is the one which sends; if there is
+     * connections which are closed and still hold something are shut at once, and the frame is let in on what they
+     * hold (up to a bound, see {@link UnsentBudget#take(String, long, long)}). If the open ones hold too much without
+     * them, the open one which holds most unsent is closed to make room, unless that is the one which sends. If there is
      * still none, or the Member's share is full, the one which sends is the one which is closed (the caller).
      */
     private boolean charge(final Client client, final String memberId, final long length) {
         UnsentBudget.Take took = unsent.take(memberId, length);
         if ((took == UnsentBudget.Take.STONE_FULL) && (length <= unsent.budget())) {
-            final Client largest = largest();
+            final long ending = endClosing();
+            took = unsent.take(memberId, length, ending);
+            final boolean openHoldTooMuch = (took == UnsentBudget.Take.STONE_FULL) && (unsent.held() - ending + length > unsent.budget());
+            final Client largest = openHoldTooMuch ? largest() : null;
             if ((largest != null) && (largest != client) && (largest.sentCharacters() > client.sentCharacters())) {
                 budgetFull(largest);
                 took = unsent.take(memberId, length);
+                if (took == UnsentBudget.Take.STONE_FULL) {
+                    // What it holds is in its transport: that is shut too.
+                    took = unsent.take(memberId, length, endClosing());
+                }
             }
         }
         return took == UnsentBudget.Take.TAKEN;
+    }
+
+    /**
+     * Ends the grace of the closed connections which hold part of the budget, as the room is needed now. It does not
+     * wait, as it may run on an event loop. A connection without AUTH is left alone: its frames are not in the budget.
+     *
+     * @return What they held: this much comes free in a moment
+     */
+    private long endClosing() {
+        long total = 0;
+        for (final Client client : closing) {
+            final long held = (client.identity() == null) ? 0 : client.sentCharacters();
+            if (held > 0) {
+                total += held;
+                client.abort();
+            }
+        }
+        return total;
     }
 
     /** The connection which holds most unsent; a snapshot, which may change as it is read. */
@@ -2023,18 +2063,24 @@ public class SocketHub {
                 }
             }
 
-            /** Gives back what the frame counted: whoever takes it out of the queue, or runs it, does so once. */
+            /**
+             * Gives back what the frame counted: whoever takes it out of the queue, or runs it, does so once. The budget
+             * first: what it counts for a connection which is being shut is always seen there too, see charge().
+             */
             private void discard() {
-                sent.remove(length);
                 if (memberId != null) {
                     hub.unsent.give(memberId, length);
                 }
+                sent.remove(length);
             }
         }
 
         private void transmit(final String text) {
             try {
-                connection.send(text);
+                // Nothing is sent behind the Close frame: a frame which the sender took as the connection was closed is dropped.
+                if (!closed.get() && !sender.isShutdown()) {
+                    connection.send(text);
+                }
             } catch (IOException | RuntimeException e) {
                 // The client is gone, or going.
                 LOGGER.atDebug().setCause(e).log("Sending to the socket connection {} failed.", connection.id());
@@ -2069,19 +2115,34 @@ public class SocketHub {
 
         /** The graceful close, if it hasn't been made, then the transport is forced shut: on a virtual thread of its own. */
         private void forceClose(final int code, final String reason) {
-            Thread.ofVirtual().name("eds-socket-abort-" + connection.id()).start(() -> {
+            Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(() -> {
                 try {
                     close(code, reason);
                 } catch (RuntimeException e) {
                     LOGGER.atDebug().setCause(e).log("Closing the socket connection {} failed.", connection.id());
                 } finally {
                     // Whatever the graceful close did, the transport is forced shut and nothing of the connection is kept.
-                    if (aborted.compareAndSet(false, true)) {
-                        SocketHub.abort(connection);
-                        dispose();
-                    }
+                    shut();
                 }
             });
+        }
+
+        /** The transport is forced shut without a graceful close, if it isn't yet: on a virtual thread of its own. */
+        private void abort() {
+            if (!aborted.get()) {
+                Thread.ofVirtual().name(ABORT_THREAD + connection.id()).start(this::shut);
+            }
+        }
+
+        /** Once: the transport is forced shut, which ends the send under way; only then does nothing of the connection count any more. */
+        private void shut() {
+            if (aborted.compareAndSet(false, true)) {
+                SocketHub.abort(connection);
+                stop();
+                // Until the send has ended its frame is counted, and the connection is one of those which are being shut.
+                sender.close();
+                hub.closing.remove(this);
+            }
         }
 
         private void close(final int code, final String reason) {
@@ -2100,6 +2161,15 @@ public class SocketHub {
             shown.clear();
             checked.clear();
             handler.shutdown();
+            // The send under way is not interrupted: that would end the wait for the frame, and leave the frame in the
+            // transport. It ends, and gives back what it counted, when the frame is sent or the transport is shut.
+            sender.shutdown();
+            discardUnsent();
+        }
+
+        /** The end of a connection whose transport is shut, or of the stone: a send which has not ended by now is interrupted. */
+        private void stop() {
+            dispose();
             sender.shutdownNow().forEach(Client::discard);
         }
     }

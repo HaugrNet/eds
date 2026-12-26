@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.netty.channel.Channel;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
@@ -30,6 +31,11 @@ import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
 import jakarta.inject.Inject;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
@@ -46,6 +52,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import javax.net.SocketFactory;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.socket.SocketHub;
@@ -57,11 +64,11 @@ import org.junit.jupiter.api.Test;
  * <p>The limits of the socket after AUTH in the running stone, with real WebSockets: the 17th
  * connection of a Member is refused, and a Member whose connections do not read can not make the stone hold more
  * than its share of the budget of unsent frames, which the stone answers throughout. The numbers which the design
- * asks for are measured here and printed: the largest honest page, and how long a frame in a blocked send
- * pins its characters after the stone has decided to close the connection.</p>
+ * asks for are measured here and printed: the largest honest page, and how long a page which the peer does not
+ * read is counted after the connection was closed, which is as long as the channel holds it.</p>
  *
  * <p>The flood is sized to the heap of the stone, so with the usual heap of a test it proves less than with
- * {@code -DargLine=-Xmx512m}, the heap of the reviewer's check.</p>
+ * {@code JAVA_TOOL_OPTIONS=-Xmx512m} in the environment ({@code -DargLine} replaces what the tests of Quarkus need).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -130,13 +137,14 @@ final class EdsSocketLimitTest {
     }
 
     @Test
-    void testTheLargestHonestPageIsMeasuredAndAFrameInABlockedSendIsMeasured() throws Exception {
-        // Numbers, printed for the note; the page arrives whole, and the pinned frame ends.
+    void testTheLargestHonestPageIsMeasuredAndAPageIsCountedAsLongAsTheChannelHoldsIt() throws Exception {
+        // Numbers, printed for the note; the page arrives whole, and one which is not read is counted until it is gone.
         final String admin = login("admin");
         final String memberId = createMember("limit-pages");
         final String session = login("limit-pages");
         final String circleId = scene(admin, session);
         addEntries(session, circleId, PAGE, LARGE_CONTENT);
+        final long characters;
         try (Client reader = connect()) {
             reader.expect(reader.send(auth(session, null)), "READY");
             reader.expect(reader.send(join(circleId)), "JOINED");
@@ -147,32 +155,20 @@ final class EdsSocketLimitTest {
                     + " of a connection is %d, the budget and the share of this stone are %s", PAGE, LARGE_CONTENT,
                     page.length(), 32L * 1024 * 1024, Arrays.toString(UnsentProbe.budgetAndShare()));
             // The page of the largest honest size is the Base64 of 16 MiB stored, and within the limit of a connection.
-            assertTrue(page.length() > 22_000_000L);
-            assertTrue(page.length() <= 32L * 1024 * 1024);
+            characters = page.length();
+            assertTrue(characters > 22_000_000L);
+            assertTrue(characters <= 32L * 1024 * 1024);
         }
 
-        // 13a: a connection which stops reading, asked for a page it can not take, is then closed by the stone.
-        try (Client deaf = connect()) {
-            deaf.expect(deaf.send(auth(session, null)), "READY");
-            deaf.expect(deaf.send(join(circleId)), "JOINED");
-            deaf.reading = false;
-            final long before = UnsentProbe.held(hub);
-            // The client still takes one page; of the next ones the first is in the send, which does not end.
-            for (int i = 0; i < 3; i++) {
-                deaf.post(list(circleId, PAGE));
-            }
-            awaitTrue(() -> UnsentProbe.held(hub) > before + (16L * 1024 * 1024));
-            final long pinned = UnsentProbe.held(hub) - before;
-            // A message over the limit: the stone closes the connection (1009) with the page still in the send.
-            final long closeAt = System.nanoTime();
-            deaf.post("{\"type\": \"SIGNAL\", \"signal\": \"" + "a".repeat((256 * 1024) + 100) + "\"}");
-            awaitTrue(() -> UnsentProbe.held(hub) <= before);
-            final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt);
-            LOGGER.infof("R9-HTTP-5 13a: %d characters of a page in a blocked send were given back %d ms after"
-                    + " the stone decided to close the connection (the forced close is at 10000 ms)", pinned, millis);
-            // Well before the forced close of 10 s: the graceful close frees the blocked send, as measured.
-            assertTrue(millis < 5_000, "given back after " + millis + " ms");
-        }
+        awaitTrue(() -> UnsentProbe.places(hub, memberId) == 0);
+
+        // A peer which does not read is asked for a page, and the connection is closed: by the stone, for a message
+        // over the limit (in two fragments, as one frame of that size does not reach the hub), and by the peer.
+        assertCountedWhileTheChannelHoldsIt("closed by the stone", session, circleId, characters, raw -> {
+            raw.frame(0x01, "a".repeat(200_000));
+            raw.frame(0x80, "a".repeat(200_000));
+        });
+        assertCountedWhileTheChannelHoldsIt("closed by the peer", session, circleId, characters, raw -> raw.frame(0x88, ""));
         PassphraseActs.deleteCircle("limit-pages", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
@@ -228,6 +224,43 @@ final class EdsSocketLimitTest {
         PassphraseActs.deleteCircle("limit-flood", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, memberId);
+    }
+
+    /** What the peer does to have the connection closed. */
+    private interface Close {
+        void of(RawPeer raw) throws IOException;
+    }
+
+    /** The page stays counted as long as the channel holds it, which is until the forced close, and is then given back. */
+    private void assertCountedWhileTheChannelHoldsIt(final String way, final String session, final String circleId,
+                                                     final long page, final Close close) throws Exception {
+        final long before = UnsentProbe.held(hub);
+        try (RawPeer raw = new RawPeer(socketUri)) {
+            raw.upgrade(socketUri);
+            raw.frame(0x81, auth(session, null));
+            assertTrue(raw.next().contains("READY"));
+            raw.frame(0x81, join(circleId));
+            assertTrue(raw.next().contains("JOINED"));
+            final List<Channel> channels = PongProbe.channels(hub);
+            assertEquals(1, channels.size());
+            final Channel channel = channels.getFirst();
+            raw.frame(0x81, list(circleId, PAGE));
+            awaitTrue(() -> PongProbe.pending(channel) > (16L * 1024 * 1024));
+
+            final long closeAt = System.nanoTime();
+            close.of(raw);
+            awaitTrue(() -> {
+                // The count first: what the channel still holds after that was held as the count was read.
+                final long held = UnsentProbe.held(hub) - before;
+                final long pending = PongProbe.pending(channel);
+                assertTrue((held >= page) || (pending < page), way + ": " + held + " characters are counted, the channel holds "
+                        + pending + " bytes");
+                return held <= 0;
+            });
+            LOGGER.infof("%s: a page of %d characters which the peer did not read was given back after"
+                    + " %d ms (the forced close is at 10000 ms)", way, page, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeAt));
+            assertFalse(channel.isOpen());
+        }
     }
 
     /** The Member holds no more than its share, the stone holds no more than its budget, and it answers a request. */
@@ -331,6 +364,62 @@ final class EdsSocketLimitTest {
 
     private static String encode(final String value) {
         return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** A WebSocket on a plain socket with a small receive buffer: what is not asked for with next() stays in the stone. */
+    private static final class RawPeer implements AutoCloseable {
+
+        private final Socket socket;
+        private final DataInputStream in;
+        private final DataOutputStream out;
+
+        RawPeer(final URI uri) throws IOException {
+            socket = SocketFactory.getDefault().createSocket();
+            socket.setReceiveBufferSize(1024);
+            socket.setSoTimeout((int) TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
+            socket.connect(new InetSocketAddress(uri.getHost(), uri.getPort()));
+            in = new DataInputStream(socket.getInputStream());
+            out = new DataOutputStream(socket.getOutputStream());
+        }
+
+        /** The handshake, which is not made by the constructor, so that the socket is closed if it fails. */
+        void upgrade(final URI uri) throws IOException {
+            out.write(("GET " + uri.getPath() + " HTTP/1.1\r\nHost: " + uri.getAuthority() + "\r\nUpgrade: websocket\r\n"
+                    + "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            final StringBuilder head = new StringBuilder();
+            while (head.indexOf("\r\n\r\n") < 0) {
+                head.append((char) in.readUnsignedByte());
+            }
+            assertTrue(head.toString().startsWith("HTTP/1.1 101"), head.toString());
+        }
+
+        /** Sends a frame with the given first byte, with a mask of zeros. */
+        void frame(final int first, final String text) throws IOException {
+            final byte[] content = text.getBytes(StandardCharsets.US_ASCII);
+            out.write(first);
+            if (content.length < 126) {
+                out.write(0x80 | content.length);
+            } else {
+                out.write(0x80 | 127);
+                out.writeLong(content.length);
+            }
+            out.writeInt(0);
+            out.write(content);
+            out.flush();
+        }
+
+        /** The text of the next frame, which is a short one. */
+        String next() throws IOException {
+            in.readUnsignedByte();
+            final int length = in.readUnsignedByte();
+            return new String(in.readNBytes((length == 126) ? in.readUnsignedShort() : length), StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public void close() throws IOException {
+            socket.close();
+        }
     }
 
     /** A connection with the JDK client, collecting the text frames; it reads only while it is asked to. */

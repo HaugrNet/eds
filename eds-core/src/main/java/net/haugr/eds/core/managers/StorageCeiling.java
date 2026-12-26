@@ -20,7 +20,6 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.DataDao;
-import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import org.hibernate.Session;
@@ -40,6 +39,10 @@ import org.hibernate.Session;
  * a test system (in-memory H2, whose data lives in the heap and is lost when
  * the server stops), 250 GiB on a production system. A positive value sets
  * the ceiling explicitly, as the opt-in to allow more.</p>
+ *
+ * <p>What a write replaces is given back, so a replacement which doesn't raise
+ * the counted total is always taken, also when the total is above the
+ * ceiling, as after the setting was lowered.</p>
  *
  * <p>The check before the write is made without a lock, so writes running at
  * the same time can each pass it: a lock then would serialise all uploads,
@@ -62,17 +65,18 @@ final class StorageCeiling {
     }
 
     /**
-     * Refuses the write if it would exceed the ceiling.
+     * Refuses the write if it would raise the counted total, and exceed the
+     * ceiling with it: if the new content is longer than what may be written
+     * (see {@link #remaining}).
      *
-     * @param settings   EDS Settings
-     * @param dao        Data DAO, for the current transaction
-     * @param replacedId Internal Id of the content which is replaced, or -1
-     * @param adding     Stored length of the new content
+     * @param settings EDS Settings
+     * @param dao      Data DAO, for the current transaction
+     * @param replaced Counted bytes which the write will still remove, 0 if what it replaces is removed already
+     * @param adding   Stored length of the new content
      * @throws EDSException with INSUFFICIENT_STORAGE, if it would exceed the ceiling
      */
-    static void check(final Settings settings, final DataDao dao, final long replacedId, final long adding) {
-        final long ceiling = ceiling(settings, dao);
-        if ((ceiling > 0) && (used(dao, replacedId) + adding > ceiling)) {
+    static void check(final Settings settings, final DataDao dao, final long replaced, final long adding) {
+        if (adding > remaining(settings, dao, replaced)) {
             // The usage of the whole EDS isn't given to the Member.
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, REACHED);
         }
@@ -107,37 +111,25 @@ final class StorageCeiling {
     }
 
     /**
-     * The stored bytes which may still be written, for content whose length
-     * isn't known before it is read.
+     * The stored bytes which may still be written: what is free below the
+     * ceiling, or what doesn't raise the counted total, whichever is more.
+     * What the transaction has removed already is known to the DAO; what it
+     * will remove only later is told by the caller.
      *
-     * @param settings   EDS Settings
-     * @param dao        Data DAO, for the current transaction
-     * @param replacedId Internal Id of the content which is replaced, or -1
-     * @return Stored bytes below the ceiling, never negative
+     * @param settings EDS Settings
+     * @param dao      Data DAO, for the current transaction
+     * @param replaced Counted bytes which the write will still remove (see {@link DataDao#countedOfContent}), 0 for none
+     * @return Stored bytes which may be written, never negative
      */
-    static long remaining(final Settings settings, final DataDao dao, final long replacedId) {
-        final long ceiling = ceiling(settings, dao);
-        if (ceiling <= 0) {
-            return Long.MAX_VALUE;
-        }
+    static long remaining(final Settings settings, final DataDao dao, final long replaced) {
+        final long belowTheCeiling = ceiling(settings, dao) - dao.storedBytes() + replaced;
+        final long withoutRaisingTheTotal = replaced - dao.storedBytesAdded();
 
-        return Math.max(0, ceiling - used(dao, replacedId));
+        return Math.max(0, Math.max(belowTheCeiling, withoutRaisingTheTotal));
     }
 
     /** The ceiling, read through the connection of the transaction, which every DAO has (the DAO of the Circles is no Data DAO). */
     private static long ceiling(final Settings settings, final CommonDao dao) {
         return dao.entityManager().unwrap(Session.class).doReturningWork(connection -> SchemaManager.ceiling(settings, connection));
-    }
-
-    /**
-     * The counted total in use: the totals of the Circles, a row for each
-     * (PLAN.md, Streaming, "The storage ceiling"), less the content which is
-     * replaced, whose own parts are found by its Id. Before, every part of
-     * every object was summed on each write.
-     */
-    private static long used(final DataDao dao, final long replacedId) {
-        final long replaced = (replacedId < 0) ? 0 : Math.max(0L, dao.withConnection(connection -> EncryptedDataStore.length(connection, replacedId)));
-
-        return dao.storedBytes() - replaced;
     }
 }

@@ -417,7 +417,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Read while the content is held, so a mark of damage is made for the content which is copied, and no other.
             final String sourceChecksum = dao.findChecksum(lockedId);
             if (addsContent) {
-                StorageCeiling.check(settings, dao, -1, sourceLength);
+                StorageCeiling.check(settings, dao, 0, sourceLength);
             }
             final ContentCopier.Source source = new ContentCopier.Source(lockedId, sourceLength, unwrapCircleKey(sourceTrustee, sourceKeyId), sourceContext);
 
@@ -572,7 +572,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                 toSave.setKey(keyEntity);
                 toSave.setData(DataFormat.encrypt(circleSecret, dataContext(toSave), bytes));
                 // An update has removed the old content already.
-                StorageCeiling.check(settings, dao, -1, toSave.getData().length);
+                StorageCeiling.check(settings, dao, 0, toSave.getData().length);
                 toSave.setChecksum(crypto.generateChecksum(toSave.getData()));
                 toSave.setSanityStatus(SanityStatus.OK);
                 toSave.setSanityChecked(Utilities.newDate());

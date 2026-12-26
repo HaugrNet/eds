@@ -620,7 +620,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * makes them after a login, when the account has no vault, which is
      * what it takes for having no keys, and Rune no longer has the
      * passphrase then. Once there is a vault, the passphrase is needed. A new passphrase needs the old one, as
-     * before ({@link #updateOwnCredential(ProcessMemberRequest)}).</p>
+     * before ({@link #updateOwnCredential(ProcessMemberRequest)}). An update asks a second time
+     * once the row is locked, as the vault may have been set meanwhile.</p>
      *
      * <p>The acts which give somebody else lasting access, or take an account away,
      * need it too: creating an account, changing a role and deleting another
@@ -791,6 +792,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (!lockAndRereadMember(member) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
             throw new AuthenticationException(WRONG_CREDENTIALS);
         }
+        // Asked again of the row as it is now: the first vault may have been set while this waited.
+        requirePassphraseFor(request);
         updateOwnAccountName(newAccountName);
         // The first passphrase the Member chooses for an account an administrator made: only now is a recovery code made
         // for it, as the administrator knew the passphrase before, and must never see the code.

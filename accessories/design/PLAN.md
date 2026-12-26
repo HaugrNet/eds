@@ -409,7 +409,7 @@ caller can correct, 5xx an error of the stone):
 | 500 | `ERROR` | 500 | an unexpected error; `returnMessage` has a reference, the log the details |
 | 502 | `NETWORK_ERROR` | 502 | a network resource (the MasterKey URL) could not be read |
 | 503 | `SERVICE_BUSY` | 503 | the stone is busy, or the request conflicted with another one (nothing was changed); send it again shortly |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size` |
+| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size`; never for a replacement which doesn't raise the counted total |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
@@ -580,7 +580,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
 | `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, only with `secret`, never with `url`, `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
-| `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
+| `newCredential` | Base64 of the new passphrase, at most 1024 bytes decoded | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):
 set when the request claimed a fresh stone, made a new recovery code or used the old one (`RECOVERY`,
@@ -1618,7 +1618,8 @@ Non-goals:
 - `Content-Length` is the normal case and is given whenever the client knows it.
   With it, content above `eds.stream.max.object.size` is refused with `413`
   (`CONTENT_TOO_LARGE`, "The content is larger than the allowed N bytes.") before
-  the body is read, and the storage ceiling is checked up front (`507`). The
+  the body is read, and the storage ceiling is checked up front (`507`), with what the
+  upload replaces given back (the content and its thumbnails). The
   length is not checked against what arrives later than by the write: a body which
   ends early fails the upload (rolled back, `VERIFICATION_WARNING` "The upload
   failed and was rolled back: the body ended early, it arrived too slowly, or the
@@ -1626,8 +1627,9 @@ Non-goals:
 - Without `Content-Length` (chunked transfer, e.g. from a pipe) the body is read to
   its end and the same format is written; which chunk is last is found by reading
   one byte ahead. The limits are enforced while reading: the plaintext is cut off
-  where it passes the smaller of the maximum object size (`413`) and what is left
-  below the storage ceiling (`507`), and the stored length is checked against the
+  where it passes the smaller of the maximum object size (`413`) and what may be written
+  under the storage ceiling (`507`; at least as much as the upload replaces, thumbnails
+  included, also above the ceiling), and the stored length is checked against the
   ceiling again after the write. The transaction is rolled back either way, and the
   previous content stays.
 - `If-Match: <etag>` (an exact ETag as returned earlier, several of them separated by
@@ -1686,6 +1688,11 @@ Non-goals:
   of "Serving user content safely", and `Content-Type` and `Content-Disposition`
   from `ContentPolicy`. `HEAD` takes the same request headers and returns the same
   headers without a body, and takes no stream place.
+- The name, the media type, the length and the header of the content come from one statement
+  (`EncryptedDataStore.locate`), which also asks for the Trustee row of the Member: so the
+  headers of an answer, `HEAD` included, belong to the content of its ETag, and a Member who was taken
+  out of the Circle since the request found the Data Object is answered as for an unknown one. A
+  download token is made from the same statement.
 - ETag: the first 16 bytes of the SHA-512 of the header salt, as defined in *Crypto* §4 (`DataFormat.etag`); it
   changes with every write and a rotation of the Circle Secret keeps it.
 - Errors found before the response starts (authentication, access, a bad range,
@@ -1734,18 +1741,20 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   of larger content (checked from the stored length and the header, without reading
   it) returns the metadata without `data` and `CONTENT_TOO_LARGE`, and the client
   downloads it from the content endpoint.
-  The fetch holds no row, so an upload may replace the content after it was measured: the
-  content is then read by one statement which also bounds its stored length by the length
-  which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
-  it was checked. That statement also reads nothing for a Data Object which was deleted, or
-  whose Circle the Member was taken out of, since the request found it; so when nothing was
-  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
-  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
-  "No information could be found for the given Id."). Else the content has grown: it is
-  measured again and answered for what it is now (content which has become shorter is read
-  and answered at once), and after five such replacements in a row the fetch is answered
-  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
-  which had no content when it was looked for is answered without `data`, and none is read.
+  The fetch holds no row, so another request may change the Data Object at any time after it
+  was looked up. What is answered, with `data`, for the metadata alone and with `CONTENT_TOO_LARGE`,
+  is therefore read by one statement (`DataDao.findWholeObject`), as one statement sees one
+  moment on both databases: the row, its folder, its thumbnail, the stored length and the header
+  of the content, and the content itself only if it is no longer, as stored, than content of
+  the inline limit is (`DataFormat.ciphertextLength`), so nothing longer is loaded. The statement
+  joins the Trustee row of the Member: a Data Object which was deleted, or whose Circle the
+  Member was taken out of, since the request found it is answered as not found
+  (`IDENTIFICATION_WARNING`, "No information could be found for the given Id."). The row the request
+  holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
+  changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
+  in smaller chunks, which is longer as stored but within the limit, is looked for again with the
+  length it has. After five looks the fetch is answered `SERVICE_BUSY` ("The Data Object
+  was changed while it was read; try again."). A Data Object without content is answered without `data`.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
@@ -1805,8 +1814,8 @@ parts are not the chunks of the format (*Crypto* §4).
 - **Small data through JPA.** `DataEntity.getData()`/`setData()` stay for data small
   enough for memory (the JSON path, thumbnails, entries of features): the parts are
   an element collection (`DataPart`), read when the data is asked for and replaced
-  as a whole when it is set. The fetch of inline content reads them only up to the stored
-  length it measured (*JSON path*).
+  as a whole when it is set. The fetch of inline content reads them in the statement which
+  measures them, and only up to the stored length of the inline limit (*JSON path*).
 - **What still differs between databases**, and needs a script each: the type names
   `BYTEA` and `TEXT`, and identity columns. In code: the advisory lock which lets one
   stone create the schema (`pg_advisory_xact_lock`) and the snapshot of a download
@@ -1948,8 +1957,11 @@ default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production
 system; a positive value (at most 1 PiB) sets it explicitly. Beyond it a write is
 `507` `INSUFFICIENT_STORAGE`, "The content cannot be stored, the storage limit of EDS
 is reached." (the usage of the stone isn't told to the Member; the text is the same for
-a folder, which is acceptable). Replaced content
-doesn't count; a move of an object without a thumbnail adds nothing. The version
+a folder, which is acceptable). What a write replaces
+is given back (the content with its thumbnails, a thumbnail, an entry), so a replacement
+which doesn't raise the counted total is always taken, also when the total is above the
+ceiling because the setting was lowered; a move of an object without a thumbnail adds
+nothing. The version
 operation and the status report the ceiling in effect (`storageCeiling`).
 
 - **What counts, and what the data capacity is.** The counted total is `SUM(stored_bytes)
@@ -2009,9 +2021,18 @@ operation and the status report the ceiling in effect (`storageCeiling`).
   after the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`), so the row
   isn't held while the content streams, nor while the write waits for its Trustee row. An
   upload deletes the old thumbnails after the content is written.
-- **The check** (`StorageCeiling.check`): `storedBytes()` (the counted total: the sum of the rows plus the
-  changes held) less the stored length of the content being replaced, before the write,
-  with no lock, so uploads don't wait for each other while they stream.
+- **The check** (`StorageCeiling.check`), before the write: the stored length of the new content must be within
+  `StorageCeiling.remaining`, the largest of 0, `ceiling - storedBytes() + replaced` (what is free below the
+  ceiling) and `replaced - storedBytesAdded()` (what may be written without raising the
+  total). `storedBytes()` is the counted total, the sum of the rows plus the changes held;
+  `storedBytesAdded()` is what the request changed it by until now; `replaced` is what the
+  request will still remove. That is 0 where the old content is deleted before the new is
+  written (`processData`, a thumbnail, an entry). An upload deletes its thumbnails after the
+  content, so it counts them here: `DataDao.countedOfContent`, the stored length of the
+  content, and for each thumbnail its stored length and `OBJECT_BYTES`. An upload without a
+  length is cut off at the same `remaining`, so both kinds are decided alike. The check takes
+  no lock, so uploads don't wait for each other while they stream. A thumbnail stored while
+  the upload waited for its rows may go during the stream: then the last check decides.
 - **The last check, before the commit** (`StorageCeiling.confirm`): writes which each
   passed the check could together pass the ceiling. So a request which adds to the counted
   total (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
@@ -2115,7 +2136,9 @@ Connections are held for as short a time as the work allows:
   flush can't overwrite it. For the first content the object's row is held while it
   is made, so a second upload waits and then finds it.
 - Order inside the write: locks of the content and its thumbnails (in ID order), key
-  switch, the ceiling check, the streamed write, deletion of the thumbnails, a check
+  switch, the ceiling check (which reads there what the upload replaces: the content row is
+  held only now, as an inline update may have replaced it while the upload waited), the streamed write,
+  deletion of the thumbnails, a check
   that the Member may still write in the Circle at the commit
   (`confirmUsedTrustees`), the last ceiling check.
 #### S3: Download and ranges
@@ -2831,7 +2854,10 @@ each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters*
 pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
-and does not read the answer: its transport is forced shut after the same time. Frames are handled one at a time per
+and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
+connection holds is counted until it is read or the transport is shut; if the budget of all connections is full, such
+transports are shut at once, and their peers may miss the reason and the close code (1006); until they are shut the
+budget may be passed by what they hold, by a quarter at the most. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
@@ -3519,6 +3545,8 @@ lost). The rules:
   refresh of the Circle's feature does not take it along, and a hold would let the writes of entries keep `putFeature`
   and the job of the MasterKey waiting. The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
+  Whether an update of the own account needs the passphrase is asked again too, once its row is locked and read anew
+  (`ProcessMemberManager.updateMember`), as the first vault may have been set while the request waited for the row.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
   change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
   requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
@@ -4052,7 +4080,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`) |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |
@@ -4308,14 +4336,15 @@ stays in `eds_masterkey` as a record.
 
 They learn over the peers' channel (`masterkey`: a version added, taken over, retired), at a gap, and from the
 database once a minute (`MasterKeyManager.refreshVersions`): the new MasterKey is loaded when a stone has the
-next source (a stretch with the salt of the row, compared with its check value), the current one is switched,
+next source (a stretch with the salt of the row, compared with its check value; one which does not fit is a WARN
+at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over at the latest), the current one is switched,
 a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value
 or a seal **read from the database** of a version which the database has and which is newer than its current one,
 it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with both
 sources while the replacement runs, with the new one alone after it, or give both keys with the MasterKey request);
-likewise when it is told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
+likewise when it is told that the new MasterKey is current and it lacks it. A stone which has a next MasterKey is not locked for such a value, also if it is not the one of the replacement: with the right one it loads
 the new MasterKey when it is told or at the next look at the database, and until then only the request which met
 the value fails, with `CRYPTO_ERROR` (locking it would have kept it locked until a restart, although it has the
 key). A download token or a message of the channel names whatever version its sender likes before anything of it

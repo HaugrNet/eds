@@ -16,7 +16,7 @@ Looked up on Maven Central on 2026-12-25; no pre-release is taken.
 | Yasson (tests of `eds-core`) | 3.0.4 | 3.0.7, in the group `org.eclipse.yasson`; the old group ends at 3.0.5 | the same (3.1.0 has only milestones) |
 | SLF4J API | 2.0.17 | 2.0.18, the version of the BOM | 2.0.20, with step A4 |
 | JUnit in `eds-quarkus` | 6.1.3 | 6.1.3, which is the version of the BOM; new in the check | the same |
-| JBoss Logging, Byte Buddy (tests of `eds-core`) | 3.6.1, 1.18.3 | 3.6.3, 1.18.14: what Hibernate 7.4.18 asks for and what the jar has | - |
+| JBoss Logging, Byte Buddy (tests of `eds-core`) | 3.6.1, 1.18.3 | 3.6.3, 1.18.14: what Hibernate 7.4.18 (Byte Buddy) and its hibernate-models 1.1.2 (JBoss Logging) ask for and what the jar has | - |
 
 - **H2 2.6.260 was tried and is not taken.** Five tests of `eds-core` which delete a Circle with content were red (`RotationLockOrderH2Test` three,
   `AuthorizationRaceH2Test` two): the cascade from the Circle removes a folder and what is in it, and H2 refuses the folder because of the foreign key

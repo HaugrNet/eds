@@ -648,7 +648,9 @@ The database: PostgreSQL                                                [ROOT]
   A database on another host: say in the URL that the connection is encrypted
   and the server is the one meant. The driver's default (sslmode=prefer) uses
   TLS only if the server offers it and doesn't check its certificate, so
-  someone on the network between could read and change what is sent:
+  someone on the network between could read and change what is sent. (Say it
+  with sslmode, not with ssl: the driver refuses ssl=require, and the stone
+  stays not ready.)
 
        EDS_DB_URL=jdbc:postgresql://dbserver:5432/eds?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
 

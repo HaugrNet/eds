@@ -164,7 +164,7 @@
              only eds-core declares these, so Quarkus keeps its own versions -->
         <version.smallrye-open-api>${version.smallrye-open-api-maven-plugin}</version.smallrye-open-api>
         <version.smallrye-config>3.13.4</version.smallrye-config>
-        <!-- Both need these; the logging also Hibernate, at least in this version -->
+        <!-- Both need these; the logging also hibernate-models of Hibernate, at least in this version -->
         <version.jboss-logging>3.6.3.Final</version.jboss-logging>
         <version.jandex>3.5.0</version.jandex>
     </properties>

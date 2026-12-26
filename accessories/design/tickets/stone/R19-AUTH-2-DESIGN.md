@@ -67,6 +67,7 @@ Contract: none, `members.md` says the rule already. `SECURITY.md`, "Sessions": "
 
 ## Size, order, overlap
 Production 2 lines and 2 of Javadoc, tests about 70, documents 2.
+**The revert check** (rule 2 of every fix), made by the deep review in its own copy: with `ProcessMemberManager` and `RotationManager` (R19-ROT-3) as before, exactly the four tests for the two faults fail, on H2 and on PostgreSQL; the two of this ticket are those of criteria 1 and 2.
 - No branch in `wt/` changes `ProcessMemberManager` yet.
 - **R19-MK-1** (variant 2) changes `lockTheChain` and `rowsWhichAreStillThere` there and makes the lock of the account stronger: other lines, the same order of locks. But it changes the lock this fix stands on (`lockMemberIfThere`), so by lane rule 1 never beside it; this one first. **R20-MEMBER-1** adds a refusal inside `lockAndRereadMember`, which then comes before the new question. This one first; the table "Other tickets" of its design says so now. **R18-MK-3:** no overlap.
 - With R19-ROT-3: no common method. Two tickets, two branches (one finding, one branch); both put tests into `AbstractRotationLockOrderTest`, so one after the other, this one on top.

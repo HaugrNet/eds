@@ -37,7 +37,7 @@ import org.jboss.logging.Logger;
  * stone really offers, and whether a post-quantum group is among them. The
  * groups are those of {@code quarkus.tls.stone.key-exchange-groups}, or what
  * the HTTP layer makes of them for the enforcement policy (it puts all the
- * hybrid groups in front of a list without one); each is
+ * hybrid groups in front of a list without one, or leaves only them); each is
  * asked of the JDK ({@link JdkGroups}), because the JDK keeps a name it does
  * not know and drops it silently, and Quarkus does not say anything about it.
  * A warning (never a failure) is logged when no post-quantum group is
@@ -70,13 +70,14 @@ public class TlsGroupCheck {
      *
      * @param configured  The groups of the setting, in order
      * @param policy      The enforcement policy of the setting, empty if there is none
-     * @param offered     The groups the JDK offers, of those which the HTTP layer sets
-     * @param notOffered  The configured groups the JDK does not offer
+     * @param set         The groups which the HTTP layer sets: the configured ones, or others for the policy
+     * @param offered     The groups the JDK offers, of those which are set
+     * @param notOffered  The configured groups which are set and which the JDK does not offer
      * @param postQuantum The offered groups which are post-quantum
      */
-    record Report(List<String> configured, String policy, List<String> offered, List<String> notOffered, List<String> postQuantum) {
+    record Report(List<String> configured, String policy, List<String> set, List<String> offered, List<String> notOffered, List<String> postQuantum) {
 
-        /** @return True if the line is a warning: no post-quantum group is offered, or a configured group is not. */
+        /** @return True if the line is a warning: no post-quantum group is offered, or the JDK lacks a configured group. */
         boolean warns() {
             return postQuantum.isEmpty() || !notOffered.isEmpty();
         }
@@ -92,8 +93,8 @@ public class TlsGroupCheck {
                 line.append(". Warning: no post-quantum group is offered by the JDK, the key exchange is classical only"
                         + " (the JDK has none of the hybrid groups); not offered by the JDK: ").append(String.join(", ", notOffered));
             }
-            if (!configured.containsAll(offered)) {
-                line.append(". The HTTP layer added post-quantum groups for the policy; configured (").append(GROUPS_KEY).append("): ").append(String.join(", ", configured));
+            if (!configured.equals(set)) {
+                line.append(". The HTTP layer set other groups than the configured ones for the policy; configured (").append(GROUPS_KEY).append("): ").append(String.join(", ", configured));
             }
             if (!notOffered.isEmpty() && !postQuantum.isEmpty()) {
                 line.append(". Warning: configured but not offered by the JDK: ").append(String.join(", ", notOffered));
@@ -154,9 +155,10 @@ public class TlsGroupCheck {
      * @return The report
      */
     static Report check(final List<String> configured, final String policy, final Predicate<String> offers) {
+        final List<String> set = SslEngineUtils.resolveKeyExchangeGroups(configured, policyOf(policy));
         final List<String> offered = new ArrayList<>();
         final List<String> notOffered = new ArrayList<>();
-        for (final String group : SslEngineUtils.resolveKeyExchangeGroups(configured, policyOf(policy))) {
+        for (final String group : set) {
             if (offersSafely(offers, group)) {
                 offered.add(group);
             } else if (configured.contains(group)) {
@@ -164,7 +166,7 @@ public class TlsGroupCheck {
             }
         }
 
-        return new Report(List.copyOf(configured), policy, List.copyOf(offered), List.copyOf(notOffered), offered.stream().filter(TlsGroupCheck::isPostQuantum).toList());
+        return new Report(List.copyOf(configured), policy, List.copyOf(set), List.copyOf(offered), List.copyOf(notOffered), offered.stream().filter(TlsGroupCheck::isPostQuantum).toList());
     }
 
     // The name of the policy without regard to case, hyphens and underscores; without one it is relaxed, the default of Quarkus.

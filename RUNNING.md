@@ -1906,8 +1906,8 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   ends within 30 days; nothing watches it later and there is no item of the health checks for it. What signs the certificate is the authority's choice and is not looked at.
   Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
 - **The start-up line and the failure:** the stone logs once at the start (`TlsGroupCheck`) `TLS key exchange groups offered: ...; post-quantum: ... (pqc-enforcement-policy ...)`, as a warning if no
-  post-quantum group is offered or a configured group is not (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). The line names the groups which are really set: also the
-  hybrids which Quarkus puts in front of a list without one, and it says so. Quarkus has a failure of its own, in the
+  post-quantum group is offered or the JDK lacks a configured one (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). The line names the groups which are really set. If these
+  are other groups than the configured ones, for the policy (`client-negotiated` puts the hybrids in front of a list without one, `strict` leaves only the hybrids), it says so and names the configured ones; that alone is no warning. Quarkus has a failure of its own, in the
   HTTP server start: with `client-negotiated` or `strict` it checks that the JDK's default named groups hold at least one of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, else the OpenSSL engine
   (netty-tcnative; the stone's JAR carries no native library of it, so there is none), else **the stone does not start**: `PQC enforcement policy CLIENT_NEGOTIATED requires X25519MLKEM768 but neither JDK nor OpenSSL support it`
   (Vert.x 4.5.38 `SSLHelper.resolveEngineOptions`, `JdkSSLEngineOptions.isPqcAvailable`). The container needs no OpenSSL 3.5 for this: there is no engine to fall back to. A JDK 25 which has the groups in the default list

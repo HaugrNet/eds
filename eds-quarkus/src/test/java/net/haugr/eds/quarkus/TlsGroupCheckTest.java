@@ -50,6 +50,7 @@ final class TlsGroupCheckTest {
     private static final String HYBRID_768 = "X25519MLKEM768";
     private static final String P384 = "secp384r1";
     private static final String POLICY = "client-negotiated";
+    private static final String OTHER_GROUPS = ". The HTTP layer set other groups than the configured ones for the policy; configured (" + TlsGroupCheck.GROUPS_KEY + "): ";
     private static final String NOT_OFFERED = "no post-quantum group is offered";
     // Held by the class: the logger manager keeps a logger weakly, and the handler would be lost.
     private static final Logger LOGGER = Logger.getLogger(TlsGroupCheck.class.getName());
@@ -147,7 +148,7 @@ final class TlsGroupCheckTest {
             assertTrue(report.notOffered().isEmpty());
             assertFalse(report.warns());
             assertFalse(report.line().contains("classical only"), report.line());
-            assertTrue(report.line().endsWith(". The HTTP layer added post-quantum groups for the policy; configured (" + TlsGroupCheck.GROUPS_KEY + "): x25519"), report.line());
+            assertTrue(report.line().endsWith(OTHER_GROUPS + "x25519"), report.line());
         }
     }
 
@@ -163,10 +164,15 @@ final class TlsGroupCheckTest {
 
     @Test
     void testTheStrictPolicyLeavesNoClassicalGroup() {
-        final TlsGroupCheck.Report report = TlsGroupCheck.check(List.of(HYBRID_1024, P384), "strict", _ -> true);
+        for (final List<String> configured : List.of(List.of(HYBRID_1024, P384), List.of(HYBRID_768, "SecP256r1MLKEM768", HYBRID_1024, P384))) {
+            final TlsGroupCheck.Report report = TlsGroupCheck.check(configured, "strict", _ -> true);
 
-        assertEquals(SslEngineUtils.getPqCompliantGroups(), report.offered());
-        assertFalse(report.warns());
+            assertEquals(SslEngineUtils.getPqCompliantGroups(), report.offered());
+            // P-384 is configured and left out, for the policy, not for the JDK: the line says so, and is no warning.
+            assertTrue(report.notOffered().isEmpty());
+            assertFalse(report.warns());
+            assertTrue(report.line().endsWith(OTHER_GROUPS + String.join(", ", configured)), report.line());
+        }
     }
 
     @Test
@@ -180,7 +186,7 @@ final class TlsGroupCheckTest {
         }
         final TlsGroupCheck.Report listed = TlsGroupCheck.check(List.of(HYBRID_768, P384), POLICY, _ -> true);
         assertEquals(List.of(HYBRID_768, P384), listed.offered());
-        assertFalse(listed.line().contains("added"), listed.line());
+        assertFalse(listed.line().contains("other groups"), listed.line());
     }
 
     @Test

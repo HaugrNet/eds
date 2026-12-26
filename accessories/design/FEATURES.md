@@ -249,7 +249,9 @@ mistyped rule is never silently no rule.
   not deleted (a `READONLY` feature hides them), until the
   feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
   no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
-  it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
+  it (and is answered busy after the lock timeout); under the lock the feature, its declaration and the entry named in
+  `about` are read anew, and the ages of that declaration, taken at one time, decide what is deleted and what the page shows (a
+  feature which was switched off or removed meanwhile is answered as one which isn't switched on); with no free write slot it deletes nothing and
   still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows

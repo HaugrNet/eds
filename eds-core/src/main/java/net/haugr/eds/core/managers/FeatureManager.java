@@ -636,7 +636,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         verifyRequest(request(token), Permission.FETCH_DATA);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
-        final String kind = query.kind();
         if (query.namePrefix() != null) {
             query.namePrefix(prefixOf(query.namePrefix()));
         }
@@ -645,12 +644,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 ReturnCode.VERIFICATION_WARNING, "The limit must be from 1 to " + Constants.MAX_ENTRY_PAGE + '.');
         // What is past its age is not shown, whatever its feature's state; it is deleted only when the feature is on.
         final Map<String, LocalDateTime> expiry = expiry(circleFeature);
-        final Long aboutId = (query.about() != null) ? entry(circleFeature, query.about(), expiry).getId() : null;
-        SecretEDSKey circleSecret = circleSecret(trustee);
-        final Map<String, LocalDateTime> toPrune = pruned(expiry, kind);
-        if ((circleFeature.getState() == FeatureState.ON) && dao.existsExpired(circleFeature, toPrune)) {
-            circleSecret = pruneExpired(trustee, circleFeature, circleId, circleSecret, toPrune.keySet());
-        }
+        final PageRules found = new PageRules(expiry, aboutId(circleFeature, query, expiry), circleSecret(trustee));
+        final boolean expired = (circleFeature.getState() == FeatureState.ON) && dao.existsExpired(circleFeature, pruned(expiry, query.kind()));
+        final PageRules rules = expired ? pruneExpired(trustee, circleFeature, circleId, query, found) : found;
 
         // The page is read without a flush before each query, and with one
         // query for what all its entries are about, one for their authors and
@@ -659,9 +655,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // and read by the same statement, which reads none of it above the
         // bound and refuses the page (CONTENT_TOO_LARGE).
         final boolean withContent = query.content();
-        final SecretEDSKey secret = circleSecret;
         final EntryResponse response = new EntryResponse();
-        dao.reading(() -> convert(dao.findEntries(circleFeature, query, aboutId, size, expiry), circleId, secret, withContent, true))
+        dao.reading(() -> convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret(), withContent, true))
                 .forEach(response::addEntry);
 
         return response;
@@ -1097,35 +1092,50 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
+     * What a page is read by, all of it from the same reading of the feature.
+     *
+     * @param expiry  For each kind kept up to an age, the time before which its entries are expired
+     * @param aboutId The entry which those of the page are about, or null
+     * @param secret  The Circle Secret
+     */
+    private record PageRules(Map<String, LocalDateTime> expiry, Long aboutId, SecretEDSKey secret) {
+    }
+
+    /** The entry which those of the page are to be about; one past its age is not found. */
+    private Long aboutId(final CircleFeatureEntity circleFeature, final EntryQuery query, final Map<String, LocalDateTime> expiry) {
+        return (query.about() != null) ? entry(circleFeature, query.about(), expiry).getId() : null;
+    }
+
+    /**
      * A listing which found entries past their age deletes them, under the lock of the Circle which every other
      * write of the Circle takes, so a reply which is added meanwhile keeps what it is about. The seven other
      * listings which came at the same time wait for the lock and find nothing. What was read before the lock is
-     * read anew: the Trustee, the feature (which may be read-only or off by now: then nothing is deleted), its
-     * declaration and the Circle Secret. A write which is not counted (the Member has no slot) deletes nothing: the page does
-     * not show what is past its age either way.
+     * read anew: the Trustee, the feature (read-only by now, nothing is deleted; switched off, it is as if it
+     * weren't there), its declaration with the ages, the entry the page is about and the Circle Secret. The page is
+     * read by the same ages, at the same time, as was deleted by. A write which is not counted (the Member has no
+     * slot) deletes nothing: the page does not show what is past its age either way.
      *
-     * @return The Circle Secret to read the page with
+     * @return What to read the page by
      */
-    private SecretEDSKey pruneExpired(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final String circleId,
-                                      final SecretEDSKey circleSecret, final Set<String> kinds) {
+    private PageRules pruneExpired(final TrusteeEntity trustee, final CircleFeatureEntity circleFeature, final String circleId,
+                                   final EntryQuery query, final PageRules found) {
         try {
             enterWrite();
         } catch (EDSException e) {
             if (e.getReturnCode() != ReturnCode.SERVICE_BUSY) {
                 throw e;
             }
-            return circleSecret;
+            return found;
         }
-        final Early early = new Early(trustee.getKey().getId(), circleSecret);
+        final Early early = new Early(trustee.getKey().getId(), found.secret());
         dao.lockCircle(trustee.getCircle());
         readAnew(trustee, circleFeature);
-        final SecretEDSKey current = circleSecret(trustee, early);
+        readable(trustee, circleFeature.getFeature().getName());
+        final Map<String, LocalDateTime> expiry = expiry(circleFeature);
+        final PageRules current = new PageRules(expiry, aboutId(circleFeature, query, expiry), circleSecret(trustee, early));
         if (circleFeature.getState() == FeatureState.ON) {
-            for (final FeatureDeclaration.Kind declared : declaration(circleFeature).kinds().values()) {
-                if ((declared.keep() == FeatureDeclaration.Keep.AGE) && kinds.contains(declared.name())) {
-                    prune(circleFeature, declared, circleId, current);
-                }
-            }
+            pruned(expiry, query.kind()).forEach((kind, before) ->
+                    removeAll(dao.findEntriesOlderThan(circleFeature, kind, before), circleId, current.secret()));
         }
 
         return current;

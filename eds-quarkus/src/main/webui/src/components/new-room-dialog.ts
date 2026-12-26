@@ -20,7 +20,7 @@ export function openNewRoomDialog(created: (circleId: string) => void): void {
     h('p', {}, t('End-to-end encryption needs a key pair for every member: their keys for chambers. The app makes them once per account, with a recovery key for further devices.')),
     h('p', {}, t('A member invited by link gets their keys and the key of the chamber on accepting.')),
     h('p', {}, t('A member added from an existing account makes their keys first: in Rune under "Keys for chambers" in the account menu. The app of an administrator then gives them the key of the chamber, as soon as the administrator has it open in Rune.')),
-    h('p', {}, t('Every member needs an app which supports chambers, as Rune does. Tolk does not work with chambers and refuses them. Other apps show ciphertext, and what they write is not end-to-end encrypted.')),
+    h('p', {}, t('Every member needs an app which supports chambers, as Rune does. Tolk does not work with chambers yet and refuses them. Other apps show ciphertext, and what they write is not end-to-end encrypted.')),
     h('p', {}, t('The choice is final: a room cannot become a chamber, nor a chamber a room.')),
     keyState() === 'none'
       ? h('p', {}, t('You have no keys yet. They are made with this chamber, and you get the recovery key to write down.'))

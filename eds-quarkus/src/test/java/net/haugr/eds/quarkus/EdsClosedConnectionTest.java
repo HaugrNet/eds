@@ -292,6 +292,8 @@ final class EdsClosedConnectionTest {
 
             assertTrue(left.bytesWritten() < CONTENT_SIZE, () -> "The download ran to its end for a client which had left: " + left.bytesWritten());
             assertTrue(within(FREE_SECONDS, () -> StreamLimit.SHARED.running() == 0), "The download holds its place.");
+            // The failure of the stream is logged, if it is, while the request is still being handled.
+            assertTrue(within(FREE_SECONDS, () -> handlingThreads() == 0), "The request is still being handled.");
             assertEquals(List.of(), errors.told);
         }
     }
@@ -446,6 +448,10 @@ final class EdsClosedConnectionTest {
 
     private static long streamingThreads() {
         return threads(frame -> ContentStreamer.class.getName().equals(frame.getClassName()));
+    }
+
+    private static long handlingThreads() {
+        return threads(frame -> frame.getClassName().startsWith("org.jboss.resteasy.reactive."));
     }
 
     /** The threads which are in such a method now. */

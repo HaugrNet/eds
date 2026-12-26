@@ -1867,10 +1867,10 @@ stone would fail. The stone limits them instead of reading differently:
    back then, and no stream begins any more. A stream under way is ended, with "The stream
    was ended: its request had ended.", at once if it waits for its client, else at its next
    write, and gives the place back itself when it is over, so it is counted while it still
-   holds its thread and its connection. An upload is not ended by it: one whose body has
-   arrived is stored. A place whose request
-   never ended expires after the stream transaction timeout. A stream which still
-   holds a place then is ended, at once if it waits for its client, with "The stream was
+   holds its thread and its connection, unless its place went to another request or its
+   time is over. An upload is not ended by it: one whose body has arrived is stored. A
+   place whose request never ended expires after the stream transaction timeout. A stream
+   which still holds a place then is ended, at once if it waits for its client, with "The stream was
    ended: it took longer than a stream may.", as it is not counted any more: at the next
    place which is taken, or the next write which is counted. An upload is answered as one
    which arrived too slowly.

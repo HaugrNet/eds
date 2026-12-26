@@ -106,6 +106,7 @@ About 60 lines of production code with Javadoc (the trial: 46 added, 14 removed)
 
 ## As built
 
+- Size of the production code: 106 lines added and 38 removed, 52 of the added ones code, the others Javadoc and comments. That is more than the estimate below "Size, order, overlap"; the reviewer of the design (R2) approved it as built.
 - As designed. The boolean of `revoke` became `stop` with a reason; `goesBefore` holds the condition of `slowest`.
 - Beside the design: two comments, in `ContentStreamer.ClientOutput.failed` (it names the third reason) and in `RequestEnd` (the worker may still be at work); a line in the trade-offs of `SECURITY.md` for what is tolerated; a clause on the fair shares in `SECURITY.md` and `PLAN.md`.
 - Criterion 7 was seen red on the unchanged code: 24,000,000 bytes written after the client had left. With the change, 40 repeats wrote 131,143 to 393,287 bytes.

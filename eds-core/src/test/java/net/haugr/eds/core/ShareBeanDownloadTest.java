@@ -748,14 +748,15 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
      * written (a filter failed, the client went) is told by the HTTP layer to the core, which gives it back when the request ends.
      */
     @Test
-    void testThePlaceOfADownloadWhichIsNeverWrittenIsGivenBackWhenTheRequestEnds() {
+    void testThePlaceOfADownloadWhichIsNeverWrittenIsGivenBackWhenTheRequestEnds() throws IOException {
         final ShareBean bean = prepareShareBean();
         final byte[] token = login(MEMBER_1);
         final String dataId = upload(bean, token, "never written", null, generateData(1000));
         final int before = StreamLimit.SHARED.running();
         final List<Runnable> ends = new ArrayList<>();
         RequestEnd.install(ends::add);
-        try (Response response = new DataService(bean).downloadContent(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), null, null, null)) {
+        try (Response response = new DataService(bean).downloadContent(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), null, null, null);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             assertEquals(200, response.getStatus());
             assertEquals(before + 1, StreamLimit.SHARED.running());
             assertEquals(1, ends.size());
@@ -763,7 +764,6 @@ final class ShareBeanDownloadTest extends DatabaseSetup {
             ends.getFirst().run();
             assertEquals(before, StreamLimit.SHARED.running());
             // A writer which comes all the same writes nothing, as its request is over; nothing is given back twice.
-            final ByteArrayOutputStream output = new ByteArrayOutputStream();
             final StreamingOutput late = (StreamingOutput) response.getEntity();
             assertThrows(ContentStreamer.ClientAbortException.class, () -> late.write(output));
             assertEquals(0, output.size());

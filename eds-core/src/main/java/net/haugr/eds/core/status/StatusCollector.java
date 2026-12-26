@@ -23,12 +23,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntSupplier;
@@ -87,20 +86,13 @@ public final class StatusCollector {
     private static final String KEY_MEMORY_USED = "memoryUsed";
     private static final String KEY_THREADS = "threads";
 
-    // What the requests of the current step add up to.
-    private final LongAdder requests = new LongAdder();
-    private final LongAdder failed = new LongAdder();
-    private final LongAdder bytesIn = new LongAdder();
     // The account recovery codes which were refused since the start, a number as the rest of the status.
     private final LongAdder recoveryRefused = new LongAdder();
-    // How many of the refused recovery codes the samples have told already; the total is kept for what asks for it.
-    private long recoveryReported = 0;
-    private final LongAdder bytesOut = new LongAdder();
-    private final LongAdder requestNanos = new LongAdder();
-    private final AtomicLong longestNanos = new AtomicLong();
-    // A private lock, so no other code can hold the lock of the collector.
+    // The lock of what is counted, which every request takes: only additions and the exchange of the counts are done within it.
+    private final Object countLock = new Object();
+    private Counts counts = new Counts();
+    // The lock of the series. Private, as the one above, so no other code can hold a lock of the collector.
     private final Object lock = new Object();
-    private final Set<Long> accounts = ConcurrentHashMap.newKeySet();
 
     private final Deque<StatusSample> recent = new ArrayDeque<>();
     private final Deque<StatusSample> day = new ArrayDeque<>();
@@ -153,19 +145,13 @@ public final class StatusCollector {
      * @param out     Bytes sent with its answer, as far as known
      */
     public void request(final long nanos, final boolean failure, final long in, final long out) {
-        requests.increment();
-        if (failure) {
-            failed.increment();
-        }
-        if (in > 0) {
-            bytesIn.add(in);
-        }
-        if (out > 0) {
-            bytesOut.add(out);
-        }
-        if (nanos > 0) {
-            requestNanos.add(nanos);
-            longestNanos.accumulateAndGet(nanos, Math::max);
+        synchronized (countLock) {
+            counts.requests++;
+            counts.failed += failure ? 1 : 0;
+            counts.bytesIn += Math.max(0, in);
+            counts.bytesOut += Math.max(0, out);
+            counts.nanos += Math.max(0, nanos);
+            counts.longestNanos = Math.max(counts.longestNanos, nanos);
         }
     }
 
@@ -174,6 +160,9 @@ public final class StatusCollector {
      */
     public void recoveryRefused() {
         recoveryRefused.increment();
+        synchronized (countLock) {
+            counts.recoveryRefused++;
+        }
     }
 
     /**
@@ -193,7 +182,9 @@ public final class StatusCollector {
      */
     public void active(final Long account) {
         if (account != null) {
-            accounts.add(account);
+            synchronized (countLock) {
+                counts.accounts.add(account);
+            }
         }
     }
 
@@ -242,7 +233,7 @@ public final class StatusCollector {
     public boolean loadDue(final long nanos, final long interval) {
         synchronized (lock) {
             if ((interval == 0) || ((loadInterval > 0) && (interval != loadInterval))) {
-                dropUnfinished();
+                takeCounts();
             }
             if (interval != loadInterval) {
                 // The interval changed: the samples so far were of another one.
@@ -254,16 +245,14 @@ public final class StatusCollector {
         }
     }
 
-    // Called with the lock held. The refused recovery codes keep their total, and count as told.
-    private void dropUnfinished() {
-        requests.reset();
-        failed.reset();
-        bytesIn.reset();
-        bytesOut.reset();
-        recoveryReported = recoveryRefused.sum();
-        requestNanos.reset();
-        longestNanos.set(0);
-        accounts.clear();
+    /** What was counted since the last call, all at once: a request is in what one call gives, and in no other. */
+    private Counts takeCounts() {
+        final Counts taken;
+        synchronized (countLock) {
+            taken = counts;
+            counts = new Counts();
+        }
+        return taken;
     }
 
     /**
@@ -282,40 +271,44 @@ public final class StatusCollector {
 
     /**
      * Takes a sample of the load: what the requests since the last one add
-     * up to, and how the process and its host are doing now.
+     * up to, and how the process and its host are doing now. What asks the
+     * JVM or others is done before the lock is taken, so nobody who reads the
+     * series waits for it either.
      *
      * @param nanos The time, as of {@link System#nanoTime()}
      * @return The sample
      */
     public StatusSample sampleLoad(final long nanos) {
-        synchronized (lock) {
-            final long count = requests.sumThenReset();
-            final long nanosSum = requestNanos.sumThenReset();
-            final int active = accounts.size();
-            accounts.clear();
+        final Map<String, Double> values = new LinkedHashMap<>();
+        values.put(KEY_CONNECTIONS, (double) connections.get().getAsInt());
+        values.put(KEY_CLAIMS_OVERDUE, (double) claimsOverdue.get().getAsInt());
+        final int processors = Runtime.getRuntime().availableProcessors();
+        values.put("processors", (double) processors);
+        // The JDK answers with an Optional; it is not kept.
+        final Duration used = ProcessHandle.current().info().totalCpuDuration().orElse(null);
+        final double systemLoad = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+        if (systemLoad >= 0) {
+            values.put(KEY_SYSTEM_LOAD, systemLoad);
+        }
+        final Runtime runtime = Runtime.getRuntime();
+        values.put(KEY_MEMORY_USED, (double) (runtime.totalMemory() - runtime.freeMemory()));
+        values.put("memoryMax", (double) runtime.maxMemory());
+        values.put(KEY_THREADS, (double) ManagementFactory.getThreadMXBean().getThreadCount());
 
-            final Map<String, Double> values = new LinkedHashMap<>();
-            values.put(KEY_REQUESTS, (double) count);
-            values.put(KEY_FAILED, (double) failed.sumThenReset());
-            values.put(KEY_BYTES_IN, (double) bytesIn.sumThenReset());
-            values.put(KEY_BYTES_OUT, (double) bytesOut.sumThenReset());
-            final long refused = recoveryRefused.sum();
-            values.put(KEY_RECOVERY_REFUSED, (double) (refused - recoveryReported));
-            recoveryReported = refused;
-            values.put(KEY_REQUEST_MILLIS, (count > 0) ? (nanosSum / NANOS_PER_MILLI / count) : 0.0);
-            values.put(KEY_REQUEST_MILLIS_MAX, longestNanos.getAndSet(0) / NANOS_PER_MILLI);
+        synchronized (lock) {
+            final Counts taken = takeCounts();
+            values.put(KEY_REQUESTS, (double) taken.requests);
+            values.put(KEY_FAILED, (double) taken.failed);
+            values.put(KEY_BYTES_IN, (double) taken.bytesIn);
+            values.put(KEY_BYTES_OUT, (double) taken.bytesOut);
+            values.put(KEY_RECOVERY_REFUSED, (double) taken.recoveryRefused);
+            values.put(KEY_REQUEST_MILLIS, (taken.requests > 0) ? (taken.nanos / NANOS_PER_MILLI / taken.requests) : 0.0);
+            values.put(KEY_REQUEST_MILLIS_MAX, taken.longestNanos / NANOS_PER_MILLI);
+            values.put(KEY_ACCOUNTS, (double) taken.accounts.size());
             final double database = databaseMillis;
             if (!Double.isNaN(database)) {
                 values.put(KEY_DATABASE_MILLIS, database);
             }
-            values.put(KEY_ACCOUNTS, (double) active);
-            values.put(KEY_CONNECTIONS, (double) connections.get().getAsInt());
-            values.put(KEY_CLAIMS_OVERDUE, (double) claimsOverdue.get().getAsInt());
-
-            final int processors = Runtime.getRuntime().availableProcessors();
-            values.put("processors", (double) processors);
-            // The JDK answers with an Optional; it is not kept.
-            final Duration used = ProcessHandle.current().info().totalCpuDuration().orElse(null);
             if (used != null) {
                 // The share of all processors which the stone's own process
                 // used since the last sample: 1 would be all of them.
@@ -326,14 +319,6 @@ public final class StatusCollector {
                 lastProcessorNanos = now;
                 lastProcessorAt = nanos;
             }
-            final double systemLoad = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
-            if (systemLoad >= 0) {
-                values.put(KEY_SYSTEM_LOAD, systemLoad);
-            }
-            final Runtime runtime = Runtime.getRuntime();
-            values.put(KEY_MEMORY_USED, (double) (runtime.totalMemory() - runtime.freeMemory()));
-            values.put("memoryMax", (double) runtime.maxMemory());
-            values.put(KEY_THREADS, (double) ManagementFactory.getThreadMXBean().getThreadCount());
 
             final StatusSample sample = new StatusSample();
             sample.setSequence(++loadSequence);
@@ -466,7 +451,7 @@ public final class StatusCollector {
     public void reset() {
         synchronized (lock) {
             recoveryRefused.reset();
-            dropUnfinished();
+            takeCounts();
             recent.clear();
             day.clear();
             inventory.clear();
@@ -515,6 +500,19 @@ public final class StatusCollector {
         if ((step != null) && (step.key < oldest)) {
             step = null;
         }
+    }
+
+    /** What is counted between two samples. Guarded by the lock of the counts until it is taken; then only the taker has it. */
+    private static final class Counts {
+
+        private final Set<Long> accounts = new HashSet<>();
+        private long requests = 0;
+        private long failed = 0;
+        private long bytesIn = 0;
+        private long bytesOut = 0;
+        private long recoveryRefused = 0;
+        private long nanos = 0;
+        private long longestNanos = 0;
     }
 
     /**

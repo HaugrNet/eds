@@ -179,7 +179,9 @@ The inventory's history is what lets a client estimate when a stone reaches its 
 
 - `StatusFilter` (a JAX-RS filter of the REST API) counts every request: count, failure, time, bytes.
   Active accounts are noted where a request is authenticated. Counting a request and taking a sample of the
-  load are small enough to be negligible at a step of one second.
+  load are small enough to be negligible at a step of one second. A request is counted, and a sample takes
+  the counts, under a short lock of their own, so all of a request is in one sample; the process and its
+  host are measured outside of it, and no request waits for that.
 - `StatusCollector` (a singleton in eds-core, `status`) keeps the counters and the three series;
   `StatusBean.tick()` decides what is due and is called once a second by `StatusSchedule` (eds-quarkus,
   `@Scheduled` every second, skipping a run while the previous one is still going). A load interval of 0

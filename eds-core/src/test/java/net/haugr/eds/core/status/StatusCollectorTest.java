@@ -21,10 +21,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
 import org.junit.jupiter.api.AfterEach;
@@ -197,6 +201,95 @@ final class StatusCollectorTest {
 
         assertTrue(collector.loadDue(1000 * SECOND, 5));
         assertNothingCounted(collector.sampleLoad(1000 * SECOND).getValues());
+    }
+
+    /** While requests are counted samples are taken: each sample agrees with itself, and all of them together tell every request and every account once. */
+    @Test
+    void testEveryRequestIsToldInOneSample() throws InterruptedException {
+        final int count = 200_000;
+        final StatusCollector raced = new StatusCollector(Utilities::newDate);
+        final Thread writer = Thread.ofPlatform().start(() -> {
+            for (long i = 0; i < count; i++) {
+                raced.request(10_000_000, true, 20, 30);
+                raced.active(i);
+            }
+        });
+        double requests = 0;
+        double millis = 0;
+        double accounts = 0;
+        long nanos = SECOND;
+        boolean last;
+        do {
+            // Looked at before the sample: the one after the end of the writer has the rest.
+            last = !writer.isAlive();
+            final Map<String, Double> values = raced.sampleLoad(nanos++).getValues();
+            final double told = values.get("requests");
+            assertEquals(told, values.get("failed"));
+            assertEquals(20 * told, values.get("bytesIn"));
+            assertEquals(30 * told, values.get("bytesOut"));
+            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillis"), 0.001);
+            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillisMax"));
+            requests += told;
+            millis += told * values.get("requestMillis");
+            accounts += values.get("accounts");
+        } while (!last);
+        writer.join();
+
+        assertEquals(count, requests);
+        assertEquals(10.0 * count, millis, 1.0);
+        assertEquals(count, accounts);
+    }
+
+    /** The accounts alone: none is lost between the count of them and the clearing. */
+    @Test
+    void testEveryActiveAccountIsToldInOneSample() throws InterruptedException {
+        final int count = 200_000;
+        final StatusCollector raced = new StatusCollector(Utilities::newDate);
+        final Thread writer = Thread.ofPlatform().start(() -> LongStream.range(0, count).forEach(raced::active));
+        double accounts = 0;
+        long nanos = SECOND;
+        boolean last;
+        do {
+            last = !writer.isAlive();
+            accounts += raced.sampleLoad(nanos++).getValues().get("accounts");
+        } while (!last);
+        writer.join();
+
+        assertEquals(count, accounts);
+    }
+
+    /** What a sample asks of others is asked without a lock: meanwhile a request is counted, and the load is read. */
+    @Test
+    void testNobodyWaitsForWhatASampleMeasures() {
+        final StatusCollector asked = new StatusCollector(Utilities::newDate);
+        final AtomicBoolean waited = new AtomicBoolean(true);
+        asked.connections(() -> {
+            final Thread request = Thread.ofPlatform().start(() -> {
+                asked.request(1, false, 1, 1);
+                asked.active(7L);
+                asked.recoveryRefused();
+                asked.load(null);
+                asked.day();
+            });
+            waited.set(!ended(request));
+            return 1;
+        });
+
+        asked.sampleLoad(SECOND);
+
+        assertFalse(waited.get(), "A request waited for the sample.");
+    }
+
+    // Whether the thread ends while the caller waits for it; it is only waited out if it never does.
+    private static boolean ended(final Thread thread) {
+        boolean ended;
+        try {
+            ended = thread.join(Duration.ofSeconds(10));
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            ended = false;
+        }
+        return ended;
     }
 
     private void countOne(final long account) {

@@ -18,20 +18,29 @@ package net.haugr.eds.core.setup.fakes;
 
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
+import jakarta.persistence.CacheRetrieveMode;
+import jakarta.persistence.CacheStoreMode;
+import jakarta.persistence.ConnectionConsumer;
+import jakarta.persistence.ConnectionFunction;
 import jakarta.persistence.EntityGraph;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
+import jakarta.persistence.FindOption;
 import jakarta.persistence.FlushModeType;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.LockOption;
 import jakarta.persistence.Persistence;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
+import jakarta.persistence.RefreshOption;
 import jakarta.persistence.StoredProcedureQuery;
 import jakarta.persistence.TypedQuery;
+import jakarta.persistence.TypedQueryReference;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaDelete;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.CriteriaSelect;
 import jakarta.persistence.criteria.CriteriaUpdate;
 import jakarta.persistence.metamodel.Metamodel;
 import java.util.List;
@@ -113,8 +122,32 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
+    public <T> T find(final Class<T> entityClass, final Object primaryKey, final FindOption... options) {
+        throw new PersistenceException("Problem with the database.");
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public <T> T find(final EntityGraph<T> entityGraph, final Object primaryKey, final FindOption... options) {
+        throw new PersistenceException("Problem with the database.");
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public <T> T getReference(final Class<T> entityClass, final Object primaryKey) {
         return entityManager.getReference(entityClass, primaryKey);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public <T> T getReference(final T entity) {
+        return entityManager.getReference(entity);
     }
 
     /**
@@ -161,6 +194,14 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
+    public void lock(final Object entity, final LockModeType lockMode, final LockOption... options) {
+        entityManager.lock(entity, lockMode, options);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void refresh(final Object entity) {
         entityManager.refresh(entity);
     }
@@ -187,6 +228,14 @@ public final class FakeEntityManager implements EntityManager {
     @Override
     public void refresh(final Object entity, final LockModeType lockMode, final Map<String, Object> properties) {
         entityManager.refresh(entity, lockMode, properties);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void refresh(final Object entity, final RefreshOption... options) {
+        entityManager.refresh(entity, options);
     }
 
     /**
@@ -225,6 +274,38 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
+    public void setCacheRetrieveMode(final CacheRetrieveMode cacheRetrieveMode) {
+        entityManager.setCacheRetrieveMode(cacheRetrieveMode);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void setCacheStoreMode(final CacheStoreMode cacheStoreMode) {
+        entityManager.setCacheStoreMode(cacheStoreMode);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CacheRetrieveMode getCacheRetrieveMode() {
+        return entityManager.getCacheRetrieveMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CacheStoreMode getCacheStoreMode() {
+        return entityManager.getCacheStoreMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public void setProperty(final String propertyName, final Object value) {
         entityManager.setProperty(propertyName, value);
     }
@@ -257,7 +338,15 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
-    public Query createQuery(final CriteriaUpdate updateQuery) {
+    public <T> TypedQuery<T> createQuery(final CriteriaSelect<T> selectQuery) {
+        return entityManager.createQuery(selectQuery);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Query createQuery(final CriteriaUpdate<?> updateQuery) {
         return new FakeQuery(entityManager.createQuery(updateQuery));
     }
 
@@ -265,7 +354,7 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
-    public Query createQuery(final CriteriaDelete deleteQuery) {
+    public Query createQuery(final CriteriaDelete<?> deleteQuery) {
         return new FakeQuery(entityManager.createQuery(deleteQuery));
     }
 
@@ -297,6 +386,14 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
+    public <T> TypedQuery<T> createQuery(final TypedQueryReference<T> reference) {
+        return entityManager.createQuery(reference);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Query createNativeQuery(final String sqlString) {
         return entityManager.createNamedQuery(sqlString);
     }
@@ -305,7 +402,7 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
-    public Query createNativeQuery(final String sqlString, final Class resultClass) {
+    public <T> Query createNativeQuery(final String sqlString, final Class<T> resultClass) {
         return new FakeQuery(entityManager.createNativeQuery(sqlString, resultClass));
     }
 
@@ -337,7 +434,7 @@ public final class FakeEntityManager implements EntityManager {
      * {@inheritDoc}
      */
     @Override
-    public StoredProcedureQuery createStoredProcedureQuery(final String procedureName, final Class... resultClasses) {
+    public StoredProcedureQuery createStoredProcedureQuery(final String procedureName, final Class<?>... resultClasses) {
         return entityManager.createStoredProcedureQuery(procedureName, resultClasses);
     }
 
@@ -459,5 +556,21 @@ public final class FakeEntityManager implements EntityManager {
     @Override
     public <T> List<EntityGraph<? super T>> getEntityGraphs(final Class<T> entityClass) {
         return entityManager.getEntityGraphs(entityClass);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public <C> void runWithConnection(final ConnectionConsumer<C> action) {
+        entityManager.runWithConnection(action);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public <C, T> T callWithConnection(final ConnectionFunction<C, T> function) {
+        return entityManager.callWithConnection(function);
     }
 }

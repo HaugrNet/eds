@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
+import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -71,7 +72,6 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -631,7 +631,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final AtomicInteger reads = new AtomicInteger();
         final FetchDataResponse response;
         settings.set(key, String.valueOf(inlineLimit));
-        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((StatementInspector) sql -> {
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
             if (sql.toLowerCase(Locale.ROOT).contains(CONTENT_READ)) {
                 beforeRead.accept(reads.incrementAndGet());
             }
@@ -986,7 +986,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         final AtomicBoolean ran = new AtomicBoolean();
         final SessionFactory factory = own.unwrap(SessionFactory.class);
         final ProcessDataResponse response;
-        try (Session session = factory.withOptions().statementInspector((StatementInspector) sql -> {
+        try (Session session = factory.withOptions().statementInspector((UnaryOperator<String>) sql -> {
             final String text = sql.toLowerCase(Locale.ROOT);
             final boolean now;
             if (text.contains(CONTENT_ASKED)) {

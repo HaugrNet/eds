@@ -41,9 +41,8 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>The job which replaces the MasterKey seals the rows of a batch with a lock on each, and leaves the rows which a request
  * holds (a writer of another stone) to its next pass instead of waiting for them or deadlocking with the request: on
- * PostgreSQL it asks for {@code FOR NO KEY UPDATE SKIP LOCKED}. H2, which has no such clause in Hibernate's dialect, waits
- * instead, which is what the stone on H2 (a test stone, alone) needs. It runs only with a PostgreSQL test database
- * ({@link StoreTestDatabases}).</p>
+ * PostgreSQL it asks for {@code FOR NO KEY UPDATE SKIP LOCKED}, on H2 for {@code FOR UPDATE SKIP LOCKED}. It runs only with
+ * a PostgreSQL test database ({@link StoreTestDatabases}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -58,6 +58,7 @@ import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
@@ -431,7 +432,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             assertTrue(changing.removeCircleFeature(owner, circleId, FEATURE).isOk());
             assertTrue(changing.setCircleFeature(owner, circleId, FEATURE, FeatureState.ON).isOk());
             // The transaction holds the lock of the Circle: the listing finds entries past their age, and waits for it.
-            final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em2 -> new FeatureBean(em2, settings, null, limit).entries(owner, circleId, FEATURE, EntryQuery.all()))));
+            final Future<Outcome> listing = executor.submit(() -> timed(() -> inOwnTransaction(em2 ->
+                    new FeatureBean(em2, settings, null, limit).entries(owner, circleId, FEATURE, EntryQuery.all()))));
             BlockedSessions.awaitStrict(database, 1, listing);
             em.getTransaction().commit();
             final Outcome outcome = listing.get(60, TimeUnit.SECONDS);
@@ -634,14 +636,34 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             turn(ruled, "note", null);
             ageNotes(ruled, 1);
 
-            final EntryResponse off = pageAfter(em -> accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), FeatureState.OFF)), ruled, EntryQuery.all());
+            final EntryResponse off = pageAfter(em -> turnTo(em, ruled, FeatureState.OFF), ruled, EntryQuery.all());
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), off.getReturnCode(), off.getReturnMessage());
             assertEquals(1L, single(COUNT_ENTRIES, featureOf(ruled)), "a feature which is off keeps its entries");
 
             inOwnTransaction(em -> switchOn(em, ruled));
-            final EntryResponse removed = pageAfter(em -> accepted(new FeatureBean(em, settings).removeCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature())), ruled, EntryQuery.all());
+            final EntryResponse removed = pageAfter(em -> accepted(new FeatureBean(em, settings).removeCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature())),
+                    ruled, EntryQuery.all());
             assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), removed.getReturnCode(), removed.getReturnMessage());
         });
+    }
+
+    @Test
+    void testAListingWhichWaitedWhileTheFeatureCameToBeReadOnlyDeletesNothing() throws Exception {
+        inACircleOfItsOwn("agesreadonly", ruled -> {
+            declare(ruled, kept("note", "age:3600"));
+            turn(ruled, "note", null);
+            final String fresh = turn(ruled, "note", null);
+            ageNotes(ruled, 1);
+
+            final EntryResponse page = pageAfter(em -> turnTo(em, ruled, FeatureState.READONLY), ruled, EntryQuery.all());
+
+            assertEquals(List.of(fresh), idsOf(accepted(page)), "the page of the listing which waited shows nothing past its age");
+            assertEquals(2L, single(COUNT_ENTRIES, featureOf(ruled)), "a feature which is read-only keeps its entries");
+        });
+    }
+
+    private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {
+        return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), state));
     }
 
     /** A write reads the declaration and doesn't hold it: a hold would let the writes of all Circles keep the Stone Administrator waiting. */
@@ -819,7 +841,8 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         }
 
         // Only what a request may answer: done, or the Member is no longer there to be allowed, or busy.
-        final List<Integer> expected = List.of(ReturnCode.SUCCESS.getCode(), ReturnCode.AUTHORIZATION_WARNING.getCode(), ReturnCode.IDENTIFICATION_WARNING.getCode(), ReturnCode.SERVICE_BUSY.getCode());
+        final List<Integer> expected = List.of(ReturnCode.SUCCESS.getCode(), ReturnCode.AUTHORIZATION_WARNING.getCode(),
+                ReturnCode.IDENTIFICATION_WARNING.getCode(), ReturnCode.SERVICE_BUSY.getCode());
         assertEquals(List.of(), outcomes.stream().filter(outcome -> !expected.contains(outcome.code())).toList(), "the answers which are none of those");
         assertTrue(written.get() >= 5, "Entries were written before the removal.");
 

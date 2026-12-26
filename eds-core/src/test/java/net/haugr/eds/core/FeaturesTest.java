@@ -1349,7 +1349,8 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         final byte[] administrator = session(Constants.ADMIN_ACCOUNT);
         final String aged = "{\"feature\": \"aged\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"keep\": \"age:9223372036854775807\", \"size\": 10}}}";
-        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, \"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
+        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, "
+                + "\"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "aged", aged).getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "circle", circle).getReturnCode());

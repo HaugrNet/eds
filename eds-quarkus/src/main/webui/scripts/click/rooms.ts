@@ -147,6 +147,26 @@ async function holdKeys(b: Browser): Promise<() => Promise<void>> {
   };
 }
 
+/**
+ * At the next load of the page, the order in which a look overtakes the load which follows the keys: the socket and the keys wait
+ * for `__give('auth')` and `__give('keys')`, and the first list of memberships after the keys for `__give('load')`. `__at` says how
+ * far the page is: the app asked for the keys, the load after them is held, a later look had its answer.
+ */
+async function holdLoad(b: Browser): Promise<void> {
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const gates = {}; const at = { asked: false, held: false, looked: false };
+    const waits = Object.fromEntries(['auth', 'keys', 'load'].map((name) => [name, new Promise((resolve) => { gates[name] = resolve; })]));
+    let given = false; window.__at = at; window.__give = (name) => { given ||= name === 'keys'; gates[name](); };
+    const real = window.fetch; window.fetch = async (input, init) => {
+      const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
+      const later = at.held;
+      if (method === 'GET' && url.endsWith('/members/${veraId}') && document.querySelector('eds-app') !== null) { at.asked = true; await waits.keys; }
+      const memberships = url.endsWith('/fetchTrustees') && given;
+      if (memberships && !later) { at.held = true; await waits.load; }
+      const answer = await real(input, init); if (memberships && later) { at.looked = true; } return answer; };
+    const send = WebSocket.prototype.send; WebSocket.prototype.send = function (data) {
+      if (JSON.parse(data).type === 'AUTH') { void waits.auth.then(() => send.call(this, data)); } else { send.call(this, data); } }; })();` });
+}
+
 /** From the next load of the page on, its first request for the list of the rooms fails. */
 async function loseList(b: Browser): Promise<void> {
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let left = 1; window.fetch = (input, init) => {
@@ -310,6 +330,22 @@ async function main(): Promise<void> {
   await addEvent(id('Plaza'), eventOf('sudden', 'Sudden talk', 8));
   await page.see(/The call "Sudden talk" in Plaza starts in/, 'body', 30_000);
   step('a call is set while the calendar of the room is being read: it is told');
+
+  // The load which follows the keys is overtaken by the look at the connection, which finds nothing changed. Vera's last page.
+  const due = await badge(page, 'Plaza');
+  yes('there is something unread in the room', Number(due) > 0);
+  await holdLoad(page);
+  page.forgetTraffic();
+  await page.reload();
+  await until('the list of the rooms', async () => (await badge(page, 'Plaza')) !== null);
+  await page.waitFor('window.__at.asked', 'the keys asked for');
+  await page.run(`() => { window.__give('keys'); }`);
+  await page.waitFor('window.__at.held', 'the load after the keys');
+  await page.run(`() => { window.__give('auth'); }`);
+  await page.waitFor('window.__at.looked', 'the look at the connection');
+  await page.run(`() => { window.__give('load'); }`);
+  await until('the unread messages of the room', async () => (await badge(page, 'Plaza')) === due, 15_000);
+  step('the load after the keys is overtaken by a look: the unread messages are counted all the same');
 
   // A person who is in one plain room and in no chamber, so no mark tells that the list came.
   await hanna.do('addMember', id('Plaza'), await keeper.do('createUser', 'otto', PASS), 'WRITE');

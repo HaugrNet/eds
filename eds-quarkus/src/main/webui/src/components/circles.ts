@@ -54,6 +54,8 @@ export class EdsCircles extends HTMLElement {
   private listeners = new AbortController();
   /** What the lists were made of when last shown, to tell a change. */
   private seen = '';
+  /** The lists are to be shown although nothing changed: a load asked for it, and none was shown since. */
+  private due = false;
   private watch: number | undefined;
 
   connectedCallback(): void {
@@ -161,6 +163,8 @@ export class EdsCircles extends HTMLElement {
 
   private async fill(onlyChanged: boolean): Promise<void> {
     const generation = ++this.generation;
+    // A look which overtakes a load shows the lists in its place.
+    this.due ||= !onlyChanged;
     const [trustees, users] = await Promise.allSettled([myTrustees(), listUsers()]);
     const me = users.status === 'fulfilled' ? users.value.find((u) => u.memberId === session()?.memberId) : undefined;
     const administrator = hasAdministratorRole(me);
@@ -189,10 +193,11 @@ export class EdsCircles extends HTMLElement {
         users.value.map((user) => [user.memberId, user.accountName, user.avatar, user.memberRole, user.firstAdministrator]),
       ])
       : '';
-    if (onlyChanged && (seen === '' || seen === this.seen)) {
+    if (onlyChanged && (seen === '' || (seen === this.seen && !this.due))) {
       return;
     }
     this.seen = seen;
+    this.due = false;
     this.rendered.abort();
     this.rendered = new AbortController();
     this.openDetails.clear();

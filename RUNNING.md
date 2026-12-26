@@ -2127,7 +2127,9 @@ any stone, as everything a socket is told reaches it from whichever stone made t
 change. A socket is closed when its stone stops, and its client connects again.
 
 **A stone which dies** takes its claims with it: a claim is held by a database
-connection, and goes when the connection does. A rotation it was running isn't ended;
+connection, and goes when the connection does: at once if the stone or its host shuts down or the process is killed, and
+after 3 minutes if the host is gone without a word (its power, its network), which the database finds out with
+the keepalive of TCP. A rotation it was running isn't ended;
 it is continued from what the database holds when a Trustee of the Circle makes their
 next request on any stone, which hands the secrets over again (see *Rotating Circle Secrets*). The other stones forget it after 15 seconds without
 its message of life, and the people it showed as present with it.

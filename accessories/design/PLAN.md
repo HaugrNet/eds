@@ -3198,9 +3198,14 @@ whole. The kinds stay below 0x40 because the keys of the transaction locks below
 0x45 in the top byte, so no claim is ever one of them. In `pg_locks` such a lock has
 `objsubid` 1, the high 32 bits of the key in `classid` and the low 32 bits in `objid`. It holds a connection of its
 own (taken on a thread without a transaction, so a request's connection is not used) as
-long as it is held, and goes with the connection if the stone dies. A stone holds at most
+long as it is held, and goes with the connection if the stone dies. A host which dies without a word closes no
+connection, so the session of a claim has a short keepalive (`tcp_keepalives_idle` 60 s, `tcp_keepalives_interval` 15 s,
+`tcp_keepalives_count` 8, set after the lock was taken): the database ends it, and the claim with it, after 3 minutes, not
+after the 2 hours an operating system waits by itself. A connection which goes back to the pool lets go of the lock
+first, then of the name, and gets the keepalive of its session back. A stone holds at most
 4 claims at once, of which rotations at most 3 (one place is kept for the sanity job and the MasterKey job, so a Member who keeps rotations going can't keep the housekeeping out); the database has 20 s to answer that a claim was taken, and each
-statement of a claim has 10 s, otherwise the work is left to be offered again. A session
+statement of a claim has 10 s, otherwise the work is left to be offered again. The waits of a rotation for the locks of rows are not bounded by the lock
+timeout of a request but by its transaction, at most `eds.stream.transaction.timeout.seconds`. A session
 which holds a claim has the application name `eds-claim`. Because anybody who can
 connect to the database can take such a lock, a claim which is refused every time for two
 hours is *overdue*: counted in the status (`claimsOverdue`), and the holder of the lock

@@ -448,7 +448,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
-| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507` |
+| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
 | `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one at startup); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
 
@@ -604,11 +604,14 @@ which adds an object (a file, folder, thumbnail, entry, a new Circle or the fold
 feature) is written. Left at `0`, it is 2 GiB on a
 test system (in-memory H2), which protects its memory, and 250 GiB on a production
 system; set a positive value to allow more or less. A write above it fails with
-`507` (`INSUFFICIENT_STORAGE`). The content which is replaced doesn't count, and a
-move adds nothing. The check before a write takes no lock, so uploads don't wait for
-each other while they stream; a write which adds content is checked once more when it
-is written, just before its commit, one after the other, so writes at the same time
-can't together pass the ceiling. It counts the encrypted bytes and, for each object, an
+`507` (`INSUFFICIENT_STORAGE`). What a write replaces is given back (the content with its
+thumbnail, a thumbnail, an entry), and a move adds nothing. So a replacement which doesn't
+raise the total is always taken, also on a stone which is above its ceiling, e.g. after the
+setting was lowered. Such a replacement still needs real space, as the database frees the old
+rows only with VACUUM: the margin to the real space matters most there. The check before a
+write takes no lock, so uploads don't wait for each other while they stream; a write
+which adds content is checked once more when it is written, just before its commit, one
+after the other, so writes at the same time can't together pass the ceiling. It counts the encrypted bytes and, for each object, an
 amount which is meant to be near what the stone stores around it (defined in
 `SchemaManager.OBJECT_BYTES`, with `CIRCLE_OBJECTS` for a new Circle), not the database's
 own overhead (indexes, WAL, dead rows before VACUUM), so leave a margin to the real space.
@@ -717,7 +720,9 @@ source, so destroy the old copies, and the old source after the replacement is d
 
 1. Make the new source **once**, as the first one, and give the **same** source to every stone of the database (copy the file
    byte for byte to each stone's `.next` file): a stone whose next source is another than the one the database uses can't take
-   over, and locks itself when the replacement is done. `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
+   over: from about a minute and a half after the start of the replacement on, requests on it fail which meet a value sealed with
+   the new MasterKey, and it locks itself at the take-over at the latest (a restart meanwhile may lock it earlier). Its log warns of it at the start and every minute ("The next
+   MasterKey of this stone is not the key of the MasterKey version ..."). `./eds.sh masterkey generate --next` (`stone masterkey generate --next`)
    makes 48 random bytes as Base64 text in a file of its own, `<MasterKey file>.next`, and leaves the current file
    alone; the requirement is that of the first source (random, from a CSPRNG: 16 bytes is the least the
    check accepts, 32 bytes or more are recommended, see "MasterKey"). Never use a phrase or a name. (`masterkey generate`

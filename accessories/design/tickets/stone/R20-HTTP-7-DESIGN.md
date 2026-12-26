@@ -106,3 +106,48 @@ The two are health tests on the management port, and a fault of the prototype: J
 **To be run again on the final code:** the table, and Rune in a real browser and Tolk against the built jar. **Not run:** the tests left out above, `quarkus:dev`, the start check in a built jar since it was rewritten, Rune, Tolk, nginx in front.
 
 **Questions for the owner:** none for the design; the rating is provisional (`FINDINGS.md`).
+
+## As built (L3)
+
+**Size, in changed lines, planned and built:** production 170 and 266 (code 248 with licence and Javadoc, 32 of them the licence; `SecureTransport` 12, `application.properties` 5, service file 1); tests 180 and 388, and 67 more after R3. The estimate left out the licence heads, the sizes taken from the options of three kinds of ports, and the text of the two refusals; for the tests, that the upload with trailers needs a Member, a Circle and a Data Object.
+
+**Deviations.**
+- The start check runs first of all at the start (`@Priority`), before the database is touched. In the first trial the stone had opened its database before it refused.
+- A header is complete when the next line has come, as it may go on there. So criterion 3 is shown with one line more than 101 headers.
+- Criterion 6 runs on a channel without a network (`HeadGuardTest`), where each piece is one read for sure.
+- With a body in parts, only an upload is served by the stone (411 otherwise), so the trailers are tested with an upload.
+
+**Limits found by the deep review.**
+- "Must hold" (1), about three times the bytes sent, is not true for small heads: 100 headers `a:` (416 bytes) hold 10 KB. What holds is a fixed bound: about 70 KB of heap, 110 KB over TLS, plus up to 64 KB of read buffer. A stone with a heap of 256 MB stopped answering between 3,000 and 4,000 such connections. `SECURITY.md` says so.
+- The count also rises when code sets a header after the head was read. With `quarkus.http.proxy.proxy-address-forwarding` on (off with us) a request with exactly 100 headers would fail.
+
+**Red on the base** (`18e4a943e`, with the class path of the change):
+
+| Test | Output |
+|---|---|
+| `EdsHeadGuardTest`, 101 headers | `Not closed in time; received [HTTP/1.1 200 OK` |
+| `EdsHeadGuardTest`, unfinished head | `Not closed in time; received []` |
+| `EdsHeadGuardTest`, 101 trailers | `Not closed in time; received [HTTP/1.1 200 OK` (stored) |
+| `TlsListenerTest`, 101 headers | `HTTP/1.1 200 OK` |
+| `HeadGuardTest`, pieces and byte by byte | expected `TooLongHttpHeaderException`, was null |
+| `HeadGuardTest`, the only extension | expected `[...HeadGuard]`, was `[]` |
+| `SecureTransportStartCheckTest`, PROXY protocol | `Expected java.lang.IllegalStateException to be thrown, but nothing was thrown` |
+
+Green on the base, as they must stay: the forbidden names, a body, two requests at once, the upgrade, the sizes.
+
+**Mutants, each red:**
+
+| Mutant | Red |
+|---|---|
+| Trailers only counted, Netty's check of the name left out | `testAForbiddenNameIsRefusedAsBefore` |
+| The handler takes itself out last | `testReadinessReportsEds`, `testSanityHealthGroup` |
+| The sizes of the configuration not taken over | `testTheSizesOfTheHeadAreThoseOfTheConfiguration` |
+| No place behind `ssl` | `TlsListenerTest`, 101 headers |
+
+Two more, which the shallow review asked for (the start does not call the check; it does not set the switch), have their tests in `HeadGuardStartTest`; that run is still to come.
+
+**The built jar, by hand.** Without the service file, plain and with TLS: exit 1, "The stone does not start, as its limit on the number of headers of a request is not active: without it, clients without an account can fill the memory. Netty did not load net.haugr.eds.quarkus.HeadGuard. Either the JAR is not as it was built, or something used Netty before the stone (a Java agent, for example)." With the PROXY protocol: exit 1 and the reason. As built: starts with plain, TLS and management port, also when the operator gives the switch another value; the table of "What was run" holds: 300 unfinished heads of 9,000 headers, base 31 to 281 MB, now 31 to 32 MB. `quarkus:dev` starts, with the warning.
+
+**The flat class path:** the same 197 tests green with and without it. Four socket classes took longer in the one wide run; run twice each, one after the other, they take the same time (`EdsSocketLimitTest` 25 and 30 s without, 25 and 26 s with it).
+
+**Not run:** the tests with PostgreSQL, `TlsUnknownGroupTest` and `EdsPwaTest` (the gate); `TlsListenerTest` ran on other ports than its own; Rune in a browser, Tolk, nginx.

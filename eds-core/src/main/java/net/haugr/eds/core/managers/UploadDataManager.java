@@ -223,14 +223,16 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final DataFormat.Context context = new DataFormat.Context(metadata.getCircle().getExternalId(), metadata.getExternalId(), trustee.getKey().getId());
         final HashAlgorithm algorithm = settings.getHashAlgorithm();
         final ChamberContent.Verdict verdict = new ChamberContent.Verdict(metadata.getCircle());
+        // The content is replaced, and its thumbnails are deleted once it is written, so what they count is given back. Read
+        // only now: the content row is held since it was made or its Key switched, and may be another than the one this waited for.
+        final long replaced = dao.countedOfContent(metadata);
         // The stream reads the body of the request, which the HTTP layer
         // owns and closes; closing it here would close that body.
         @SuppressWarnings("PMD.CloseResource")
         final DataStreams.EncryptingStream encrypting;
         if (lengthKnown) {
             encrypting = DataStreams.encrypt(circleSecret, context, verdict.watch(body), length);
-            // The content is replaced, so its current length doesn't count.
-            StorageCeiling.check(settings, dao, id, encrypting.storedLength());
+            StorageCeiling.check(settings, dao, replaced, encrypting.storedLength());
             try {
                 dao.writeContent(circleId, id, connection -> waitLongerAtTheEnd(connection,
                         EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), algorithm, settings.getStreamReadBatchSize())));
@@ -242,7 +244,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
                 throw refusedOrRolledBack(verdict, e);
             }
         } else {
-            encrypting = writeToTheEnd(body, verdict, new Target(circleId, id, circleSecret, context), maxSize, algorithm);
+            encrypting = writeToTheEnd(body, verdict, new Target(circleId, id, replaced, circleSecret, context), maxSize, algorithm);
         }
         // After the write, as the delete changes the stored bytes of the
         // Circle, which are held with those of the content until the Trustee
@@ -265,14 +267,15 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     /**
      * Stores content of unknown length. Neither the size limit nor the
      * storage ceiling can be checked up front, so the plaintext is cut off
-     * where it passes the smaller of the two, and the stored length is
+     * where it passes the smaller of the two (of the ceiling, what may still
+     * be written, at least as much as is replaced, see
+     * {@link StorageCeiling#remaining}), and the stored length is
      * checked against the ceiling afterwards; either way the transaction is
      * rolled back, and the previous content stays. Nothing is spooled on
      * the way: each part is written as it has arrived.
      */
     private DataStreams.EncryptingStream writeToTheEnd(final InputStream body, final ChamberContent.Verdict verdict, final Target target, final long maxSize, final HashAlgorithm algorithm) {
-        final long id = target.id();
-        final long room = StorageCeiling.remaining(settings, dao, id);
+        final long room = StorageCeiling.remaining(settings, dao, target.replaced());
         if (room <= 0) {
             throw new EDSException(ReturnCode.INSUFFICIENT_STORAGE, StorageCeiling.REACHED);
         }
@@ -282,6 +285,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         // owns and closes; closing it here would close that body.
         final BoundedStream bounded = new BoundedStream(verdict.watch(body), Math.min(maxSize, room));
         final DataStreams.EncryptingStream encrypting = DataStreams.encrypt(target.circleSecret(), target.context(), bounded);
+        final long id = target.id();
         final long stored;
         try {
             stored = dao.writeContent(target.circleId(), id, connection -> waitLongerAtTheEnd(connection,
@@ -321,8 +325,8 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         return written;
     }
 
-    /** Where content of unknown length is written to. */
-    private record Target(long circleId, long id, SecretEDSKey circleSecret, DataFormat.Context context) {
+    /** Where content of unknown length is written to, and the counted bytes which go with what it replaces. */
+    private record Target(long circleId, long id, long replaced, SecretEDSKey circleSecret, DataFormat.Context context) {
     }
 
     private static EDSException tooLarge(final long maxSize) {

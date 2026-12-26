@@ -27,7 +27,7 @@ permission: PROCESS_DATA
 - CONTENT_TOO_LARGE: `data` is larger than `eds.data.max.inline.size`; use the content upload.
 - INTEGRITY_WARNING: The target folder doesn't exist (or is not in a Circle of the requester: both are answered alike).
 - ILLEGAL_ACTION: The target folder is in another Circle, or is the folder of a feature (written by the feature only), or a folder is moved, or the root folder of a Circle is renamed, or `data` is sent for a folder (a folder, the root folder included, has no content). In a chamber, `data` is refused too (content of a chamber is uploaded with `PUT /data/{dataId}/content`, sealed for the ID of the Data Object); the answer for a folder wins. This is answered before the answers for the name, the folder and the Name Key, so a request which has both `data` and a taken name is told about `data`.
-- INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content doesn't count.
+- INSUFFICIENT_STORAGE: The new content would exceed `eds.data.max.total.size`; the old content and its thumbnail are given back. New content which doesn't raise the stored total is always taken, also when the total is above the setting.
 
 **Fields:**
 
@@ -103,7 +103,7 @@ permission: FETCH_DATA
 - INTEGRITY_ERROR: The stored content failed its integrity check; the Data Object is marked as failed.
 - CRYPTO_ERROR: The stored content could not be decrypted, as it is damaged; the Data Object is marked as failed. Or a key could not be unlocked, or another cryptographic operation failed, which marks nothing.
 - CONTENT_TOO_LARGE: The content is larger than `eds.data.max.inline.size`; the response has the metadata, but no `data`. Download it with `GET /data/{dataId}/content`.
-- SERVICE_BUSY: The content of the Data Object was replaced by longer content, five times in a row, each time between the check of its size and its read. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second.
+- SERVICE_BUSY: The Data Object was changed (renamed, moved to another folder, or given another media type or Name Key) while it was read, five times in a row. Or, as for every request with a passphrase, the stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, with a share for each source); or, as for every operation, the source has used its whole share of the memory for request bodies, or the pool of that memory is full, or the request changed the same data as another request at the same moment or waited for a row which another request held for longer than `eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), and nothing was changed. Repeat the request after a second.
 
 **Fields** (one of `circleId`, `dataId` or `dataName` is required):
 
@@ -127,7 +127,7 @@ permission: PROCESS_DATA
 - PRECONDITION_FAILED: `If-Match` doesn't match the ETag of the stored content; it is checked before the body is read, so for a chamber it comes before the answer for a body which does not begin with `EDSE`, and after the one for a known length under 70 bytes.
 - PRECONDITION_FAILED: `If-None-Match: *` was sent and the Data Object has content already (nothing is stored, the thumbnail stays). Checked under the lock of the upload, after `If-Match` (both headers can never hold at once), before the body is read, with the same order for a chamber as for `If-Match`.
 - CONTENT_TOO_LARGE: The content is larger than `eds.stream.max.object.size`. With `Content-Length`, refused before the body is read; without, when the body passes the limit.
-- INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`; the content it replaces doesn't count. With `Content-Length`, checked before the body is read; without, while and after it is read.
+- INSUFFICIENT_STORAGE: The content would exceed `eds.data.max.total.size`; the content it replaces and its thumbnail are given back. A replacement which doesn't raise the stored total is always taken, also when the total is above the setting. With `Content-Length`, checked before the body is read; without, while and after it is read.
 - SERVICE_BUSY: The Member has as many downloads and uploads at once as `eds.stream.max.downloads.per.member` allows, or the stone as `eds.stream.max.downloads` allows; answered before the body is read, try again shortly. Also while the body arrives, if the place goes to another request: the upload is rolled back (the content it would have replaced stays), try again shortly. Also if another write of the same object or Circle held the upload up: it is rolled back as well, try again shortly.
 - VERIFICATION_WARNING: The upload failed and was rolled back, with a fixed text, which does not tell the cause: the body ended early, or it arrived slower than `eds.stream.min.bytes.per.second` on average (after `eds.stream.write.timeout.seconds` at the start).
 - VERIFICATION_WARNING: `If-None-Match` is not `*` (a list, an ETag, a weak ETag or an empty value); nothing is read or stored. Refused after the answers for the Data Object and for the Member's rights in its Circle (404, 405, 403), so a Member who may not write there is told nothing of the header, and before the one for a chamber's content which is too short.
@@ -249,7 +249,7 @@ permission: PROCESS_DATA
 - ILLEGAL_ACTION: The Data Object is a folder, an entry of a feature or a thumbnail.
 - VERIFICATION_WARNING: The image is empty, or its type isn't JPEG, PNG or WebP, or, in a chamber, it is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the image of a chamber is sealed by its client. The previous thumbnail stays.
 - CONTENT_TOO_LARGE: The image is larger than 262144 bytes.
-- INSUFFICIENT_STORAGE: The thumbnail (its content and the amount counted for the object) would exceed `eds.data.max.total.size`.
+- INSUFFICIENT_STORAGE: The thumbnail (its content and the amount counted for the object) would exceed `eds.data.max.total.size`; the one it replaces is given back, so one which isn't longer is always taken.
 
 **Headers:**
 

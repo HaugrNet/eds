@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.hibernate.jpa.HibernateHints;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.core.model.entities.KeyEntity;
@@ -59,6 +60,21 @@ public class DataDao extends CommonDao {
                   from DataEntity e join e.parts p where e.metadata in :metadata) page
             left join DataEntity d on page.stored <= :maximum and d.metadata in :metadata
             left join fetch d.parts""";
+    // A Data Object as it is at one moment: its row, folder, thumbnail and content in one statement, which sees one snapshot of the
+    // database, with the access of the Member. The content is joined twice: its length and first part always, all of it only up to the bound.
+    private static final String WHOLE_OBJECT = """
+            select m.parentId, m.name, m.nameKey, m.mediaType, f, n, c.id,
+                   (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = c.id), h.bytes, d
+            from MetadataEntity m
+            join TrusteeEntity t on t.circle.id = m.circle.id and t.member = :member and t.trustLevel in :trustLevels
+            join MetadataEntity f on f.id = m.parentId
+            left join MetadataEntity n on n.parentId = m.id and n.type.name = 'thumbnail'
+            left join DataEntity c on c.metadata.id = m.id
+            left join c.parts h on h.start = 0
+            left join DataEntity d on d.id = c.id
+                and (select coalesce(sum(p.length), 0) from DataEntity e join e.parts p where e.id = d.id) <= :maxStored
+            left join fetch d.parts
+            where m.id = :id""";
     private static final String SELECT_FREE = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? FOR UPDATE SKIP LOCKED";
     private static final String SELECT_FREE_NOT_FAILED = "SELECT id FROM eds_data WHERE id = ? AND checksum = ? AND sanity_status <> ? FOR UPDATE SKIP LOCKED";
 
@@ -356,31 +372,70 @@ public class DataDao extends CommonDao {
     }
 
     /**
-     * The content of a Data Object which the Member may read, with its parts,
-     * in one statement, and only if it is at most as long as given: the
-     * length is checked by the statement which reads the parts, so content
-     * which an upload replaced with longer content since the caller measured
-     * it is never loaded into memory.
+     * A Data Object as it was at one moment, see {@link #findWholeObject}.
      *
-     * @param member     The Member who reads
-     * @param externalId External ID of the Data Object
-     * @param maxStored  The most bytes the content may have as stored
-     * @return The content; null if the Data Object has none or is gone, the Member is no Trustee of its Circle (any more), or
-     *         the content is longer than that: the caller tells these apart, e.g. with {@link #findMetadataByMemberAndExternalId}
+     * @param current     Whether the row which the caller holds is the one the rest belongs to: if not, the rest is not to be answered
+     * @param folderId    External ID of the folder it is in
+     * @param thumbnailId External ID of its thumbnail, or null
+     * @param stored      The length of its content as stored, and the first bytes of it, which hold the header; null if it has none
+     * @param content     Its content with its parts; null if it has none, is longer than the caller allows, or if the row is not current
      */
-    public DataEntity findDataByMemberAndExternalId(final MemberEntity member, final String externalId, final long maxStored) {
-        final Query query = entityManager
-                .createNamedQuery("data.findByMemberAndExternalId")
+    public record WholeObject(boolean current, String folderId, String thumbnailId, EncryptedDataStore.StoredHead stored, DataEntity content) {
+    }
+
+    /**
+     * A Data Object which the Member may read, its folder, its thumbnail and
+     * its content, in one statement, so all of it was committed together,
+     * whatever is changed meanwhile. The content is read only if it is at
+     * most as long as given, which the same statement checks, so content
+     * which an upload made longer is never loaded into memory.
+     *
+     * <p>The row of the Data Object is one the caller has read before, and
+     * Hibernate doesn't renew a row it holds. So what may change of it is
+     * read again and compared: if it was changed, the caller reads the row
+     * anew ({@link #refresh}, which checks its seal) and looks again. The
+     * content of such a look is let go, as an upload replaces content in the
+     * row it has: the next look would be given the old one from memory.</p>
+     *
+     * @param member    The Member who reads
+     * @param metadata  The Data Object, as read before
+     * @param maxStored The most bytes the content may have as stored; -1 to read none
+     * @return The Data Object; null if it is gone, or the Member is no Trustee of its Circle (any more)
+     */
+    public WholeObject findWholeObject(final MemberEntity member, final MetadataEntity metadata, final long maxStored) {
+        // A row for each part of the content, all with the same Data Object; the parts are put together by Hibernate.
+        final List<Object[]> rows = entityManager.createQuery(WHOLE_OBJECT, Object[].class)
                 .setParameter(MEMBER, member)
-                .setParameter(EXTERNAL_ID, externalId)
+                .setParameter("id", metadata.getId())
                 .setParameter("maxStored", maxStored)
-                .setParameter("trustLevels", EnumSet.of(TrustLevel.ADMIN, TrustLevel.WRITE, TrustLevel.READ));
-        final DataEntity found = findSingleRecord(query);
-        if (found != null) {
-            verifyMembership(member.getId(), found.getMetadata().getCircle().getId());
+                .setParameter("trustLevels", EnumSet.of(TrustLevel.ADMIN, TrustLevel.WRITE, TrustLevel.READ))
+                .getResultList();
+        WholeObject whole = null;
+        if (!rows.isEmpty()) {
+            verifyMembership(member.getId(), metadata.getCircle().getId());
+            whole = wholeObject(metadata, rows.getFirst());
         }
 
-        return found;
+        return whole;
+    }
+
+    private WholeObject wholeObject(final MetadataEntity metadata, final Object[] row) {
+        final boolean current = Objects.equals(metadata.getParentId(), row[0])
+                && Objects.equals(metadata.getName(), row[1])
+                && Objects.equals(metadata.getNameKey(), row[2])
+                && Objects.equals(metadata.getMediaType(), row[3]);
+        final String folderId = ((MetadataEntity) row[4]).getExternalId();
+        final String thumbnailId = (row[5] instanceof MetadataEntity thumbnail) ? thumbnail.getExternalId() : null;
+        // Content without a part, which only a damaged database has, has a length of 0 and no first bytes.
+        final byte[] first = (row[8] instanceof byte[] bytes) ? bytes : new byte[0];
+        final EncryptedDataStore.StoredHead stored = (row[6] == null) ? null : new EncryptedDataStore.StoredHead(((Number) row[7]).longValue(), first);
+        DataEntity content = (row[9] instanceof DataEntity data) ? data : null;
+        if (!current && (content != null)) {
+            detach(content);
+            content = null;
+        }
+
+        return new WholeObject(current, folderId, thumbnailId, stored, content);
     }
 
     public MetadataEntity findMetadataByMemberAndExternalId(final Long memberId, final String externalId) {
@@ -563,6 +618,28 @@ public class DataDao extends CommonDao {
         // Written at once: a new thumbnail of the same name follows, and the
         // insert of it comes before a delete which is only scheduled.
         entityManager.flush();
+    }
+
+    /**
+     * What the content of a Data Object and its thumbnails count for the
+     * storage ceiling, and so what goes when the content is replaced: the
+     * stored length of the content, and for each thumbnail its stored length
+     * and {@link SchemaManager#OBJECT_BYTES}. The Data Object itself stays,
+     * and isn't counted here. Nothing is loaded or locked.
+     *
+     * @param metadata The Data Object
+     * @return Counted bytes, 0 if it has neither content nor thumbnails
+     */
+    public long countedOfContent(final MetadataEntity metadata) {
+        long counted = storedLengthOfObject(metadata.getId());
+        for (final Object thumbnail : entityManager.createNativeQuery("SELECT m.id FROM eds_metadata m JOIN eds_datatypes t ON t.id = m.datatype_id "
+                        + "WHERE m.parent_id = ? AND t.datatype_name = 'thumbnail'")
+                .setParameter(1, metadata.getId())
+                .getResultList()) {
+            counted += storedLengthOfObject(((Number) thumbnail).longValue()) + SchemaManager.OBJECT_BYTES;
+        }
+
+        return counted;
     }
 
     /**

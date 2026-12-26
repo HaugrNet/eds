@@ -72,7 +72,7 @@ public final class HeadGuard extends ChannelInitializerExtension {
         }
     }
 
-    /** One header more. Whoever replaces a header later adds to the count as well. */
+    /** One header more. Code which sets a header later adds to the count as well, as quarkus.http.proxy.proxy-address-forwarding would (off here). */
     private static void count(final AtomicInteger headers) {
         if (headers.incrementAndGet() > MAX_HEADERS) {
             throw new TooLongHttpHeaderException("More than " + MAX_HEADERS + " headers.");

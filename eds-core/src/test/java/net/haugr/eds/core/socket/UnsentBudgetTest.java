@@ -61,6 +61,20 @@ final class UnsentBudgetTest {
         assertEquals(16 * MI, new UnsentBudget(32 * MI, 8 * MI).connectionLimit());
     }
 
+    @Test
+    void testWhatIsBeingShutMakesRoomUpToAQuarterOfTheBudgetAndNeverOfTheShare() {
+        final UnsentBudget found = new UnsentBudget(100, 110);
+        assertEquals(UnsentBudget.Take.TAKEN, found.take("a", 100));
+        assertEquals(UnsentBudget.Take.STONE_FULL, found.take("b", 1));
+        assertEquals(UnsentBudget.Take.STONE_FULL, found.take("b", 11, 10));
+        assertEquals(UnsentBudget.Take.TAKEN, found.take("b", 10, 10));
+        assertEquals(UnsentBudget.Take.MEMBER_FULL, found.take("a", 11, 1000));
+        assertEquals(UnsentBudget.Take.STONE_FULL, found.take("b", 16, 1000));
+        assertEquals(UnsentBudget.Take.TAKEN, found.take("b", 15, 1000));
+        assertEquals(125, found.held());
+        assertEquals(25, found.heldBy("b"));
+    }
+
     private static void assertForHeap(final long heap, final long budget, final long share) {
         final UnsentBudget found = UnsentBudget.forHeap(heap);
         assertEquals(budget, found.budget(), "budget at " + heap);

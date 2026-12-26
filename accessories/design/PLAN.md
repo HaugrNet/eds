@@ -115,12 +115,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), `ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
 1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
-   `ClosedConnectionGuard` (2700; ends a request whose connection is closed), `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
+   `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
    `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
    the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
    `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
@@ -409,7 +409,7 @@ caller can correct, 5xx an error of the stone):
 | 500 | `ERROR` | 500 | an unexpected error; `returnMessage` has a reference, the log the details |
 | 502 | `NETWORK_ERROR` | 502 | a network resource (the MasterKey URL) could not be read |
 | 503 | `SERVICE_BUSY` | 503 | the stone is busy, or the request conflicted with another one (nothing was changed); send it again shortly |
-| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size` |
+| 507 | `INSUFFICIENT_STORAGE` | 507 | the content and the objects would exceed `eds.data.max.total.size`; never for a replacement which doesn't raise the counted total |
 | 591 | `CRYPTO_ERROR` | 500 | a cryptographic operation failed; the stone is locked (no MasterKey) |
 | 592 | `INTEGRITY_ERROR` | 500 | stored data failed its integrity check, or the Circle's folder structure is broken |
 | 593 | `SETTING_ERROR` | 500 | never raised, kept in the contract (meant: a stored setting could not be read) |
@@ -528,7 +528,7 @@ Resource: `GET /members`, `GET /members/{memberId}`. Making, changing the role o
 | `POST /circles/fetchCircles` | any Member | the Member's Circles (a list carries no shared value); with `circleId`: that one Circle, with its shared value for a Trustee; all to an administrator; every name to every Member if `eds.show.all.circles` is true |
 | `POST /trustees/addTrustee`, `alterTrustee`, `setSecrets` | `ADMIN` in the Circle, who must be a Trustee; `addTrustee` and `alterTrustee` with a trust level with the passphrase | `alterTrustee` also lets every Trustee set their own `secret` (a secret alone needs no passphrase); `setSecrets` sets up to 500 secrets and a `circleKey` all or none, with `keyVersion` as a precondition (`PRECONDITION_FAILED`); lowering an Administrator's level deletes the pending invitations into the Circle |
 | `POST /trustees/removeTrustee` | `ADMIN`, or any Trustee for themselves | a Circle keeps one Trustee and one Administrator; afterwards the Circle Secret is rotated and the pending invitations into the Circle are deleted at once |
-| `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only to the Trustee and to the Circle's administrators |
+| `POST /trustees/fetchTrustees` | `READ` | a Trustee's `secret` only with a `circleId`, and only to the Trustee and to the Circle's administrators |
 
 Resource: `GET/POST /circles`, `GET/PUT /circles/{circleId}`, `PUT /circles/{circleId}/rotation`,
 `GET /circles/{circleId}/trustees`, `PUT/DELETE /circles/{circleId}/trustees/{memberId}`,
@@ -580,7 +580,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
 | `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, only with `secret`, never with `url`, `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
-| `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
+| `newCredential` | Base64 of the new passphrase, at most 1024 bytes decoded | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):
 set when the request claimed a fresh stone, made a new recovery code or used the old one (`RECOVERY`,
@@ -1384,12 +1384,16 @@ database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle
-   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Every Trustee's row
+   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Pending invitations into
+   the Circle are deleted, **before** the Trustees are read: the acceptance of an invitation deletes its grant too,
+   and holds the account, not the Circle. If it came first, the start waits for its commit and then finds the new
+   Trustee with the others; if the start came first, the acceptance finds its grant gone and is undone as a whole
+   (`SERVICE_BUSY`), and the same token then gives the account without the Circle. Every Trustee's row
    gets the new secret wrapped to their public keys (§3: no session of theirs is needed) and keeps the
    retiring one beside it (`previous_key_id`, `previous_circle_key`). The external Circle key and the
-   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. Pending
-   invitations into the Circle are deleted. From here on, everything written to the Circle (uploads, new
-   content, copies and moves into it, entries of features) uses the new secret.
+   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. From
+   here on, everything written to the Circle (uploads, new content, copies and moves into it,
+   entries of features) uses the new secret.
 2. **The entries of those who left** (`RotationManager.removeLeft`, the first step of the job, repeated
    in a later round only while it has not gone through): of each feature of the Circle (whatever its state), the entries of the kinds which declare `leave: remove`
    (the shipped location's `position` and `track`) whose author, opened with either secret, is no longer a Trustee
@@ -1419,9 +1423,9 @@ database*).
    request reads an author, finds a Member's own entries and checks who may change one with either secret,
    and reads an entry's content with the secret it is on.
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
-   left on the retiring secret: a Trustee who joined with the retiring one only gets the new one, the
-   retiring copies and their `eds_keys` row are deleted, and `rotate_circle_key_due` is set (see above). Up
-   to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
+   start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -1615,7 +1619,8 @@ Non-goals:
 - `Content-Length` is the normal case and is given whenever the client knows it.
   With it, content above `eds.stream.max.object.size` is refused with `413`
   (`CONTENT_TOO_LARGE`, "The content is larger than the allowed N bytes.") before
-  the body is read, and the storage ceiling is checked up front (`507`). The
+  the body is read, and the storage ceiling is checked up front (`507`), with what the
+  upload replaces given back (the content and its thumbnails). The
   length is not checked against what arrives later than by the write: a body which
   ends early fails the upload (rolled back, `VERIFICATION_WARNING` "The upload
   failed and was rolled back: the body ended early, it arrived too slowly, or the
@@ -1623,8 +1628,9 @@ Non-goals:
 - Without `Content-Length` (chunked transfer, e.g. from a pipe) the body is read to
   its end and the same format is written; which chunk is last is found by reading
   one byte ahead. The limits are enforced while reading: the plaintext is cut off
-  where it passes the smaller of the maximum object size (`413`) and what is left
-  below the storage ceiling (`507`), and the stored length is checked against the
+  where it passes the smaller of the maximum object size (`413`) and what may be written
+  under the storage ceiling (`507`; at least as much as the upload replaces, thumbnails
+  included, also above the ceiling), and the stored length is checked against the
   ceiling again after the write. The transaction is rolled back either way, and the
   previous content stays.
 - `If-Match: <etag>` (an exact ETag as returned earlier, several of them separated by
@@ -1683,6 +1689,11 @@ Non-goals:
   of "Serving user content safely", and `Content-Type` and `Content-Disposition`
   from `ContentPolicy`. `HEAD` takes the same request headers and returns the same
   headers without a body, and takes no stream place.
+- The name, the media type, the length and the header of the content come from one statement
+  (`EncryptedDataStore.locate`), which also asks for the Trustee row of the Member: so the
+  headers of an answer, `HEAD` included, belong to the content of its ETag, and a Member who was taken
+  out of the Circle since the request found the Data Object is answered as for an unknown one. A
+  download token is made from the same statement.
 - ETag: the first 16 bytes of the SHA-512 of the header salt, as defined in *Crypto* §4 (`DataFormat.etag`); it
   changes with every write and a rotation of the Circle Secret keeps it.
 - Errors found before the response starts (authentication, access, a bad range,
@@ -1731,18 +1742,20 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   of larger content (checked from the stored length and the header, without reading
   it) returns the metadata without `data` and `CONTENT_TOO_LARGE`, and the client
   downloads it from the content endpoint.
-  The fetch holds no row, so an upload may replace the content after it was measured: the
-  content is then read by one statement which also bounds its stored length by the length
-  which was measured (`data.findByMemberAndExternalId`), so it is never loaded longer than
-  it was checked. That statement also reads nothing for a Data Object which was deleted, or
-  whose Circle the Member was taken out of, since the request found it; so when nothing was
-  read the Data Object is looked for again (`findMetadataByMemberAndExternalId`), and if it
-  is not found the fetch is answered as not found (`IDENTIFICATION_WARNING`,
-  "No information could be found for the given Id."). Else the content has grown: it is
-  measured again and answered for what it is now (content which has become shorter is read
-  and answered at once), and after five such replacements in a row the fetch is answered
-  `SERVICE_BUSY` ("The content was replaced while it was read; try again."). A Data Object
-  which had no content when it was looked for is answered without `data`, and none is read.
+  The fetch holds no row, so another request may change the Data Object at any time after it
+  was looked up. What is answered, with `data`, for the metadata alone and with `CONTENT_TOO_LARGE`,
+  is therefore read by one statement (`DataDao.findWholeObject`), as one statement sees one
+  moment on both databases: the row, its folder, its thumbnail, the stored length and the header
+  of the content, and the content itself only if it is no longer, as stored, than content of
+  the inline limit is (`DataFormat.ciphertextLength`), so nothing longer is loaded. The statement
+  joins the Trustee row of the Member: a Data Object which was deleted, or whose Circle the
+  Member was taken out of, since the request found it is answered as not found
+  (`IDENTIFICATION_WARNING`, "No information could be found for the given Id."). The row the request
+  holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
+  changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
+  in smaller chunks, which is longer as stored but within the limit, is looked for again with the
+  length it has. After five looks the fetch is answered `SERVICE_BUSY` ("The Data Object
+  was changed while it was read; try again."). A Data Object without content is answered without `data`.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
@@ -1754,9 +1767,9 @@ parts, in the order a request meets them:
 
 | Part | Rule |
 |---|---|
-| HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
+| HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, at most 100 headers and 100 trailers (`HeadGuard`, a constant), request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed. So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
-| `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body is `411` ("A request body needs a Content-Length."); a request with neither has no body. The refusal closes the connection |
+| `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt; with the head of its answer the stream of its body is taken off the request (`addHeadersEndHandler`, `request.handler(null)`), so what still comes is thrown away and not collected. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body is `411` ("A request body needs a Content-Length."); a request with neither has no body. The refusal closes the connection |
 | `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives, a second line behind the check of the length: past the limit it is answered `413`, not received further and the connection closed. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit |
 
@@ -1802,8 +1815,8 @@ parts are not the chunks of the format (*Crypto* §4).
 - **Small data through JPA.** `DataEntity.getData()`/`setData()` stay for data small
   enough for memory (the JSON path, thumbnails, entries of features): the parts are
   an element collection (`DataPart`), read when the data is asked for and replaced
-  as a whole when it is set. The fetch of inline content reads them only up to the stored
-  length it measured (*JSON path*).
+  as a whole when it is set. The fetch of inline content reads them in the statement which
+  measures them, and only up to the stored length of the inline limit (*JSON path*).
 - **What still differs between databases**, and needs a script each: the type names
   `BYTEA` and `TEXT`, and identity columns. In code: the advisory lock which lets one
   stone create the schema (`pg_advisory_xact_lock`) and the snapshot of a download
@@ -1947,8 +1960,11 @@ default) means 2 GiB on a test system (in-memory H2) and 250 GiB on a production
 system; a positive value (at most 1 PiB) sets it explicitly. Beyond it a write is
 `507` `INSUFFICIENT_STORAGE`, "The content cannot be stored, the storage limit of EDS
 is reached." (the usage of the stone isn't told to the Member; the text is the same for
-a folder, which is acceptable). Replaced content
-doesn't count; a move of an object without a thumbnail adds nothing. The version
+a folder, which is acceptable). What a write replaces
+is given back (the content with its thumbnails, a thumbnail, an entry), so a replacement
+which doesn't raise the counted total is always taken, also when the total is above the
+ceiling because the setting was lowered; a move of an object without a thumbnail adds
+nothing. The version
 operation and the status report the ceiling in effect (`storageCeiling`).
 
 - **What counts, and what the data capacity is.** The counted total is `SUM(stored_bytes)
@@ -2008,9 +2024,18 @@ operation and the status report the ceiling in effect (`storageCeiling`).
   after the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`), so the row
   isn't held while the content streams, nor while the write waits for its Trustee row. An
   upload deletes the old thumbnails after the content is written.
-- **The check** (`StorageCeiling.check`): `storedBytes()` (the counted total: the sum of the rows plus the
-  changes held) less the stored length of the content being replaced, before the write,
-  with no lock, so uploads don't wait for each other while they stream.
+- **The check** (`StorageCeiling.check`), before the write: the stored length of the new content must be within
+  `StorageCeiling.remaining`, the largest of 0, `ceiling - storedBytes() + replaced` (what is free below the
+  ceiling) and `replaced - storedBytesAdded()` (what may be written without raising the
+  total). `storedBytes()` is the counted total, the sum of the rows plus the changes held;
+  `storedBytesAdded()` is what the request changed it by until now; `replaced` is what the
+  request will still remove. That is 0 where the old content is deleted before the new is
+  written (`processData`, a thumbnail, an entry). An upload deletes its thumbnails after the
+  content, so it counts them here: `DataDao.countedOfContent`, the stored length of the
+  content, and for each thumbnail its stored length and `OBJECT_BYTES`. An upload without a
+  length is cut off at the same `remaining`, so both kinds are decided alike. The check takes
+  no lock, so uploads don't wait for each other while they stream. A thumbnail stored while
+  the upload waited for its rows may go during the stream: then the last check decides.
 - **The last check, before the commit** (`StorageCeiling.confirm`): writes which each
   passed the check could together pass the ceiling. So a request which adds to the counted
   total (`storedBytesAdded() > 0`: an upload, a copy, the JSON `data`, an entry, a
@@ -2114,7 +2139,9 @@ Connections are held for as short a time as the work allows:
   flush can't overwrite it. For the first content the object's row is held while it
   is made, so a second upload waits and then finds it.
 - Order inside the write: locks of the content and its thumbnails (in ID order), key
-  switch, the ceiling check, the streamed write, deletion of the thumbnails, a check
+  switch, the ceiling check (which reads there what the upload replaces: the content row is
+  held only now, as an inline update may have replaced it while the upload waited), the streamed write,
+  deletion of the thumbnails, a check
   that the Member may still write in the Circle at the commit
   (`confirmUsedTrustees`), the last ceiling check.
 #### S3: Download and ranges
@@ -2294,7 +2321,7 @@ final release, never a release candidate; one with breaking changes gets an upgr
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the HTTP filters (`ClosedConnectionGuard`, `HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the limits of a connection (`HeadGuard`, `OneAtATime`), the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).
@@ -2316,8 +2343,27 @@ final release, never a release candidate; one with breaking changes gets an upgr
   (`Constants.WS_SOCKET`). Rune is at `/`, on the same origin, so there is no CORS for it.
   The stone speaks HTTP/1.1 only, in clear text and over TLS (`quarkus.http.http2=false`): no upgrade to
   HTTP/2, no prior knowledge of it, no protocol list (ALPN) in the handshake. A stone whose configuration
-  switches it on does not start (`SecureTransport`).
-  Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
+  switches it on does not start (`SecureTransport`). Nor does one which is told to read the PROXY protocol
+  (`quarkus.http.proxy.use-proxy-protocol`), with which the limit on the number of headers would be off.
+- **At most 100 headers** with a request, and 100 trailers: `HeadGuard`, an extension of Netty (`ChannelInitializerExtension`,
+  listed in `META-INF/services`), which Netty calls for each connection it accepts. At the first bytes in clear text it
+  replaces the decoder of Vert.x by the one of Netty, with the sizes of the configuration and headers which count
+  themselves. Neither Quarkus nor Vert.x has a setting for it. `HeadGuardStart` switches the extensions of Netty on
+  (`io.netty.bootstrap.extensions=serviceload`, whatever was given), first of all at the start, opens a listener inside the JVM
+  to see that Netty calls `HeadGuard`, and stops the start if it does not; `quarkus:dev`, where Netty is in another
+  class loader, only warns. The tests of `eds-quarkus` run with one class loader for the same reason
+  (`quarkus.test.flat-class-path`, set for surefire). Only the application ports have the limit.
+- **One request at a time on a connection:** `OneAtATime`, a handler of Netty for each connection, which `HeadGuard` puts
+  between the decoder and the handler of Vert.x (`handler`) with the first bytes in clear text. It hands Vert.x the next
+  request when the last bytes of the answer before it are out (its `LastHttpContent`, not one of a 1xx answer), in a task of its
+  own. One request may wait, with at most 128 parts of its body, and the reading is stopped meanwhile (`setAutoRead(false)`;
+  if Vert.x had stopped it for the body before, it may switch it on again, so one more read comes, which stops it again);
+  a second one closes the connection, and so does an answer which could not be sent. When the request goes on, the reading is
+  switched on first, and only if this handler had stopped it: Vert.x stops it for a body as well. Nothing is handed on behind a
+  request or an answer with `Connection: close`, nor when the connection is closed; it is released. One handed on a moment
+  before the close may still begin, and is told of it. At 101 the handler leaves. Neither Quarkus nor Vert.x has a setting
+  for this.
+- Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
   HTTP/2 in clear text too and has none of the limits of the stone:
   `/q/health/ready`, `/q/health/group/sanity`.
 - **CORS** only for the origins named in `eds.cors.value` (a Rune showing the status of
@@ -2638,7 +2684,7 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   `eds.show.all.circles`; the Stone Administrator sees all. Update and delete need
   administrator of the Circle or the Stone Administrator; `rotateCircle` has the Circle
   Secret rotated now, unless one is due, under way, or the secret is less than 10 minutes old (*Crypto* C6): with an administrator's request it starts at once, with
-  the Stone Administrator's at the next request of a Trustee which reads the secret (an idle chamber which became due is no longer started by a Member's list of Circles but by the first fetch of that Circle alone or any content or feature use of it, as for a room). A
+  the Stone Administrator's at the next request of a Trustee which reads the secret (an idle chamber which became due is no longer started by a Member's list of Circles or of memberships but by the first fetch of that Circle alone, of its secrets, or any content or feature use of it, as for a room). A
   Circle tells `secretRotated`, `rotationDue` and the `rotation` under way.
 - **Trustees**: `addTrustee` and `alterTrustee` need `ADMIN` in the Circle (the Circle
   Secret must be wrapped for a new Trustee, so the requester must be a Trustee, the Stone
@@ -2648,8 +2694,10 @@ Operations of the JSON API without a resource form: `version`, `authenticated`, 
   where the level would drop, can't leave, be removed or lowered; the Circle Secret is
   rotated after a removal. A removal, and the lowering of an Administrator's level, delete the pending
   invitations into the Circle. `secret` is a text of a client (at most 65536 characters) sealed
-  by the stone with a key derived from the Circle's key; it is returned with the requester's
-  own records and with all records of a Circle they administer, to nobody else.
+  by the stone with a key derived from the Circle's key; `fetchTrustees` with a `circleId`
+  returns it with the requester's own record and with all records of a Circle they administer,
+  to nobody else; a list over several Circles has no secrets, as each would cost the unwrap
+  of a Circle Secret, and others decide how many Circles a Member is in.
   `setSecrets` sets up to 500 Trustees' secrets and the Circle's `circleKey` in one step,
   all or none, with `keyVersion` guarding a chamber's key (`PRECONDITION_FAILED` on a
   mismatch, *E2E.md*). `fetchTrustees` lists a Circle's Trustees (`READ`), a Member's
@@ -2832,7 +2880,10 @@ each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters*
 pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
-and does not read the answer: its transport is forced shut after the same time. Frames are handled one at a time per
+and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
+connection holds is counted until it is read or the transport is shut; if the budget of all connections is full, such
+transports are shut at once, and their peers may miss the reason and the close code (1006); until they are shut the
+budget may be passed by what they hold, by a quarter at the most. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
@@ -3429,7 +3480,7 @@ the stone is locked).
   the value or the name of the method; any other violation (of the returned value, of a
   component inside the stone) and any other failure of validation is a failure of the stone:
   `ERROR` (500), logged with a reference like any other 500. The answers which Vert.x gives before the request is routed (414 for a line which is
-  too long, 431 for headers which are too large, and a 404 outside the API base, an HTML
+  too long, 431 for headers which are too large or more than 100, and a 404 outside the API base, an HTML
   "Resource not found") are not mapped by the stone and stay as they are.
 
 **The answer of a request which loses a race.** The check before the write is the answer to
@@ -3522,6 +3573,8 @@ lost). The rules:
   refresh of the Circle's feature does not take it along, and a hold would let the writes of entries keep `putFeature`
   and the job of the MasterKey waiting. The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
+  Whether an update of the own account needs the passphrase is asked again too, once its row is locked and read anew
+  (`ProcessMemberManager.updateMember`), as the first vault may have been set while the request waited for the row.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
   change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
   requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
@@ -3598,6 +3651,11 @@ the last a transaction takes the classes below; a class which the request does n
 7. **The rows of `eds_versions`** (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
    taken only by a request which adds to the counted total (stored bytes, and objects), for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+**Invitations.** Grants are deleted under the lock of their Circle by the start of a rotation, a removal, a
+demotion, a leaving and the delete of the Circle; under the row of the invited account alone by its acceptance,
+renewal, removal and deletion. The start holds them while it takes the Trustee rows, so whoever waits for a grant
+without the lock of its Circle holds no Trustee row of that Circle which others see.
 
 **The Trustee row before the stored bytes.** The rule the tests enforce is "the Trustee row before the stored
 bytes, for every writer"; it is not one total order for all rows, there are two classes of writer. The Feature
@@ -4050,7 +4108,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`) |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |
@@ -4306,14 +4364,15 @@ stays in `eds_masterkey` as a record.
 
 They learn over the peers' channel (`masterkey`: a version added, taken over, retired), at a gap, and from the
 database once a minute (`MasterKeyManager.refreshVersions`): the new MasterKey is loaded when a stone has the
-next source (a stretch with the salt of the row, compared with its check value), the current one is switched,
+next source (a stretch with the salt of the row, compared with its check value; one which does not fit is a WARN
+at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over at the latest), the current one is switched,
 a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value
 or a seal **read from the database** of a version which the database has and which is newer than its current one,
 it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with both
 sources while the replacement runs, with the new one alone after it, or give both keys with the MasterKey request);
-likewise when it is told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
+likewise when it is told that the new MasterKey is current and it lacks it. A stone which has a next MasterKey is not locked for such a value, also if it is not the one of the replacement: with the right one it loads
 the new MasterKey when it is told or at the next look at the database, and until then only the request which met
 the value fails, with `CRYPTO_ERROR` (locking it would have kept it locked until a restart, although it has the
 key). A download token or a message of the channel names whatever version its sender likes before anything of it

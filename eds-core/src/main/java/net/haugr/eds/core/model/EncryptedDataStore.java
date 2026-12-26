@@ -77,6 +77,11 @@ public final class EncryptedDataStore {
     private static final String READ_LENGTH = "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data d LEFT JOIN eds_data_parts p ON p.data_id = d.id WHERE d.id = ? GROUP BY d.id";
     private static final String READ_HEADS = "SELECT d.metadata_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part " +
             "FROM eds_data d LEFT JOIN eds_data_parts h ON h.data_id = d.id AND h.part_offset = 0 WHERE d.metadata_id IN (";
+    // A Data Object with what is stored of its content, for a Member who is a Trustee of its Circle: one statement, so all of it is of one
+    // moment. A row also for one without content; none if the Data Object is gone or the Member is no Trustee.
+    private static final String LOCATE = "SELECT m.name, m.media_type, d.id, d.key_id, (SELECT COALESCE(SUM(a.part_length), 0) FROM eds_data_parts a WHERE a.data_id = d.id), h.part " +
+            "FROM eds_metadata m JOIN eds_trustees t ON t.circle_id = m.circle_id AND t.member_id = ? " +
+            "LEFT JOIN eds_data d ON d.metadata_id = m.id LEFT JOIN eds_data_parts h ON h.data_id = d.id AND h.part_offset = 0 WHERE m.id = ?";
     // The part which holds the byte at an offset
     private static final String READ_PART = "SELECT part_offset, part FROM eds_data_parts WHERE data_id = ? AND part_offset <= ? AND part_offset + part_length > ?";
     // Placeholder checksum, replaced in the same transaction once the
@@ -251,14 +256,59 @@ public final class EncryptedDataStore {
             }
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
-                    final byte[] first = result.getBytes(3);
-                    final byte[] head = (first == null) ? new byte[0] : Arrays.copyOf(first, Math.clamp(headLength, 0, first.length));
-                    heads.put(result.getLong(1), new StoredHead(result.getLong(2), head));
+                    heads.put(result.getLong(1), new StoredHead(result.getLong(2), head(result.getBytes(3), headLength)));
                 }
             }
         }
 
         return heads;
+    }
+
+    /** The first bytes of the first part; none if there is no part. */
+    private static byte[] head(final byte[] first, final int headLength) {
+        return (first == null) ? new byte[0] : Arrays.copyOf(first, Math.clamp(headLength, 0, first.length));
+    }
+
+    /**
+     * What a download needs to know of a Data Object, as it was at one
+     * moment, see {@link #locate}.
+     *
+     * @param name      Its name
+     * @param mediaType Its media type, or null
+     * @param dataId    Internal Id of the eds_data row, 0 without content
+     * @param keyId     The key row of the Circle Secret the content is encrypted with, 0 without content
+     * @param stored    The length and the first bytes of the content, or null if it has none
+     */
+    public record Location(String name, String mediaType, long dataId, long keyId, StoredHead stored) {
+    }
+
+    /**
+     * Finds the content of a Data Object which the Member may read, and the
+     * name and media type which belong to it, in one statement and without
+     * reading the content.
+     *
+     * @param connection JDBC Connection
+     * @param metadataId Internal Id of the eds_metadata row
+     * @param memberId   Internal Id of the Member who reads
+     * @param headLength Number of bytes to read from the start of the content, see {@link #heads}
+     * @return The Data Object, or null if it is gone or the Member is no Trustee of its Circle (any more)
+     * @throws SQLException if the query fails
+     */
+    public static Location locate(final Connection connection, final long metadataId, final long memberId, final int headLength) throws SQLException {
+        Location location = null;
+        try (PreparedStatement statement = connection.prepareStatement(LOCATE)) {
+            statement.setLong(1, memberId);
+            statement.setLong(2, metadataId);
+            try (ResultSet result = statement.executeQuery()) {
+                if (result.next()) {
+                    final long dataId = result.getLong(3);
+                    final StoredHead stored = result.wasNull() ? null : new StoredHead(result.getLong(5), head(result.getBytes(6), headLength));
+                    location = new Location(result.getString(1), result.getString(2), dataId, result.getLong(4), stored);
+                }
+            }
+        }
+
+        return location;
     }
 
     /**

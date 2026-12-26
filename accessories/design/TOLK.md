@@ -40,7 +40,7 @@ Tolk and Rune are two clients of one stone, for different people. Rune is the GU
 scripts and administrators, and Rune is not what Tolk monitors or configures. Tolk follows Rune in what it says and can
 do for files, settings, texts and exit codes only (see "Texts and languages"); it does not follow Rune in rooms,
 members, chat or anything else Rune does for people. Tolk works with the files stored in rooms and, as an exception,
-with chambers: it refuses a chamber (see "End-to-end"). Features are out of Tolk: it holds copies of five
+is to work with chambers too; that is not built yet, and until then it refuses a chamber (see "End-to-end"). Features are out of Tolk: it holds copies of five
 feature declarations only (chat, calendar, plans, location, calls), to offer them to a stone.
 
 ## Module
@@ -548,7 +548,7 @@ with the default, a mark for a value which needs care and a flag for a rule brok
 ## End-to-end
 
 A chamber is a room whose content Rune encrypts on the device of each member (`E2E.md`). Tolk works with room files and,
-as an exception, with chambers; it does not read or write a chamber's files, and refuses them.
+as an exception, is to work with chambers too. That is not built yet: until then it does not read or write a chamber's files, and refuses them.
 
 - **The refusal.** A file command (`send`, `get`, `ls`, `mkdir`, `mv`, `cp`, `rename`, `rm`) on a chamber, or with a
   chamber as source or destination, is refused with exit code 7 and a message which says it is a chamber and to use

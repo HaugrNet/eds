@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -57,12 +58,14 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.requests.EntryRequest;
+import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
+import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -70,6 +73,7 @@ import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.jce.Crypto;
+import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.RotationManager;
@@ -84,6 +88,9 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * <p>What a request was authorized by is checked again where it counts: under
@@ -640,7 +647,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final ProcessDataResponse object = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, "large", 1000)));
         assertTrue(object.isOk(), object.getReturnMessage());
         // A ceiling below what is stored, as after the setting was lowered.
-        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(countedFromColumns() - 1));
+        lowerTheCeilingBelowTheUse();
 
         final ProcessDataResponse smaller = inOwnTransaction(em -> {
             final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
@@ -650,6 +657,265 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
             return prepareShareBean(em, settings).processData(request);
         });
         assertTrue(smaller.isOk(), smaller.getReturnMessage());
+    }
+
+    /** Above the ceiling a replacement is taken if it is not longer than what it replaces, however it is written; one byte more is refused. */
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAboveTheCeilingAReplacementWhichIsNotLongerIsTaken(final Way way) {
+        final Stored stored = stored("replaced above the ceiling", 1_000);
+        lowerTheCeilingBelowTheUse();
+        final long before = countedTotal();
+
+        final byte[] equal = generateData(1_000);
+        assertTaken(replace(way, stored, equal));
+        assertEquals(before, countedTotal());
+        assertNoRoom(replace(way, stored, generateData(1_001)));
+        assertArrayEquals(equal, fetched(stored), "A refused replacement leaves the content as it was.");
+
+        assertTaken(replace(way, stored, generateData(100)));
+        assertEquals(before - 900, countedTotal());
+        // Measured against what is stored now, not against what was there before.
+        assertNoRoom(replace(way, stored, generateData(101)));
+        assertTheTotalMatchesTheParts(stored.circleId());
+    }
+
+    /**
+     * The longest replacement which is taken has the room of the content and of the thumbnail which go with it, and what is
+     * free below the ceiling; one byte more is refused, before the body is read if its length is known.
+     */
+    @ParameterizedTest
+    @CsvSource({ "INLINE, 5000, 0", "INLINE, 0, 0", "INLINE, -10, 10",
+            "KNOWN_LENGTH, 5000, 0", "KNOWN_LENGTH, 0, 0", "KNOWN_LENGTH, -10, 10",
+            "UNKNOWN_LENGTH, 5000, 0", "UNKNOWN_LENGTH, 0, 0", "UNKNOWN_LENGTH, -10, 10" })
+    void testAReplacementHasTheRoomOfTheContentAndTheThumbnailWhichGo(final Way way, final long above, final long free) {
+        final Stored stored = stored("replaced with its thumbnail", 1_000);
+        assertTaken(inOwnTransaction(em -> prepareShareBean(em, settings).storeThumbnail(stored.token(), stored.dataId(), "image/png", generateData(300))));
+        final long before = countedTotal();
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(before - above));
+        // The thumbnail gives back its own stored length, and the amount of an object.
+        final int longest = (int) (1_000 + storedLength(300) + SchemaManager.OBJECT_BYTES + free);
+
+        final ByteArrayInputStream tooLong = new ByteArrayInputStream(generateData(longest + 1));
+        assertNoRoom(inOwnTransaction(em -> replace(em, way, stored, tooLong)));
+        if (way == Way.KNOWN_LENGTH) {
+            assertEquals(longest + 1, tooLong.available(), "The body was read, although its length was known.");
+        }
+        assertEquals(before, countedTotal());
+
+        assertTaken(replace(way, stored, generateData(longest)));
+        assertEquals(before + free, countedTotal());
+        assertTheTotalMatchesTheParts(stored.circleId());
+    }
+
+    /** Of a body without a length no more is taken than may be written, one byte to see that there is more, and what one read brings. */
+    @ParameterizedTest
+    @CsvSource({ "5000", "0" })
+    void testALongBodyWithoutALengthIsLeftOnceItCannotFit(final long above) {
+        final Stored stored = stored("replaced with a long body", 1_000);
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(countedTotal() - above));
+
+        final int length = 8 * DataFormat.DEFAULT_CHUNK_SIZE;
+        final ByteArrayInputStream body = new ByteArrayInputStream(generateData(length));
+        assertNoRoom(inOwnTransaction(em -> replace(em, Way.UNKNOWN_LENGTH, stored, body)));
+
+        final long taken = length - body.available();
+        assertTrue(taken <= storedLength(1_000) + 1 + DataFormat.DEFAULT_CHUNK_SIZE, "Taken from the body: " + taken);
+    }
+
+    /** A thumbnail is replaced as content is: above the ceiling by one which is not longer. */
+    @Test
+    void testAboveTheCeilingAThumbnailWhichIsNotLongerIsTaken() {
+        final Stored stored = stored("thumbnail replaced above the ceiling", 10);
+        assertTaken(thumbnail(stored, 1_000));
+        lowerTheCeilingBelowTheUse();
+        final long before = countedTotal();
+
+        assertNoRoom(thumbnail(stored, 1_001));
+        assertTaken(thumbnail(stored, 1_000));
+        assertEquals(before, countedTotal());
+        assertTaken(thumbnail(stored, 100));
+        assertEquals(before - 900, countedTotal());
+        assertTheTotalMatchesTheParts(stored.circleId());
+    }
+
+    /** An entry which is changed, and the one entry of a Member which a new one replaces: above the ceiling by content which is not longer. */
+    @Test
+    void testAboveTheCeilingAnEntryWhichIsNotLongerIsTaken() {
+        final String circleId = circleWithAdministrators("entries above the ceiling");
+        final String feature = "own" + Math.abs(UUID.randomUUID().getLeastSignificantBits() % 100_000);
+        final String declaration = "{\"feature\": \"" + feature + "\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"change\": [\"author\"], \"keep\": \"member\", \"size\": 100}}}";
+        final byte[] token = inOwnTransaction(em -> sessionIn(em, MEMBER_1));
+        assertTaken(inOwnTransaction(em -> new FeatureBean(em, settings).putFeature(sessionIn(em, Constants.ADMIN_ACCOUNT), feature, declaration)));
+        assertTaken(inOwnTransaction(em -> new FeatureBean(em, settings).setCircleFeature(token, circleId, feature, FeatureState.ON)));
+        final EntryResponse added = inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(token, circleId, feature, note("a".repeat(50))));
+        assertTaken(added);
+        final String entryId = added.getEntries().getFirst().getEntryId();
+        lowerTheCeilingBelowTheUse();
+        final long before = countedTotal();
+
+        final Function<String, EntryResponse> change = text -> inOwnTransaction(em -> new FeatureBean(em, settings).changeEntry(token, circleId, feature, entryId, note(text)));
+        assertNoRoom(change.apply("b".repeat(51)));
+        assertTaken(change.apply("c".repeat(50)));
+        assertEquals(before, countedTotal());
+        assertTaken(change.apply("d".repeat(40)));
+        assertEquals(before - 10, countedTotal());
+
+        final Function<String, EntryResponse> again = text -> inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(token, circleId, feature, note(text)));
+        assertNoRoom(again.apply("e".repeat(41)));
+        assertTaken(again.apply("f".repeat(40)));
+        assertTaken(again.apply("g".repeat(30)));
+        assertEquals(before - 20, countedTotal());
+        // Another Member has no entry which goes: a first one only adds.
+        final byte[] other = inOwnTransaction(em -> sessionIn(em, MEMBER_2));
+        assertNoRoom(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(other, circleId, feature, note("h"))));
+        assertTheTotalMatchesTheParts(circleId);
+    }
+
+    /** What only adds is refused above the ceiling as before: a new object, a copy, the first content and the first thumbnail; a move adds nothing. */
+    @Test
+    void testAboveTheCeilingNothingIsAdded() {
+        final Stored stored = stored("nothing added above the ceiling", 1_000);
+        final Stored empty = stored("without content above the ceiling", 0);
+        lowerTheCeilingBelowTheUse();
+        final long before = countedTotal();
+
+        assertNoRoom(inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, stored.circleId(), "one more", 1))));
+        assertNoRoom(inOwnTransaction(em -> copyOrMove(em, Action.COPY, stored, empty.circleId())));
+        for (final Way way : Way.values()) {
+            final ByteArrayInputStream body = new ByteArrayInputStream(generateData(10));
+            assertNoRoom(inOwnTransaction(em -> replace(em, way, empty, body)));
+            assertTrue((way == Way.INLINE) || (body.available() == 10), "The body was read by " + way);
+        }
+        assertNoRoom(thumbnail(stored, 1));
+        assertEquals(before, countedTotal());
+
+        assertTaken(inOwnTransaction(em -> copyOrMove(em, Action.MOVE, stored, empty.circleId())));
+        assertEquals(before, countedTotal());
+        assertTheTotalMatchesTheParts(stored.circleId());
+        assertTheTotalMatchesTheParts(empty.circleId());
+    }
+
+    /** An upload which waited for another replacement of the same object is measured against the content which that one left, not against the one before. */
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testAnUploadWhichWaitedIsMeasuredAgainstTheContentItFinds(final Way first) throws Exception {
+        final Stored stored = stored("replaced twice above the ceiling", 1_000);
+        lowerTheCeilingBelowTheUse();
+        final long before = countedTotal();
+
+        final ByteArrayInputStream asLongAsBefore = new ByteArrayInputStream(generateData(1_000));
+        final ProcessDataResponse refused = whileTheRoleChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
+                em -> replace(em, Way.KNOWN_LENGTH, stored, asLongAsBefore));
+        assertNoRoom(refused);
+        assertEquals(1_000, asLongAsBefore.available(), "The body was read, although it can't fit.");
+        assertEquals(before - 900, countedTotal());
+
+        assertTaken(whileTheRoleChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
+                em -> replace(em, Way.KNOWN_LENGTH, stored, new ByteArrayInputStream(generateData(100)))));
+        assertEquals(before - 900, countedTotal());
+        assertTheTotalMatchesTheParts(stored.circleId());
+    }
+
+    /** Longer replacements of four objects at once, with room for two of them, end with exactly two made; above the ceiling none is, and those of the same length all are. */
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void testParallelReplacementsNeverPassTheCeiling(final Way way) throws Exception {
+        final List<Stored> objects = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            objects.add(stored("replaced at once " + i, 1_000));
+        }
+        final long ceiling = countedTotal() + 200;
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(ceiling));
+
+        assertEquals(2, parallel(4, 1, (thread, attempt) -> replace(way, objects.get(thread), generateData(1_100))));
+        assertEquals(ceiling, countedTotal());
+
+        lowerTheCeilingBelowTheUse();
+        assertEquals(0, parallel(4, 2, (thread, attempt) -> replace(way, objects.get(thread), generateData(1_101))));
+        assertEquals(8, parallel(4, 2, (thread, attempt) -> replace(way, objects.get(thread), generateData(1_000))));
+        assertEquals(ceiling - 200, countedTotal());
+        for (final Stored stored : objects) {
+            assertTheTotalMatchesTheParts(stored.circleId());
+        }
+    }
+
+    /** How the content of a Data Object is replaced. */
+    enum Way { INLINE, KNOWN_LENGTH, UNKNOWN_LENGTH }
+
+    /** A Data Object of member1 in a Circle of its own, with a Session of member1. */
+    private record Stored(String circleId, String dataId, byte[] token) {
+    }
+
+    private Stored stored(final String name, final int bytes) {
+        final String circleId = circleWithAdministrators(name);
+        final ProcessDataResponse added = inOwnTransaction(em -> prepareShareBean(em, settings).processData(prepareAddDataRequest(MEMBER_1, circleId, name, bytes)));
+        assertTaken(added);
+
+        return new Stored(circleId, added.getDataId(), inOwnTransaction(em -> sessionIn(em, MEMBER_1)));
+    }
+
+    private ProcessDataResponse replace(final Way way, final Stored stored, final byte[] bytes) {
+        return inOwnTransaction(em -> replace(em, way, stored, new ByteArrayInputStream(bytes)));
+    }
+
+    private ProcessDataResponse replace(final EntityManager em, final Way way, final Stored stored, final ByteArrayInputStream body) {
+        return switch (way) {
+            case INLINE -> {
+                final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+                request.setAction(Action.UPDATE);
+                request.setDataId(stored.dataId());
+                request.setData(body.readAllBytes());
+                yield prepareShareBean(em, settings).processData(request);
+            }
+            case KNOWN_LENGTH -> prepareShareBean(em, settings).uploadContent(stored.token(), stored.dataId(), body, body.available(), null);
+            case UNKNOWN_LENGTH -> prepareShareBean(em, settings).uploadContent(stored.token(), stored.dataId(), body, -1, null);
+        };
+    }
+
+    private ProcessDataResponse thumbnail(final Stored stored, final int bytes) {
+        return inOwnTransaction(em -> prepareShareBean(em, settings).storeThumbnail(stored.token(), stored.dataId(), "image/png", generateData(bytes)));
+    }
+
+    private ProcessDataResponse copyOrMove(final EntityManager em, final Action action, final Stored stored, final String targetCircleId) {
+        final ProcessDataRequest request = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setDataId(stored.dataId());
+        request.setTargetCircleId(targetCircleId);
+
+        return prepareShareBean(em, settings).processData(request);
+    }
+
+    private byte[] fetched(final Stored stored) {
+        final FetchDataResponse response = inOwnTransaction(em -> {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setDataId(stored.dataId());
+            return prepareShareBean(em, settings).fetchData(request);
+        });
+        assertTrue(response.isOk(), response.getReturnMessage());
+
+        return response.getData();
+    }
+
+    /** A ceiling well below what is stored, as after the setting was lowered. */
+    private void lowerTheCeilingBelowTheUse() {
+        settings.set(StandardSetting.DATA_MAX_TOTAL_SIZE, String.valueOf(countedFromColumns() - 5_000));
+    }
+
+    private static long storedLength(final long plain) {
+        return DataFormat.ciphertextLength(plain, DataFormat.DEFAULT_CHUNK_SIZE);
+    }
+
+    private static void assertTaken(final EDSResponse response) {
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    private static void assertNoRoom(final EDSResponse response) {
+        assertEquals(ReturnCode.INSUFFICIENT_STORAGE.getCode(), response.getReturnCode(), response.getReturnMessage());
+    }
+
+    private static void assertTheTotalMatchesTheParts(final String circleId) {
+        assertEquals(count(LockSql.SUM_OF_PARTS_OF_CIRCLE, circleId), count(LockSql.STORED_BYTES_OF_EXTERNAL_CIRCLE, circleId));
     }
 
     // =========================================================================

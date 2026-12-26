@@ -79,8 +79,8 @@ public interface SocketConnection {
      * Forces the transport shut, whether or not the peer reads: the graceful
      * {@link #close(int, String)} waits behind what the peer doesn't take. The
      * hub calls it once, on a virtual thread (it may wait), after the close
-     * timeout; it does nothing for a transport which is closed, and it doesn't
-     * throw.
+     * timeout, or earlier if the budget of what waits to be sent is full; it
+     * does nothing for a transport which is closed, and it doesn't throw.
      */
     void abort();
 

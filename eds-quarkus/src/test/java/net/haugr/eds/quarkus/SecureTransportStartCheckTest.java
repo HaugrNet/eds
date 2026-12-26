@@ -178,6 +178,16 @@ final class SecureTransportStartCheckTest {
         assertEquals(refused, refusal(configWithFile("quarkus.http.http2=true\n")));
     }
 
+    // With it the bytes in front of a request are not HTTP, and the limit on the number of headers would be off without a word.
+    @Test
+    void testAStoneWhichIsToldToReadTheProxyProtocolIsRefused() {
+        final String refused = "The stone does not read the PROXY protocol, and quarkus.http.proxy.use-proxy-protocol is not false:"
+                + " remove the setting (QUARKUS_HTTP_PROXY_USE_PROXY_PROTOCOL in the environment) and let the proxy name the client in X-Forwarded-For (EDS_TRUSTED_PROXIES).";
+        assertEquals(refused, refusal(config(env(Map.of("QUARKUS_HTTP_PROXY_USE_PROXY_PROTOCOL", "true"), ENVIRONMENT))));
+        assertEquals(refused, refusal(config(source(Map.of("quarkus.http.proxy.use-proxy-protocol", "true"), EXTERNAL_FILE))));
+        assertStarts(config(env(Map.of("QUARKUS_HTTP_PROXY_USE_PROXY_PROTOCOL", "false"), ENVIRONMENT)), "said once more");
+    }
+
     @Test
     void testTheShippedConfigurationSwitchesHttp2Off() {
         assertEquals("false", config().getConfigValue("quarkus.http.http2").getValue());

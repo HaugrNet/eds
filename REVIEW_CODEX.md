@@ -1,73 +1,83 @@
-# Stone fix review · 24 December 2026
+# Stone backend review · 26 December 2026
 
-**The fixes I tested met their main goals. Two low-severity reporting defects remain.** On H2 and PostgreSQL, a Circle with one file reported either zero or two files during rotation. A separate request that waited for rotation to start reported only the cooldown, omitting progress. I found no loss of the file or duplicate rotation in these tests.
+**Three new low-severity findings.** A feature listing can come back empty even though a live entry remains. Two monitoring defects can misstate request failures and delay the inventory refresh after a database outage. All three reproduced in temporary copies. None of the reproductions lost committed content.
 
-The checkout and the remote `feature/refactor` both pointed to `29e3ad3858e77bf89ca6e06b8aaea7e8a0bcb53a`, the same code as the previous pass. I used the 89 commits since `d6e018c7`, the revision of the committed 22 December review, as the latest batch. The additional local development commit `a0b5ee1e` changed review documents only. I compared the results with the issue register through that commit. Both observations below are new compared with the earlier reports. The first predates this batch. The second affects the new cooldown response.
+I reviewed `feature/refactor` at `ab2316b8054582dc7fbe829bc8260b136f61b042`. The comparison point was `29e3ad38`, the revision in the 24 December report. I checked the findings against `accessories/design/FINDINGS.md` at the reviewed revision. Java source locations below are relative to `eds-core/src/main/java/net/haugr/eds/core/`.
 
-## 1. Low · Circle rotation progress can double-count a file or miss it entirely
+## 1. Low · A waiting feature listing can use two versions of the retention rules
 
-`eds-core/src/main/java/net/haugr/eds/core/managers/FetchCircleManager.java:112–134,145–165`, `model/RotationDao.java:74–82,182–186`, `managers/RotationManager.java:177–181,245`. The API defines the two numbers in `eds-api/src/main/java/net/haugr/eds/api/dtos/CircleRotation.java:57–69`.
+**Impact.** The client gets a successful, short page and may stop paging early. A fresh request shows the missing entries. This is a separate result from R19-FEAT-1. Pruning respected the replacement declaration in both tests.
 
-A Circle contained exactly one content-bearing object for each test. No files were added or deleted. I fetched that Circle by ID through `ManagementBean.fetchCircles` and committed one background step between two reads. The result was the same on both databases.
+**Cause.** In `managers/FeatureManager.java:650–656`, `entries` calculates the age cutoffs before it takes the Circle lock. If the listing finds expired entries, `pruneExpired` takes the lock, refreshes the declaration and prunes according to its current rules (lines 763–771 and 1096–1118). The page query at line 668 still receives the original cutoffs. The existing `AbstractFeatureRaceTest.testAListingWhichWaitedWhileItsKindCameToKeepAllDeletesNothing` checks the next listing and only the return code of the waiting one.
 
-| Commit during the fetch | Returned objects | Returned done | Fresh read, objects / done |
-|---|---:|---:|---:|
-| Start rotation between the ACTIVE and RETIRING key queries | 2 | 1 | 1 / 0 |
-| Move the file to the new key between the two object counts | 0 | 0 | 1 / 1 |
+**Reproduction on H2 and PostgreSQL 18.** In the existing feature race fixture, start a transaction that replaces the declaration and holds the Circle lock with `setCircleFeature(ON)`. On another connection request the unfiltered page. Wait for the database to confirm that the listing is blocked, commit the first transaction, then inspect that very page. I used the fixture's age adjustment for two-hour-old entries.
 
-In the first case, the same key ID appeared as active before the commit and retiring afterwards. Stone counted it twice and returned the previous key's creation time as the rotation start. In the second, the file moved after Stone counted the new key and before it counted the old one. Neither count included it. No single committed state explains either total. A new fetch corrected the display.
+| Change while the listing waited | Waiting page | Fresh page |
+|---|---|---|
+| Swap the ages of two kinds. A note goes from one hour to four hours and a tick from four hours to one hour | Empty | Note |
+| Change a note from one hour to keep all and add a fresh note in the same transaction | Fresh note | Fresh and old notes |
 
-**Relationship to the patch.** The new single-Circle path in R13-CHAMBERS-1 calls the same `addRotations` helper as both lists. I compared the helper with `d6e018c7` and it is unchanged. The issue predates the new path. I exercised the single-Circle path directly. The list paths share the cause by inspection.
+The first case rules out an ordinary stale read. The original declaration would show the tick. The replacement correctly pruned the tick and kept the note. The page hid that note using its old one-hour cutoff. I checked that exactly one row remained before the fresh read.
 
-**Correction.** Read the key roles, their timestamps and the counts in one database snapshot. One grouped query can include both key roles and count content by key ID, using an outer join so keys with zero objects still appear. Keep the existing key integrity checks. Fetch counts only for Circles in rotation if needed for list performance. Combining only the two counts leaves the first case open.
+**Correction and test.** Once the lock is acquired, use the refreshed declaration and one reference time for pruning and the page. Reconsider the selected kinds and any `about` filter at that point. Keep the existing fast path for listings that need no write. As a diagnostic I changed only the map passed at line 668 to `expiry(circleFeature)`. All four failing assertions passed, along with 20 related tests. The diagnostic recalculates the time and is narrower than the recommended change.
 
-**Regression test.** In `AbstractRotationLockOrderTest`, use `createCircleWithContent` and an EntityManager wrapper on the reader. For the first case, commit `beginRotation` just before the second `key.findForCircles` query. For the second, start rotation first and commit `RotationManager.reencrypt` in another transaction just before the second `countDataOnKey` query. Assert that a returned rotation has one object, that its start matches the new key, and that the number done is consistent with the chosen snapshot. A read entirely before the start may also report no rotation. Recheck with a fresh transaction. Adapt the hooks when the queries are combined.
+## 2. Low · One completed request can appear in two load samples
 
-## 2. Low · A request that waits for rotation to start omits progress
+**Impact.** Monitoring can show more failures than requests, or an average duration above the maximum. The five-minute history can lose measured time even when it retains every request. This occurred with sampling enabled throughout, independently of R19-STATUS-1 and R19-STATUS-2.
 
-`managers/ProcessCircleManager.java:354–384,399–405`, `AbstractRotationLockOrderTest.java:615–625,638–703`, `accessories/design/PLAN.md:1493`, `eds-core/src/main/resources/net/haugr/eds/core/services/openapi/operations/circles.md:78–85`.
+**Cause.** `status/StatusCollector.java:147–162` records a request by updating independent counters. `sampleLoad` holds a lock when draining them at lines 265–281, but the writer does not take it. A sample can drain the request count before the duration is recorded. A subsequent sample with zero requests discards that duration when computing the average. The daily aggregation at lines 510 and 529 cannot recover it.
 
-The cooldown prevented a second rotation. The response omitted the counts promised while a rotation is in progress. This is a narrow issue in the new R13-CLAIM-1 response logic. R15-DATA-1c concerns the age of counts that were returned.
+**Reproduction.** I used the compiled collector with two threads. Each of 5,000 rounds raced one call to `request(10_000_000L, true, 20, 30)` against `sampleLoad`, then took a second sample after the writer finished. The next round started after both samples. One observed pair was as follows.
 
-1. Begin a rotation in transaction A and hold the Circle lock before committing.
-2. Start a manual rotation request in B. Confirm it is waiting for A, then commit A.
-3. B succeeds. A fresh database read in B sees a RETIRING key and no new due rotation. B gives the “less than 10 minutes ago” message. Neither the number left nor the number failed appears.
-
-The first lookup at line 356 could not see A's pending commit. At line 367 the code repeats the lookup under the lock only when the first lookup found a retiring key. B therefore sees a young active key and answers with the cooldown text. The existing test checks success and that the shared value survives. Both checks passed.
-
-**Correction.** Always check for a retiring key after acquiring the lock. Reuse earlier counts only if both keys are present and their IDs match. If a new rotation appeared, fetch its counts using a consistent read. Keep large counts outside the writer lock, for instance by retrying the read after releasing the lock. Keep the no-op behavior. Extend `testARotateRequestWhichWaitsForARotationWhichStartedMeanwhileDoesNothing` to check the in-progress message and the two counts as well as the unchanged schedule.
-
-## Verdicts on the targeted fixes
-
-Paths below refer to the Java packages under `eds-core` unless marked Quarkus. “Passed” describes the stated behavior and test conditions.
-
-| Issue | Verdict and evidence |
-|---|---|
-| R18-MK-1 · settings at startup and unlock | **Passed for the checked paths.** `SettingManager.adoptStored` locks and refreshes the rows before publishing the verified snapshot. `SettingsSealTest` exercised startup, unlock, setup and recovery. The lock race on both databases adopted the setting committed by the holder. The separate startup exception case R20-MK-1 remains outside this result. |
-| R18-MK-2 · copy during MasterKey replacement | **Passed.** `ProcessDataManager:137–143` reseals after the final write checks. Both databases ran all three copy cases. A copy held across retirement of the old version committed with the current version. Source, copy and destination listing remained readable. The fixture forced streaming and shortened job delays. |
-| R18-ROT-1 · claim held by a pending request | **Passed.** `CircleRotations.offer` records work, and Quarkus `RotationRunner:69–120` claims it when the job starts. Upload, PostgreSQL permit and runner tests covered deferred work, refusal, exceptions and release. A slow originating request can still delay its own Circle's start as tracked in R20-ROT-2. |
-| R13-CLAIM-1 · repeat rotation requests | **Scheduling passed.** The tests covered pending, running, young, old, removal and retry cases. With three rotation claims held, a fourth was refused and a sanity claim succeeded. The cooldown runs from creation of the active secret. See finding 2 for the response. |
-| R13-CHAMBERS-1 · shared values in lists | **Passed.** Circle and member lists omitted the shared value and made no rotation offers for due chambers. A Trustee's detail read returned the single value. Quarkus exercised the list, detail and uppercase ID paths. I also checked Rune's detail fetch and Tolk's chamber flag handling in source. See finding 1 for the progress fields. |
-| R18-FEAT-1 · entry page size | **Passed.** The exact 16 MiB limit succeeded and one stored byte more was refused. REST and socket tests passed. My additional test committed growth just before the first content query. Both databases refused the enlarged page with no partial entries. The separate position/content consistency issue R19-FEAT-4 remains open. |
-| R18-FEAT-5 · Trustee removed during feature read | **Passed.** I committed removal through the management bean immediately before the Trustee refresh in a listing. Both databases returned `AUTHORIZATION_WARNING` with the expected message. `FeatureManager:1155,1188` now calls the common refresh helper. |
-| R19-ROT-1 · issuing a new invitation during rotation | **Passed.** I made an invitation wait for the transaction starting rotation. Both databases refused the request and returned no invitation. The repository tests check that no pending invitation is stored and that issuance works after rotation. Acceptance of an earlier invitation is a separate open question in R19-ROT-3. |
-| R19-SOCKET-1 · transport close after peer close | **Passed at the Hub and adapter level.** `SocketHub:489–497,1639–1641` schedules an abort for the removed connection. Tests covered grace, a single abort and isolation from other connections. I did not measure transport teardown against a stalled network peer. |
-| R13-JOBS-1a-6 · streamed file failure during rotation | **Passed in an additional test.** I used the existing damaged-file fixture pattern with a committed source, lowered the inline threshold, and verified a second reader connection was used. After running the rotation, a fresh transaction saw `FAILED` and the sanity failure total rose by one on each database. This used the core test transaction harness. The repository's new assertion alone exercises the exception classifier. |
-
-
-## Verification and release scope
-
-I ran targeted offline Maven tests with the Stone profile for `eds-api`, `eds-core` and `eds-quarkus` in temporary copies of the committed tree. Production sources were unchanged. The two untracked R18-FEAT-1 files were excluded. The tests used H2 and a private PostgreSQL 18.7 instance.
-
-| Test group | Passed | Failed | Errors | Skipped |
+| Sample | Requests | Failed | Bytes in / out | Mean / max ms |
 |---|---:|---:|---:|---:|
-| Existing tests, counting the 12 time-zone cases once | 459 | 0 | 0 | 0 |
-| Seven additional scenarios on each database | 8 | 6 | 0 | 0 |
+| First | 0 | 1 | 20 / 30 | 0 / 10 |
+| Second | 1 | 0 | 0 / 0 | 10 / 0 |
 
-The first run included 410 existing tests. The follow-up added 49 covering socket endpoints, sessions, MasterKey rotation, Host handling and the Undertow session name. I checked the Surefire summaries because the Maven runs allowed later modules to continue after test failures.
+All three runs counted 5,000 requests. The sums of mean duration times request count were 49,730, 48,930 and 49,850 ms instead of 50,000 ms. This deliberately aligns writes with sampling and gives no estimate of production frequency.
 
-The additional tests ran only in a temporary copy. Entry growth, Trustee removal, invitation issuance and streamed failure recording passed on both databases. The two progress schedules in finding 1 account for four failed assertions. The waiting request in finding 2 accounts for the remaining two. The reproduction steps above describe the transaction boundaries needed to add permanent coverage.
+The same boundary affects active accounts. At lines 269–270 the sampler reads the size of the account set and then clears it. An account added at line 188 between those calls appears in neither sample. In three separate 5,000-round tests, one new account per sample pair, 887, 631 and 624 pairs respectively missed the account. Protecting the addition with the same lock as the drain eliminated the omissions in three control runs.
 
-**Release recommendation.** Keep the release decision open. The two new observations affect reporting. The higher-priority retention issue R19-FEAT-1 remains open in the issue register. `FeatureManager.java:403–461,746–764` still allows an entry write to use a retention rule read before the Circle lock. The 22 December review reproduced deletion of committed entries. I did not repeat that reproduction in this pass. Verify the retention fix with a concurrent declaration change before release.
+**Correction and test.** Use a short lock for each request update, each active-account addition and the counter and account drain. Keep JVM measurements and callbacks outside that critical section. For the control I used the existing collector lock for the writer. Across three more runs all 30,000 samples were consistent and each run accounted for 50,000 ms. A regression test should check both adjacent samples and their combined duration.
 
-The register also tracks open HTTP issues R18-HTTP-1, R18-HTTP-2 and R20-HTTP-1. I did not retest those. This review covers the listed fixes and selected regression tests. It does not establish full release readiness or provide security sign-off.
+## 3. Low · Changing the inventory interval can move a pending one-minute retry
+
+**Impact.** After a failed inventory query, a recovered stone can report stale inventory for an hour when an operator changes the interval from one minute to the default 60 minutes. The reverse change can cause an immediate retry. The documented recovery delay is one minute (`accessories/design/STATUS.md:139–142`).
+
+**Cause.** `status/StatusCollector.java:353–356` backdates the last sample by the old interval less one minute. `inventoryDue` at lines 251–255 applies the current interval to this synthetic timestamp. `StatusBean.java:173–188` reads that setting on each tick.
+
+**Reproduction.** I extended the closed-entity-manager fixture in `StatusTest.testADatabaseWhichIsntReachedIsToldAsSuch`. I failed the first inventory, then used a working H2 entity manager, the same collector and settings, and the explicit tick times below. Load sampling was off.
+
+| Inventory interval before and after the failure | Result relative to the failure |
+|---|---|
+| 1 → 60 minutes | No sample at 60 or 3,599 seconds. The first appeared at 3,600 seconds |
+| 60 → 1 minute | A sample appeared one second later |
+
+**Correction and test.** Keep a pending retry time independent of the regular interval. Clear it on success and reset. Apply the current configured interval after the next success. Both new assertions failed on the reviewed code. A temporary change tracking the pending retry separately passed all 45 tests in `StatusTest` and `StatusCollectorTest`, including both new cases.
+
+## Review coverage
+
+The change set touched 33 production Java files. I followed selected paths through entry retention, transaction boundaries, stream cancellation, content failure reporting, scheduled work and status sampling. Both status findings concern code unchanged since the prior review. The feature finding occurs on the path updated in `7bc262c2`. I did not establish the first affected release.
+
+**Other concurrency checks.** I also tested two first-time offers of a feature and a first activation that waited while the declaration was withdrawn. Both databases preserved a single declaration for the concurrent offers. After withdrawal, the test fixture classified the conflict as 503 and a fresh attempt returned 404. The activation rolled back without leaving a folder. I initially expected 404 on both attempts. The conflict mapping is explicit in `services/ConflictFailures.java`, so I excluded those two assertion failures from the findings.
+
+**CodeQL.** I used CodeQL 2.27.7 and the Java query pack 1.12.2 on a clean Maven `-Dstone` compile of 316 production Java files in the API, core and Quarkus modules. The 107 selected correctness queries produced ten warnings. None yielded an additional confirmed issue. For example, the potential null at `FeatureManager.java:432` concerns the member-about case. `FeatureDeclaration.java:357–359` requires a parent kind for that rule and `FeatureManager.about` requires the parent entry. The two flagged input wrappers use streams owned by the HTTP layer.
+
+**Recheck.** I reapplied the saved regression tests and the two temporary changes for the listing and the inventory retry together in a fresh copy. All 136 selected feature and status cases passed, including the six new database assertions. The sampling experiments ran separately.
+
+**Security scope.** I verified existing regression tests for account recovery, key lifecycle, row integrity and transport controls. I did not perform vulnerability discovery, cryptanalysis or a deployment audit. This review gives no security sign-off or release clearance. Rune, the Go client and the separate system integration suite were outside this pass.
+
+## Existing tests on the reviewed code
+
+I ran Maven offline with `-Dstone -pl eds-api,eds-core,eds-quarkus -am test`, JDK 25, in-memory H2 and a private PostgreSQL 18 instance. I counted the final Surefire XML reports once per class across the original and resumed runs. Maven was configured to continue after assertion failures, so these counts come from the reports. The extra review tests above are excluded.
+
+| Module | Passed | Failed | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| eds-api | 615 | 0 | 0 | 1 |
+| eds-core, including the time-zone run | 3,515 | 0 | 0 | 11 |
+| eds-quarkus | 370 | 0 | 0 | 4 |
+| **Total** | **4,500** | **0** | **0** | **16** |
+
+The first Quarkus test JVM was killed with exit 137 during `EdsStreamingTest`. The cause is unconfirmed. I resumed the 44 unfinished classes with a 2 GiB JVM heap cap and four active processors. All 236 resumed cases passed, including the 12 streaming cases. All 71 Quarkus test classes have reports.
+
+The skips were one optional Unicode reference check, eight H2 race cases, three Git checks in the exported source copy and four web app cases excluded by the Stone profile. I separately verified all three Git ignore rules in the checkout with `git check-ignore`.

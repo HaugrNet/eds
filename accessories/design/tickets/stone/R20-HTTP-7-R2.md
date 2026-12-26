@@ -1,0 +1,28 @@
+# R20-HTTP-7: review R2 of the design
+
+**Result: passed with changes.** The mechanism is sound: the hook, the limit in the decoder and the number 100 stay. Findings 1 to 3 go into the design before any code: as written, the start check would stop the whole test suite.
+
+**Run by the review:** the decoder alone (`EmbeddedChannel`, the classes of the built jar), whole and byte by byte; a throwaway Quarkus application with the `HeadGuard` of the prototype under `@QuarkusTest` (four runs). The rest is read in the sources of Netty 4.1.142, Vert.x 4.5.38 and Quarkus 3.40.2.1.
+
+## Findings
+
+1. **High (for the design). In a `@QuarkusTest` the extension is never loaded.** Netty looks with its own class loader ("Base Runtime"), and the classes of the application are in the one below it. Run: switch set, 101 headers are answered 200, and Netty registers nothing. So criteria 1 to 6 stay red after the fix, and the start check refuses the start of every `@QuarkusTest`. The designer ran the built jar only, which has one class loader. *Fix, to be settled by a trial in the design:* `quarkus.test.flat-class-path=true` (run in the small application: loaded, 101 headers give 431; not tried with our suite); or the tests against the packaged jar and a plain Vert.x server, with a stated rule for the start check in test mode.
+2. **Medium. The start check can not be built as written.** Quarkus tells that the server is up only by asynchronous events (`VertxHttpRecorder`: `fireAsync(HttpServerStart)`), so an exception there refuses nothing; `StartupEvent` comes before Netty has loaded the extensions (the log of the prototype). *Fix:* set the property, then bind a `ServerBootstrap` on a `LocalServerChannel` once, before the ports open, and refuse the start if `HeadGuard` was not called. This also finds a Netty which read the property earlier (it reads it once in each JVM).
+3. **Medium. The trailers: the design misreads today's behaviour, and as worded it loses a check.** (a) A trailer `Content-Length` is not refused today: the decoder drops it and the request is served (run; `isPermittedTrailingHeader`). The second half of criterion 5 is red on the base and stays red. *Fix:* "is ignored, as today". (b) `withNameValidator` **replaces** Netty's validator: with one which only counts, a trailer `b d:` or `:` passes, refused today (run). *Fix:* count, then call `trailersFactory().getNameValidator()`; a criterion for a trailer with a forbidden name.
+4. **Low. The decoder differs from that of Vert.x in one more point:** Netty's own reads the version strictly, so `GET / FOO/1.1` is 400 instead of served (run). Harmless and better, but "only the kind of header map" is wrong. *Fix:* say so, or override `createMessage` as Vert.x does.
+5. **Low. The PROXY protocol switches the limit off without a word:** with `quarkus.http.proxy.use-proxy-protocol=true` (a setting at start) there is no `httpDecoder` at the first bytes, and "or never" applies (read). *Fix:* `SecureTransport` refuses the setting, as it does `quarkus.http.http2`, or a WARN once when the application port has no decoder.
+6. **Low. "Limits" is too good by two.** One header of 16.5 KB, a long first line and 98 small headers hold **70 KB** for 23 KB sent (run), as the buffer of the decoder grows to 32 KB beside the strings. By calculation about 14,000 connections fill 1 GB and 7,000 fill 512 MB (today about 1,150 and 570), without TLS and sockets. "Must hold" (1): "about three times the bytes sent".
+7. **Low. Documents missing from the list:** `SECURITY.md` in three places (the body of one byte, "Slow and idle connections", "Known limits"), `PLAN.md` (the table with the 20K), and `overview.md` of the contract with `openapi.json`, which gives 431 for the size only.
+8. **Info. Criterion 4:** "no endpoint has begun a write" is wrong for a content upload, which writes while it reads. Say "nothing is stored".
+
+## The questions
+
+- **The hook** is public, documented for this use and not marked unstable. It acts on every Netty server and client of the JVM; clients get an empty method, the management port is left alone by the rule of the first bytes, the database driver and the JDK client do not use Netty. The names hold: the upgrade removes `httpDecoder` by name; with SNI the place behind `ssl` stays.
+- **The decoder** (run): 100 pass, 101 fail at once, also byte by byte; the count starts again for a pipelined request; a folded line is one header; an empty name passes as today. Take the sizes from the `HttpServerOptions` (a customizer), not from literals as the prototype does.
+- **The number 100:** Envoy refuses more than 100 with 431 by default, HAProxy more than about 100. Cloudflare adds at most 12. Tolk sets 3 to 6, Rune 1 to 3 beside those of the browser. No source for the count of a browser was found. A constant is right.
+- **`max-header-size`** is not needed for the cure; 8K would about halve what remains. The idle timeout does not matter for it.
+- **A simpler way:** none found. Vert.x builds its decoder itself and passes no `HttpDecoderConfig`; Quarkus and Vert.x have sizes only.
+- **Criteria:** 1 to 4 are deterministic, need no full heap and are red on the base for the right reason. Size plausible (110 lines, about 20 more for finding 2). Licences: no code is copied, no new library. Callers: complete.
+- **Rating:** by the scale it is Medium, as no data is read, changed or lost and it takes a hostile client. The same outcome is held at High for R20-HTTP-3 by the owner's word, so both should move together, and that is his decision.
+
+**Not checked:** a running stone, TLS, nginx, a real browser, the management port, the numbers of the designer's table, whether 100 headers stop any gateway not named here.

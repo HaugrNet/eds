@@ -52,7 +52,7 @@ people who meet (QR code, NFC), which belongs to the apps; a phone app.
 | Vault of a Member | `Member.vault` | `eds_members.external_vault` (TEXT, as given) | the Member | the Member only | the account |
 | Kind of a Circle | `Circle.chamber` | `eds_circles.chamber` (INTEGER 0 or 1, in the row seal) | the request which creates the Circle, never again | everybody who sees the Circle | the Circle |
 | Shared value of a Circle | `Circle.circleKey` | `eds_circles.external_key` (BYTEA, sealed, also in the row seal) | the request which creates a chamber (version 1), then a Circle Administrator through `setSecrets` | every Trustee, in the answer for one Circle (never in a list) | the Circle |
-| Secret of a Member in a Circle | `Trustee.secret` | `eds_trustees.external_key` (BYTEA, sealed) | the Member themselves, or a Circle Administrator | the Member themselves and the Circle's Administrators | the membership |
+| Secret of a Member in a Circle | `Trustee.secret` | `eds_trustees.external_key` (BYTEA, sealed) | the Member themselves, or a Circle Administrator | the Member themselves and the Circle's Administrators, in the answer for one Circle (never in a list over several) | the membership |
 | The same secret while the invitation is pending | `secret` of `inviteMember` | `eds_invitations.external_key` (BYTEA, sealed) | the inviter | nobody; carried over to the Trustee on acceptance | the invitation |
 
 On names: in `eds_members` the column `external_key` holds the API's `publicKey`, while `public_key`
@@ -85,6 +85,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
   sees the Circle, the Stone Administrator and Members who are no Trustee included; only the Trustees
   get the shared value, and only in the answer for one Circle (`fetchCircles` with `circleId`, `GET /circles/{circleId}`):
   a list of Circles, and the Circles of a Member answer, carry `circleKey` null, so that a list costs no unwrap per chamber.
+  The list of memberships (`fetchTrustees` without a `circleId`) leaves out the secrets for the same reason.
 - **A room has no shared value.** A `circleKey` in the request which creates it, in `updateCircle` or in
   `setSecrets` is refused with `ILLEGAL_ACTION` (405, return code 5): "A room has no shared value: the kind of
   a Circle is chosen when it is made." The secrets of Trustees in a room stay the clients' business.
@@ -163,7 +164,7 @@ at the shared value of a chamber (its `e2e` and `version`, see "The kind of a Ci
 | `addTrustee` | optional `secret` for the new Trustee |
 | `inviteMember` | optional `secret`, kept with the invitation and carried over on acceptance. A name that exists already is added at once and gets it as a Trustee |
 | `alterTrustee` | optional `secret`; with only a `secret`, a Trustee may call it for their own `memberId` whatever their level, and a Circle Administrator for anyone of the Circle. An empty secret removes it |
-| `fetchTrustees` | returns `secret` for the requester's own records, and for all records of a Circle the requester administers |
+| `fetchTrustees` | with a `circleId` returns `secret` for the requester's own record, and for all records if the requester administers the Circle. Without one, `secret` is null in every record, whether there is a secret or not: a client never takes it for "no secret", and asks for the record of the Circle |
 | `updateMember`, and accepting an invitation | optional `vault`, like `settings`: an empty value removes it |
 | `fetchMembers` | returns `vault` with the requester's own account only |
 | set secrets | `POST /trustees/setSecrets` and `PUT /circles/{circleId}/secrets` (action `SECRETS`): an optional `circleKey`, optional `keyVersion` and a list of `memberId` and `secret`; Circle Administrator; one transaction |
@@ -266,9 +267,11 @@ The stone makes the invitation's token and sees it again on acceptance, so the t
 anything from the stone. The inviting client therefore makes an **invite secret** of its own, 256
 random bits: it wraps the room key under it, bound to the Circle and the invited name, and sends it as
 `secret` with `inviteMember`. The link and QR code carry the name, the token and the invite secret,
-all in the fragment. The invitee's client accepts as usual, makes the Member's keys, reads its secret,
-opens it with the invite secret, wraps the room key to the new public key and stores that as its
-secret; the invite secret is then forgotten. Because the link never passed the stone, the stone cannot
+all in the fragment. The invitee's client accepts as usual, makes the Member's keys, reads its secret
+(the list of its memberships names the Circles, the secret comes with the record of each), opens it with the
+invite secret, wraps the room key to the new public key and stores that as its secret; the invite secret is then
+forgotten. A read which fails on the way is told and tried again, never taken for "no secret": nothing but the
+invite secret opens what waits there. Because the link never passed the stone, the stone cannot
 replace the key on its way.
 
 A name that exists already has a public key in the directory: the inviter's client wraps the room key

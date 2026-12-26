@@ -72,4 +72,14 @@ public interface SocketTransportGuard {
     default long lastHeard(final Session session) {
         return SocketConnection.HEARD_UNSUPPORTED;
     }
+
+    /**
+     * Called before the transport of a connection is forced shut: nothing which the runtime would still tell the
+     * peer is worth a wait. It does not block and does not throw; the default does nothing.
+     *
+     * @param session The session of the connection
+     */
+    default void hasten(final Session session) {
+        // Nothing to do for a transport which waits for nothing.
+    }
 }

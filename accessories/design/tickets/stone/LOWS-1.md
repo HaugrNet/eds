@@ -7,9 +7,10 @@ rows of R21: accounts and time lost (STATUS-1), a try after an hour or at once (
 
 - **R20-HTTP-4** `CommonService`. A client which closes its connection with an answer unread made an ERROR with a stack trace.
   The HTTP layer throws `IOException("Failed to write")`. The text alone is not enough, as the same text wraps faults of
-  the stone: only with an `IOException` as its cause it is a client which left (DEBUG).
+  the stone: only with an `IOException` as its cause it is a client which left (DEBUG), and not if that is an
+  `InterruptedIOException` or was caused by an `Error` (Netty out of memory), which would be told nowhere else.
 - **R20-STREAM-2** `CommonService`. A download which lost its place before its first byte was answered 500; now 503
-  `SERVICE_BUSY` "try again", which is the answer of an upload already.
+  `SERVICE_BUSY`, as an upload is answered already, with the text that its place went to somebody who held fewer.
 - **R18-SOCKET-1** `JsonFactories`. A number of more than 1100 characters or with a huge exponent left the parser as an exception
   which is no `JsonException`: 500 and ERROR for a frame, a declaration, settings, a shared value. Now each is refused as text
   which is no JSON.
@@ -17,9 +18,10 @@ rows of R21: accounts and time lost (STATUS-1), a try after an hour or at once (
   (`JSON.stringify`), Tolk (`json.Marshal`) and the generated clients (Jackson, `JSON.stringify`) send one value. Texts
   read by JSON-P (frames, declarations, settings) still ignore what follows the object.
 - **R20-TLS-1** `TlsGroupCheck`. The start-up line looked at the configured list, not at the list which is set: with `x25519` it
-  warned "classical only" while the hybrids were served. It asks the HTTP layer's own function now, for `strict` too.
+  warned "classical only" while the hybrids were served. It asks the HTTP layer's own function now, and says when the policy set
+  other groups than the configured ones, also when `strict` leaves P-384 out (no warning: the policy asks for it).
 - **R19-STATUS-1** `StatusCollector`. Counts of the time the gathering was off, and of an unfinished step of another interval, came
-  in the first sample. They are dropped. The first tick after the start drops nothing.
+  in the first sample. They are dropped, and so is the processor time of the pause. The first tick after the start drops nothing.
 - **R19-STATUS-2** `StatusCollector`. The day was 288 steps with a sample, so days with a long interval. Steps which began more than
   a day ago are dropped, at a read too. The clock is given to the constructor, for the tests.
 - **R21-STATUS-1** `StatusCollector`. The counters of a request were added one by one while a sample emptied them. They are one object

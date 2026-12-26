@@ -378,6 +378,8 @@ public class ManagementBean {
      */
     public MasterKeyRotationResponse masterKeyRotation(final MasterKeyRotationRequest request) {
         final MasterKeyRotationManager manager = new MasterKeyRotationManager(settings, entityManager);
+        // Before the request runs, so that it also holds for one which ends with an Exception.
+        SettingsSharing.afterRollback(transactions, manager::forgetStarted);
         final MasterKeyRotationResponse response = execute(request, () -> manager, MasterKeyRotationResponse::new);
         if (response.isOk()) {
             SettingsSharing.afterCommit(transactions, () -> {
@@ -385,9 +387,6 @@ public class ManagementBean {
                 MasterKeyRotations.tell();
                 MasterKeyRotations.start();
             });
-            SettingsSharing.afterRollback(transactions, manager::forgetStarted);
-        } else {
-            manager.forgetStarted();
         }
 
         return response;

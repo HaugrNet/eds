@@ -405,11 +405,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
-        final FeatureDeclaration.Kind asked = addable(trustee, circleFeature, (body != null) ? body.getKind() : null);
-        final byte[] content = content(body.getContent(), asked, true);
+        // A request without a body names no kind, and is refused as one which names none.
+        final EntryRequest given = (body != null) ? body : new EntryRequest();
+        final FeatureDeclaration.Kind asked = addable(trustee, circleFeature, given.getKind());
+        final byte[] content = content(given.getContent(), asked, true);
         // The content of a chamber is sealed by its client: refused before the lock of the Circle.
         ChamberContent.refuseUnsealed(trustee.getCircle(), content);
-        final String name = name(body.getName());
+        final String name = name(given.getName());
 
         // The position, and the one entry a Member may have, need the
         // entries of the Circle to stand still. The feature was read before
@@ -423,7 +425,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // The declaration may have been replaced while this waited for the lock: what follows is decided by the one which counts now.
         final FeatureDeclaration.Kind kind = addable(trustee, circleFeature, asked.name());
         refuseTooLarge(content, kind);
-        final EntryEntity about = about(circleFeature, kind, body.getAbout());
+        final EntryEntity about = about(circleFeature, kind, given.getAbout());
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
 
         if ((kind.keep() == FeatureDeclaration.Keep.MEMBER) || (kind.keep() == FeatureDeclaration.Keep.MEMBER_ABOUT)) {

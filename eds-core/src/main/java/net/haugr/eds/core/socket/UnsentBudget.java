@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * <p>What all connections of the stone hold unsent together: a
  * budget of characters, and a share of it for each Member, which counts
- * everything of the Member which is still held, also the frame of a
- * connection which is closed and whose send has not returned. A frame is
+ * everything of the Member which is still held, also the frame which the
+ * transport of a closed connection holds until it is sent or shut. A frame is
  * taken before it is queued and given back once, when it has been sent, or
  * has failed, or is discarded. Nothing is kept for a Member which holds
  * nothing.</p>
@@ -103,6 +103,20 @@ final class UnsentBudget {
      * @return What became of it
      */
     Take take(final String memberId, final long length) {
+        return take(memberId, length, 0);
+    }
+
+    /**
+     * The same, while transports are being shut: what they hold comes free in a moment, so the budget may be passed
+     * by as much, but never by more than a quarter of it, however many are being shut. The share stays as it is.
+     *
+     * @param memberId The Member whose connection is to send the frame
+     * @param length   The characters of the frame
+     * @param ending   The characters which the transports which are being shut hold
+     * @return What became of it
+     */
+    Take take(final String memberId, final long length, final long ending) {
+        final long most = budget + Math.min(ending, budget / 4);
         final boolean[] fits = {false};
         members.compute(memberId, (id, now) -> {
             final long total = ((now == null) ? 0 : now) + length;
@@ -117,7 +131,7 @@ final class UnsentBudget {
         }
         for (;;) {
             final long now = held.get();
-            if (now + length > budget) {
+            if (now + length > most) {
                 giveMember(memberId, length);
                 return Take.STONE_FULL;
             }

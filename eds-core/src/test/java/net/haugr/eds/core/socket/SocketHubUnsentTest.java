@@ -45,9 +45,11 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -84,6 +86,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     private static final long AUTH_MILLIS = SocketHub.AUTH_TIMEOUT_SECONDS * 1000;
     private static final long BUDGET = 40_000;
     private static final int SIGNAL_CHARACTERS = 900;
+    /** A signal of which one is more than what twelve readers are sent in a round. */
+    private static final int LARGE_SIGNAL = 8000;
     private static final int FILL_CHARACTERS = 850;
     private static final String FAST = """
             {"feature": "fast", "version": 1, "signals": 0, "kinds": {"note": {"add": "WRITE", "size": 100}}}""";
@@ -220,8 +224,10 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         final Peer second = new Peer();
         hub.open(first);
         hub.open(second);
+        // One Session for both: the two threads share one Entity Manager, and so one entity of the Member, in which two
+        // Sessions would replace each other's expiry while they are checked.
         first.token = session(MEMBER_2);
-        second.token = session(MEMBER_2);
+        second.token = first.token;
         racing.set(true);
         first.auth(null);
         second.auth(null);
@@ -501,6 +507,8 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     void testManyConnectionsOnManyThreadsEndAtZeroAndStayWithinTheBudget() throws Exception {
         // At scale, four Members, sixteen hogs, sends and closes at random.
         final long budget = 20_000;
+        // While transports are being shut the budget may be passed by a quarter.
+        final long most = budget + (budget / 4);
         final long share = budget / 2;
         work = null;
         use(new SocketHub(features, 100, clock, AUTH_MILLIS, null, new Peers(),
@@ -516,19 +524,19 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             hog.token = session(accounts[i % 4]);
             hog.auth(null);
             hog.tell(frame("JOIN", ""));
+            // Before the next login: the threads of this test share one Entity Manager, and so one entity for each
+            // Member, in which a second login would replace the expiry which the AUTH of the first is checked with.
+            awaitTrue(() -> hog.frames.stream().anyMatch(text -> text.contains("JOINED")), () -> "A connection did not join: " + hog.frames);
             peers.add(hog);
         }
-        for (final Peer hog : peers) {
-            awaitTrue(() -> hog.frames.stream().anyMatch(text -> text.contains("JOINED")));
-            // From now on none reads.
-            hog.reads = false;
-        }
+        // From now on none reads.
+        peers.forEach(hog -> hog.reads = false);
         final AtomicBoolean over = new AtomicBoolean(false);
         final AtomicBoolean negative = new AtomicBoolean(false);
         final Thread watcher = Thread.ofPlatform().start(() -> {
             while (!over.get()) {
                 final long held = hub.unsentHeld();
-                if ((held < 0) || (held > budget)) {
+                if ((held < 0) || (held > most)) {
                     negative.set(true);
                 }
             }
@@ -555,21 +563,22 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             }
             // Sampled here too, so the bounds are checked at least once for every step, whatever the watcher got to run.
             final long held = hub.unsentHeld();
-            assertTrue((held >= 0) && (held <= budget), "the held total was negative or above the budget: " + held);
+            assertTrue((held >= 0) && (held <= most), "the held total was negative or above the bound: " + held);
         }
         // The frames of the sender are handled in order: when this one is answered, all signals have gone out. With
         // the budget full its answer may be refused, which closes the sender, as is its documented way; its frames
         // before the COUNT have then been handled too, or were discarded.
         sender.tell(frame("COUNT", "\"feature\":\"fast\""));
         awaitTrue(() -> (sender.closed.getCount() == 0)
-                || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")));
+                || sender.frames.stream().anyMatch(text -> text.contains("COUNTED")), () -> "The sender was neither answered nor closed.");
         peers.forEach(peer -> hub.closed(peer.id));
         hub.closed(sender.id);
-        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0), () -> "Not all was given back: held " + hub.unsentHeld()
+                + ", Members kept " + hub.membersKept());
         over.set(true);
         watcher.join();
 
-        assertFalse(negative.get(), "the held total was negative or above the budget");
+        assertFalse(negative.get(), "the held total was negative or above the bound");
         assertFalse(hub.unsentUnderflowed());
     }
 
@@ -599,6 +608,305 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         assertEquals(1, hub.placesTaken(MEMBER_2_ID));
         hub.shutdown();
         awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
+    }
+
+    @Test
+    void testAConnectionClosedForALimitCountsWhatItsTransportHoldsUntilItIsRead() throws InterruptedException {
+        assertCountedUntilRead("limit");
+    }
+
+    @Test
+    void testASilentConnectionCountsWhatItsTransportHoldsUntilItIsRead() throws InterruptedException {
+        assertCountedUntilRead("silent");
+    }
+
+    @Test
+    void testAConnectionClosedForAGapBetweenTheStonesCountsWhatItsTransportHoldsUntilItIsRead() throws InterruptedException {
+        assertCountedUntilRead("gap");
+    }
+
+    @Test
+    void testAConnectionWhichItsPeerClosedCountsWhatItsTransportHoldsUntilItIsRead() throws InterruptedException {
+        assertCountedUntilRead("peer");
+    }
+
+    /** The grace is a minute, so what is given back within the test is not given back by the forced close. */
+    private void assertCountedUntilRead(final String way) throws InterruptedException {
+        final AtomicLong nanos = new AtomicLong(1);
+        final Peers peers = new Peers();
+        peers.connect(texts -> { });
+        peerLinks.add(peers);
+        work = new ManualWork();
+        use(new SocketHub(features, 60_000, clock, AUTH_MILLIS, work, peers,
+                new SocketHub.Tuning(new UnsentBudget(BUDGET, BUDGET), new Heartbeat(nanos::get, Heartbeat.QUIET_MILLIS, Heartbeat.DEADLINE_MILLIS))));
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer victim = holding(MEMBER_2);
+        signalTo(sender, MEMBER_2_ID);
+        assertTrue(victim.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        final long inTheTransport = hub.unsentOf(MEMBER_2_ID);
+        signalTo(sender, MEMBER_2_ID);
+        assertEquals(2 * inTheTransport, hub.unsentOf(MEMBER_2_ID));
+
+        switch (way) {
+            case "limit" -> hub.tooBig(victim.id);
+            case "silent" -> {
+                nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(Heartbeat.STUCK_MILLIS));
+                victim.heard = 1;
+                // The first step is late, as the clock was moved in one go, and closes nothing.
+                hub.heartbeat();
+                hub.heartbeat();
+            }
+            case "gap" -> peers.gap();
+            default -> hub.closed(victim.id);
+        }
+        victim.awaitTheEndOfTheClose("peer".equals(way));
+
+        // What was queued is given back, what the transport holds is not, although the connection is gone.
+        assertEquals(0, hub.placesTaken(MEMBER_2_ID));
+        assertEquals(inTheTransport, hub.unsentOf(MEMBER_2_ID));
+        victim.read();
+        assertTrue(victim.sendEnded.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertFalse(victim.interrupted.get(), "The send was interrupted while the transport held its frame.");
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) == 0, () -> "What was read is still counted.");
+        assertEquals(1L, victim.aborted.getCount());
+        assertFalse(hub.unsentUnderflowed());
+    }
+
+    @Test
+    void testAFullBudgetEndsTheGraceOfTheClosedConnectionsAndLeavesTheOpenOnes() throws InterruptedException {
+        // Four frames and a half fit: three which closed connections hold, one of a slow open one, and no fifth.
+        manual(BUDGET, BUDGET, 200);
+        final long frame = frameLength(joined(MEMBER_1, true), joined(MEMBER_3, true));
+        final long budget = (4 * frame) + (frame / 2);
+        manual(budget, 2 * budget, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_1, true);
+        final List<Peer> closed = List.of(joined(MEMBER_2, true), joined(MEMBER_2, true), joined(MEMBER_2, true));
+        final Peer slow = holding(MEMBER_3);
+        closed.forEach(Peer::hold);
+        signalTo(sender, MEMBER_2_ID);
+        signalTo(sender, MEMBER_3_ID);
+        for (final Peer peer : closed) {
+            assertTrue(peer.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            hub.tooBig(peer.id);
+            peer.awaitTheEndOfTheClose(false);
+        }
+        final long held = hub.unsentHeld();
+        assertTrue((held <= budget) && (held + frame > budget), held + " of " + budget + " are held, a frame has " + frame);
+        assertEquals(3, closed.stream().filter(peer -> peer.aborted.getCount() == 1).count(), "the grace was ended with room left");
+
+        signalTo(sender, MEMBER_1_ID);
+
+        for (final Peer peer : closed) {
+            assertTrue(peer.aborted.await(WAIT_SECONDS, TimeUnit.SECONDS), "the grace was kept although the budget is full");
+        }
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) == 0);
+        // The frame which met the full budget is sent, and no open connection is closed for what the closed ones held.
+        assertFalse(reader.text("SIGNAL").isEmpty());
+        assertEquals(0, reader.closes.get());
+        assertEquals(1, hub.placesTaken(MEMBER_3_ID));
+        assertEquals(0, slow.closes.get());
+        assertFalse(hub.unsentUnderflowed());
+    }
+
+    @Test
+    void testNobodyIsClosedWhileTheTransportsOfTheClosedConnectionsAreBeingShut() throws InterruptedException {
+        // With TLS the library waits for its close message.
+        assertNobodyIsClosedDuring(peer -> peer.abortGate);
+    }
+
+    @Test
+    void testNobodyIsClosedUntilTheSendsOfTheShutConnectionsHaveEnded() throws InterruptedException {
+        assertNobodyIsClosedDuring(peer -> peer.sendGate);
+    }
+
+    /** What is slow of the end of the closed connections is said by the gate; meanwhile the others are sent to, and some come back. */
+    private void assertNobodyIsClosedDuring(final Function<Peer, AtomicReference<CountDownLatch>> slow) throws InterruptedException {
+        manual(BUDGET, BUDGET, 200);
+        final long frame = frameLength(joined(MEMBER_1, true), joined(MEMBER_3, true), LARGE_SIGNAL);
+        final long budget = (3 * frame) + 10;
+        manual(budget, 2 * budget, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final List<Peer> readers = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            readers.add(joined(MEMBER_3, true));
+        }
+        final CountDownLatch gate = new CountDownLatch(1);
+        final List<Peer> closed = List.of(joined(MEMBER_2, true), joined(MEMBER_2, true), joined(MEMBER_2, true));
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        closed.forEach(peer -> {
+            peer.hold();
+            slow.apply(peer).set(gate);
+        });
+        try {
+            signalTo(sender, MEMBER_2_ID, LARGE_SIGNAL);
+            for (final Peer peer : closed) {
+                assertTrue(peer.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+                hub.tooBig(peer.id);
+            }
+            assertEquals(3 * frame, hub.unsentOf(MEMBER_2_ID));
+
+            for (int round = 0; round < 4; round++) {
+                signalTo(sender, MEMBER_3_ID, 1);
+                for (final Peer reader : readers) {
+                    assertFalse(reader.text("SIGNAL").isEmpty());
+                }
+                // One goes and comes back.
+                hub.closed(readers.removeFirst().id);
+                readers.add(joined(MEMBER_3, true));
+            }
+
+            assertTrue(readers.stream().allMatch(reader -> reader.closes.get() == 0));
+            assertEquals(12, hub.placesTaken(MEMBER_3_ID));
+            assertEquals(3 * frame, hub.unsentOf(MEMBER_2_ID));
+        } finally {
+            gate.countDown();
+        }
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        assertFalse(hub.unsentUnderflowed());
+    }
+
+    @Test
+    void testWhatIsLetInWhileTransportsAreBeingShutIsBounded() throws InterruptedException {
+        // Every connection takes a large frame, is closed, and its transport takes long to be shut: each would make room
+        // for the next.
+        manual(BUDGET, BUDGET, 200);
+        final long frame = frameLength(joined(MEMBER_1, true), joined(MEMBER_3, true), LARGE_SIGNAL);
+        final long budget = (4 * frame) + (frame / 2);
+        manual(budget, 100 * budget, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer bystander = holding(MEMBER_3);
+        signalTo(sender, MEMBER_3_ID, 1);
+        assertTrue(bystander.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        final CountDownLatch gate = new CountDownLatch(1);
+        long most = 0;
+        try {
+            for (int i = 0; i < 12; i++) {
+                final Peer hostile = joined(MEMBER_2, true);
+                hostile.hold();
+                hostile.abortGate.set(gate);
+                signalTo(sender, MEMBER_2_ID, LARGE_SIGNAL);
+                awaitTrue(() -> (hostile.sending.getCount() == 0) || (hostile.closed.getCount() == 0));
+                hub.tooBig(hostile.id);
+                most = Math.max(most, hub.unsentHeld());
+            }
+            assertTrue(most > budget, "nothing was let in: " + most + " of " + budget);
+            assertTrue(most <= budget + (budget / 4), most + " are held, the budget is " + budget);
+            assertEquals(0, bystander.closes.get());
+        } finally {
+            gate.countDown();
+        }
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) == 0);
+        assertFalse(hub.unsentUnderflowed());
+    }
+
+    @Test
+    void testTheLargestHolderIsShutAtOnceWhenItsOneFrameIsTheRoomWhichIsNeeded() throws InterruptedException {
+        // The budget is twice the large frame, as a connection may hold half of it: the two smaller ones do not fit beside it.
+        manual(BUDGET, BUDGET, 200);
+        final long frame = frameLength(joined(MEMBER_1, true), joined(MEMBER_3, true), LARGE_SIGNAL);
+        final int smaller = (LARGE_SIGNAL * 6) / 10;
+        manual(2 * frame, 4 * frame, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_1, true);
+        final Peer largest = joined(MEMBER_2, true);
+        final Peer other = holding(MEMBER_3);
+        largest.hold();
+        signalTo(sender, MEMBER_2_ID, LARGE_SIGNAL);
+        signalTo(sender, MEMBER_3_ID, smaller);
+        assertTrue(largest.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(other.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+
+        signalTo(sender, MEMBER_1_ID, smaller);
+
+        assertTrue(largest.aborted.await(WAIT_SECONDS, TimeUnit.SECONDS), "the grace was kept although the room is needed");
+        assertFalse(reader.text("SIGNAL").isEmpty());
+        assertEquals(0, reader.closes.get());
+        assertEquals(0, other.closes.get());
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) == 0);
+    }
+
+    @Test
+    void testTheStopGivesBackWhatAClosedConnectionHolds() throws InterruptedException {
+        manual(BUDGET, BUDGET, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer victim = holding(MEMBER_2);
+        signalTo(sender, MEMBER_2_ID);
+        assertTrue(victim.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        hub.tooBig(victim.id);
+        victim.awaitTheEndOfTheClose(false);
+        assertTrue(hub.unsentOf(MEMBER_2_ID) > 0);
+
+        hub.shutdown();
+
+        awaitTrue(() -> (hub.unsentHeld() == 0) && (hub.membersKept() == 0));
+        assertFalse(hub.unsentUnderflowed());
+    }
+
+    @Test
+    void testWhatIsHeldForConnectionsWithoutAuthRefusesNoFrameOfTheOthers() throws InterruptedException {
+        // Their frames are not in the budget, so shutting them makes no room: the largest holder pays, as ever.
+        manual(BUDGET, BUDGET, 200);
+        final long frame = frameLength(joined(MEMBER_1, true), joined(MEMBER_3, true));
+        final long budget = (4 * frame) + (frame / 2);
+        manual(budget, 2 * budget, 60_000);
+        final Peer sender = joined(MEMBER_1, true);
+        final Peer reader = joined(MEMBER_3, true);
+        final Peer hog = holding(MEMBER_2);
+        final Peer other = holding(MEMBER_2);
+        // They are closed after 2 s whatever the grace is: they are held until the test is done.
+        final CountDownLatch gate = new CountDownLatch(1);
+        for (int i = 0; i < 20; i++) {
+            final Peer anonymous = new Peer();
+            anonymous.hold();
+            anonymous.abortGate.set(gate);
+            hub.open(anonymous);
+            anonymous.tell(frame("JOIN", ""));
+            assertTrue(anonymous.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
+        try {
+            signalTo(sender, MEMBER_2_ID);
+            assertTrue(hog.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(other.sending.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            signalTo(sender, MEMBER_2_ID);
+            assertEquals(4 * frame, hub.unsentHeld());
+
+            signalTo(sender, MEMBER_3_ID);
+
+            assertFalse(reader.text("SIGNAL").isEmpty());
+            assertEquals(0, reader.closes.get());
+            assertEquals(1, hub.placesTaken(MEMBER_2_ID));
+        } finally {
+            gate.countDown();
+        }
+    }
+
+    @Test
+    void testAFrameWhichIsQueuedBehindTheCloseFrameIsNotSent() {
+        // The connection is closed while its COUNT is handled, and the close has sent its frame but not returned: the
+        // sender still runs and takes the answer.
+        final AtomicReference<Peer> victim = new AtomicReference<>();
+        work = new ManualWork();
+        use(new SocketHub(new FeatureBean(shared, settings) {
+            @Override
+            public EntryResponse count(final byte[] token, final String circleId, final String feature,
+                                       final String kind, final Long after) {
+                hub.tooBig(victim.get().id);
+                awaitLatch(victim.get().closed);
+                return super.count(token, circleId, feature, kind, after);
+            }
+        }, 60_000, clock, AUTH_MILLIS, work, new Peers(), new UnsentBudget(BUDGET, BUDGET)));
+        final Peer peer = joined(MEMBER_2, true);
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        victim.set(peer);
+        peer.closeGate = new CountDownLatch(1);
+
+        peer.tell(frame("COUNT", "\"feature\":\"fast\""));
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        peer.closeGate.countDown();
+
+        assertEquals(List.of(), List.copyOf(peer.frames));
+        assertFalse(hub.unsentUnderflowed());
     }
 
     @Test
@@ -761,6 +1069,14 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         return peer;
     }
 
+    /** A connection which joined circle1, has read all it was sent, and whose transport holds what it is sent from now on. */
+    private Peer holding(final String account) {
+        final Peer peer = joined(account, true);
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        peer.hold();
+        return peer;
+    }
+
     /** Sends a signal to a Member; every connection of it which joined is told. */
     private void signalTo(final Peer sender, final String memberId) {
         signalTo(sender, memberId, SIGNAL_CHARACTERS);
@@ -773,8 +1089,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
     /** The length of one signal frame, measured on a reader which is sent one. */
     private long frameLength(final Peer sender, final Peer reader) {
-        sender.tell(frame("SIGNAL", "\"feature\":\"fast\",\"signal\":\"" + "x".repeat(SIGNAL_CHARACTERS)
-                + "\",\"to\":\"" + MEMBER_3_ID + "\""));
+        return frameLength(sender, reader, SIGNAL_CHARACTERS);
+    }
+
+    private long frameLength(final Peer sender, final Peer reader, final int characters) {
+        signalTo(sender, MEMBER_3_ID, characters);
         return reader.text("SIGNAL").length();
     }
 
@@ -806,7 +1125,26 @@ final class SocketHubUnsentTest extends DatabaseSetup {
         private volatile boolean reads = true;
         private volatile boolean stubborn = false;
         private volatile boolean fails = false;
+        /**
+         * As the library is: a frame stays in the transport until the peer reads it or the transport is shut. The close
+         * does not take it out, and an interrupt ends the send only.
+         */
+        private volatile boolean holds = false;
+        /** Ends a blocked send: the frame has left the transport. */
+        private final CountDownLatch emptied = new CountDownLatch(1);
+        /** A send which blocks has begun, and one has ended. */
+        private final CountDownLatch sending = new CountDownLatch(1);
+        private final CountDownLatch sendEnded = new CountDownLatch(1);
+        private final AtomicBoolean interrupted = new AtomicBoolean(false);
         private volatile String reason = null;
+        /** The close waits for this before it returns. */
+        private volatile CountDownLatch closeGate = null;
+        /** If set, the abort waits for the first before the transport is shut, and a blocked send for the second before it ends. */
+        private final AtomicReference<CountDownLatch> abortGate = new AtomicReference<>();
+        private final AtomicReference<CountDownLatch> sendGate = new AtomicReference<>();
+        private final AtomicReference<Thread> closing = new AtomicReference<>();
+        /** When it was last heard, for the heartbeat. */
+        private volatile long heard = HEARD_UNSUPPORTED;
         /** The send waits for this before it returns. */
         private volatile CountDownLatch gate = null;
         /** Run once, when the hub next asks for the ID. */
@@ -829,6 +1167,25 @@ final class SocketHubUnsentTest extends DatabaseSetup {
 
         private void release() {
             released.countDown();
+        }
+
+        /** From now on it does not read, and its transport holds what it is sent. */
+        private void hold() {
+            holds = true;
+            reads = false;
+        }
+
+        /** It reads what its transport holds. */
+        private void read() {
+            emptied.countDown();
+        }
+
+        /** Waits until the hub has done all it does at the close: it does so on the thread of the close, or, if the peer closed, on the caller's. */
+        private void awaitTheEndOfTheClose(final boolean byThePeer) throws InterruptedException {
+            if (!byThePeer) {
+                assertTrue(closed.await(WAIT_SECONDS, TimeUnit.SECONDS), "The connection was not closed.");
+                assertTrue(closing.get().join(Duration.ofSeconds(WAIT_SECONDS)), "The close did not end.");
+            }
         }
 
         private JsonObject expect(final String type) {
@@ -905,11 +1262,32 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                     awaitUninterruptibly(aborted);
                     throw new IOException("The connection was aborted.");
                 } else if (block) {
-                    closed.await();
+                    sending.countDown();
+                    emptied.await();
                 }
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
+            } finally {
+                if (block) {
+                    if (sendGate.get() != null) {
+                        awaitUninterruptibly(sendGate.get());
+                    }
+                    // The interrupt may come as the wait ends, and is then only a mark of the thread.
+                    interrupted.compareAndSet(false, Thread.currentThread().isInterrupted());
+                    sendEnded.countDown();
+                }
             }
+        }
+
+        @Override
+        public long lastHeard() {
+            return heard;
+        }
+
+        @Override
+        public SocketTransportGuard.Ping ping() {
+            // A transport which holds a frame takes no ping.
+            return SocketTransportGuard.Ping.UNWRITABLE;
         }
 
         @Override
@@ -918,7 +1296,14 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             code.set(closeCode);
             reason = text;
             closes.incrementAndGet();
+            closing.set(Thread.currentThread());
+            if (!holds) {
+                emptied.countDown();
+            }
             closed.countDown();
+            if (closeGate != null) {
+                awaitLatch(closeGate);
+            }
         }
 
         @Override
@@ -926,6 +1311,10 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             events.add("abort");
             abortOnVirtualThread.set(Thread.currentThread().isVirtual());
             aborted.countDown();
+            if (abortGate.get() != null) {
+                awaitUninterruptibly(abortGate.get());
+            }
+            emptied.countDown();
         }
     }
 

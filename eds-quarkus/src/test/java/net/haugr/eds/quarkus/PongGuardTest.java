@@ -16,23 +16,45 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
 import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PongWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.handler.ssl.SslHandler;
 import io.netty.util.ReferenceCountUtil;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManagerFactory;
 import net.haugr.eds.core.socket.SocketConnection;
 import net.haugr.eds.core.socket.SocketTransportGuard.Ping;
 import org.junit.jupiter.api.Test;
@@ -113,6 +135,54 @@ final class PongGuardTest {
         assertTrue((PongGuard.lastHeard(channel) - moved) > 0);
         assertEquals(1, handler.read.size());
         channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void testAHastenedCloseDoesNotWaitForTheTlsOfAPeerWhichDoesNotRead() throws Exception {
+        final TestCertificates.Made made = TestCertificates.ec("secp384r1", "SHA384withECDSA");
+        final SslContext context = SslContextBuilder.forServer(made.certFile().toFile(), made.keyFile().toFile()).build();
+        final BlockingQueue<Channel> secured = new LinkedBlockingQueue<>();
+        try (NioEventLoopGroup loop = new NioEventLoopGroup(1); SSLSocket peer = (SSLSocket) trusting(made).createSocket()) {
+            final Channel server = new ServerBootstrap().group(loop).channel(NioServerSocketChannel.class)
+                    .childHandler(new ChannelInitializer<>() {
+                        @Override
+                        protected void initChannel(final Channel channel) {
+                            final SslHandler tls = context.newHandler(channel.alloc());
+                            tls.handshakeFuture().addListener(_ -> secured.add(channel));
+                            channel.pipeline().addLast(tls);
+                        }
+                    }).bind(InetAddress.getLoopbackAddress(), 0).sync().channel();
+            peer.setReceiveBufferSize(1024);
+            peer.connect(server.localAddress());
+            peer.startHandshake();
+            final Channel channel = secured.poll(20, TimeUnit.SECONDS);
+            assertNotNull(channel);
+            final ChannelFuture sent = channel.writeAndFlush(Unpooled.wrappedBuffer(new byte[20 * 1024 * 1024]));
+
+            PongGuard.hasten(channel);
+
+            // Netty's own wait is 3 seconds.
+            assertTrue(channel.close().await(2, TimeUnit.SECONDS), "the close waits behind what the peer does not read");
+            assertFalse(sent.isSuccess());
+        }
+    }
+
+    @Test
+    void testAChannelWithoutTlsIsHastenedToo() {
+        final EmbeddedChannel channel = channel(new FrameHandler());
+        assertDoesNotThrow(() -> PongGuard.hasten(channel));
+        channel.finishAndReleaseAll();
+    }
+
+    private static SSLSocketFactory trusting(final TestCertificates.Made made) throws GeneralSecurityException, IOException {
+        final KeyStore trust = KeyStore.getInstance("PKCS12");
+        trust.load(null, null);
+        trust.setCertificateEntry("stone", made.certificate());
+        final TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        factory.init(trust);
+        final SSLContext context = SSLContext.getInstance("TLS");
+        context.init(null, factory.getTrustManagers(), null);
+        return context.getSocketFactory();
     }
 
     @Test

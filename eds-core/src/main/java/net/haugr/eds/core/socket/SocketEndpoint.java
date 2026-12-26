@@ -253,6 +253,7 @@ public class SocketEndpoint {
         void abort(final String libraryClass) {
             try {
                 if (libraryClass.equals(session.getClass().getName())) {
+                    GUARDS.forEach(guard -> guard.hasten(session));
                     forceClose();
                 } else {
                     session.close();

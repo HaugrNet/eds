@@ -157,8 +157,8 @@ public final class MasterKeyRotationJob {
             final Integer next = steps.run(MasterKeyRotationManager::nextVersion);
             if (next != null) {
                 if (!MasterKey.getInstance().isLoaded(next)) {
-                    LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its source (EDS_MASTERKEY_NEXT_URL): "
-                            + "another stone which has it runs the job.", next);
+                    LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its key (no EDS_MASTERKEY_NEXT_URL, "
+                            + "or another one than the replacement was started with): another stone which has it runs the job.", next);
                     return Result.NO_KEY;
                 }
                 // The next version is committed: what this stone writes is sealed with it from a while after now on, as on the others.

@@ -175,7 +175,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
     private String newAccountName = null;
 
     /** The New Credential (Password or Passphrase). */
-    @Schema(description = "A new credential, Base64-encoded: the passphrase for a new Member or a credential change (must meet the entropy rules).", type = SchemaType.STRING, format = "byte")
+    @Schema(description = "A new credential, Base64-encoded: the passphrase for a new Member or a credential change (at most 1024 bytes; must meet the entropy rules).", type = SchemaType.STRING, format = "byte")
     @JsonbProperty(value = Constants.FIELD_NEW_CREDENTIAL)
     @JsonbTypeAdapter(ByteArrayAdapter.class)
     @JsonbNillable

@@ -224,6 +224,18 @@ final class EdsClosedConnectionTest {
         assertTrue(outcome.waiting() <= 0, () -> "Threads still wait for a closed connection: " + outcome);
     }
 
+    /** Anybody can close a connection with an answer unread, as often as he likes: it is no error of the stone and does not fill its log. */
+    @Test
+    void testAnUnreadAnswerOfAClosedConnectionIsNoError() throws IOException {
+        try (Errors errors = Errors.listening()) {
+            final Outcome outcome = closed(CONNECTIONS, 11, description().repeat(10) + version());
+            assertEquals(CONNECTIONS * 11, outcome.ended(), () -> "Not every request ended: " + outcome);
+            // The failure of the answer is logged, if it is, while the request is still being handled.
+            assertTrue(within(FREE_SECONDS, () -> handlingThreads() == 0), "A request is still being handled.");
+            assertEquals(List.of(), errors.told);
+        }
+    }
+
     /**
      * A request which waits when its connection closes is ended, so the stop of the stone does not wait for it, but goes no
      * further than the guard, and a long queue does not fill the stack.

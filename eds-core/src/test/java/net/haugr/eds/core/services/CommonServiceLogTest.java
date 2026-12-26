@@ -105,9 +105,35 @@ final class CommonServiceLogTest {
         }
     }
 
+    /** What the HTTP layer throws for an answer whose client closed the connection, or whose connection failed: every client can cause it, so it is no error. */
+    @Test
+    void testAnAnswerWhichAClosedConnectionDoesNotTakeIsNoError() {
+        final Throwable[] unread = {
+                new IOException("Failed to write", new IOException("Connection has been closed")),
+                new IOException("Failed to write", new IOException(new IOException("Broken pipe"))),
+                new IOException(new IOException("Failed to write", new IOException("Connection has been closed"))),
+        };
+        for (final Throwable failure : unread) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(failure, "POST /x");
+
+                assertThat(log.errors()).isEmpty();
+                assertThat(log.warnings()).isEmpty();
+                assertThat(answer.getReturnMessage()).isEqualTo(CommonService.DOWNLOAD_ENDED);
+            }
+        }
+    }
+
     @Test
     void testAnyOtherFailureOfAStreamIsStillAnError() {
-        for (final Throwable failure : new Throwable[] { new IOException("Broken pipe"), new IllegalStateException(new IOException("The database failed.")) }) {
+        final Throwable[] failures = {
+                new IOException("Broken pipe"),
+                new IllegalStateException(new IOException("The database failed.")),
+                // A write which failed for another reason than the connection.
+                new IOException("Failed to write", new IllegalStateException("Response has already been written")),
+                new IOException("Failed to write"),
+        };
+        for (final Throwable failure : failures) {
             try (LogCapture log = LogCapture.of(CommonService.class)) {
                 final EDSResponse answer = CommonService.failed(failure, "GET /x");
 

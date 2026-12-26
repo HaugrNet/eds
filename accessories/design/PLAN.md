@@ -3408,7 +3408,9 @@ the stone is locked).
 - **No raw error page.** A failure which no endpoint caught is answered with the EDS answer
   by `FailureMapper` (a JAX-RS `ExceptionMapper<Throwable>`): a conflict as `SERVICE_BUSY`,
   a failure of EDS with its Return Code, anything else as `ERROR` (500) with a reference
-  which the log has with the details; the HTTP status is that of the Return Code. The
+  which the log has with the details; the HTTP status is that of the Return Code. A client
+  which closed its connection with an answer unread, or left a download, is no failure of the
+  stone, and any client can do it as often as it likes: it is logged at DEBUG only. The
   answers of the HTTP layer itself (an unknown path, a body which is not JSON or does not
   fit the request, a body which is missing, a query value which is not a number, a method
   or a media type which is not taken) keep their status and headers and are given the EDS

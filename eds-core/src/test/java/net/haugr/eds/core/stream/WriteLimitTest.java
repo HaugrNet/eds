@@ -36,9 +36,10 @@ import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
+import org.hibernate.ConnectionAcquisitionMode;
+import org.hibernate.ConnectionReleaseMode;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.PhysicalConnectionHandlingMode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -494,7 +495,7 @@ final class WriteLimitTest extends DatabaseSetup {
      */
     private Session sessionWhichKeepsItsConnection() {
         return entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).withOptions()
-                .connectionHandlingMode(PhysicalConnectionHandlingMode.DELAYED_ACQUISITION_AND_HOLD)
+                .connectionHandling(ConnectionAcquisitionMode.AS_NEEDED, ConnectionReleaseMode.ON_CLOSE)
                 .openSession();
     }
 

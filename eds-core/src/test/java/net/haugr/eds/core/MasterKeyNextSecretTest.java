@@ -16,11 +16,13 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -31,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -43,16 +46,24 @@ import net.haugr.eds.api.requests.MasterKeyRequest;
 import net.haugr.eds.api.requests.MasterKeyRotationRequest;
 import net.haugr.eds.api.responses.MasterKeyResponse;
 import net.haugr.eds.api.responses.MasterKeyRotationResponse;
+import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.MemberKeyPair;
+import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.SettingEntity;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
+import net.haugr.eds.core.setup.fakes.FakeTransactionRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -134,7 +145,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     }
 
     private static byte[] held() {
-        return MasterKey.getInstance().getNextSecret();
+        return MasterKey.getInstance().getNextSecret(MasterKey.getInstance().getKcv());
     }
 
     private MasterKeyRotationResponse rotate() {
@@ -454,10 +465,7 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
     void testCriterion7TheAdministratorRowSealedWithTheNextVersionIsReadWithTheKeyOfTheRequest() {
         startReplacement();
         final String before = String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow()));
-        RowSealListener.withoutCheck(() -> new MasterKeyRotationManager(settings, entityManager)
-                .rewrap(MasterKeyRotationManager.Table.MEMBERS, 2, 0, 1000));
-        entityManager.flush();
-        entityManager.clear();
+        rewrap(MasterKeyRotationManager.Table.MEMBERS);
         assertNotEquals(before, String.valueOf(Seals.seal(entityManager, "eds_members", administratorRow())),
                 "the row of the administrator is sealed with the version 2");
         restart();
@@ -645,11 +653,11 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
                 final CyclicBarrier barrier = new CyclicBarrier(2);
                 final Future<Boolean> one = pool.submit(() -> {
                     barrier.await();
-                    return masterKey.keepNextSecret(bytes(NEXT));
+                    return masterKey.keepNextSecret(bytes(NEXT), masterKey.getKcv()) == MasterKey.Kept.HELD;
                 });
                 final Future<Boolean> two = pool.submit(() -> {
                     barrier.await();
-                    return masterKey.keepNextSecret(bytes(OTHER));
+                    return masterKey.keepNextSecret(bytes(OTHER), masterKey.getKcv()) == MasterKey.Kept.HELD;
                 });
 
                 assertTrue(one.get() ^ two.get(), "exactly one of them is kept, round " + round);
@@ -664,12 +672,12 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         final MasterKey masterKey = MasterKey.getInstance();
         final byte[] first = bytes(NEXT);
 
-        assertTrue(masterKey.keepNextSecret(first));
+        assertEquals(MasterKey.Kept.HELD, masterKey.keepNextSecret(first, masterKey.getKcv()));
         Arrays.fill(first, (byte) 0);
-        assertArrayEquals(bytes(NEXT), masterKey.getNextSecret(), "what is kept is a copy");
-        assertTrue(masterKey.keepNextSecret(bytes(NEXT)));
-        assertFalse(masterKey.keepNextSecret(bytes(OTHER)));
-        assertArrayEquals(bytes(NEXT), masterKey.getNextSecret());
+        assertArrayEquals(bytes(NEXT), masterKey.getNextSecret(masterKey.getKcv()), "what is kept is a copy");
+        assertEquals(MasterKey.Kept.HELD, masterKey.keepNextSecret(bytes(NEXT), masterKey.getKcv()));
+        assertEquals(MasterKey.Kept.ANOTHER, masterKey.keepNextSecret(bytes(OTHER), masterKey.getKcv()));
+        assertArrayEquals(bytes(NEXT), masterKey.getNextSecret(masterKey.getKcv()));
     }
 
     // =========================================================================
@@ -846,6 +854,213 @@ final class MasterKeyNextSecretTest extends DatabaseSetup {
         assertFalse(prepareManagementBean().masterKey(request).isOk());
 
         assertTrue(allZero(nextSecret));
+    }
+
+    // =========================================================================
+    // The keys which work together come from one hand
+    // =========================================================================
+
+    /** Changes the row of the Stone Administrator in place: keys and a passphrase of somebody else, sealed with a key he made. */
+    private void changeTheAdministrator(final String secret, final int version, final String passphrase) {
+        MasterKey.getInstance().install(deriveTestKey(bytes(secret)), version);
+        RowSealListener.withoutCheck(() -> {
+            final MemberEntity administrator = dao.find(MemberEntity.class, ADMIN_ID);
+            final String binding = ADMIN_ID + '|' + administrator.getKeyAlgorithm();
+            final MemberKeyPair pair = MemberKeyPair.generate(administrator.getKeyAlgorithm());
+            final byte[] salt = generateData(16);
+            final SecretEDSKey key = crypto.generatePasswordKey(administrator.getPbeAlgorithm(), bytes(passphrase), salt, administrator.getPbeIterations());
+            administrator.setPublicKey(pair.getPublic().armored());
+            administrator.setSalt(crypto.sealWithMasterKey("eds/member/salt|" + ADMIN_ID, salt));
+            administrator.setPrivateKey(crypto.protectPrivateKeys(key, bytes("eds/member/key|" + binding), "eds/member/key-outer|" + binding, pair));
+            administrator.reseal();
+            entityManager.flush();
+        });
+        entityManager.clear();
+        installTestMasterKey();
+    }
+
+    /** Puts a row of the MasterKey into the table, as whoever can write the database does. */
+    private void putRow(final int version, final String secret, final MasterKeyState state) {
+        final MasterKeyEntity row = new MasterKeyEntity();
+        row.setVersion(version);
+        row.setKcv(deriveTestKey(bytes(secret)).kcv());
+        row.setKdfSalt(Base64.getEncoder().encodeToString(testKdfSalt()));
+        row.setKdfIterations(TEST_KDF_ITERATIONS);
+        row.setState(state);
+        dao.save(row);
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    /** The database of somebody else: every value and row is sealed with his key, the version 5. */
+    private void sealEverythingWithAnotherKey() {
+        putRow(5, OTHER, MasterKeyState.NEXT);
+        MasterKey.getInstance().addVersion(deriveTestKey(bytes(OTHER)), 5, MasterKey.getInstance().getKcv());
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        installTestMasterKey();
+    }
+
+    private static void onAnotherThread(final Runnable action) {
+        CompletableFuture.runAsync(action).join();
+    }
+
+    private static void installOther() {
+        MasterKey.getInstance().install(deriveTestKey(bytes(OTHER)), 5);
+    }
+
+    private static MasterKeyRequest withUrl(final MasterKeyRequest request, final String url) {
+        request.setSecret(null);
+        request.setUrl(url);
+
+        return request;
+    }
+
+    /**
+     * Somebody who can write the database, and knows no MasterKey of the stone, puts in a next MasterKey of his own and
+     * changes the row of the Stone Administrator, then sends his key beside a URL to the locked stone, which reads the
+     * genuine key from its own source. Without the change the job then seals the whole of the database with his key.
+     */
+    @Test
+    void testAForeignNextKeyBesideTheSourceOfTheStoneSealsNothing() throws IOException {
+        System.setProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY, write(CURRENT).toUri().toString());
+        final String passphrase = passphraseOf("A Foreign Passphrase");
+        changeTheAdministrator(OTHER, 2, passphrase);
+        putRow(2, OTHER, MasterKeyState.NEXT);
+
+        for (final boolean url : List.of(false, true)) {
+            restart();
+            final MasterKeyRequest request = request(Constants.ADMIN_ACCOUNT, OTHER, OTHER);
+            request.setCredential(bytes(passphrase));
+
+            final MasterKeyResponse response = prepareManagementBean().masterKey(url ? withUrl(request, "https://keys.example.com/any") : request);
+            final List<Integer> loaded = MasterKey.getInstance().loadedVersions();
+            final MasterKeyRotationJob.Result result = runToTheEnd(new Told());
+
+            assertAll("with a URL: " + url,
+                    () -> assertAnswer(url ? ReturnCode.VERIFICATION_WARNING : ReturnCode.AUTHENTICATION_WARNING, response),
+                    () -> assertEquals(List.of(), loaded, "the stone stays locked"),
+                    () -> assertEquals(MasterKeyRotationJob.Result.NO_KEY, result),
+                    () -> assertEquals(1, dao.findCurrentMasterKey().getVersion()),
+                    () -> assertTrue(Seals.seal(entityManager, "eds_settings", 1).startsWith("1.1."), "a setting"),
+                    () -> assertTrue(Seals.seal(entityManager, "eds_trustees", 1).startsWith("1.1."), "a Trustee"));
+        }
+    }
+
+    /**
+     * The stone holds the genuine next key when somebody puts a MasterKey of his own into the table: it locks itself, he
+     * unlocks it with his key, and a copied row of the genuine next key makes the stone replace his key with it.
+     */
+    @Test
+    void testAHeldNextKeyIsNotUsedForWhoeverUnlocksTheStoneWithAnotherKey() {
+        sealEverythingWithAnotherKey();
+        putRow(6, NEXT, MasterKeyState.NEXT);
+        final MasterKey masterKey = MasterKey.getInstance();
+        for (final Runnable lock : List.<Runnable>of(masterKey::lock,
+                () -> masterKey.lockIfInstalled(masterKey.getKcv()),
+                () -> new MasterKeyManager(settings, entityManager).refreshVersions())) {
+            installTestMasterKey();
+            masterKey.setNextSecret(bytes(NEXT));
+            lock.run();
+            assertFalse(masterKey.isUnlocked());
+
+            assertAnswer(ReturnCode.SUCCESS, give(OTHER, null));
+
+            final List<Integer> loaded = masterKey.loadedVersions();
+            assertAll(() -> assertEquals(MasterKeyRotationJob.Result.NO_KEY, runToTheEnd(new Told())),
+                    () -> assertEquals(List.of(5), loaded),
+                    () -> assertEquals(5, masterKey.getVersion()),
+                    () -> assertFalse(masterKey.hasNextSecret()));
+        }
+    }
+
+    /** The start of a replacement which commits late loads nothing beside a key which the stone got meanwhile. */
+    @Test
+    void testAStartWhichCommitsLateLoadsNothingBesideAnotherKey() {
+        final FakeTransactionRegistry registry = new FakeTransactionRegistry();
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
+        registry.begin();
+        assertTrue(new ManagementBean(entityManager, settings, registry)
+                .masterKeyRotation(prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT)).isOk());
+        MasterKey.getInstance().lock();
+        installOther();
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            registry.commit();
+            assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+            assertTrue(log.warnings().stream().anyMatch(line -> line.contains("changed meanwhile")), String.valueOf(log.warnings()));
+        }
+    }
+
+    /** The secret which is given as the current one is not tried on a row which was copied to be the next one. */
+    @Test
+    void testTheCurrentKeyIsNotLoadedAsItsOwnReplacement() {
+        putRow(2, CURRENT, MasterKeyState.NEXT);
+        restart();
+
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, null));
+
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+    }
+
+    /** The stone gets another key while a request unlocks it: the next key of the request is refused, not held beside that one. */
+    @Test
+    void testANextKeyWhichComesLateIsNotKeptBesideAnotherKey() {
+        restart();
+
+        final MasterKeyResponse response = prepareManagementBean(
+                acting("masterkey.findAllByVersion", false, () -> onAnotherThread(MasterKeyNextSecretTest::installOther)), settings)
+                .masterKey(request(Constants.ADMIN_ACCOUNT, CURRENT, NEXT));
+
+        assertAnswer(ReturnCode.ILLEGAL_ACTION, response);
+        assertEquals(MasterKeyManager.KEY_CHANGED, response.getReturnMessage());
+        assertEquals(5, MasterKey.getInstance().getVersion());
+        assertFalse(MasterKey.getInstance().hasNextSecret());
+    }
+
+    /** A look at the database is for the key it began with: one which the stone gets while the rows are read is not locked. */
+    @Test
+    void testALookLocksOnlyTheKeyItBeganWith() {
+        putRow(6, passphraseOf("A Third MasterKey"), MasterKeyState.ACTIVE);
+        final MasterKeyManager slow = new MasterKeyManager(settings, acting("masterkey.findAllByVersion", false, () -> {
+            installOther();
+            MasterKey.getInstance().setNextSecret(bytes(NEXT));
+        }));
+
+        assertFalse(slow.refreshVersions());
+
+        assertEquals(List.of(5), MasterKey.getInstance().loadedVersions());
+        assertArrayEquals(bytes(NEXT), held());
+    }
+
+    /**
+     * A stone which locked itself in the middle of a replacement, when rows are sealed with the new version already: the
+     * current key alone is refused, or the stone locks itself again at the first of them. Both keys bring it back.
+     */
+    @Test
+    void testAfterALockInTheMiddleOfAReplacementOnlyBothKeysBringTheStoneBack() {
+        startReplacement();
+        rewrap(MasterKeyRotationManager.Table.CIRCLES);
+        restart();
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, null));
+        entityManager.clear();
+        assertThrows(CryptoException.class, () -> dao.find(CircleEntity.class, CIRCLE_1_ID));
+        assertFalse(MasterKey.getInstance().isUnlocked(), "locked again");
+
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
+        rewrap(MasterKeyRotationManager.Table.MEMBERS);
+        MasterKey.getInstance().lock();
+        assertFalse(give(CURRENT, null).isOk(), "the row of the administrator is of the new version");
+        assertFalse(MasterKey.getInstance().isUnlocked());
+
+        assertAnswer(ReturnCode.SUCCESS, give(CURRENT, NEXT));
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+        assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    private void rewrap(final MasterKeyRotationManager.Table table) {
+        RowSealListener.withoutCheck(() -> new MasterKeyRotationManager(settings, entityManager).rewrap(table, 2, 0, 1000));
+        entityManager.flush();
+        entityManager.clear();
     }
 
     // =========================================================================

@@ -17,6 +17,8 @@
 package net.haugr.eds.core.setup.fakes;
 
 import java.util.Date;
+import jakarta.persistence.CacheRetrieveMode;
+import jakarta.persistence.CacheStoreMode;
 import jakarta.persistence.FlushModeType;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Parameter;
@@ -68,6 +70,14 @@ public final class FakeQuery implements Query {
     @Override
     public Object getSingleResult() {
         return returnNull ? null : query.getSingleResult();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Object getSingleResultOrNull() {
+        return returnNull ? null : query.getSingleResultOrNull();
     }
 
     /**
@@ -141,6 +151,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilCalendar")
     public Query setParameter(final Parameter<Calendar> param, final Calendar value, final TemporalType temporalType) {
@@ -151,6 +162,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilDate")
     public Query setParameter(final Parameter<Date> param, final Date value, final TemporalType temporalType) {
@@ -169,6 +181,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilCalendar")
     public Query setParameter(final String name, final Calendar value, final TemporalType temporalType) {
@@ -179,6 +192,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilDate")
     public Query setParameter(final String name, final Date value, final TemporalType temporalType) {
@@ -197,6 +211,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilCalendar")
     public Query setParameter(final int position, final Calendar value, final TemporalType temporalType) {
@@ -207,6 +222,7 @@ public final class FakeQuery implements Query {
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     // The JPA Query interface dictates the Calendar and Date types here.
     @SuppressWarnings("PMD.ReplaceJavaUtilDate")
     public Query setParameter(final int position, final Date value, final TemporalType temporalType) {
@@ -315,6 +331,54 @@ public final class FakeQuery implements Query {
     @Override
     public LockModeType getLockMode() {
         return query.getLockMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Query setCacheRetrieveMode(final CacheRetrieveMode cacheRetrieveMode) {
+        return query.setCacheRetrieveMode(cacheRetrieveMode);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Query setCacheStoreMode(final CacheStoreMode cacheStoreMode) {
+        return query.setCacheStoreMode(cacheStoreMode);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CacheRetrieveMode getCacheRetrieveMode() {
+        return query.getCacheRetrieveMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CacheStoreMode getCacheStoreMode() {
+        return query.getCacheStoreMode();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Query setTimeout(final Integer timeout) {
+        return query.setTimeout(timeout);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Integer getTimeout() {
+        return query.getTimeout();
     }
 
     /**

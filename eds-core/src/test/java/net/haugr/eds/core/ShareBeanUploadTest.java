@@ -31,10 +31,12 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import jakarta.persistence.EntityManager;
+import jakarta.ws.rs.core.Response;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
@@ -51,9 +53,11 @@ import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.services.DataService;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.socket.DataChange;
+import net.haugr.eds.core.source.RequestEnd;
 import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -557,6 +561,29 @@ final class ShareBeanUploadTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
         assertEquals(List.of(), statements);
+    }
+
+    /**
+     * An upload whose body has arrived is stored, though its client has gone and the request has ended: the end of the request
+     * ends a download, never an upload, whose place its own thread gives back.
+     */
+    @Test
+    void testAnUploadWhoseBodyHasArrivedIsStoredThoughItsRequestEnded() {
+        final ShareBean bean = prepareShareBean();
+        final byte[] token = login(MEMBER_1);
+        final String dataId = register(bean, "client gone");
+        final byte[] content = generateData(1000);
+        final int before = StreamLimit.SHARED.running();
+        // Whatever is asked for at the end of the request happens at once: it has ended already.
+        RequestEnd.install(Runnable::run);
+        try (Response response = new DataService(bean).uploadContent(dataId, "Bearer " + Base64.getEncoder().encodeToString(token), "1000", null, null,
+                new ByteArrayInputStream(content))) {
+            assertEquals(200, response.getStatus());
+        } finally {
+            RequestEnd.install(null);
+        }
+        assertArrayEquals(content, fetch(bean, MEMBER_1, dataId));
+        assertEquals(before, StreamLimit.SHARED.running());
     }
 
     @Test

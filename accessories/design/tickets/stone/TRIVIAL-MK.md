@@ -20,7 +20,7 @@ The job says something only on the stone which has its claim, and then that the 
 **What comes of it.** A stone without a next key locks itself when it meets a stored value of the new version. One which
 holds a next key, also a wrong one, does not (`MasterKey.mustLock`): the request fails with `CRYPTO_ERROR`, from the
 moment the first value is sealed with the new version (`DEFAULT_NEWER_DELAY_MILLIS`, 90 s after the start of the
-replacement), and the stone is locked at the take-over (`refreshVersions`).
+replacement), and the stone is locked at the take-over at the latest (`refreshVersions`): a restart with the wrong source after the settings were sealed anew locks it earlier, and a next key which `acceptNext` refuses is not kept, so the first value of the new version does.
 
 **Change.**
 - `loadWith` warns where the key does not fit, with the version, its state, what comes of it and what to do; no secret
@@ -34,7 +34,7 @@ replacement), and the stone is locked at the take-over (`refreshVersions`).
 1. A look at the database by a stone whose next key is another one logs one warning, which names the version; with the
    right key, and without any, it logs none. The version is not loaded.
 2. A start with such a source logs that warning alone, neither the missing source nor the replacement under way.
-3. As before, the stone is not locked by a value of the new version, and is locked at the take-over.
+3. As before, a running stone which kept its next key is not locked by a value of the new version, and is locked at the take-over.
 
 1 and 3: `MasterKeyRotationTest.testAStoneWithAnotherNextKeyThanTheReplacementSaysSo`, with the guard
 `testAStoneWithoutANextKeyOrWithTheOneOfTheReplacementWarnsOfNoOther`; 2: `testAStartWithAnotherNextSourceThanTheReplacementSaysOnlyThat`.

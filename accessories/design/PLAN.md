@@ -4300,14 +4300,14 @@ stays in `eds_masterkey` as a record.
 They learn over the peers' channel (`masterkey`: a version added, taken over, retired), at a gap, and from the
 database once a minute (`MasterKeyManager.refreshVersions`): the new MasterKey is loaded when a stone has the
 next source (a stretch with the salt of the row, compared with its check value; one which does not fit is a WARN
-at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over), the current one is switched,
+at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over at the latest), the current one is switched,
 a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value
 or a seal **read from the database** of a version which the database has and which is newer than its current one,
 it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with both
 sources while the replacement runs, with the new one alone after it, or give both keys with the MasterKey request);
-likewise when it is told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
+likewise when it is told that the new MasterKey is current and it lacks it. A stone which has a next MasterKey is not locked for such a value, also if it is not the one of the replacement: with the right one it loads
 the new MasterKey when it is told or at the next look at the database, and until then only the request which met
 the value fails, with `CRYPTO_ERROR` (locking it would have kept it locked until a restart, although it has the
 key). A download token or a message of the channel names whatever version its sender likes before anything of it

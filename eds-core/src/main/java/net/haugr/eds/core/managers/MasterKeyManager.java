@@ -317,7 +317,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * Loads a version with the next key, if that is its key; true if it is, also if the stone has another current key by now.
      * A next key which is not its key is told in the log: the stone can't open what is sealed with that version, which the job
-     * begins with soon after the start of the replacement, and is locked when it takes over.
+     * begins with soon after the start of the replacement, and is locked when it takes over at the latest.
      */
     private boolean loadWith(final MasterKeyEntity row, final String beside, final byte[] next) {
         boolean fits = false;
@@ -330,7 +330,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
                 material.wipe();
                 LOGGER.warn("The next MasterKey of this stone is not the key of the MasterKey version {} ({}): the replacement was started with another one. "
                         + "This stone can't open what is sealed with that version, from about a minute and a half after the start of the replacement on, and "
-                        + "is locked when it takes over. Restart it with the next MasterKey which the replacement was started with ({}, or the MasterKey request).",
+                        + "is locked when it takes over at the latest. Restart it with the next MasterKey which the replacement was started with ({}, or the MasterKey request).",
                         row.getVersion(), row.getState(), NEXT_URL_ENV);
             }
         }

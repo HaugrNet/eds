@@ -53,7 +53,6 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -119,6 +118,9 @@ final class EdsSpecificationRouteTest {
 
     @Inject
     Seen seen;
+
+    @Inject
+    HeldRequests requests;
 
     /** A stone which answers over TLS and in clear text. */
     public static final class PlainAndSecured implements QuarkusTestProfile {
@@ -219,9 +221,22 @@ final class EdsSpecificationRouteTest {
         private int contracts = 0;
 
         Unread(final int number, final URL to) throws IOException, GeneralSecurityException {
+            boolean ready = false;
+            try {
+                fill(number, to);
+                ready = true;
+            } finally {
+                if (!ready) {
+                    close();
+                }
+            }
+        }
+
+        private void fill(final int number, final URL to) throws IOException, GeneralSecurityException {
             final int step = contract().length / number;
             for (int i = 0; i < number; i++) {
                 final Socket socket = connected(to, SMALL_WINDOW);
+                sent.put(socket, 0);
                 if (i > 0) {
                     send(socket, FILL + (i * step));
                     assertTrue(within(() -> hasEnded(socket) && (seen.of(socket).unsent() == 0)), "The first answer is not on its way.");
@@ -242,6 +257,14 @@ final class EdsSpecificationRouteTest {
                 }
                 last = unsent();
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+            }
+        }
+
+        /** Sends one request more behind the contract of each, and waits until the stone has it and reads no more. */
+        void sendBehind(final String request) throws IOException {
+            for (final Socket socket : sent.keySet()) {
+                write(socket, request);
+                assertTrue(within(() -> !seen.of(socket).channel().config().isAutoRead()), "The request does not wait.");
             }
         }
 
@@ -275,20 +298,32 @@ final class EdsSpecificationRouteTest {
             return sent.keySet().stream().map(socket -> (seen.of(socket) == null) ? 0L : seen.of(socket).unsent()).toList();
         }
 
-        /** Reads now all the contracts which the only client asked for. */
-        void readAll(final byte[] contract) throws IOException {
+        /** Reads now all the contracts which the only client asked for, and gives what comes behind them. */
+        InputStream readAll(final byte[] contract) throws IOException {
             assertEquals(1, sent.size(), "Others were given something else before.");
             final InputStream in = new BufferedInputStream(sent.keySet().iterator().next().getInputStream());
             for (int i = 0; i < contracts; i++) {
                 assertArrayEquals(contract, answer(in));
             }
+            return in;
         }
 
         @Override
         public void close() throws IOException {
-            final Iterator<Socket> open = sent.keySet().iterator();
-            while (open.hasNext()) {
-                open.next().close();
+            IOException failed = null;
+            for (final Socket socket : sent.keySet()) {
+                try {
+                    socket.close();
+                } catch (final IOException e) {
+                    if (failed == null) {
+                        failed = e;
+                    } else {
+                        failed.addSuppressed(e);
+                    }
+                }
+            }
+            if (failed != null) {
+                throw failed;
             }
         }
     }
@@ -357,8 +392,57 @@ final class EdsSpecificationRouteTest {
                 write(socket, "x".repeat(1000));
             }
             assertArrayEquals(contract(), answer(in));
-            write(socket, head("POST", Constants.REST_API + Constants.REST_VERSION) + "Content-Length: 0\r\n\r\n");
+            write(socket, version());
             assertTrue(new String(answer(in), StandardCharsets.UTF_8).contains("returnCode"));
+        }
+    }
+
+    /** Both bodies are as large as the stone takes them, and the second request waits with its body behind the first answer. */
+    @Test
+    void testTheNextRequestWaitsWithItsBodyAndTheConnectionGoesOn() throws IOException, GeneralSecurityException, InterruptedException, ExecutionException {
+        final String asked = head("GET", PATH) + "Content-Length: 65536\r\n\r\n" + "x".repeat(65_536);
+        for (final URL to : List.of(plain, secured)) {
+            try (ExecutorService client = Executors.newVirtualThreadPerTaskExecutor();
+                 Socket socket = connected(to, SMALL_WINDOW);
+                 InputStream in = new BufferedInputStream(socket.getInputStream())) {
+                final Future<Boolean> sent = client.submit(() -> {
+                    write(socket, asked + asked);
+                    return true;
+                });
+                assertArrayEquals(contract(), answer(in));
+                assertArrayEquals(contract(), answer(in));
+                assertTrue(sent.get());
+
+                write(socket, head("HEAD", PATH) + "\r\n");
+                final String head = headOf(in);
+                assertTrue(head.startsWith("http/1.1 200"), head);
+                write(socket, version());
+                assertTrue(new String(answer(in), StandardCharsets.UTF_8).contains("returnCode"));
+            }
+        }
+    }
+
+    /** The stone reads nothing from the connection while a request waits, and still learns that there is room again. */
+    @Test
+    void testARequestBehindAnUnreadContractIsServedWhenItIsRead() throws IOException, GeneralSecurityException {
+        for (final URL to : List.of(plain, secured)) {
+            try (Unread unread = new Unread(1, to)) {
+                unread.sendBehind(version());
+                assertTrue(new String(answer(unread.readAll(contract())), StandardCharsets.UTF_8).contains("returnCode"));
+            }
+        }
+    }
+
+    @Test
+    void testARequestBehindAnUnreadContractNeverBeginsWhenTheClientLeaves() throws Exception {
+        requests.begun();
+        for (final URL to : List.of(plain, secured)) {
+            seen.forget();
+            try (Unread unread = new Unread(3, to)) {
+                unread.sendBehind(head("POST", Constants.REST_API + Constants.REST_VERSION) + HeldRequests.COUNTED + "Content-Length: 0\r\n\r\n");
+            }
+            assertTrue(within(seen::allGone), "The stone did not see that the clients have gone.");
+            assertEquals(0, requests.begun());
         }
     }
 
@@ -513,15 +597,20 @@ final class EdsSpecificationRouteTest {
 
     /** Reads the head of the next answer, which must be 200, and gives the length of its body. */
     private static int length(final InputStream in) throws IOException {
+        final String head = headOf(in);
+        assertTrue(head.startsWith("http/1.1 200") && head.contains("content-length: "), head);
+        return Integer.parseInt(head.split("content-length: ")[1].split("\r\n")[0]);
+    }
+
+    /** The head of the next answer, in lower case. */
+    private static String headOf(final InputStream in) throws IOException {
         final StringBuilder read = new StringBuilder();
         while (read.indexOf("\r\n\r\n") < 0) {
             final int next = in.read();
             assertTrue(next >= 0, () -> "The connection was closed: " + read);
             read.append((char) next);
         }
-        final String head = read.toString().toLowerCase(Locale.ROOT);
-        assertTrue(head.startsWith("http/1.1 200") && head.contains("content-length: "), head);
-        return Integer.parseInt(head.split("content-length: ")[1].split("\r\n")[0]);
+        return read.toString().toLowerCase(Locale.ROOT);
     }
 
     private static Socket connected(final URL to, final int receiveBuffer) throws IOException, GeneralSecurityException {
@@ -547,6 +636,10 @@ final class EdsSpecificationRouteTest {
 
     private static void write(final Socket socket, final String text) throws IOException {
         socket.getOutputStream().write(text.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static String version() {
+        return head("POST", Constants.REST_API + Constants.REST_VERSION) + "Content-Length: 0\r\n\r\n";
     }
 
     private static String head(final String method, final String path) {

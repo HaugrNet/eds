@@ -45,6 +45,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Receives the body of every request of the API but the upload of content
+ * (and a GET of the contract, whose body {@link SpecificationRoute} throws away)
  * whole, on the event loop, before the request is matched and handed to a
  * thread of the worker pool, which then reads it from memory. Before, RESTEasy
  * read a body on the worker thread of its endpoint, which waited for every

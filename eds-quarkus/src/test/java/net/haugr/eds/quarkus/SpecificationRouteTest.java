@@ -55,6 +55,7 @@ final class SpecificationRouteTest {
     private Handler<?> room = null;
     private int pieces = 0;
     private boolean full = false;
+    private boolean closed = false;
     private boolean ended = false;
     private boolean bodyTaken = false;
 
@@ -89,6 +90,22 @@ final class SpecificationRouteTest {
         assertTrue(bodyTaken);
     }
 
+    /** Whoever ends the answer of a closed connection makes the HTTP layer begin the request which waits behind it. */
+    @Test
+    void testNothingIsWrittenOrEndedWhenTheClientHasLeft() {
+        ask();
+        final int before = sent.length();
+        assertTrue((before > 0) && (before < SpecificationService.contract().remaining()), "No piece waits, so this shows nothing.");
+
+        closed = true;
+        full = false;
+        tellRoom();
+        runTasks();
+
+        assertEquals(before, sent.length());
+        assertFalse(ended);
+    }
+
     private void ask() {
         final Filters filters = new Filters();
         new SpecificationRoute().register(filters);
@@ -112,7 +129,7 @@ final class SpecificationRouteTest {
         final HttpServerRequest request = proxy(HttpServerRequest.class, Map.of("method", _ -> HttpMethod.GET, "resume", _ -> bodyTaken = true));
         final Vertx vertx = proxy(Vertx.class, Map.of("runOnContext", argument -> tasks.add((Handler<?>) argument)));
         final HttpServerResponse response = proxy(HttpServerResponse.class, Map.of(
-                "closed", _ -> false,
+                "closed", _ -> closed,
                 "headers", _ -> MultiMap.caseInsensitiveMultiMap(),
                 "writeQueueFull", _ -> full,
                 "drainHandler", argument -> room = (Handler<?>) argument,

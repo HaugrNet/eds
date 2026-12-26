@@ -67,7 +67,7 @@ import net.haugr.eds.core.services.BodyCounter;
  *
  * <p>How long a body may take, and how many may be under way, is
  * {@link BodyReceiver}'s, which receives the body of every request of the API
- * before it is handed on.</p>
+ * before it is handed on; one of a GET of the contract never gets there, {@link SpecificationRoute} throws it away.</p>
  *
  * <p>The upload of content ({@code PUT .../content}) is streamed and limited
  * by its endpoint. It is told by the normalized path, the one requests are

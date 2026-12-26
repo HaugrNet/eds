@@ -16,7 +16,10 @@
  */
 package net.haugr.eds.core;
 
+import net.haugr.eds.core.model.LockTimeout;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 
 /**
  * <p>The lock order tests on H2, in every build ({@link AbstractRotationLockOrderTest}).</p>
@@ -29,5 +32,16 @@ final class RotationLockOrderH2Test extends AbstractRotationLockOrderTest {
     @BeforeAll
     static void openDatabase() {
         use(LockDatabase.h2());
+    }
+
+    /** The tests are about the order of the locks: a pause of the whole JVM, on a computer which is too busy, must not end a wait. */
+    @BeforeEach
+    void longLockWait() {
+        System.setProperty(LockTimeout.PROPERTY, "10000");
+    }
+
+    @AfterEach
+    void normalLockWait() {
+        System.clearProperty(LockTimeout.PROPERTY);
     }
 }

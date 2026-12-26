@@ -58,7 +58,8 @@ import net.haugr.eds.core.model.entities.CaseFolding;
  *
  * <p>The delay is kept by the account name as it was given, case folded, and
  * not by the account it names, so an unknown name is delayed exactly as a
- * known one: the answer and its time tell nothing about which names exist.
+ * known one: the delay tells nothing about which names exist (what the time
+ * of an answer can tell is in {@code SECURITY.md}, "Unknown names").
  * A wrong passphrase is counted ({@link #failed}) once it has been checked,
  * and told how long it is to wait; the wait itself ({@link #await}) is done by
  * the caller when it holds no place of the passphrase limit and no lock, so

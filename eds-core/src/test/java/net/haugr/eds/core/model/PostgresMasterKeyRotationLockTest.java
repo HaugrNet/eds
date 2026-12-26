@@ -41,9 +41,8 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>The job which replaces the MasterKey seals the rows of a batch with a lock on each, and leaves the rows which a request
  * holds (a writer of another stone) to its next pass instead of waiting for them or deadlocking with the request: on
- * PostgreSQL it asks for {@code FOR NO KEY UPDATE SKIP LOCKED}. H2, which has no such clause in Hibernate's dialect, waits
- * instead, which is what the stone on H2 (a test stone, alone) needs. It runs only with a PostgreSQL test database
- * ({@link StoreTestDatabases}).</p>
+ * PostgreSQL it asks for {@code FOR NO KEY UPDATE SKIP LOCKED}, on H2 for {@code FOR UPDATE SKIP LOCKED}. It runs only with
+ * a PostgreSQL test database ({@link StoreTestDatabases}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -62,7 +61,7 @@ final class PostgresMasterKeyRotationLockTest {
         masterKey.install(MasterKey.derive("a secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
                 DatabaseSetup.TEST_KDF_ITERATIONS), 1);
         masterKey.addVersion(MasterKey.derive("another secret for the test of the locks".getBytes(StandardCharsets.UTF_8), DatabaseSetup.testKdfSalt(),
-                DatabaseSetup.TEST_KDF_ITERATIONS), 2);
+                DatabaseSetup.TEST_KDF_ITERATIONS), 2, masterKey.getKcv());
 
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
         try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(

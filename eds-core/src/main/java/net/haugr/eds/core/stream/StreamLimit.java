@@ -48,11 +48,12 @@ import org.slf4j.LoggerFactory;
  * (the address a request comes from, {@link RequestSource}), and within a
  * source by Member. When every place is taken, a request whose source holds
  * two or more fewer than the source which holds most takes a place of that
- * source: of its Member who holds most there, the place which moved the
- * fewest bytes a second so far. If no other source holds so many more, the
- * same holds between the Members of the request's own source. The place
- * taken is revoked ({@link Place#revoked()}): the download or upload which
- * holds it fails at its next write or read, or at once if it waits in one.
+ * source: of its Member who holds most there, one whose request has ended
+ * already, else the place which moved the fewest bytes a second so far. If
+ * no other source holds so many more, the same holds between the Members of
+ * the request's own source. The place taken is revoked
+ * ({@link Place#revoked()}): the download or upload which holds it fails at
+ * its next write or read, or at once if it waits in one.
  * So a few accounts which keep every place with downloads they never read,
  * renewed whenever one ends, can't keep anybody else out: whoever asks gets
  * places until the shares are even. A request is answered busy only when its
@@ -60,7 +61,12 @@ import org.slf4j.LoggerFactory;
  * the shares are even already.</p>
  *
  * <p>A place is taken as the download is prepared and given back when it
- * ends, however it ends. A place which wasn't given back, because the response
+ * ends, however it ends. A download whose request ends while it is written,
+ * as its client has left, is ended, and its place is counted until it is over
+ * ({@link Place#requestEnded()}): it holds its thread and its connection until
+ * then. Not so a place which went to another request or whose time is over: it
+ * is not counted from then on, while its stream runs on to its next write or
+ * read. A place which wasn't given back, because the response
  * was never written, ends by itself after the longest time a download can take
  * (its transaction timeout), so a lost place can't stay. It is not counted
  * from then on, so a stream which still holds it is ended as one whose place
@@ -81,6 +87,7 @@ public final class StreamLimit {
     static final String MEMBER_BUSY = "You have as many downloads and uploads as are allowed at once, try again shortly.";
     public static final String REVOKED = "The stream was ended: the stone streamed all it allows, and its place went to somebody who held fewer.";
     static final String EXPIRED = "The stream was ended: it took longer than a stream may.";
+    static final String REQUEST_ENDED = "The stream was ended: its request had ended.";
     static final long SUMMARY_MILLIS = 60_000;
     // The source of a request which has none (the stone's own work, the tests).
     private static final String NO_SOURCE = "";
@@ -90,6 +97,9 @@ public final class StreamLimit {
     /** The limit of the stone, which every download takes a place of. */
     public static final StreamLimit SHARED = new StreamLimit();
 
+    /** Why the stream of a place must end: its place went to another request, its time is over, or its request has ended. */
+    private enum End { GIVEN, LATE, REQUEST_ENDED }
+
     /**
      * <p>A place of a download or an upload; releasing it gives it back, once.
      * It is not a resource to close where it is taken: the download which
@@ -98,7 +108,8 @@ public final class StreamLimit {
      * <p>A place which went to another request, or whose time is over, is
      * revoked. The stream which holds it brackets every write to the client,
      * or read of the body, with {@link #enter()} and {@link #leave()}, so a
-     * revocation interrupts it while it waits in one, and only then.</p>
+     * revocation interrupts it while it waits in one, and only then. The end
+     * of its request does the same to a download. The first reason stays.</p>
      */
     public final class Place {
 
@@ -110,8 +121,9 @@ public final class StreamLimit {
         private final Object guard = new Object();
         private Thread inside = null;
         private boolean interrupted = false;
-        private boolean revoked = false;
-        private boolean expired = false;
+        private boolean begun = false;
+        // Why the stream must end, null as long as it may go on.
+        private End end = null;
 
         private Place(final long memberId, final String source, final long started, final long expires) {
             this.memberId = memberId;
@@ -130,6 +142,38 @@ public final class StreamLimit {
         }
 
         /**
+         * Before a download is written: from now on its writer gives the place back, also when the request ends.
+         *
+         * @throws ContentStreamer.ClientAbortException if the stream must not begin, as its request has ended or its place is revoked
+         */
+        public void begin() throws ContentStreamer.ClientAbortException {
+            synchronized (guard) {
+                if (end != null) {
+                    throw new ContentStreamer.ClientAbortException(ended(null));
+                }
+                begun = true;
+            }
+        }
+
+        /**
+         * The request of the download has ended, answered or not. A stream
+         * which has begun is ended, at once if it waits in a write, and gives
+         * the place back itself when it is over; if none has begun, the place
+         * is given back here, and none begins any more. After a download
+         * which was written to its end it changes nothing.
+         */
+        public void requestEnded() {
+            final boolean streaming;
+            synchronized (guard) {
+                stop(End.REQUEST_ENDED);
+                streaming = begun;
+            }
+            if (!streaming) {
+                release();
+            }
+        }
+
+        /**
          * Counts the bytes the stream moved, which tells which place moves
          * least, when one must go to another request.
          *
@@ -140,25 +184,25 @@ public final class StreamLimit {
         }
 
         /**
-         * Whether the place went to another request, or its time is over: its stream must end.
+         * Whether the place went to another request, its time is over or its request has ended: its stream must end.
          *
-         * @return True if revoked
+         * @return True if the stream must end
          */
         public boolean revoked() {
             synchronized (guard) {
-                return revoked;
+                return end != null;
             }
         }
 
         /**
          * Before a write to the client or a read of the body, which may wait:
-         * a revocation interrupts it until {@link #leave()}.
+         * a revocation or the end of the request interrupts it until {@link #leave()}.
          *
-         * @throws IOException if the place is revoked already
+         * @throws IOException if the stream must end already
          */
         public void enter() throws IOException {
             synchronized (guard) {
-                if (revoked) {
+                if (end != null) {
                     throw ended(null);
                 }
                 inside = Thread.currentThread();
@@ -166,10 +210,10 @@ public final class StreamLimit {
         }
 
         /**
-         * After the write or read, however it ended. An interrupt of a
-         * revocation is cleared, so it doesn't reach what follows.
+         * After the write or read, however it ended. The interrupt which
+         * ended it is cleared, so it doesn't reach what follows.
          *
-         * @return Whether the place was revoked meanwhile
+         * @return Whether the stream must end
          */
         public boolean leave() {
             synchronized (guard) {
@@ -179,33 +223,54 @@ public final class StreamLimit {
                     // Ours, and not for the database which follows.
                     Thread.interrupted();
                 }
-                return revoked;
+                return end != null;
             }
         }
 
         /**
-         * What the write or read of a revoked place ends with.
+         * What the write or read of a stream which must end fails with.
          *
          * @param cause What it failed with, null if it did not
-         * @return A {@link Revoked}, or for a place whose time is over a failure as of any stream which is too slow
+         * @return A {@link Revoked}, or for a place whose time is over a failure as of any stream which is too slow, or that the request had ended
          */
         IOException ended(final IOException cause) {
-            final boolean late;
+            final End reason;
             synchronized (guard) {
-                late = expired;
+                reason = end;
             }
-            return late ? new IOException(EXPIRED, cause) : new Revoked(cause);
+            return switch (reason) {
+                case LATE -> new IOException(EXPIRED, cause);
+                case REQUEST_ENDED -> new IOException(REQUEST_ENDED, cause);
+                case GIVEN -> new Revoked(cause);
+            };
         }
 
-        private void revoke(final boolean late) {
+        // The stream must end; the first reason stays, as it is the one which ended it.
+        private void stop(final End reason) {
             synchronized (guard) {
-                revoked = true;
-                expired = late;
+                if (end == null) {
+                    end = reason;
+                }
                 if (inside != null) {
                     interrupted = true;
                     inside.interrupt();
                 }
             }
+        }
+
+        private boolean requestIsOver() {
+            final boolean over;
+            synchronized (guard) {
+                over = end == End.REQUEST_ENDED;
+            }
+            return over;
+        }
+
+        // Which of two places goes to another request: one whose request is over, as it is about to come free and no live stream is cut for it;
+        // else the slower one.
+        private boolean goesBefore(final Place other, final long now) {
+            final boolean left = requestIsOver();
+            return (left == other.requestIsOver()) ? (pace(now) < other.pace(now)) : left;
         }
 
         // The bytes moved for each second of the place, to compare.
@@ -265,7 +330,7 @@ public final class StreamLimit {
                     throw busy(STONE_BUSY, perStone, perMember);
                 }
                 places.remove(other);
-                other.revoke(false);
+                other.stop(End.GIVEN);
                 given++;
                 summary(perStone, perMember);
             }
@@ -294,7 +359,7 @@ public final class StreamLimit {
     private void sweep(final long now) {
         final List<Place> over = places.stream().filter(place -> (now - place.expires) >= 0).toList();
         places.removeAll(over);
-        over.forEach(place -> place.revoke(true));
+        over.forEach(place -> place.stop(End.LATE));
     }
 
     // Whether the Member holds as many places as allowed.
@@ -354,11 +419,11 @@ public final class StreamLimit {
         return most;
     }
 
-    // Of the Member's places of the source, the one which moved the fewest bytes a second.
+    // Of the Member's places of the source, one whose request has ended, else the one which moved the fewest bytes a second.
     private Place slowest(final String source, final long memberId, final long now) {
         Place slowest = null;
         for (final Place place : places) {
-            if (place.source.equals(source) && (place.memberId == memberId) && ((slowest == null) || (place.pace(now) < slowest.pace(now)))) {
+            if (place.source.equals(source) && (place.memberId == memberId) && ((slowest == null) || place.goesBefore(slowest, now))) {
                 slowest = place;
             }
         }

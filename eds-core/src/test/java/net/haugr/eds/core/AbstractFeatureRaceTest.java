@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -69,7 +70,6 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.stream.WriteLimit;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
-import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -297,7 +297,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             assertTrue(storedBytesOfAlbum(circleId) < Constants.MAX_ENTRY_PAGE_BYTES, "the page is within the bound");
             final AtomicInteger statements = new AtomicInteger();
             final EntryResponse page;
-            try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((StatementInspector) sql -> {
+            try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
                 if (sql.toLowerCase(Locale.ROOT).contains("eds_data_parts") && (statements.incrementAndGet() == 2)) {
                     final EntryResponse replaced = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, small, photo(PHOTO_BYTES)));
                     assertTrue(replaced.isOk(), replaced.getReturnMessage());

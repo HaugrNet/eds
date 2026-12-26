@@ -10,7 +10,7 @@ import { friendly } from '../../src/messages';
 import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, allRooms, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole,
+  acceptInvitation, addMember, allRooms, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole, tendChamber,
 } from '../../src/account';
 import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
@@ -303,6 +303,11 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     forgetRooms(circleId);
     const state = await roomState(circleId);
     return { kind: state.kind, versions: [...state.keys.keys()].sort(), current: state.current?.version };
+  },
+  // The look after the keys of the chamber which is shown, as the app does it again and again.
+  tend: async (circleId: string) => {
+    forgetRooms(circleId);
+    return tendChamber(circleId);
   },
   // The Circle as the stone answers it to this user (through the faults, if any are set): the kind, and whether the shared value is there.
   circle: async (circleId: string) => {

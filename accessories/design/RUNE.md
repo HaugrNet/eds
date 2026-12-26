@@ -506,7 +506,8 @@ are there.
   the Key, and How"). Nobody reads, types or pastes a key, and there is no field for one. Rune tends the open
   chamber (`tendChamber` in `account.ts`, `watchKeys` in `components/app.ts`): an administrator's Rune gives the key
   to those who wait for it, every 5 seconds while anyone waits (every 30 after two minutes), and the Rune of a member
-  who waits opens the chamber when the key has come. The refusals of a chamber say whose turn it is. A chamber is
+  who waits opens the chamber when the key has come. A chamber which could not be read is looked at again in the same way: the
+  panes tell the failure, and are shown anew once it is ready. The refusals of a chamber say whose turn it is. A chamber is
   unusable for a member without the key.
 - **Checking keys** (`E2E.md`): a device remembers the public keys it has seen; a member with another key is marked
   with the members, and gets no room key from a repair or a change of key until the person has compared the

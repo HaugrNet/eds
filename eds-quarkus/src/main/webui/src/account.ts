@@ -312,9 +312,9 @@ export async function repairRoom(circleId: string, members: Trustee[]): Promise<
   return repair(circleId, members);
 }
 
-/** What tending a chamber found: how this device stands to it, how many members got its key, and whether to look again. */
+/** What tending a chamber found: how this device stands to it (`unread`: that could not be read), how many members got its key, and whether to look again. */
 export interface Tended {
-  kind: RoomKind;
+  kind: RoomKind | 'unread';
   given: number;
   again: boolean;
 }
@@ -324,12 +324,13 @@ export interface Tended {
  * has to look for a place to hand a key over. An administrator gives the
  * key to the members who have keys and wait for it; `again` says that
  * someone is still without it. A member who waits is told so, to look again
- * until an administrator's app gave them the key. A room is left alone.
+ * until an administrator's app gave them the key; so is one whose chamber
+ * could not be read, which the panes tell. A room is left alone.
  */
 export async function tendChamber(circleId: string): Promise<Tended> {
-  const state = await roomState(circleId);
-  if (state.kind === 'waiting' || state.kind === 'behind') {
-    return { kind: state.kind, given: 0, again: true };
+  const state = await roomState(circleId).catch(() => null);
+  if (!state || state.kind === 'waiting' || state.kind === 'behind') {
+    return { kind: state?.kind ?? 'unread', given: 0, again: true };
   }
   if (state.kind !== 'ready' || !state.current) {
     return { kind: state.kind, given: 0, again: false };

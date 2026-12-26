@@ -301,6 +301,9 @@ try {
   await alice.do('fault', { answer: failure });
   isTold('an unfinished chamber', await alice.refused('whether it is unfinished is not known', 'isUnfinished', reads));
   await alice.do('fault', {});
+  await alice.do('fault', { answer: failure });
+  same('the look after the keys: not read, which is not "waiting", and looked at again', await alice.do('tend', reads), { kind: 'unread', given: 0, again: true });
+  same('the next look finds it ready', await alice.do('tend', reads), { kind: 'ready', given: 0, again: false });
   same('read again, the chamber is as it was', await alice.do('roomKind', reads), { kind: 'ready', versions: [1], current: 1 });
   // Joining by a link reads the list of the memberships first, and then the own row of each.
   for (const [name, what, skip] of [['flow-dora', 'the list of the memberships', 0], ['flow-emil', 'the own row', 1]] as const) {

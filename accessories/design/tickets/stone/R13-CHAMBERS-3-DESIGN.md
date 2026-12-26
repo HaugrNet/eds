@@ -133,7 +133,7 @@ Production is about 125, below the 300. **Undo:** revert the commit; nothing sto
 
 - One function reads the memberships in Rune, `fetchMemberships` (`e2e/rooms.ts`): 200 gives the rows, 403 and 404 none, all else is thrown. `myTrustees` and `isUnfinished` (`account.ts`) use it too; the second took a failed read for "not unfinished". It is told when the chamber is deleted; the chat pane, which asks whether to offer that, only leaves the offer out.
 - `adoptInvitation` without the session or the keys (they ended between two tries) is an error; it returned in silence, and the page forgot the invite secret. After a failure of the keys or the room key the next try logs in again (`acceptInvitation`), so that an ended session does not make it fail for good.
-- `watchKeys` (`app.ts`) keeps that a Member waits when a look fails, as `open` throws now: the chamber is still shown anew when the key comes.
+- `watchKeys` (`app.ts`) keeps that a Member waits when a look fails, as `open` throws now; `tendChamber` answers `unread` for a chamber which could not be read, so also after a failed first look the chamber is shown anew when it is ready.
 - The view of the members tells a room which can't be opened: `open` now throws where it said `waiting`, and the fingerprints would have been left out without a word.
 
 ## Not run at the design

@@ -187,7 +187,10 @@ final class StatusCollectorTest {
         assertFalse(collector.loadDue(3 * SECOND, 0));
 
         assertTrue(collector.loadDue(4 * SECOND, 5));
-        assertNothingCounted(collector.sampleLoad(4 * SECOND).getValues());
+        final Map<String, Double> first = collector.sampleLoad(4 * SECOND).getValues();
+        assertNothingCounted(first);
+        // The processor time of the pause is no part of the sample either.
+        assertFalse(first.containsKey("processShare"));
         // The total of the refused codes is of the time since the start.
         assertEquals(2, collector.recoveryRefusedTotal());
         countOne(11L);

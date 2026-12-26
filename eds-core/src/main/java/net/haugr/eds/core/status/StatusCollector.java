@@ -239,6 +239,10 @@ public final class StatusCollector {
             if ((interval == 0) || ((loadInterval > 0) && (interval != loadInterval))) {
                 takeCounts();
             }
+            if (interval == 0) {
+                // The share of the processors is that since the last sample, and never of a pause.
+                lastProcessorNanos = -1;
+            }
             if (interval != loadInterval) {
                 // The interval changed: the samples so far were of another one.
                 loadInterval = interval;

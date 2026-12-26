@@ -120,7 +120,7 @@ Sampled at the load interval, from memory and the JDK only; the numbers (`values
 | `connections` | open socket connections |
 | `claimsOverdue` | claims of one-stone-at-a-time work (rotations, the sanity job) refused to this stone for two hours by a session of the database (`PLAN.md`, "Several stones on one database"); 0 on one stone |
 | `processors` | processors available |
-| `processShare` | share of all processors the stone's own process used since the last sample (0 to 1); absent where the JDK does not give it |
+| `processShare` | share of all processors the stone's own process used since the last sample (0 to 1); absent where the JDK does not give it, and in the first sample after a start or after the gathering was off |
 | `systemLoad` | the host's load average; absent where unknown |
 | `memoryUsed`, `memoryMax`, `threads` | JVM memory used and its limit, thread count |
 

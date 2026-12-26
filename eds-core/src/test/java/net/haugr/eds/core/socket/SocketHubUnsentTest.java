@@ -651,7 +651,7 @@ final class SocketHubUnsentTest extends DatabaseSetup {
             case "limit" -> hub.tooBig(victim.id);
             case "silent" -> {
                 nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(Heartbeat.STUCK_MILLIS));
-                victim.heard = 1;
+                victim.lastHeardAt(1);
                 // The first step is late, as the clock was moved in one go, and closes nothing.
                 hub.heartbeat();
                 hub.heartbeat();
@@ -1277,6 +1277,10 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                     sendEnded.countDown();
                 }
             }
+        }
+
+        void lastHeardAt(final long nanos) {
+            heard = nanos;
         }
 
         @Override

@@ -566,6 +566,28 @@ public class DataDao extends CommonDao {
     }
 
     /**
+     * What the content of a Data Object and its thumbnails count for the
+     * storage ceiling, and so what goes when the content is replaced: the
+     * stored length of the content, and for each thumbnail its stored length
+     * and {@link SchemaManager#OBJECT_BYTES}. The Data Object itself stays,
+     * and isn't counted here. Nothing is loaded or locked.
+     *
+     * @param metadata The Data Object
+     * @return Counted bytes, 0 if it has neither content nor thumbnails
+     */
+    public long countedOfContent(final MetadataEntity metadata) {
+        long counted = storedLengthOfObject(metadata.getId());
+        for (final Object thumbnail : entityManager.createNativeQuery("SELECT m.id FROM eds_metadata m JOIN eds_datatypes t ON t.id = m.datatype_id "
+                        + "WHERE m.parent_id = ? AND t.datatype_name = 'thumbnail'")
+                .setParameter(1, metadata.getId())
+                .getResultList()) {
+            counted += storedLengthOfObject(((Number) thumbnail).longValue()) + SchemaManager.OBJECT_BYTES;
+        }
+
+        return counted;
+    }
+
+    /**
      * Saves the content row of a Data Object which has none. The database
      * holds one content row for an object, and a request which still made a
      * second one at the same moment as another (it should have waited, see

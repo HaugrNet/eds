@@ -2345,8 +2345,8 @@ final release, never a release candidate; one with breaking changes gets an upgr
   groups (`stonetls`, on a clone of the default transport, so the proxy of the environment and HTTP/2
   stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. With
   `client-negotiated` the stone does not start on a JDK which has no post-quantum group at all;
-  `TlsGroupCheck` (with `JdkGroups`) logs which of the configured groups the JDK really offers and warns
-  when one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
+  `TlsGroupCheck` (with `JdkGroups`) logs which groups the JDK really offers, of those the HTTP layer sets
+  (the configured ones, and all three hybrids in front of a list without one), and warns when a configured one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
   not the socket upgrade; `PlainPath`, in front of it, sets them on its own 400), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:

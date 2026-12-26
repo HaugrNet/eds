@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
+import io.vertx.core.net.impl.SslEngineUtils;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
@@ -133,6 +134,53 @@ final class TlsGroupCheckTest {
         assertTrue(report.postQuantum().isEmpty());
         assertTrue(report.warns());
         assertTrue(report.line().contains("no post-quantum group is configured"), report.line());
+    }
+
+    /** The HTTP layer puts all the hybrid groups in front of a list without one, and serves them: the line names them, and not a warning that there is none. */
+    @Test
+    void testTheHybridGroupsWhichTheHttpLayerAddsAreNamed() {
+        for (final String policy : new String[] { POLICY, "CLIENT_NEGOTIATED" }) {
+            final TlsGroupCheck.Report report = TlsGroupCheck.check(List.of("x25519"), policy, JdkGroups::offers);
+
+            assertEquals(SslEngineUtils.getPqCompliantGroups(), report.postQuantum());
+            assertEquals("x25519", report.offered().getLast());
+            assertTrue(report.notOffered().isEmpty());
+            assertFalse(report.warns());
+            assertFalse(report.line().contains("classical only"), report.line());
+            assertTrue(report.line().endsWith(". The HTTP layer added post-quantum groups for the policy; configured (" + TlsGroupCheck.GROUPS_KEY + "): x25519"), report.line());
+        }
+    }
+
+    /** A hybrid the HTTP layer adds and the JDK lacks is not one which is configured. */
+    @Test
+    void testAnAddedGroupWhichTheJdkLacksIsNotSaidToBeConfigured() {
+        final TlsGroupCheck.Report report = report(P384, Set.of(HYBRID_768, P384));
+
+        assertEquals(List.of(HYBRID_768, P384), report.offered());
+        assertTrue(report.notOffered().isEmpty());
+        assertFalse(report.warns());
+    }
+
+    @Test
+    void testTheStrictPolicyLeavesNoClassicalGroup() {
+        final TlsGroupCheck.Report report = TlsGroupCheck.check(List.of(HYBRID_1024, P384), "strict", _ -> true);
+
+        assertEquals(SslEngineUtils.getPqCompliantGroups(), report.offered());
+        assertFalse(report.warns());
+    }
+
+    @Test
+    void testNothingIsAddedUnderARelaxedPolicyNorToAListWithAHybrid() {
+        for (final String policy : new String[] { "relaxed", "" }) {
+            final TlsGroupCheck.Report relaxed = TlsGroupCheck.check(List.of(P384), policy, _ -> true);
+
+            assertEquals(List.of(P384), relaxed.offered());
+            assertTrue(relaxed.warns());
+            assertTrue(relaxed.line().contains("the key exchange is classical only"), relaxed.line());
+        }
+        final TlsGroupCheck.Report listed = TlsGroupCheck.check(List.of(HYBRID_768, P384), POLICY, _ -> true);
+        assertEquals(List.of(HYBRID_768, P384), listed.offered());
+        assertFalse(listed.line().contains("added"), listed.line());
     }
 
     @Test

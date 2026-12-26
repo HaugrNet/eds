@@ -17,6 +17,8 @@
 package net.haugr.eds.quarkus;
 
 import io.quarkus.runtime.StartupEvent;
+import io.vertx.core.net.PqcEnforcementPolicy;
+import io.vertx.core.net.impl.SslEngineUtils;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
@@ -33,7 +35,9 @@ import org.jboss.logging.Logger;
 /**
  * <p>Says once at the start which key exchange groups the TLS stack of the
  * stone really offers, and whether a post-quantum group is among them. The
- * groups are those of {@code quarkus.tls.stone.key-exchange-groups}; each is
+ * groups are those of {@code quarkus.tls.stone.key-exchange-groups}, or what
+ * the HTTP layer makes of them for the enforcement policy (it puts all the
+ * hybrid groups in front of a list without one); each is
  * asked of the JDK ({@link JdkGroups}), because the JDK keeps a name it does
  * not know and drops it silently, and Quarkus does not say anything about it.
  * A warning (never a failure) is logged when no post-quantum group is
@@ -66,7 +70,7 @@ public class TlsGroupCheck {
      *
      * @param configured  The groups of the setting, in order
      * @param policy      The enforcement policy of the setting, empty if there is none
-     * @param offered     The configured groups the JDK offers
+     * @param offered     The groups the JDK offers, of those which the HTTP layer sets
      * @param notOffered  The configured groups the JDK does not offer
      * @param postQuantum The offered groups which are post-quantum
      */
@@ -82,11 +86,14 @@ public class TlsGroupCheck {
             final StringBuilder line = new StringBuilder("TLS key exchange groups offered (JDK engine, the only one in this build): ").append(String.join(", ", offered)).append("; post-quantum: ")
                     .append(postQuantum.isEmpty() ? "none" : String.join(", ", postQuantum)).append(" (pqc-enforcement-policy ").append(policy.isEmpty() ? "not set" : policy)
                     .append(')');
-            if (configured.stream().noneMatch(TlsGroupCheck::isPostQuantum)) {
+            if (postQuantum.isEmpty() && configured.stream().noneMatch(TlsGroupCheck::isPostQuantum)) {
                 line.append(". Warning: no post-quantum group is configured (").append(GROUPS_KEY).append("), the key exchange is classical only");
             } else if (postQuantum.isEmpty()) {
                 line.append(". Warning: no post-quantum group is offered by the JDK, the key exchange is classical only"
                         + " (the JDK has none of the hybrid groups); not offered by the JDK: ").append(String.join(", ", notOffered));
+            }
+            if (!configured.containsAll(offered)) {
+                line.append(". The HTTP layer added post-quantum groups for the policy; configured (").append(GROUPS_KEY).append("): ").append(String.join(", ", configured));
             }
             if (!notOffered.isEmpty() && !postQuantum.isEmpty()) {
                 line.append(". Warning: configured but not offered by the JDK: ").append(String.join(", ", notOffered));
@@ -149,15 +156,26 @@ public class TlsGroupCheck {
     static Report check(final List<String> configured, final String policy, final Predicate<String> offers) {
         final List<String> offered = new ArrayList<>();
         final List<String> notOffered = new ArrayList<>();
-        for (final String group : configured) {
+        for (final String group : SslEngineUtils.resolveKeyExchangeGroups(configured, policyOf(policy))) {
             if (offersSafely(offers, group)) {
                 offered.add(group);
-            } else {
+            } else if (configured.contains(group)) {
                 notOffered.add(group);
             }
         }
 
         return new Report(List.copyOf(configured), policy, List.copyOf(offered), List.copyOf(notOffered), offered.stream().filter(TlsGroupCheck::isPostQuantum).toList());
+    }
+
+    // The name of the policy without regard to case, hyphens and underscores; without one it is relaxed, the default of Quarkus.
+    private static PqcEnforcementPolicy policyOf(final String policy) {
+        PqcEnforcementPolicy found = PqcEnforcementPolicy.RELAXED;
+        for (final PqcEnforcementPolicy known : PqcEnforcementPolicy.values()) {
+            if (known.name().replace("_", "").equalsIgnoreCase(policy.replaceAll("[-_]", ""))) {
+                found = known;
+            }
+        }
+        return found;
     }
 
     // The check runs in the start-up observer and must never fail the start: a probe which fails offers nothing.

@@ -70,7 +70,7 @@ final class PostgresSetupLockTest {
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", url,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
-                "jakarta.persistence.jdbc.password", login.getProperty("password")));
+                "jakarta.persistence.jdbc.password", login.getProperty("password", "")));
              EntityManager first = factory.createEntityManager();
              Connection second = database.getConnection()) {
             first.getTransaction().begin();
@@ -115,7 +115,7 @@ final class PostgresSetupLockTest {
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", url,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
-                "jakarta.persistence.jdbc.password", login.getProperty("password")));
+                "jakarta.persistence.jdbc.password", login.getProperty("password", "")));
              EntityManager first = factory.createEntityManager()) {
             // The persistence unit of the tests loads the test data, with a MasterKey, accounts and Circles: this stone is new, so the
             // database is empty (a first MasterKey is set up on an empty database only).

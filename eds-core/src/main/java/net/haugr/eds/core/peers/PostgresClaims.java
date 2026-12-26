@@ -83,8 +83,11 @@ public final class PostgresClaims implements Claims.Source {
     private static final String LOGGABLE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;-_/@()[]=+#";
     /** The application name of a session which holds a claim. */
     static final String CLAIM_NAME = "eds-claim";
-    private static final String SET_NAME = "SELECT set_config('application_name', ?, false)";
-    private static final String RESET_NAME = "RESET application_name";
+    // The database asks after 60 seconds without traffic whether the host of the stone is there, and ends the session when 8 questions,
+    // 15 seconds apart, are not answered: a host which died holds a claim for 3 minutes, not for the 2 hours an operating system waits by itself.
+    private static final String SET_SESSION = "SELECT set_config('application_name', ?, false), set_config('tcp_keepalives_idle', '60', false), "
+            + "set_config('tcp_keepalives_interval', '15', false), set_config('tcp_keepalives_count', '8', false)";
+    private static final String RESET_SESSION = "RESET application_name; RESET tcp_keepalives_idle; RESET tcp_keepalives_interval; RESET tcp_keepalives_count";
     // The lock of a claim is the one bigint key of Claims.key; pg_locks shows it as objsubid 1, with the high 32 bits in classid and the low in objid.
     private static final String TRY_LOCK = "SELECT pg_try_advisory_lock(?)";
     private static final String UNLOCK = "SELECT pg_advisory_unlock(?)";
@@ -213,7 +216,7 @@ public final class PostgresClaims implements Claims.Source {
             connection = source.open();
             asked = true;
             if (locked(connection, TRY_LOCK, key)) {
-                named(connection, CLAIM_NAME);
+                markSession(connection);
                 return new Taken(new Held(connection, kind, id, key), false);
             }
             close(connection);
@@ -235,15 +238,17 @@ public final class PostgresClaims implements Claims.Source {
 
     /**
      * Gives the session of a claim a name, so that whoever looks at the sessions of the database sees which hold a
-     * claim of a stone: {@code eds-claim}. It is for the eye only, as anybody can give their session that name.
+     * claim of a stone: {@code eds-claim}. It is for the eye only, as anybody can give their session that name. The
+     * same statement lets the database ask often whether the host of the stone is still there, so that the claim of a
+     * stone whose host died without a word ends within minutes.
      */
-    private static void named(final Connection connection, final String name) {
-        try (PreparedStatement statement = connection.prepareStatement(SET_NAME)) {
-            statement.setString(1, name);
+    private static void markSession(final Connection connection) {
+        try (PreparedStatement statement = connection.prepareStatement(SET_SESSION)) {
+            statement.setString(1, CLAIM_NAME);
             statement.setQueryTimeout(QUERY_SECONDS);
             statement.execute();
         } catch (SQLException | RuntimeException e) {
-            LOGGER.debug("The session of a claim wasn't named: {}", e.getMessage());
+            LOGGER.debug("The session of a claim wasn't named, nor its keepalive set: {}", e.getMessage());
         }
     }
 
@@ -352,7 +357,7 @@ public final class PostgresClaims implements Claims.Source {
             try {
                 // The connection goes back to the pool, so the lock is let go of first; if that isn't sure, the session is ended instead.
                 if (unlocked()) {
-                    unnamed();
+                    resetSession();
                     PostgresClaims.close(connection);
                 } else {
                     abort(connection, kind, id);
@@ -362,13 +367,13 @@ public final class PostgresClaims implements Claims.Source {
             }
         }
 
-        /** The connection goes back to the pool with the name of its session as it was. */
-        private void unnamed() {
-            try (PreparedStatement statement = connection.prepareStatement(RESET_NAME)) {
+        /** The connection goes back to the pool with the defaults of its session: its own keepalive, and not the name of a claim. */
+        private void resetSession() {
+            try (PreparedStatement statement = connection.prepareStatement(RESET_SESSION)) {
                 statement.setQueryTimeout(QUERY_SECONDS);
                 statement.execute();
             } catch (SQLException | RuntimeException e) {
-                LOGGER.debug("The name of the session of a claim wasn't reset: {}", e.getMessage());
+                LOGGER.debug("The name and the keepalive of the session of a claim weren't reset: {}", e.getMessage());
             }
         }
 

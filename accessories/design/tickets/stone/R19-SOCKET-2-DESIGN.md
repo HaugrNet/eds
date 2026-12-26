@@ -140,7 +140,7 @@ T3 costs about 20 s more. The peer in 13a must not send one frame over 256 KiB, 
 - **Races.** Many threads could each read the same `held()` and each force a frame. `take` compares and sets, so the bound holds whatever the threads do. A transport which is shut between the sum and the `take` makes the sum too high for that one frame; the bound holds there too.
 - **The share.** `force` does not ask for it; `take` does, in the same step as before.
 - **Repeated passes.** With the sum alone the count grows with every hostile connection which is closed while others are being shut: only the shares bound it, so with n Members n shares (a quarter of the budget each, the whole budget at 256 MiB of heap). Therefore the quarter. Held by `testWhatIsLetInWhileTransportsAreBeingShutIsBounded`.
-- **Memory.** At 256 MiB of heap the budget is 64 Mi characters, so 80 Mi at the most, for as long as the shutting takes.
+- **Memory.** At 256 MiB of heap the budget is 64 Mi characters, so 80 Mi at the most, for as long as the shutting takes (the flood below says what that heap bears).
 - **What stays.** When the quarter is used up too, a frame is refused as in the first attempt. From 512 MiB of heap on one Member can not even fill the budget; at 256 MiB one Member can fill it, but not the quarter, as the share is as large as the budget.
 
 **Two windows closed with it.** A connection leaves `closing` only when its send has ended (`sender.close()` in `shut`), and a frame is given back to the budget before it leaves the backlog of its connection. Else a frame could find the budget full and nothing being shut, and an innocent one would pay.
@@ -158,10 +158,19 @@ T3 costs about 20 s more. The peer in 13a must not send one frame over 256 KiB, 
 | `UnsentBudgetTest.testWhatIsBeingShutMakesRoom...` | does not compile, the method is new |
 | `PongGuardTest.testAHastenedCloseDoesNotWait...` | red without `hasten`: the close takes 3 s |
 
+**The flood of `EdsSocketLimitTest` with a small heap** (`JAVA_TOOL_OPTIONS`, as `-DargLine` stops the tests of Quarkus from starting):
+| Heap | Result |
+|---|---|
+| 8 GiB | green: the Member held 147.1 million characters, its share is 253.9 million |
+| 512 MiB | green: 66.8 million of a share of 67.1 million, 133 MB of heap in use after it |
+| 256 MiB | **red, the heap is used up**, before this branch and with it: the code before the ticket in the first of three rounds of 16 connections, after 7 and 8 checks that the stone answers (2 runs); the branch in the second round, after 32 and 33 checks, and in the third, after 49 (3 runs; a round has 17) |
+
+So at 256 MiB the budget does not keep one Member from filling the heap of the test, which holds the clients and the framework of the tests beside the stone. The library copies each frame to bytes as it is sent, and the budget counts the characters only. That is not of this ticket, which makes it better and does not cure it; on a stone of its own it was not tried.
+
 The two corrections of the unstable tests are in `106901533`; parts of `SocketHubUnsentTest` around them came with `647af124a`.
 
 ## Size
-SIZE
+The whole ticket: 131 lines added and 17 removed of production code (the second attempt 69 and 11), 627 and 51 of tests, 9 and 6 of documents. The trigger of 300 counts production code only.
 
 ## Overlap
 | Lane | Its path | Result |

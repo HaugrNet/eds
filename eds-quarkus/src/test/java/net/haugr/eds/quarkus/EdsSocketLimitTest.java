@@ -67,7 +67,7 @@ import org.junit.jupiter.api.Test;
  * read is counted after the connection was closed, which is as long as the channel holds it.</p>
  *
  * <p>The flood is sized to the heap of the stone, so with the usual heap of a test it proves less than with
- * {@code -DargLine=-Xmx512m}, the heap of the reviewer's check.</p>
+ * {@code JAVA_TOOL_OPTIONS=-Xmx512m} in the environment ({@code -DargLine} replaces what the tests of Quarkus need).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

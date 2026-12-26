@@ -2371,6 +2371,27 @@ Whichever proxy it is:
   1100 MiB for the content upload (`quarkus.http.limits.max-body-size`), as in step 8.
 - **Never pass on port 9000** (health).
 
+### The name in the `Host` header
+
+A stone started with `java -jar` which listens on the loopback only (`QUARKUS_HTTP_HOST=127.0.0.1`, `localhost` or
+`[::1]`) takes only requests whose `Host` is one of these three names. Any other, also the public name which a proxy
+passes on, is answered with a bare 400, a WebSocket too. So name the public host, without a port, and those which are
+used on the host itself:
+
+```
+QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS=stone.example.com,localhost,127.0.0.1
+```
+
+Add `[::1]` if something calls the stone by it: with the setting only the listed names are taken. The case and the port of
+the header do not matter. Do not switch the check off instead: it keeps out web pages which reach
+the stone through a browser on the same computer, under a name of their own (`SECURITY.md`, "The name of the stone").
+
+A stone which listens on every address (the default of `java -jar`) checks no name; with the setting it checks there
+too, which is worth having. Do not set `quarkus.http.host-validation.require-localhost=true` beside it: the stone then
+does not start. The management port is not touched: it has a setting of its own (`quarkus.management.host-validation.allowed-hosts`),
+and takes the three names of the loopback as it comes. Tried with `java -jar` on `127.0.0.1` and on every address, not in
+the container; `eds.sh` passes the setting on only from its configuration file, not from the environment.
+
 ### What the limits mean with and without trust
 
 | Limit | Proxy not listed: every client is one source | Proxy listed: each client is a source |
@@ -2443,7 +2464,8 @@ List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described 
    List it in `EDS_TRUSTED_PROXIES`, and restart the stone. Do not list a range wider than the proxies.
 2. Does the proxy write the client address at the end of `X-Forwarded-For`? Send a request
    from a known address and check in the proxy's own log what it sent.
-3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came.
+3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came (a stone on the
+   loopback must know the name: [the `Host` header](#the-name-in-the-host-header)).
 4. Idle timeouts above 5 minutes, or reconnects accepted; request time long enough for the largest file.
 5. Headers received completely, with a deadline; bodies received whole, with a `Content-Length`,
    except `PUT .../content`, which streams.

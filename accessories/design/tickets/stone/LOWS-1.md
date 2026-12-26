@@ -34,13 +34,11 @@ rows of R21: accounts and time lost (STATUS-1), a try after an hour or at once (
   answered 400. The test locks a running stone: the line is written for a plain wrong ID, never for `%0A`, `%0D`, `%C2%85`, `%E2%80%A8`,
   `%1B`. The other log lines of the services and the filters write templates of the path, checked IDs, the method, or an
   address which was parsed; the lines of `DataService` on a busy, changed or refused download come after the Data Object was found.
+- **R19-HTTP-1**, text only. The check of `Host` on the loopback is kept, as it keeps out a page which reaches the stone by a changed
+  name; `RUNNING.md` names `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS`. Tried on stones of `java -jar`, on the loopback and on every
+  address: a foreign name 400 or, unlisted on every address, 200; the listed one 200, a WebSocket 101; with `require-localhost=true` no start.
 
 Left out:
 
-- **R19-HTTP-1**: a question of security. `require-localhost` keeps out a web page which reaches a stone on the same
-  computer by a changed name (DNS rebinding). Without it no session is lost (no cookies), but the page could call
-  the open endpoints, guess passphrases and use up limits as a local source; the socket does not check the Origin. Nothing
-  else of ours refuses the name. Choice: loosen it, or document
-  `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS` with the public name (keeps the protection).
 - **Note, `history` which is no boolean is taken as false**: five parameters behave so (`history`, `oldestFirst`, `content`,
   `includeHidden` twice); a converter for all is a new mechanism and changes answers a client must know of.

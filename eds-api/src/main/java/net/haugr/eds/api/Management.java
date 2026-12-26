@@ -392,6 +392,10 @@ public interface Management {
      * CircleId are set, then a list with either one or zero records is being
      * returned.</p>
      *
+     * <p>The secret of a Trustee is only returned if a CircleId is given: to
+     * the Member themselves, and to the administrators of the Circle. Without
+     * a CircleId it is null in every record.</p>
+     *
      * <p>It should be noted that the request is limited in what it returns,
      * so unless the requesting user is an administrator, only Trustee
      * information from Circles of Trust, of which the user belongs too, is

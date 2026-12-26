@@ -57,33 +57,28 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
         verifyRequest(request, Permission.FETCH_TRUSTEE);
         Arrays.fill(request.getCredential(), (byte) 0);
 
-        final List<TrusteeEntity> trustees;
+        final List<TrusteeEntity> found;
         final String memberId = request.getMemberId();
         final String circleId = request.getCircleId();
 
         // Let the check-hell begin. Three factors are important, the
         // MemberId, CircleId and if the Member is an administrator.
         if (circleId != null) {
-            trustees = checkTrusteesForSpecificCircle(memberId, circleId);
+            found = checkTrusteesForSpecificCircle(memberId, circleId);
         } else if (memberId != null) {
-            trustees = checkTrusteesForSpecificMember(memberId);
+            found = checkTrusteesForSpecificMember(memberId);
         } else {
-            trustees = dao.findTrusteesByMember(member.getExternalId());
+            found = dao.findTrusteesByMember(member.getExternalId());
         }
 
-        // A Trustee's secret (E2E.md) is shown to the Member themselves and
-        // to the administrators of the Circle, which takes the requesting
-        // Member's own Trustee record of that Circle.
-        final Map<String, TrusteeEntity> own = new HashMap<>();
-        for (final TrusteeEntity mine : dao.findTrusteesByMember(member.getExternalId())) {
-            own.put(mine.getCircle().getExternalId(), mine);
-        }
-        final Map<String, SecretEDSKey> circleKeys = new HashMap<>();
-
-        final List<Trustee> currentTrustees = new ArrayList<>(trustees.size());
-        for (final TrusteeEntity entity : trustees) {
+        // A list over several Circles has no secrets: each would cost the
+        // unwrap of a Circle Secret, and others decide how many Circles a
+        // Member is in.
+        final Map<String, String> secrets = (circleId != null) ? openSecrets(found) : Map.of();
+        final List<Trustee> currentTrustees = new ArrayList<>(found.size());
+        for (final TrusteeEntity entity : found) {
             final Trustee trustee = convert(entity);
-            trustee.setSecret(secretOf(entity, own.get(entity.getCircle().getExternalId()), circleKeys));
+            trustee.setSecret(secrets.get(trustee.getMemberId()));
             currentTrustees.add(trustee);
         }
 
@@ -133,18 +128,35 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
         return trustees;
     }
 
-    private String secretOf(final TrusteeEntity entity, final TrusteeEntity mine, final Map<String, SecretEDSKey> circleKeys) {
-        String secret = null;
+    /**
+     * Opens the secrets (E2E.md) which the requesting Member may see of the
+     * given Trustees of the requested Circle: their own, and for an
+     * administrator of the Circle all. That takes the requesting Member's own
+     * Trustee record of the Circle, which the authorization has found; one who
+     * has none, as the Stone Administrator, sees no secret. The Circle Secret
+     * is unwrapped once, and only if there is a secret to open.
+     *
+     * @param found The Trustees of the requested Circle which are returned
+     * @return The secrets by the external MemberId
+     */
+    private Map<String, String> openSecrets(final List<TrusteeEntity> found) {
+        final Map<String, String> secrets = new HashMap<>();
 
-        if ((entity.getExternalKey() != null) && (mine != null)) {
-            final boolean self = Objects.equals(entity.getMember().getExternalId(), member.getExternalId());
-            if (self || TrustLevel.getLevels(TrustLevel.ADMIN).contains(mine.getTrustLevel())) {
-                final SecretEDSKey circleKey = circleKeys.computeIfAbsent(mine.getCircle().getExternalId(), _ -> unwrapCircleKey(mine));
-                secret = openTrusteeSecret(circleKey, entity);
+        for (final TrusteeEntity own : trustees) {
+            final boolean administrator = TrustLevel.getLevels(TrustLevel.ADMIN).contains(own.getTrustLevel());
+            final List<TrusteeEntity> readable = found.stream()
+                    .filter(entity -> entity.getExternalKey() != null)
+                    .filter(entity -> administrator || Objects.equals(entity.getMember().getExternalId(), member.getExternalId()))
+                    .toList();
+            if (!readable.isEmpty()) {
+                final SecretEDSKey circleKey = unwrapCircleKey(own);
+                for (final TrusteeEntity entity : readable) {
+                    secrets.put(entity.getMember().getExternalId(), openTrusteeSecret(circleKey, entity));
+                }
             }
         }
 
-        return secret;
+        return secrets;
     }
 
     private static Trustee convert(final TrusteeEntity entity) {

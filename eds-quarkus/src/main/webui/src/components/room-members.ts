@@ -69,7 +69,7 @@ export function roomMembersView(circle: Circle, options: RoomMembersOptions): Ro
       // The members are shown all the same.
     }
     const administrators = members.filter(isAdministrator).length;
-    const chamber = await roomState(circleId).catch(() => null);
+    const chamber = await roomState(circleId).catch(async (e) => { await failed(e); return null; });
     list.replaceChildren(...members.map((member) => item(member, administrators)));
     if (chamber && chamber.kind !== 'room') {
       // Beside each name its fingerprint, to compare, and whether the member has the key of the chamber.

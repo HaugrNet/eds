@@ -876,7 +876,7 @@ when a Circle administrator asks for it (`PUT /circles/{circleId}/rotation`; it 
 period after the last rotation: the Circle gets a new secret, and its Data Objects
 are re-encrypted with it in the background, while everything reads and writes as
 usual. The stone can't read a Circle Secret by itself, so a rotation which is due
-starts at the next request of a Trustee which reads the Circle's secret (an idle chamber which became due, after a removal or a leaving, is no longer started by a Member's list of Circles but by the first fetch of that Circle alone or any content or feature use of it, as for a room); a Circle
+starts at the next request of a Trustee which reads the Circle's secret (an idle chamber which became due, after a removal or a leaving, is no longer started by a Member's list of Circles or of memberships but by the first fetch of that Circle alone, of its secrets, or any content or feature use of it, as for a room); a Circle
 nobody uses waits. The Circle tells it in `rotationDue` and `rotation`, the status in
 its inventory (`rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects`, `rotationObjectsFailed`). No invitation of a new name is issued into a Circle while its secret is rotated (`ILLEGAL_ACTION` until the rotation has ended; an existing account is added at once with both secrets). Pending invitations into a Circle are deleted when its secret is rotated, and at once when a Trustee is removed or leaves, an Administrator of the Circle is lowered below Administrator, or a Member of the Circle is deleted or invalidated (the person can still accept and gets the account without the Circle, which an Administrator of the Circle then adds the account to; the pending account holds the name until it is accepted or expires, so a new invitation for it is refused meanwhile).
 An object which failed its check keeps the rotation of its Circle from ending until it is deleted, replaced or read sound again (the fetch of a small object which reads sound takes the mark back); `rotationObjectsFailed` above 0 says so, and no further rotation of that Circle starts meanwhile.
@@ -2803,7 +2803,7 @@ writes and reads them.
 | A Member's vault | `vault` of the account | the Member | the Member only |
 | Whether a Circle is a chamber | `chamber` of the Circle | the request which creates it, never again | everyone who sees the Circle |
 | A chamber's shared value | `circleKey` of the Circle | its creator (version 1), then its administrators | its Trustees, in the answer for one Circle |
-| A Member's secret in a Circle | `secret` of the Trustee | the Member, or an administrator of the Circle | the Member, and the administrators of the Circle |
+| A Member's secret in a Circle | `secret` of the Trustee | the Member, or an administrator of the Circle | the Member, and the administrators of the Circle, in the answer for one Circle |
 
 A Circle is made a room or a chamber in the request which creates it (`chamber` true; left out it is a room),
 and that never changes. A chamber is made with the shared value of version 1 of the convention (JSON with

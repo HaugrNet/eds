@@ -22,7 +22,7 @@ export interface AcceptProgress {
   accepted: boolean;
   /** The session of another account which this tab had when joining began; ended once the new login works. */
   previous: SessionInfo | null;
-  /** The new account is logged in. */
+  /** The new account is logged in; false again while the keys and the room key are made, so that a further try logs in anew. */
   loggedIn: boolean;
   /** For a chamber: the new member's keys were made, and their recovery key handed to `keepKey`. */
   keysMade: boolean;

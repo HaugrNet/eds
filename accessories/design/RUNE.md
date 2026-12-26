@@ -238,8 +238,9 @@ or an account recovery code in web storage: they are shown once.
   opened again. The page says "Welcome to Rune" and "You were invited as <name>. Choose a passphrase to join.",
   and warns that until the link is used it works for anyone who finds it, also in the browser's history ("Join
   now if you can"); it has the passphrase twice (at least 15 characters) and the link "I already have an account",
-  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys)
-  is tried again without the steps before it (`AcceptProgress`). A tab which has a session says
+  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys,
+  the room key of a chamber) is told and tried again without the steps before it (`AcceptProgress`);
+  for the keys and the room key the next try logs in again, as the session may have ended meanwhile. A tab which has a session says
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
@@ -487,7 +488,8 @@ are there.
   value of the convention: `ready`, `behind`, `waiting` or `locked` as the keys allow. The flag and no usable shared
   value: `stripped` for a Member who is a Trustee, `viewing` for one who is not (the Stone Administrator, who never
   gets the value): reading, no writing. No flag and a shared value: `stripped`. Neither: a room, unless this device
-  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content.
+  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content. A read
+  of the own record in the chamber which fails is an error which is told, never `waiting` or `viewing`.
 - **The keys of the Member**: `e2e/identity.ts` and `device.ts`. The account key is kept in the browser's key store
   (IndexedDB `rune-keys`, store `accounts`, keyed by member id) as a key which can derive and cannot be read again; the key pair is in the vault on the
   stone. Keys are made when the Member creates a chamber or joins one by a link, or with "Make my keys" (in the
@@ -504,7 +506,8 @@ are there.
   the Key, and How"). Nobody reads, types or pastes a key, and there is no field for one. Rune tends the open
   chamber (`tendChamber` in `account.ts`, `watchKeys` in `components/app.ts`): an administrator's Rune gives the key
   to those who wait for it, every 5 seconds while anyone waits (every 30 after two minutes), and the Rune of a member
-  who waits opens the chamber when the key has come. The refusals of a chamber say whose turn it is. A chamber is
+  who waits opens the chamber when the key has come. A chamber which could not be read is looked at again in the same way: the
+  panes tell the failure, and are shown anew once it is ready. The refusals of a chamber say whose turn it is. A chamber is
   unusable for a member without the key.
 - **Checking keys** (`E2E.md`): a device remembers the public keys it has seen; a member with another key is marked
   with the members, and gets no room key from a repair or a change of key until the person has compared the

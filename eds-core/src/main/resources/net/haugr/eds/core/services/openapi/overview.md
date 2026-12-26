@@ -112,7 +112,7 @@ What the HTTP layer answers itself has no answer of EDS: the response has the HT
 and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400
 for a malformed `%` escape, which the router refuses before the stone reads the request, 404, 405,
 415), these are a request line over `quarkus.http.limits.max-initial-line-length`
-(414), headers over `quarkus.http.limits.max-header-size` (431), and a query parameter of an
+(414), headers over `quarkus.http.limits.max-header-size` or more than 100 of them (431), and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature), which is answered 404.
 

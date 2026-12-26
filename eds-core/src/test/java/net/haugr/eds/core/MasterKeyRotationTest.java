@@ -1485,6 +1485,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         final Told told = new Told();
         // This stone is the other: it has the next source, and only the current MasterKey loaded.
         onlyTheCurrentKey();
+        MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
         assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
         assertTrue(manager.replacementUnderWay());
 
@@ -1493,7 +1494,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(1, MasterKey.getInstance().getVersion());
 
         // The job runs on another stone: the database says the new one is current, and the other is retired.
-        MasterKey.getInstance().addVersion(materialOf(2), 2);
+        MasterKey.getInstance().addVersion(materialOf(2), 2, MasterKey.getInstance().getKcv());
         assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(told));
         MasterKey.getInstance().install(deriveTestKey(bytes(TEST_MASTERKEY_SECRET)), 1);
         MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));

@@ -21,11 +21,14 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
+import io.vertx.core.json.JsonObject;
+import java.util.List;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +60,39 @@ final class EdsFailureAnswerTest {
         edsAnswer(given().when().get("/no-such-endpoint"), 404);
         edsAnswer(given().contentType(ContentType.TEXT).body("text").when().post("/members/login"), 415);
         edsAnswer(given().when().delete("/status"), 405);
+    }
+
+    /** A body is one JSON value. What follows it was ignored; every operation which reads JSON refuses it as it refuses what is no JSON. */
+    @Test
+    void testTextAfterTheJsonOfABodyIsRefusedByEveryOperation() {
+        final JsonObject paths = new JsonObject(given().when().get("/openapi.json").asString()).getJsonObject("paths");
+        int operations = 0;
+        for (final String path : paths.fieldNames()) {
+            for (final String method : List.of("post", "put")) {
+                if (readsJson(paths.getJsonObject(path).getJsonObject(method))) {
+                    operations++;
+                    for (final String body : List.of("{} {}", "{}]", "{}text")) {
+                        final Response refused = given().contentType(ContentType.JSON).body(body)
+                                .when().request(method, path.replaceAll("\\{[^}]+}", "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f"));
+                        assertEquals(400, refused.statusCode(), () -> method + ' ' + path + ' ' + body + ": " + refused.asString());
+                        edsAnswer(refused, 400);
+                        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.jsonPath().getInt("returnCode"));
+                    }
+                }
+            }
+        }
+        // A look at the contract which finds a few only has missed the operations.
+        assertTrue(operations >= 50, "Found " + operations);
+    }
+
+    @Test
+    void testWhiteSpaceAroundTheJsonOfABodyIsTaken() {
+        given().contentType(ContentType.JSON).body(" \n{}\r\n\t ").when().post("/version").then().statusCode(200).body("returnCode", equalTo(200));
+    }
+
+    private static boolean readsJson(final JsonObject operation) {
+        return (operation != null) && operation.containsKey("requestBody")
+                && operation.getJsonObject("requestBody").getJsonObject("content").containsKey("application/json");
     }
 
     @Test

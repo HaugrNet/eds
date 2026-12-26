@@ -221,7 +221,7 @@ If September 2027 comes first, in this order:
 | `HttpServerOptionsCustomizer` is now `HttpServerConfigCustomizer` | none: HTTP/2 is off by the setting `quarkus.http.http2`, which Quarkus 4 has too (read) | None |
 | WebSocket | `PongGuard`, `SocketEndpoint`, `UndertowSessionNameTest` | The core library is the same but for generated messages, and the class names we look for are the same (read). `quarkus-websockets` still exists |
 | TLS and post-quantum groups | `application.properties`, `TlsGroupCheck`, `JdkGroups`, `TlsKeySelection` | The two settings are still there (read). What is offered in a handshake is measured again |
-| Jackson 3: other packages; a builder instead of a mapper; exceptions no longer extend `IOException`; properties in alphabetical order by default | `TextLimitCustomizer`, `MismatchedInputMapper`, `ApiModelJsonTest`, `JacksonTextLimitTest` | Rewrite of two classes. **Text after the JSON is refused** from then on. Null for a number or a flag is refused too, but no request has such a field (read). eds-testing keeps its own Jackson |
+| Jackson 3: other packages; a builder instead of a mapper; exceptions no longer extend `IOException`; properties in alphabetical order by default | `TextLimitCustomizer`, `MismatchedInputMapper`, `ApiModelJsonTest`, `JacksonTextLimitTest` | Rewrite of two classes. Text after the JSON is refused by default; the stone refuses it already. Null for a number or a flag is refused too, but no request has such a field (read). eds-testing keeps its own Jackson |
 | `;` no longer separates query parameters | none seen | Low |
 
 **Settings, build and tests:**

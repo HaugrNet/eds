@@ -445,7 +445,7 @@ keeps its own response.
 
 **Errors before EDS.** What the HTTP layer answers before a request reaches an operation
 keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
-page"): malformed JSON, an invalid enum value or invalid Base64, and a missing body (400,
+page"): malformed JSON (text after the JSON value too), an invalid enum value or invalid Base64, and a missing body (400,
 `VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
 (405) and the wrong content type (415), `WARNING`. These are documented once as the shared
 responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
@@ -593,6 +593,7 @@ replaces it, an integer).
 
 - JSON is produced and read by Jackson (`quarkus-rest-jackson`), not JSON-B: the schemas describe
   the Jackson output. Responses include `ok` and null fields; unknown request fields are ignored.
+  Text after the JSON value of a request body is refused, white space aside (`TextLimitCustomizer`).
 - IDs are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`), written in lower case. An id sent in upper or
   mixed case is accepted and is the same id (*Names, ids and values*).
 - `byte[]` is Base64 (`format: byte`); credentials, keys and data too.

@@ -580,7 +580,7 @@ operations: HTTP 200 whatever the outcome, `returnCode` tells it). A request has
 | `secret` | Base64 (standard alphabet, with padding) of the raw bytes of the MasterKey source | exactly one of `secret` and `url`; both or neither is `VERIFICATION_WARNING` |
 | `url` | string | `file:` without a host, or `https:`, at most 16 KiB behind it (*Replacing the MasterKey*, Sources) |
 | `nextSecret` | Base64 of the raw bytes of the next MasterKey | optional, only with `secret`, never with `url`, `RECOVERY` or the first setup; held in memory only, checked as `EDS_MASTERKEY_NEXT_URL` is; a stone refuses another one than it holds; see `RUNNING.md`, "Replacing the MasterKey" |
-| `newCredential` | Base64 of the new passphrase | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
+| `newCredential` | Base64 of the new passphrase, at most 1024 bytes decoded | with `credentialType` `RECOVERY` only, and then required: the Stone Administrator who lost the passphrase gives the recovery code as `credential` and chooses a new passphrase |
 
 The response is `returnCode`, `returnMessage`, `ok` and `recoveryKey` (Base64 of 32 bytes, shown only here):
 set when the request claimed a fresh stone, made a new recovery code or used the old one (`RECOVERY`,
@@ -1383,12 +1383,16 @@ database*).
 
 **How.**
 1. **Start, in one short transaction** (`RotationManager.begin`, under the lock of the Circle): a new Circle
-   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Every Trustee's row
+   Secret (a new `eds_keys` row, status `ACTIVE`; the former one becomes `RETIRING`). Pending invitations into
+   the Circle are deleted, **before** the Trustees are read: the acceptance of an invitation deletes its grant too,
+   and holds the account, not the Circle. If it came first, the start waits for its commit and then finds the new
+   Trustee with the others; if the start came first, the acceptance finds its grant gone and is undone as a whole
+   (`SERVICE_BUSY`), and the same token then gives the account without the Circle. Every Trustee's row
    gets the new secret wrapped to their public keys (§3: no session of theirs is needed) and keeps the
    retiring one beside it (`previous_key_id`, `previous_circle_key`). The external Circle key and the
-   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. Pending
-   invitations into the Circle are deleted. From here on, everything written to the Circle (uploads, new
-   content, copies and moves into it, entries of features) uses the new secret.
+   Trustees' secrets, sealed with subkeys of the Circle Secret, are sealed anew under the new one. From
+   here on, everything written to the Circle (uploads, new content, copies and moves into it,
+   entries of features) uses the new secret.
 2. **The entries of those who left** (`RotationManager.removeLeft`, the first step of the job, repeated
    in a later round only while it has not gone through): of each feature of the Circle (whatever its state), the entries of the kinds which declare `leave: remove`
    (the shipped location's `position` and `track`) whose author, opened with either secret, is no longer a Trustee
@@ -1418,9 +1422,9 @@ database*).
    request reads an author, finds a Member's own entries and checks who may change one with either secret,
    and reads an entry's content with the secret it is on.
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
-   left on the retiring secret: a Trustee who joined with the retiring one only gets the new one, the
-   retiring copies and their `eds_keys` row are deleted, and `rotate_circle_key_due` is set (see above). Up
-   to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
+   start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -2850,7 +2854,10 @@ each way, **4 M characters** to handle (64 K before AUTH) and **32 M characters*
 pages of entries). A connection over a limit (its client doesn't read, or floods) is closed with
 **1013** ("Too much is waiting") and its backlog thrown away; one which is closed for a reason gets
 **10 seconds** (2 seconds before AUTH) to read why before it is closed hard; so does a connection whose client sent the Close frame
-and does not read the answer: its transport is forced shut after the same time. Frames are handled one at a time per
+and does not read the answer: its transport is forced shut after the same time. What the transport of a closed
+connection holds is counted until it is read or the transport is shut; if the budget of all connections is full, such
+transports are shut at once, and their peers may miss the reason and the close code (1006); until they are shut the
+budget may be passed by what they hold, by a quarter at the most. Frames are handled one at a time per
 connection, on the pool which handles the REST requests (the executor `eds-socket-work`, else a
 virtual thread per frame), and sent by a thread of their own, so a blocked send holds nothing else
 up. Budgets (a token bucket, refilled each second): **changes of entries** 100 at once and 20 more
@@ -3538,6 +3545,8 @@ lost). The rules:
   refresh of the Circle's feature does not take it along, and a hold would let the writes of entries keep `putFeature`
   and the job of the MasterKey waiting. The Trustee which is changed or removed is read anew too, and one which is gone is
   answered as gone; the count of the other Administrators reads each of them anew.
+  Whether an update of the own account needs the passphrase is asked again too, once its row is locked and read anew
+  (`ProcessMemberManager.updateMember`), as the first vault may have been set while the request waited for the row.
 - **The role ADMIN, held from before the first lock.** The role is a column of the Member's own row, which a
   change of the role locks, not the Circle. Every request which the role ADMIN or the Stone Administrator's mark may authorize holds the
   requesting Member's own row, shared (`FOR SHARE`, `CommonDao.holdMemberIfThere`), and reads it anew before
@@ -3614,6 +3623,11 @@ the last a transaction takes the classes below; a class which the request does n
 7. **The rows of `eds_versions`** (`CommonDao.lockStoredBytes`, `StorageCeiling.confirm`), the very last lock,
    taken only by a request which adds to the counted total (stored bytes, and objects), for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
+
+**Invitations.** Grants are deleted under the lock of their Circle by the start of a rotation, a removal, a
+demotion, a leaving and the delete of the Circle; under the row of the invited account alone by its acceptance,
+renewal, removal and deletion. The start holds them while it takes the Trustee rows, so whoever waits for a grant
+without the lock of its Circle holds no Trustee row of that Circle which others see.
 
 **The Trustee row before the stored bytes.** The rule the tests enforce is "the Trustee row before the stored
 bytes, for every writer"; it is not one total order for all rows, there are two classes of writer. The Feature
@@ -4066,7 +4080,7 @@ own jobs, the tests) is limited by the global bounds only.
 | Lock of an account | `eds.auth.max.failed.attempts` failed attempts within `eds.auth.failed.window.minutes` (15) lock the account for `eds.auth.lockout.minutes` (15); 0, the default, switches it off. Counted in `REQUIRES_NEW` transactions in `eds_members`; heals itself; a new passphrase clears it |
 | WebSockets before AUTH (`PreAuthSlots`, `SocketHub`) | 256 places, 8 for one source, 5 seconds for the AUTH frame; when the places are taken a source which holds fewer takes the oldest place of the source which holds most, and when none holds more the newcomer takes the oldest place of another source |
 | WebSockets of one Member after AUTH (`SocketHub`) | 16 for each stone; the 17th gets 1013, "Too many connections" |
-| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`) |
+| Unsent frames, all sockets (`UnsentBudget`) | The larger of an eighth of the heap and a quarter of the heap capped at 128 Mi characters; one Member may hold a quarter of it, but at least 64 Mi characters; one connection may hold at most the smaller of 32 Mi characters and half the budget (`connectionLimit`). What the transport of a closed connection holds counts until it is read or the transport is shut; while transports are being shut because the budget is full, it may be passed by what they hold, by a quarter at the most |
 | Incomplete messages of the peers channel (`PartialStore`) | *Several stones on one database*: bounded in count, size, sender and age; pieces sealed and checked before they are kept |
 | Claims (`PostgresClaims`, `ClaimWatch`) | *Several stones on one database* |
 | The MasterKey request while the stone is locked (`MasterKeyManager`) | below |
@@ -4322,14 +4336,15 @@ stays in `eds_masterkey` as a record.
 
 They learn over the peers' channel (`masterkey`: a version added, taken over, retired), at a gap, and from the
 database once a minute (`MasterKeyManager.refreshVersions`): the new MasterKey is loaded when a stone has the
-next source (a stretch with the salt of the row, compared with its check value), the current one is switched,
+next source (a stretch with the salt of the row, compared with its check value; one which does not fit is a WARN
+at each look: that stone fails with `CRYPTO_ERROR` on what is sealed with the new version, and is locked at the take-over at the latest), the current one is switched,
 a retired one is let go of.
 
 A stone which is **not** started with the next source cannot open what is sealed with it. When it meets a value
 or a seal **read from the database** of a version which the database has and which is newer than its current one,
 it **locks itself** (`MasterKey.unavailable`) with a message which says why and what to do (restart with both
 sources while the replacement runs, with the new one alone after it, or give both keys with the MasterKey request);
-likewise when it is told that the new MasterKey is current and it lacks it. A stone which has the next source is not locked: it loads
+likewise when it is told that the new MasterKey is current and it lacks it. A stone which has a next MasterKey is not locked for such a value, also if it is not the one of the replacement: with the right one it loads
 the new MasterKey when it is told or at the next look at the database, and until then only the request which met
 the value fails, with `CRYPTO_ERROR` (locking it would have kept it locked until a restart, although it has the
 key). A download token or a message of the channel names whatever version its sender likes before anything of it

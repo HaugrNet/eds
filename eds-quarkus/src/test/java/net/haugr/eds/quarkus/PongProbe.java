@@ -23,6 +23,8 @@ import jakarta.websocket.Session;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import net.haugr.eds.core.socket.SocketHub;
 
@@ -52,10 +54,23 @@ final class PongProbe {
 
     /** The write queue of the one connection of the hub: the bytes pending, and the entries pending. */
     static long[] queue(final SocketHub hub) {
+        long bytes = 0;
+        long entries = 0;
+        for (final Channel channel : channels(hub)) {
+            final ChannelOutboundBuffer buffer = channel.unsafe().outboundBuffer();
+            if (buffer != null) {
+                bytes += buffer.totalPendingWriteBytes();
+                entries += buffer.size();
+            }
+        }
+        return new long[] {bytes, entries};
+    }
+
+    /** The channels of the connections of the hub; one which is kept can be asked after the hub has let the connection go. */
+    static List<Channel> channels(final SocketHub hub) {
         try {
             final Map<?, ?> clients = (Map<?, ?>) CLIENTS.invoke(ClientProxy.unwrap(hub));
-            long bytes = 0;
-            long entries = 0;
+            final List<Channel> channels = new ArrayList<>();
             for (final Object client : clients.values()) {
                 final MethodHandles.Lookup own = MethodHandles.privateLookupIn(client.getClass(), MethodHandles.lookup());
                 final Object connection = own.findGetter(client.getClass(), "connection",
@@ -64,18 +79,19 @@ final class PongProbe {
                 final Object session = MethodHandles.privateLookupIn(connection.getClass(), MethodHandles.lookup())
                         .findVirtual(connection.getClass(), "session", MethodType.methodType(Session.class))
                         .invoke(connection);
-                final Channel channel = (Channel) session.getClass().getMethod("getChannel").invoke(session);
-                final ChannelOutboundBuffer buffer = channel.unsafe().outboundBuffer();
-                if (buffer != null) {
-                    bytes += buffer.totalPendingWriteBytes();
-                    entries += buffer.size();
-                }
+                channels.add((Channel) session.getClass().getMethod("getChannel").invoke(session));
             }
-            return new long[] {bytes, entries};
+            return channels;
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** The bytes which the channel holds unsent; a channel which is closed holds none. */
+    static long pending(final Channel channel) {
+        final ChannelOutboundBuffer buffer = channel.unsafe().outboundBuffer();
+        return (buffer == null) ? 0 : buffer.totalPendingWriteBytes();
     }
 }

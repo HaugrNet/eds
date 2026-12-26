@@ -103,7 +103,7 @@ public final class MasterKeyRequest extends Authentication {
 
     /** The new passphrase of a Stone Administrator who gives the account recovery code. */
     @Schema(description = "Only with credential type RECOVERY: the new passphrase of the Stone Administrator, Base64-encoded, "
-            + "which must meet the entropy rules. The request then recovers the account, as the update request with the account "
+            + "at most 1024 bytes, which must meet the entropy rules. The request then recovers the account, as the update request with the account "
             + "recovery code does, and gives the MasterKey.",
             type = SchemaType.STRING, format = "byte")
     @JsonbProperty(value = Constants.FIELD_NEW_CREDENTIAL)
@@ -219,6 +219,8 @@ public final class MasterKeyRequest extends Authentication {
     @Override
     public Map<String, String> validate() {
         final Map<String, String> errors = super.validate();
+        checkNotTooLong(errors, Constants.FIELD_NEW_CREDENTIAL, newCredential, Constants.MAX_CREDENTIAL_LENGTH,
+                "The new Credential must be at most " + Constants.MAX_CREDENTIAL_LENGTH + " bytes.");
 
         if ((getCredentialType() == CredentialType.RECOVERY) && ((newCredential == null) || (newCredential.length == 0))) {
             errors.put(Constants.FIELD_NEW_CREDENTIAL, "The new passphrase is required when the account recovery code is given.");

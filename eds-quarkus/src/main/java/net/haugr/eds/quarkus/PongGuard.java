@@ -23,6 +23,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.PongWebSocketFrame;
+import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AttributeKey;
 import io.netty.util.ReferenceCountUtil;
 import io.undertow.websockets.UndertowSession;
@@ -124,6 +125,26 @@ public final class PongGuard implements SocketTransportGuard {
     static long lastHeard(final Channel channel) {
         final Heard heard = channel.attr(HEARD).get();
         return (heard == null) ? SocketConnection.HEARD_UNSUPPORTED : heard.nanos.get();
+    }
+
+    @Override
+    public void hasten(final Session session) {
+        try {
+            hasten(((UndertowSession) session).getChannel());
+        } catch (RuntimeException | NoClassDefFoundError e) {
+            LOGGER.debug("The TLS of a channel is not hastened: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * With TLS on the stone the close of a channel waits 3 seconds for its close_notify to be sent, behind what the
+     * peer does not read. The least wait is a millisecond: 0 is no limit.
+     */
+    static void hasten(final Channel channel) {
+        final SslHandler tls = channel.pipeline().get(SslHandler.class);
+        if (tls != null) {
+            tls.setCloseNotifyFlushTimeoutMillis(1);
+        }
     }
 
     /** For the tests: the time of the last frame is moved back, so that a later frame is seen to move it without a wait. */

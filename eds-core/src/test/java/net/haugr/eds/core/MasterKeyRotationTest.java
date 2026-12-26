@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -83,6 +84,7 @@ import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * <p>The replacement of the MasterKey: a populated database (Members, Trustees, a pending invitation, settings, Circles
@@ -109,6 +111,10 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     private static final String LAST_NOTE = "written while the job runs";
     // Requests are made between the first batches; a stream which never ends would keep the job from ending, as it should.
     private static final int WRITES_UNTIL = 12;
+
+    /** The files of the MasterKey sources, gone after each test. */
+    @TempDir
+    java.nio.file.Path sources;
 
     @AfterEach
     void forgetTheNextSource() {
@@ -1507,6 +1513,92 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertFalse(manager.replacementUnderWay());
     }
 
+    /**
+     * A stone whose next MasterKey is another one than the replacement was started with says so when it looks at the
+     * database, and what comes of it: it can't open what is sealed with the new version, but is not locked by it, as a
+     * stone without a next MasterKey is; that is left to the take-over. Fails without the change, as the look says nothing.
+     */
+    @Test
+    void testAStoneWithAnotherNextKeyThanTheReplacementSaysSo() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        start();
+        MasterKey.setNewerDelayMillis(0);
+        assertFalse(manager.refreshVersions());
+        final String sealed = crypto.sealWithMasterKey(OF_THE_NEW, bytes("sealed with the newer version"));
+        assertEquals(2, MasterKey.versionOf(sealed));
+        onlyTheCurrentKey();
+        MasterKey.getInstance().setNextSecret(bytes(passphraseOf("A third MasterKey")));
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertFalse(manager.refreshVersions());
+            assertEquals(1, log.warnings().size(), String.valueOf(log.warnings()));
+            assertTrue(log.warnings().getFirst().startsWith("The next MasterKey of this stone is not the key of the MasterKey version 2 (NEXT)"),
+                    log.warnings().getFirst());
+        }
+
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+        assertThrows(CryptoException.class, () -> crypto.openWithMasterKey(OF_THE_NEW, sealed));
+        assertTrue(MasterKey.getInstance().isUnlocked());
+
+        entityManager.createNativeQuery("UPDATE eds_masterkey SET state = 'ACTIVE' WHERE version = 2").executeUpdate();
+        entityManager.clear();
+        assertFalse(manager.refreshVersions());
+        assertFalse(MasterKey.getInstance().isUnlocked(), "the take-over locks it");
+    }
+
+    private static final String OF_THE_NEW = "eds/test|of the new version";
+
+    /**
+     * The start of such a stone says it once: neither that it has no source, nor that the next source is loaded and the
+     * replacement under way here. Fails without the change, as the start says all three.
+     */
+    @Test
+    void testAStartWithAnotherNextSourceThanTheReplacementSaysOnlyThat() throws java.io.IOException {
+        start();
+        entityManager.flush();
+        try {
+            writeSource(MasterKeyManager.MASTERKEY_URL_PROPERTY, TEST_MASTERKEY_SECRET);
+            writeSource(MasterKeyManager.NEXT_URL_PROPERTY, passphraseOf("A third MasterKey"));
+            MasterKey.getInstance().lock();
+            entityManager.clear();
+
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(new MasterKeyManager(settings, entityManager).loadAtStartup());
+                assertAll(() -> assertEquals(1, log.warnings().size(), String.valueOf(log.warnings())),
+                        () -> assertTrue(log.warnings().getFirst().startsWith("The next MasterKey of this stone is not the key of the MasterKey version 2 (NEXT)"),
+                                log.warnings().getFirst()),
+                        () -> assertTrue(log.infos().stream().noneMatch(line -> line.contains("source of the next MasterKey")), String.valueOf(log.infos())));
+            }
+
+            assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+        } finally {
+            System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+            System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+        }
+    }
+
+    /**
+     * With no next key, which the job tells, and with the one of the replacement, the look at the database warns of
+     * nothing. A guard: it holds without the change too, and fails if the warning comes where it does not belong.
+     */
+    @Test
+    void testAStoneWithoutANextKeyOrWithTheOneOfTheReplacementWarnsOfNoOther() {
+        final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
+        start();
+        onlyTheCurrentKey();
+        MasterKey.getInstance().setNextSecret(null);
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertFalse(manager.refreshVersions());
+            assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+            MasterKey.getInstance().setNextSecret(bytes(NEW_MASTERKEY_SECRET));
+            assertFalse(manager.refreshVersions());
+            assertEquals(List.of(), log.warnings());
+        }
+
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+    }
+
     @Test
     void testAStoneWithoutTheNewSourceIsLockedWhenTheNewMasterKeyIsCurrent() {
         final MasterKeyManager manager = new MasterKeyManager(settings, entityManager);
@@ -1546,7 +1638,7 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     // =========================================================================
 
     private void writeSource(final String property, final String secret) throws java.io.IOException {
-        final java.nio.file.Path file = java.nio.file.Files.createTempFile("masterkey-", ".txt");
+        final java.nio.file.Path file = java.nio.file.Files.createTempFile(sources, "masterkey-", ".txt");
         java.nio.file.Files.write(file, bytes(secret));
         System.setProperty(property, file.toUri().toString());
     }

@@ -4,6 +4,7 @@ import { startRoomCall } from './components/call-panel';
 import { notice } from './components/notices';
 import { callsDue, monthPrefix, parseEvent, REPEATING, type CalendarEvent, type DueCall, type EventBody } from './features/calendar';
 import { allEntries, usable } from './features/features';
+import { mayOpen } from './e2e/rooms';
 import { t } from './i18n';
 import { announce, roomName } from './notifications';
 import { socket } from './socket';
@@ -66,7 +67,8 @@ async function eventsOf(circleId: string, now: Date): Promise<CalendarEvent[]> {
 async function look(): Promise<void> {
   const run = ++looking;
   const now = new Date();
-  const readable = (circleId: string) => usable(socket.featuresOf(circleId), 'calendar');
+  // A chamber never entered is not opened for its calendar: the person is not told of a call there until they enter it.
+  const readable = (circleId: string) => usable(socket.featuresOf(circleId), 'calendar') && mayOpen(circleId);
   for (const circleId of socket.rooms()) {
     if (run === looking && !calendars.has(circleId) && readable(circleId)) {
       try {

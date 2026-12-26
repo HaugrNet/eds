@@ -470,7 +470,8 @@ and decide every text, time and date of Rune.
   as they like, and to open one costs the stone two requests and two unwraps. So by itself Rune opens only rooms,
   and the chambers the person has entered: chosen on this device (`rune.entered.<memberId>` in the browser's storage), or
   read on any device (the stone has a receipt of theirs). Until then the person sees the chamber in the list, with its
-  mark and its number of messages, and gets the notification of a new message, and **is not told** that a call is going on in it. The others see their messages there as sent, not as received.
+  mark and its number of messages, and gets the notification of a new message, and **is not told**: that a call set in its
+  calendar starts soon or now, and that a call is going on in it. The others see their messages there as sent, not as received.
   Entering the chamber once is enough; from then on it is like a room, on this device, and on another one as soon as a
   message was read. A new message, or a call which begins while Rune is open, is still told, and opens the chamber.
 - **New room**: the dialog offers room or chamber. A room is encrypted in transit and in storage, the stone
@@ -1080,7 +1081,8 @@ time. The design, the stone's part and the messages of a call are there.
 - **A call set for a time**: in the calendar an event can be a voice or a video call (`X-EDS-CALL` in its VEVENT). Such an event shows a
   telephone, and "Join the call" in its dialog. `reminders.ts` looks at the calendars of the rooms at the login and every half an
   hour, and at the one of a room when it changed, and tells ten minutes before a call and
-  when it starts, with "Join"; a notification too, if chosen.
+  when it starts, with "Join"; a notification too, if chosen. A chamber the person has never entered is left out ("A chamber is
+  opened when somebody enters it").
 - **Serving**: the header `Permissions-Policy` allows the microphone, the camera and the position for Rune itself, and for nothing embedded
   in it (see "Serving").
 

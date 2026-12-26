@@ -62,6 +62,7 @@ async function make(name: string, chamber: boolean, waits = false): Promise<stri
   await hanna.do('join', circleId);
   await hanna.do('send', circleId, `welcome to ${name}`);
   await hanna.do('addTo', circleId, 'chat', 'receipt', { v: 1, received: 1, read: 1 });
+  await addEvent(circleId, eventOf('summer-fair', 'Summer fair'));
   await hanna.do('addMember', circleId, veraId, 'WRITE');
   if (waits) {
     same('the key is taken away again', (await hanna.do('bySession', 'alterTrustee', { circleId, memberId: veraId, secret: '' })).code, 200);
@@ -198,6 +199,16 @@ async function main(): Promise<void> {
   const read = (await readOfVera(id('Chamber 1')))[0];
   yes('and says how far she read', read >= 1);
   step('a chamber is entered: it alone is opened, and its messages are read');
+
+  await addEvent(id('Chamber 1'), eventOf('weekly', 'Weekly talk', 8));
+  await addEvent(id('Chamber 4'), eventOf('hidden', 'Hidden talk', 8));
+  await page.see(/The call "Weekly talk" in Chamber 1 starts in/, 'body', 30_000);
+  await load(page, 7);
+  await page.see(/The call "Weekly talk" in Chamber 1 starts in/, 'body', 30_000);
+  same('the calendars of the room and of the chamber she entered are read, no other', [...new Set(frames(page, 'LIST calendar event'))].sort(),
+    [`LIST calendar event ${id('Plaza')}`, `LIST calendar event ${id('Chamber 1')}`].sort());
+  yes('a call in a chamber she never entered is not told', !(await page.run<boolean>(`() => document.body.textContent.includes('Hidden talk')`)));
+  step('a call set in the chamber she entered is told, and one in a chamber she never entered is not');
 
   // The keys come after the rooms were joined: the answer about the own account, which has them, is held back.
   const own = { stage: 'answer' as const, method: 'GET', path: new RegExp(`/members/${veraId}$`) };

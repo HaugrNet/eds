@@ -29,7 +29,9 @@ import java.util.function.Consumer;
  * closed before: whichever comes first, and not when the last byte is on the
  * wire. The action runs once, on the thread which ends the response, or on the
  * thread of the connection which closed. It must be short and take no lock which
- * a request thread may hold while it waits for the end of a response.</p>
+ * a request thread may hold while it waits for the end of a response. If the
+ * connection was closed, the thread which handles the request may still be at
+ * work: the action tells it to end, and leaves to it what it still uses.</p>
  *
  * <p>Without a registrar (the tests, a thread which handles no request) nothing
  * is registered, and whoever asked must see to the end of its work itself.</p>

@@ -128,6 +128,23 @@ async function markersOfVera(circleId: string): Promise<{ read: number; received
 
 const readOfVera = async (circleId: string): Promise<number[]> => (await markersOfVera(circleId)).map((marker) => marker.read);
 
+/**
+ * At the next load of the page, the app gets no answer about the own account, and so no keys, until the function given back is called.
+ * What is asked before the app is there (must a passphrase be chosen?) is answered: the page shows nothing until then.
+ */
+async function holdKeys(b: Browser): Promise<() => Promise<void>> {
+  const { identifier } = await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch;
+    const gate = new Promise((resolve) => { window.__giveKeys = resolve; }); window.fetch = async (input, init) => {
+    const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
+    const wait = method === 'GET' && url.endsWith('/members/${veraId}') && document.querySelector('eds-app') !== null;
+    const answer = await real(input, init); if (wait) { window.__waits = true; await gate; } return answer; }; })();` });
+  return async () => {
+    same('the answer with the keys was held back', await b.run('() => window.__waits === true'), true);
+    await b.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await b.run('() => { window.__giveKeys(); }');
+  };
+}
+
 /** From the next load of the page on, its first request for the list of the rooms fails. */
 async function loseList(b: Browser): Promise<void> {
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let left = 1; window.fetch = (input, init) => {
@@ -247,8 +264,7 @@ async function main(): Promise<void> {
   step('a call set in the chamber she entered is told, and one in a chamber she never entered is not');
 
   // The keys come after the rooms were joined: the answer about the own account, which has them, is held back.
-  const own = { stage: 'answer' as const, method: 'GET', path: new RegExp(`/members/${veraId}$`) };
-  const held = await page.holdBack([own]);
+  const giveKeys = await holdKeys(page);
   page.forgetTraffic();
   await page.reload();
   await until('every room counted without the keys', () => new Set(frames(page, 'COUNT chat')).size >= 7);
@@ -258,7 +274,7 @@ async function main(): Promise<void> {
   const before = await received();
   await hanna.do('send', id('Plaza'), 'a word for the room');
   await until('the marker of vera in the room', async () => (await received()) > before);
-  await held.releaseAll();
+  await giveKeys();
   await until('one unread message once the keys are there', async () => (await badge(page, 'Chamber 1')) === '1');
   yes('the marker of vera was not set back', ((await readOfVera(id('Chamber 1')))[0] ?? 0) >= read);
   step('the keys come later than the rooms: the counts are right after that, and the marker of vera is kept');

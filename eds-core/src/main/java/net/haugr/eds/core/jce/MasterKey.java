@@ -245,13 +245,24 @@ public final class MasterKey {
         byte[] purposeKey(final Purpose purpose) {
             return (purpose == Purpose.PEERS) ? peersKey : valueKey;
         }
+
+        /** Zeroes the keys of material which is not installed. */
+        public void wipe() {
+            for (final byte[] key : new byte[][] { valueKey, hmacKey, rowKey, peersKey }) {
+                Arrays.fill(key, (byte) 0);
+            }
+        }
     }
 
     /**
      * The installed MasterKeys: the material of every version which is loaded,
      * and which of them seals what is written now. Both are read and replaced
      * as one, so an encryption never pairs the key of one version with the
-     * number of another, also not while it is unlocked or locked.
+     * number of another, also not while it is unlocked or locked. The secret of
+     * the MasterKey which is to replace the current one is a part of it: it
+     * belongs to the current key it was given beside, so whatever replaces or
+     * removes that key takes it along, and only what keeps the key carries it
+     * over.
      *
      * @param versions  The material of each loaded version
      * @param current   The version which is current: its HMAC key makes the lookup tokens, and it seals what is written
@@ -259,11 +270,26 @@ public final class MasterKey {
      * @param newer     The version which replaces the current one and seals what is written from {@code newerFrom} on;
      *                  the current one when there is none
      * @param newerFrom From when ({@link System#nanoTime()}) the newer version seals what is written
+     * @param next      The secret of the MasterKey which is to replace the current one (PLAN.md, "Replacing the
+     *                  MasterKey"), or null if the stone holds none
      */
-    record Installed(Map<Integer, Material> versions, int current, int newer, long newerFrom) {
+    record Installed(Map<Integer, Material> versions, int current, int newer, long newerFrom, NextSecret next) {
 
         Installed(final Map<Integer, Material> versions, final int current) {
-            this(versions, current, current, 0);
+            this(versions, current, current, 0, null);
+        }
+
+        Installed withVersions(final Map<Integer, Material> others) {
+            return new Installed(others, current, newer, newerFrom, next);
+        }
+
+        Installed withNext(final NextSecret other) {
+            return new Installed(versions, current, newer, newerFrom, other);
+        }
+
+        /** A newer version which becomes the current one was made from the next secret, which isn't needed any more. */
+        Installed switchedTo(final int version) {
+            return new Installed(versions, version, Math.max(newer, version), newerFrom, (version > current) ? null : next);
         }
 
         /** The version which seals what is written at the given moment. */
@@ -280,14 +306,48 @@ public final class MasterKey {
         }
     }
 
+    /**
+     * The secret of the MasterKey which is to replace the current one, as a stone holds it. Once it is wiped it is none
+     * any more, also for a reader who still has it: a copy is the whole secret or nothing, never one zeroed in part.
+     */
+    static final class NextSecret {
+        private final byte[] secret;
+        private boolean wiped = false;
+
+        NextSecret(final byte[] secret) {
+            this.secret = secret.clone();
+        }
+
+        synchronized byte[] copy() {
+            return wiped ? null : secret.clone();
+        }
+
+        synchronized boolean is(final byte[] other) {
+            return !wiped && MessageDigest.isEqual(secret, other);
+        }
+
+        synchronized void wipe() {
+            Arrays.fill(secret, (byte) 0);
+            wiped = true;
+        }
+    }
+
+    /** What came of keeping the secret of the MasterKey which is to replace the current one. */
+    public enum Kept {
+        /** The stone holds this secret, beside the current key it was given with. */
+        HELD,
+        /** The stone holds another one beside that key, which stays. */
+        ANOTHER,
+        /** The stone is locked, or has another current key by now: nothing was kept. */
+        KEY_CHANGED
+    }
+
     private final AtomicReference<Installed> installed = new AtomicReference<>();
     // The keys a thread tries before they are installed (unlockIf).
     private static final ThreadLocal<AtomicReference<Installed>> TRIAL = new ThreadLocal<>();
     // The versions the database has (eds_masterkey), whether loaded here or not: a value of one which isn't loaded
     // shows that this stone lacks a key which the database needs; a version which the database doesn't have is only a bad value.
     private final AtomicReference<Set<Integer>> known = new AtomicReference<>(Set.of());
-    // The secret of the MasterKey which is to replace this one, read at the start (PLAN.md, "Replacing the MasterKey").
-    private final AtomicReference<byte[]> nextSecret = new AtomicReference<>();
 
     private MasterKey() {
         // Singleton, the MasterKey is shared by the whole instance.
@@ -391,13 +451,14 @@ public final class MasterKey {
     /**
      * Installs the given material as the only MasterKey, which unlocks
      * EDS. The caller must have checked the material against the key check
-     * value stored in the database.
+     * value stored in the database. What was installed before goes, with the
+     * secret of the next MasterKey which was held beside it.
      *
      * @param material Derived MasterKey material
      * @param version  The MasterKey version, as stored in the database
      */
     public void install(final Material material, final int version) {
-        keys().set(new Installed(Map.of(version, material), version));
+        forgetNext(keys().getAndSet(new Installed(Map.of(version, material), version)));
         // Only this one is known until the stone says what the database has (setKnownVersions).
         known.set(Set.of(version));
     }
@@ -414,6 +475,10 @@ public final class MasterKey {
      * unless the trial is newer. On an equal version the installed set wins, even if the trial loaded one more
      * version: {@code MasterKeyManager.refreshVersions} loads it later.</p>
      *
+     * <p>A trial holds no secret of a next MasterKey. If it replaces what is installed, the secret which was held beside
+     * that goes with it; if it does not, the stone keeps the one it holds, and the keys of the trial are wiped, the given
+     * material included.</p>
+     *
      * @param material The material, which matches the key check value of the version
      * @param version  The version
      * @param check    What must succeed with the key before it is installed
@@ -428,19 +493,58 @@ public final class MasterKey {
         }
         final AtomicReference<Installed> trial = new AtomicReference<>(new Installed(Map.of(version, material), version));
         final T result;
+        boolean kept = false;
         TRIAL.set(trial);
         try {
             result = check.get();
+            final Installed tried = trial.get();
+            if (tried == null) {
+                throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
+            }
+            final Installed before = installed.getAndUpdate(current -> isNewer(tried, current) ? tried : current);
+            kept = isNewer(tried, before);
+            if (kept) {
+                forgetNext(before);
+            }
         } finally {
             TRIAL.remove();
+            if (!kept) {
+                discard(material, trial.get());
+            }
         }
-        final Installed tried = trial.get();
-        if (tried == null) {
-            throw new EDSException(ReturnCode.CRYPTO_ERROR, LOCKED);
-        }
-        installed.updateAndGet(current -> ((current == null) || (tried.current() > current.current())) ? tried : current);
 
         return result;
+    }
+
+    /** Wipes the keys of a trial which is not installed: the one tried, and those loaded beside it unless the trial locked itself. */
+    private static void discard(final Material material, final Installed tried) {
+        material.wipe();
+        if (tried != null) {
+            tried.versions().values().forEach(Material::wipe);
+        }
+    }
+
+    private static boolean isNewer(final Installed tried, final Installed current) {
+        return (current == null) || (tried.current() > current.current());
+    }
+
+    /** Whether the installed keys, null for a locked stone, have the current key with this key check value. */
+    private static boolean isCurrent(final Installed keys, final String kcv) {
+        return (keys != null) && keys.material().kcv().equals(kcv);
+    }
+
+    private static boolean isLoaded(final Installed keys, final int version) {
+        return (keys != null) && keys.versions().containsKey(version);
+    }
+
+    /**
+     * Wipes the secret of the next MasterKey of installed keys which were taken out. Called after the update which took
+     * them out, with what it gave back, never within it, as an update may run twice.
+     */
+    private static void forgetNext(final Installed gone) {
+        if ((gone != null) && (gone.next() != null)) {
+            gone.next().wipe();
+        }
     }
 
     /** The keys this thread works with: those it tries (see {@link #unlockIf}), else those of the stone. */
@@ -470,15 +574,31 @@ public final class MasterKey {
      * Loads one more version beside the current one: the one which replaces it, or the one which it replaced
      * until nothing is sealed with it any more. What is written is still sealed with the current version.
      *
+     * <p>It is loaded only beside the current key it was given with, which the caller names by the key check value of the
+     * material in its hand, or the one it read before anything else. What is not added is wiped.</p>
+     *
      * @param material The material of the version
      * @param version  The version
+     * @param beside   The key check value of the current key it was given with
+     * @return True if it was added, false if that key is not the current one any more
      * @throws EDSException if EDS is locked
      */
-    public void addVersion(final Material material, final int version) {
-        current();
-        keys().updateAndGet(keys -> (keys == null) ? null
-                : new Installed(plus(keys.versions(), version, material), keys.current(), keys.newer(), keys.newerFrom()));
-        known.updateAndGet(versions -> withVersion(versions, version));
+    public boolean addVersion(final Material material, final int version, final String beside) {
+        boolean added = false;
+        try {
+            current();
+            added = isCurrent(keys().getAndUpdate(keys -> isCurrent(keys, beside)
+                    ? keys.withVersions(plus(keys.versions(), version, material)) : keys), beside);
+        } finally {
+            if (!added) {
+                material.wipe();
+            }
+        }
+        if (added) {
+            known.updateAndGet(versions -> withVersion(versions, version));
+        }
+
+        return added;
     }
 
     /**
@@ -493,7 +613,7 @@ public final class MasterKey {
     public void writeNewer(final int version) {
         final long from = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(NEWER_DELAY_MILLIS.get());
         keys().updateAndGet(keys -> ((keys == null) || (version <= keys.current()) || (version == keys.newer()) || !keys.versions().containsKey(version))
-                ? keys : new Installed(keys.versions(), keys.current(), version, from));
+                ? keys : new Installed(keys.versions(), keys.current(), version, from, keys.next()));
     }
 
     /**
@@ -540,15 +660,14 @@ public final class MasterKey {
      * @throws CryptoException if the version isn't loaded
      */
     public void switchTo(final int version) {
-        final Installed before = current();
-        if (!before.versions().containsKey(version)) {
+        current();
+        // Whether the version is loaded is asked within the update: the keys may be others than a moment ago.
+        final Installed before = keys().getAndUpdate(keys -> isLoaded(keys, version) ? keys.switchedTo(version) : keys);
+        if (!isLoaded(before, version)) {
             throw new CryptoException("The MasterKey version " + version + " is not loaded.");
         }
-        keys().updateAndGet(keys -> (keys == null) ? null
-                : new Installed(keys.versions(), version, Math.max(keys.newer(), version), keys.newerFrom()));
         if (version > before.current()) {
-            // The source of the next MasterKey made the version which is current now: its secret isn't needed any more.
-            setNextSecret(null);
+            forgetNext(before);
         }
     }
 
@@ -575,7 +694,7 @@ public final class MasterKey {
             final Map<Integer, Material> fewer = new HashMap<>(keys.versions());
             fewer.remove(version);
             removed.set(true);
-            return new Installed(Map.copyOf(fewer), keys.current(), keys.newer(), keys.newerFrom());
+            return keys.withVersions(Map.copyOf(fewer));
         });
 
         return removed.get();
@@ -588,9 +707,7 @@ public final class MasterKey {
      * @return True if it is
      */
     public boolean isLoaded(final int version) {
-        final Installed keys = keys().get();
-
-        return (keys != null) && keys.versions().containsKey(version);
+        return isLoaded(keys().get(), version);
     }
 
     /**
@@ -667,81 +784,91 @@ public final class MasterKey {
     }
 
     /**
-     * Keeps the secret of the MasterKey which is to replace this one, in memory, until the replacement is done.
+     * Sets the secret of the MasterKey which is to replace this one, whatever the stone holds; for the tests. A locked
+     * stone holds none, and stays without.
      *
      * @param secret The secret, which is copied; null forgets it
      */
     public void setNextSecret(final byte[] secret) {
-        final byte[] before = nextSecret.getAndSet((secret == null) ? null : secret.clone());
-        if (before != null) {
-            Arrays.fill(before, (byte) 0);
-        }
+        final NextSecret other = (secret == null) ? null : new NextSecret(secret);
+        forgetNext(installed.getAndUpdate(keys -> (keys == null) ? null : keys.withNext(other)));
     }
 
     /**
-     * Keeps the secret of the MasterKey which is to replace this one, if the stone holds none: a compare-and-set, so
-     * two callers which give different secrets at once end with one kept and one refused. The same secret again is a
-     * success; another one is not kept.
+     * Keeps the secret of the MasterKey which is to replace this one, in memory, until the replacement is done: only
+     * beside the current key it was given with, and only if the stone holds none. Both are looked at in the update
+     * which keeps it, so of two different secrets at once one is refused. The same secret again is a success.
      *
      * @param secret The secret, which is copied
-     * @return True if the secret is the one this stone holds now, false if it holds another
+     * @param beside The key check value of the current key which the secret was given beside
+     * @return Whether the stone holds the secret now, or why it doesn't
      */
-    public boolean keepNextSecret(final byte[] secret) {
-        final byte[] mine = secret.clone();
-        try {
-            while (true) {
-                if (nextSecret.compareAndSet(null, mine)) {
-                    return true;
-                }
-                final byte[] held = nextSecret.get();
-                if (held != null) {
-                    return MessageDigest.isEqual(held, secret);
-                }
-            }
-        } finally {
-            if (nextSecret.get() != mine) {
-                Arrays.fill(mine, (byte) 0);
-            }
+    public Kept keepNextSecret(final byte[] secret, final String beside) {
+        final NextSecret mine = new NextSecret(secret);
+        final Installed before = installed.getAndUpdate(keys -> (isCurrent(keys, beside) && (keys.next() == null)) ? keys.withNext(mine) : keys);
+        final Kept kept;
+        if (!isCurrent(before, beside)) {
+            kept = Kept.KEY_CHANGED;
+        } else if ((before.next() == null) || before.next().is(secret)) {
+            kept = Kept.HELD;
+        } else {
+            kept = Kept.ANOTHER;
         }
+        if ((kept != Kept.HELD) || (before.next() != null)) {
+            mine.wipe();
+        }
+
+        return kept;
     }
 
     /**
      * The secret of the MasterKey which is to replace this one.
      *
-     * @return A copy of the secret, or null if this stone was started without one
+     * @param beside The key check value of the current key which the caller works with
+     * @return A copy of the secret, or null if this stone holds none, or has another current key
      */
-    public byte[] getNextSecret() {
-        final byte[] secret = nextSecret.get();
+    public byte[] getNextSecret(final String beside) {
+        final Installed keys = keys().get();
 
-        return (secret == null) ? null : secret.clone();
+        return (isCurrent(keys, beside) && (keys.next() != null)) ? keys.next().copy() : null;
     }
 
     /**
-     * Whether this stone was started with the secret of the MasterKey which is to replace this one.
+     * Whether this stone holds the secret of the MasterKey which is to replace this one; for the tests.
      *
-     * @return True if it was
+     * @return True if it does
      */
     public boolean hasNextSecret() {
-        return nextSecret.get() != null;
+        final Installed keys = keys().get();
+
+        return (keys != null) && (keys.next() != null);
     }
 
     /**
-     * Removes the MasterKey from memory, which locks EDS.
+     * Removes the MasterKey from memory, which locks EDS; the secret of the next one, which was held beside it, goes too.
      */
     public void lock() {
-        keys().set(null);
+        forgetNext(keys().getAndSet(null));
     }
 
     /**
-     * Removes the MasterKey from memory if it is the one with this key check value, and leaves any other. A first
+     * Removes the MasterKey from memory, as {@link #lock()}, if it is the one with this key check value, and leaves any other. A first
      * setup whose transaction did not commit takes out its own key so, and not one which another request installed
-     * meanwhile: the key check value is derived from a random salt, so it names one setup. Works on the installed
+     * meanwhile: the key check value is derived from a random salt, so it names one setup; and a look at the database
+     * locks only the key it began with. Works on the installed
      * keys of the stone, not those a thread tries, as it may run on a thread of the transaction manager.
      *
      * @param kcv The key check value of the key to remove
+     * @return True if it was the current key, and EDS is locked now
      */
-    public void lockIfInstalled(final String kcv) {
-        installed.updateAndGet(current -> ((current != null) && kcv.equals(current.material().kcv())) ? null : current);
+    public boolean lockIfInstalled(final String kcv) {
+        final Installed before = installed.getAndUpdate(keys -> isCurrent(keys, kcv) ? null : keys);
+        final boolean locked = isCurrent(before, kcv);
+        if (locked) {
+            forgetNext(before);
+        }
+
+        return locked;
     }
 
     public boolean isUnlocked() {
@@ -841,7 +968,7 @@ public final class MasterKey {
         final int version = ValueSeal.versionOf(sealed);
         final Material material = keys.material(version);
         if (material == null) {
-            throw unavailable(version, stored);
+            throw unavailable(keys, version, stored);
         }
 
         return ValueSeal.open(material.purposeKey(purpose), purpose.label(), aad, sealed);
@@ -862,43 +989,52 @@ public final class MasterKey {
      * one: a value of it shows that this stone lacks a key which the database uses now. An older version which isn't
      * loaded was let go of (or never loaded, see {@code MasterKeyManager}), and a value of it is only a bad value.
      *
+     * @param keys    The installed keys the value was read with
      * @param version The version
-     * @return True if the stone lacks it
+     * @return True if they lack it
      */
-    boolean lacksNewer(final int version) {
-        final Installed keys = keys().get();
-
-        return (keys != null) && (version > keys.current()) && !keys.versions().containsKey(version) && known.get().contains(version);
+    boolean lacksNewer(final Installed keys, final int version) {
+        return (version > keys.current()) && !isLoaded(keys, version) && isKnownVersion(version);
     }
 
     /**
      * What a stone does which finds a value which a version of the MasterKey sealed, which it doesn't have. If the
      * database has that version, newer than the current one, and the value was read from the database, this stone
      * was started without a key which the database needs (the source of the new MasterKey, after it took over): it
-     * is locked, and says so, so nothing is done with half of the database; a restart with the new source puts it
-     * right. A value which came from anywhere else (a request, a message on the channel of the stones) was checked
+     * is locked, and says so, so nothing is done with half of the database; a restart with the sources it needs puts it
+     * right. Only the keys which the value was read with are locked, the stone's or those this thread tries: a stone which
+     * has another current key by now keeps it. A value which came from anywhere else (a request, a message on the channel of the stones) was checked
      * by nobody, and doesn't lock it; nor does a version which the database doesn't have, or an older one: those are
      * only bad values.
      *
+     * @param read    The installed keys the value was read with
      * @param version The version of the value
      * @param stored  True if the value was read from the database
      * @return The exception for the caller to throw
      */
-    CryptoException unavailable(final int version, final boolean stored) {
-        final String message = "The value is sealed with the MasterKey version " + version + ", which is not loaded.";
-        if (!stored || !lacksNewer(version)) {
-            return new CryptoException(message);
+    CryptoException unavailable(final Installed read, final int version, final boolean stored) {
+        String message = "The value is sealed with the MasterKey version " + version + ", which is not loaded.";
+        if (stored && lacksNewer(read, version)) {
+            final String kcv = read.material().kcv();
+            final Installed before = keys().getAndUpdate(keys -> mustLock(keys, kcv, version) ? null : keys);
+            if (mustLock(before, kcv, version)) {
+                LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the sources of "
+                        + "both, while the replacement runs (EDS_MASTERKEY_URL and EDS_MASTERKEY_NEXT_URL), or with the new one alone after it, or give "
+                        + "both with the MasterKey request.", version);
+                message += " The stone is locked until it is started with that MasterKey.";
+            } else {
+                // It has the source of the MasterKey which replaces the current one, and loads the version when it is told; or it
+                // has loaded the version, was given another MasterKey, or is locked already, since the value was read. No reason to lock it.
+                message += " The stone has the source of the next MasterKey and loads it, or its MasterKey changed or it was locked meanwhile: try again.";
+            }
         }
-        if (hasNextSecret()) {
-            // This stone has the source of the MasterKey which replaces the current one, and loads it when it is told: the version
-            // is not loaded yet, which is no reason to lock it.
-            return new CryptoException(message + " The stone has the source of the next MasterKey and loads it: try again.");
-        }
-        keys().set(null);
-        LOGGER.error("This stone does not have the MasterKey version {}, which the database uses now: it is locked. Restart it with the source of "
-                + "that MasterKey (EDS_MASTERKEY_URL), or give it with the MasterKey request.", version);
 
-        return new CryptoException(message + " The stone is locked until it is started with that MasterKey.");
+        return new CryptoException(message);
+    }
+
+    /** Whether the keys are still those with this check value, lack the version, and hold no secret to load it with. */
+    private static boolean mustLock(final Installed keys, final String kcv, final int version) {
+        return isCurrent(keys, kcv) && (keys.next() == null) && !isLoaded(keys, version);
     }
 
     /**

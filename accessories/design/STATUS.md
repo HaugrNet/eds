@@ -174,6 +174,8 @@ The inventory's history is what lets a client estimate when a stone reaches its 
 ## How it is gathered
 
 - `StatusFilter` (a JAX-RS filter of the REST API) counts every request: count, failure, time, bytes.
+  `GET /openapi.json`, which is answered before JAX-RS, counts itself (`SpecificationRoute`) when it is begun, with its bytes and
+  no time: how long a client takes to read it says nothing about the stone.
   Active accounts are noted where a request is authenticated. Counting a request and taking a sample of the
   load are small enough to be negligible at a step of one second.
 - `StatusCollector` (a singleton in eds-core, `status`) keeps the counters and the three series;

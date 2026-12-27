@@ -110,19 +110,20 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
 | `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
-| `core.features` | Declarations of features and their rules, queries, events |
+| `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
 1. The HTTP layer (`eds-quarkus`) applies route filters, the highest priority number first:
    `HostGuard` (2600; a request without a usable Host is refused 400), `SourceFilter` (2500; the client's source), `SecureTransport` (2000; the transport policy),
    `PlainPath` (1600), `ApiHeaders` (1500; the security headers), `AssetCache` (1500; the caching of
-   the files of the web app) and `BodyLimit` (1000; the class and limit of the body); then
+   the files of the web app), `BodyLimit` (1000; the class and limit of the body) and
+   `SpecificationRoute` (500; it answers `GET /api/v1/openapi.json` itself, so nothing below runs for it); then
    `BodyReceiver`, a pre-matching request filter at `Priorities.AUTHENTICATION - 500` (500: the lower
    number runs first for JAX-RS filters), receives a body whole before it is read, and the filters of
    `eds-core` `IdCaseFilter` and `OriginFilter` (both pre-matching, at the default priority)
@@ -559,7 +560,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
-| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare` |
+| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
 
 **Administration**
 
@@ -652,9 +653,16 @@ with the fields in `returnMessage`.
    deliberate change, `mvn install -Deds.contract.update=true` copies the generated file over
    the contract, to be reviewed and committed with the code. `info.version` is the project
    version, so a new version is a change of the contract.
-4. **Serving.** `SpecificationService` serves the contract from the `eds-api` JAR byte for byte
+4. **Serving.** The contract is served from the `eds-api` JAR byte for byte
    (`Cache-Control: no-cache`); nothing is derived at runtime and `quarkus-smallrye-openapi` is
-   not used.
+   not used. `SpecificationService` holds the bytes, describes the operation and answers HEAD.
+   GET is answered before JAX-RS by `SpecificationRoute` (eds-quarkus): nobody needs an account for it, so
+   a client which does not read may cost neither a copy of the contract nor a worker thread. There is one
+   buffer outside of the heap for all clients, sent in slices of 16 KiB on the event loop, the next only when the
+   connection has room, each in a task of its own (while the HTTP layer reads from a connection it holds back what
+   is written, and over TLS it tells only in a later task that the connection is full, so written in one go all of
+   it would seem to have room). The headers are those of the service, with CORS;
+   `Accept` is not looked at.
 5. **The clients.** `eds-testing` generates a Java client (`java`, `native` library) and
    `eds-quarkus` Rune's TypeScript client (`typescript-fetch`) from the contract, before they
    compile; `openapi-generator validate` passes on it. A change of the API therefore reaches
@@ -2080,9 +2088,9 @@ Connections are held for as short a time as the work allows:
   snapshot at READ COMMITTED, and a page over the bound loads none of its content and is
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
   listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
-  page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
-  change, can be as large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
-  where the setting is raised to its most). A refused listing is rolled back as a whole: the
+  page: a page without the content is not bounded by it, and one entry which is read by itself can be as
+  large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
+  where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
   large repeats that work. Concurrent listings are not bounded by this: each may hold up to
   16 MiB of stored content, in several copies, roughly four times (the stored parts, the
@@ -2281,7 +2289,7 @@ what a team needs to build the stone and to reason about clients.
   `eds-api` carry their validation rules (a model generated from the spec would lose
   them), and the contract documents them.
 - It is served unchanged, byte for byte, without authentication, at
-  `GET /api/v1/openapi.json` (`SpecificationService`). There is no `/q/openapi`.
+  `GET /api/v1/openapi.json` (`SpecificationRoute`, HEAD by `SpecificationService`). There is no `/q/openapi`.
 - Rune generates a TypeScript client from it; the CLI's client is hand-written and a
   test keeps it in line; `eds-testing` generates a Java client.
 
@@ -2318,7 +2326,7 @@ final release, never a release candidate; one with breaking changes gets an upgr
   logback is the SLF4J provider (off by `logback-test.xml`), so a test can see what is
   logged (`LogCapture`).
 - **eds-quarkus**: thin: `application.properties`, the database selection and startup
-  classes, the limits of a connection (`HeadGuard`, `OneAtATime`), the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `BodyReceiver`, `SourceFilter`,
+  classes, the limits of a connection (`HeadGuard`, `OneAtATime`), the HTTP filters (`HostGuard`, `PlainPath`, `ApiHeaders`, `BodyLimit`, `SpecificationRoute`, `BodyReceiver`, `SourceFilter`,
   `TransportPolicy`/`SecureTransport`), the schedules, the health checks, and Rune (built
   into the same JAR by Quinoa; `RUNE.md`). Profiles: `rune` (default; unless `-Dstone`),
   `stone` (`-Dstone`: the stone alone, `target/eds-stone.jar`, without Rune and Quinoa).
@@ -2369,7 +2377,7 @@ final release, never a release candidate; one with breaking changes gets an upgr
   HEAD, POST, PUT, DELETE, OPTIONS`; headers `Content-Type, Authorization, Range,
   If-Range, If-Match, If-None-Match`; exposed `Content-Length, Content-Range, Content-Disposition, ETag`; no
   credentials (cookies aren't used). The refusals written before the JAX-RS pipeline (411, 413, the 400 of `PlainPath`) carry the
-  same headers, from `BodyLimit.refuse`. A request from another origin gets no CORS headers.
+  same headers, from `BodyLimit.refuse`, and so does the contract (`SpecificationRoute`). A request from another origin gets no CORS headers.
 - **Plain HTTP**: without a certificate the stone is plain HTTP (a quick start, tests, a
   stone behind a proxy doing TLS). With one (`EDS_TLS_CERT`, `EDS_TLS_KEY`, port 8443),
   plain requests are redirected (308) to `EDS_PUBLIC_HOST` over HTTPS, or refused with
@@ -2746,7 +2754,7 @@ thumbnails; the storage ceiling and the sanity checks include entries and thumbn
 
 #### L2: Serving the contract
 
-`GET /api/v1/openapi.json` (`SpecificationService`, tag `Specification`): the contract from the
+`GET /api/v1/openapi.json` (`SpecificationRoute` and `SpecificationService`, tag `Specification`): the contract from the
 `eds-api` JAR byte for byte, without authentication (the completeness test exempts it from the
 rule that JSON responses reference an EDS schema). A test compares the served bytes with the file.
 

@@ -152,7 +152,7 @@ Base64 text it is given in). A page with more is refused as a whole (413, `CONTE
 made shorter, so an answer always holds all the entries which were asked for. The client then asks
 for fewer entries (`limit`), or for the page without the content (`content=false`, which has no bound
 of bytes) and reads the entries it needs one by one (`GET .../entries/{entryId}`). The bound is of
-a listing: one entry, or the answer of an add or a change, can be as large as its kind allows. A
+a listing: one entry which is read by itself can be as large as its kind allows. A
 feature whose kinds allow at most 80000 bytes never meets the bound, as 200 entries of that size
 are within it; no kind of the features which are shipped with the stone is larger. A refused
 request is rolled back as a whole: the removal of entries past their age, which the listing began,
@@ -201,6 +201,12 @@ per Member about each entry, the new entry replaces the Member's old one: it kee
 its ID and gets a new position. For a kind which keeps entries up to an age or a
 number, the ones beyond it are removed.
 
+A `content` of more than 16384 characters of Base64 (12288 bytes) is left out of the answer,
+whether the request carried it or not: `content` is null. Null does not mean empty. Read the
+entry with `GET .../entries/{entryId}`; if its content is null there too, the stone cannot
+read it. A client must never write such a null back as `""`: in a change, null keeps the
+content and `""` empties the entry.
+
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## GET /circles/{circleId}/features/{feature}/count
@@ -242,6 +248,12 @@ may is a rule of the kind. EDS notes the time of the change, and the entry keeps
 author and its position. The `kind` and `about` of the request are read only when an entry is
 added; here they are ignored, without an error, and an entry keeps its kind and what it is about.
 
+A `content` of more than 16384 characters of Base64 (12288 bytes) is left out of the answer,
+whether the request carried it or not: `content` is null. Null does not mean empty. Read the
+entry with `GET .../entries/{entryId}`; if its content is null there too, the stone cannot
+read it. A client must never write such a null back as `""`: in a change, null keeps the
+content and `""` empties the entry.
+
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
 ## DELETE /circles/{circleId}/features/{feature}/entries/{entryId}
@@ -254,6 +266,9 @@ permission: FETCH_DATA
 Removes an entry, and with it the entries which are about it. Returns what was
 removed, without content, the entry itself last. Who may is a rule of the kind; beyond it, an
 Administrator of the Circle may remove an entry whose author is no longer a Trustee of the Circle.
+
+If the answer would be over 48 KiB, the list is left out as a whole: `entries` is null. Null does
+not mean empty: the entries are removed all the same.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 
@@ -269,5 +284,11 @@ Closes an entry with `closed` true, or opens it again with false. A closed entry
 can't be changed or removed, nothing new can be about it, and what is about it can't
 be changed or removed either: a plan which is settled stays as it is. Who may is a
 rule of the kind.
+
+A `content` of more than 16384 characters of Base64 (12288 bytes) is left out of the answer,
+whether the request carried it or not: `content` is null. Null does not mean empty. Read the
+entry with `GET .../entries/{entryId}`; if its content is null there too, the stone cannot
+read it. A client must never write such a null back as `""`: in a change, null keeps the
+content and `""` empties the entry.
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.

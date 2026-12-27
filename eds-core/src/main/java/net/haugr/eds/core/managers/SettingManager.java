@@ -580,7 +580,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case DATA_MAX_TOTAL_SIZE:
                 checkLongRange(setting, value, 0, Settings.MAX_TOTAL_SIZE);
                 break;
-            case RECOVERY_ENABLED:
+            case RECOVERY_ENABLED, AUTH_ACTS_NEED_PASSPHRASE:
                 if (!"true".equals(value) && !"false".equals(value)) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
                 }

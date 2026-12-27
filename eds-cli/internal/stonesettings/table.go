@@ -112,6 +112,7 @@ func Table() []Setting {
 		row("eds.auth.concurrent.passphrases", Int, "0", Live, Logins).careful(Lockout, "0", "1"),
 		row("eds.auth.passphrase.wait.millis", Int, "2000", Live, Logins).careful(Lockout, "0"),
 		row("eds.auth.source.share.percent", Int, "25", Live, Logins),
+		row("eds.auth.acts.need.passphrase", Bool, "false", Live, Logins),
 		row("eds.download.token.lifetime.minutes", Int, "60", Live, Sessions),
 		row("eds.invitation.timeout.hours", Int, "168", Live, Invitations),
 		row("eds.invitation.max.pending", Int, "20", Live, Invitations),

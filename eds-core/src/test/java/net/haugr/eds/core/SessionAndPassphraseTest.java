@@ -179,6 +179,20 @@ final class SessionAndPassphraseTest extends DatabaseSetup {
     }
 
     @Test
+    void testASessionDoesNotSwitchThePassphraseForReplacingAFeature() {
+        final String key = StandardSetting.AUTH_ACTS_NEED_PASSPHRASE.getKey();
+        assertEquals("false", bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT)).getSettings().get(key));
+
+        final SettingResponse on = bean.settings(setting(Constants.ADMIN_ACCOUNT, key, "true"));
+        assertTrue(on.isOk(), on.getReturnMessage());
+        assertRefused(refusal("change the settings"), bean.settings(as(How.SESSION, setting(Constants.ADMIN_ACCOUNT, key, "false"))));
+        assertEquals("true", bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT)).getSettings().get(key));
+
+        final SettingResponse off = bean.settings(setting(Constants.ADMIN_ACCOUNT, key, "false"));
+        assertEquals("false", off.getSettings().get(key), off.getReturnMessage());
+    }
+
+    @Test
     void testDeletingACircleNeedsThePassphrase() {
         final String refused = refusal("delete a Circle");
 

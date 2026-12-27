@@ -316,7 +316,7 @@ administrator" (status, listing status keys, create, invite; *OpenAPI*, "Roles")
 ## OpenAPI
 
 Scope: the API contract of the stone. It is the checked-in file
-`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 80 operations on 65 paths, 64
+`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 81 operations on 66 paths, 65
 schemas), generated from the annotations and texts of the code, checked against the code by
 the build, and served unchanged by the stone at `GET /api/v1/openapi.json` without
 authentication. Everything a client developer needs is in it, without reading the Java
@@ -558,7 +558,8 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed; with `eds.auth.acts.need.passphrase` on, the `PUT` adds and doesn't replace (406) |
+| `POST /features/declareFeature` | only the Stone Administrator | as the `PUT`, with the credentials in the body, so it can carry the passphrase; a JSON operation (HTTP 200, the outcome in `returnCode`) |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
@@ -2691,6 +2692,7 @@ its settings until the next message, gap or start.
 | `eds.auth.concurrent.passphrases` | `0` (half the processors) | 0 to 1024 | Passphrases checked at once |
 | `eds.auth.passphrase.wait.millis` | `2000` | 0 to 60000 | Wait for a place before answering busy |
 | `eds.auth.source.share.percent` | `25` | 1 to 100 | Share of those places one source holds at most (at least one) |
+| `eds.auth.acts.need.passphrase` | `false` | `true`, `false` | Replacing the declaration of a feature needs the passphrase in the request |
 | `eds.download.token.lifetime.minutes` | `60` | 1 to 1440 | Download token (at most the rest of the session) |
 | `eds.invitation.timeout.hours` | `168` | 1 to 720 | Invitation lifetime |
 | `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit |
@@ -2750,8 +2752,8 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 
 Operations of the JSON API without a resource form: `version`, `authenticated`, `login`,
 `logout`, `createMember`, `inviteMember`, `updateMember`, `alterMember`, `deleteMember`,
-`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`,
-`settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
+`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`, `declareFeature`
+(its `PUT` is for a Session), `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
 - **Version** (`POST /version`): without a credential `version` and `persistent` (the product of the database and the storage
@@ -3045,7 +3047,8 @@ Rules the clients rely on; all are in the contract.
 ### Features and entries
 
 A feature is something a Circle has beside its files, a chat or a calendar. A feature is a
-**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`); the stone
+**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`, or
+`POST /features/declareFeature` with the passphrase); the stone
 stores and guards the **entries** and enforces the rules of the declaration, and knows nothing of what
 an entry holds (a client may encrypt it before the stone gets it).
 

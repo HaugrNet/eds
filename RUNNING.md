@@ -1057,6 +1057,7 @@ properties of the start.
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
+| `eds.auth.acts.need.passphrase` | false | Whether replacing the declaration of a feature needs the Stone Administrator's passphrase in the request ("The Stone Administrator", the passphrase for the acts which last). It decides this act only |
 
 ### The Account Recovery Code
 
@@ -1314,6 +1315,14 @@ forms of five of these acts (`POST /members`, `PUT` and `DELETE /members/{id}`, 
 only. `PUT /circles/{id}/trustees/{id}` is left for the Trustee's secret alone and answers 406
 for a trust level. The JSON operations answer HTTP 200 and tell the outcome in `returnCode`,
 so check it: a wrong passphrase is `returnCode` 401 in a 200, and does not end any Session.
+One act more can ask for the passphrase, if you want it to: replacing the declaration of a
+feature the stone offers, which reaches the entries of every Circle that has the feature
+(`SECURITY.md`, "What replacing a feature reaches"). Set `eds.auth.acts.need.passphrase` to
+`true` for it; it is off by default, and the acts above ask whatever it says. With it on, the
+JSON operation `declareFeature` (`POST /features/declareFeature`, with `feature` and
+`declaration`) takes the passphrase, and a Session answers 406; a feature which is new is offered
+with a Session as before. Rune ("Update" in the Features pane) and Tolk (`offer`) send a
+Session, so they are refused then, for a feature which is offered already; use the operation.
 Rune asks for the passphrase in a dialog (the invite and the new-user dialogs have a field
 for it); Tolk has one such act, the change of a stone's setting (`tolk stone set`), and takes the
 account's passphrase from its container: it asks for the container's passphrase at a terminal,

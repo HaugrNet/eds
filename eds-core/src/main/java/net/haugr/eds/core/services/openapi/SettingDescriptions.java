@@ -64,6 +64,9 @@ final class SettingDescriptions {
                 + "before it is answered as busy (503), 0 to 60000.");
         DESCRIPTIONS.put(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, "The share, in percent, of the places to check passphrases which one source (the address a request comes from) "
                 + "holds at most, 1 to 100, at least one place; a source over it waits in a short queue or is answered as busy (503), so one source cannot take all places.");
+        DESCRIPTIONS.put(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "If true, replacing the declaration of a feature needs the passphrase of the Stone Administrator in the request "
+                + "(`POST /features/declareFeature`), and a Session alone is refused, as the new declaration reaches the entries of every Circle which has the feature. "
+                + "If false (the default), a Session is enough. It decides this act only: the others which need the passphrase always do.");
         DESCRIPTIONS.put(StandardSetting.AUTH_LOCKOUT_MINUTES, "How long, in minutes, an account stays locked after too many failed attempts, 1 to 1440; the lock then heals itself.");
         DESCRIPTIONS.put(StandardSetting.DOWNLOAD_TOKEN_LIFETIME, "Lifetime of a download token for the content of one Data Object, in minutes, 1 to 1440; at most the rest of the Session.");
         DESCRIPTIONS.put(StandardSetting.RECOVERY_ENABLED, "If true (the default), every account gets an account recovery code, shown once to its Member, "

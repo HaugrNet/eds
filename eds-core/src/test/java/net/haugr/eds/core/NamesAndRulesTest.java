@@ -465,7 +465,7 @@ final class NamesAndRulesTest extends DatabaseSetup {
     }
 
     @Test
-    void testACopyTellsTheTargetCircle() {
+    void testACopyTellsOnlyTheTargetCircleOfTheNewObject() {
         final List<DataChange> announced = new ArrayList<>();
         final ShareBean bean = announcing(announced);
         final ProcessDataResponse added = bean.processData(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "to copy", 1));
@@ -478,6 +478,17 @@ final class NamesAndRulesTest extends DatabaseSetup {
         copy.setTargetCircleId(CIRCLE_2_ID);
         final ProcessDataResponse copied = bean.processData(copy);
         assertTrue(copied.isOk(), copied.getReturnMessage());
-        assertTrue(announced.stream().map(DataChange::circleId).toList().contains(CIRCLE_2_ID));
+        // Nothing changed in the Circle it was copied from.
+        assertEquals(List.of(new DataChange(CIRCLE_2_ID, copied.getDataId())), announced);
+
+        announced.clear();
+        final ProcessDataRequest again = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        again.setAction(Action.COPY);
+        again.setDataId(added.getDataId());
+        again.setTargetCircleId(CIRCLE_1_ID);
+        again.setDataName("copied in the same Circle");
+        final ProcessDataResponse inside = bean.processData(again);
+        assertTrue(inside.isOk(), inside.getReturnMessage());
+        assertEquals(List.of(new DataChange(CIRCLE_1_ID, inside.getDataId())), announced);
     }
 }

@@ -23,7 +23,6 @@ import java.io.InputStream;
 import jakarta.transaction.TransactionSynchronizationRegistry;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
-import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchDataTypeRequest;
@@ -41,8 +40,7 @@ import net.haugr.eds.core.managers.ProcessDataManager;
 import net.haugr.eds.core.managers.ProcessDataTypeManager;
 import net.haugr.eds.core.model.Settings;
 import jakarta.enterprise.event.Event;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import net.haugr.eds.core.socket.DataChange;
 import java.io.IOException;
@@ -266,7 +264,7 @@ public class ShareBean {
             manager.limitWrites(writes);
             final ProcessDataResponse response = manager.storeThumbnail(sessionToken, dataId, mediaType, image);
             // Delivered after the commit (an AFTER_SUCCESS observer).
-            dataChanged(response, Set.of(new DataDao(entityManager).findCircleIdOfData(dataId)), dataId);
+            dataChanged(response, new DataDao(entityManager).findCircleIdOfData(dataId), dataId);
             return response;
         } catch (EDSException e) {
             Transactions.markRollbackOnly(transactions);
@@ -382,7 +380,7 @@ public class ShareBean {
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public ProcessDataResponse uploadContent(final byte[] sessionToken, final String dataId, final InputStream content, final long length, final String ifMatch,
             final String ifNoneMatch) {
-        final Set<String> circles = new LinkedHashSet<>();
+        final AtomicReference<String> circleId = new AtomicReference<>();
         final ProcessDataResponse result = StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
             ProcessDataResponse response;
 
@@ -391,7 +389,7 @@ public class ShareBean {
                 manager.limitWrites(writes);
                 response = manager.perform(UploadDataManager.request(sessionToken, dataId));
                 if (response.isOk()) {
-                    circles.add(manager.circleId());
+                    circleId.set(manager.circleId());
                 }
             } catch (EDSException e) {
                 Transactions.markRollbackOnly(transactions);
@@ -401,7 +399,7 @@ public class ShareBean {
 
             return response;
         }, response -> !response.isOk());
-        dataChanged(result, circles, dataId);
+        dataChanged(result, circleId.get(), dataId);
 
         return result;
     }
@@ -462,7 +460,6 @@ public class ShareBean {
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public ProcessDataResponse processData(final ProcessDataRequest request) {
-        final Set<String> circles = new LinkedHashSet<>();
         final ProcessDataManager manager = new ProcessDataManager(settings, entityManager, readers);
         final ProcessDataResponse result = StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
             ProcessDataResponse response;
@@ -471,8 +468,6 @@ public class ShareBean {
                 manager.limitAttempts(authLimit);
                 manager.limitWrites(writes);
                 response = manager.perform(request);
-                // The Circle of the Data Object was read by the manager before the change; a deleted or moved one is gone afterwards.
-                circles.addAll(circlesOf(request, manager.sourceCircleId()));
             } catch (EDSException e) {
                 response = failed(e, ProcessDataResponse::new);
             }
@@ -484,7 +479,8 @@ public class ShareBean {
             LOGGER.error("The content of the Data Object {} failed its check while it was copied: {}", damaged.objectId(), result.getReturnMessage());
             markDamaged(new DataDao(entityManager), damaged.dataId(), damaged.objectId(), damaged.checksum());
         }
-        dataChanged(result, circles, (result.getDataId() != null) ? result.getDataId() : request.getDataId());
+        // The Circle of the Data Object was read by the manager before the change; a deleted or moved one is gone afterwards.
+        announce(request, result, manager.sourceCircleId());
 
         return result;
     }
@@ -526,37 +522,31 @@ public class ShareBean {
     // =========================================================================
 
     /**
-     * The Circles a request changes, which those who joined them are told:
-     * the Circle of the Data Object it names, the one it adds to, and the one
-     * a copy or move goes to. A Circle id which the request carries without
-     * the action using it (the {@code circleId} of an update, the target of
-     * an update, the Data Object of an add) is left out, so a Member can't
-     * make the stone tell the members of a Circle he has no access to that
-     * its files changed. Only a request which succeeded is told, and it
-     * succeeds only in Circles its Member has the trust level for.
+     * Tells those who joined a Circle which Data Object a request changed in it: the Circle of the Data Object the request
+     * names, the one it adds to, or the one a copy goes to, which changes nothing where it was copied from. A move makes a new
+     * Data Object, so the Circle it left is told the id which is gone, and the one it went to the new id. A Circle id which the
+     * request carries without the action using it (the {@code circleId} of an update, the target of an update, the Data Object
+     * of an add) is left out, so a Member can't make the stone tell the members of a Circle he has no access to that its files
+     * changed. Only a request which succeeded is told, and it succeeds only in Circles its Member has the trust level for.
      */
-    private static Set<String> circlesOf(final ProcessDataRequest request, final String sourceCircleId) {
-        final Set<String> circles = new LinkedHashSet<>();
-        final Action action = request.getAction();
-        if ((action == Action.ADD) && (request.getCircleId() != null)) {
-            circles.add(request.getCircleId());
+    private void announce(final ProcessDataRequest request, final ProcessDataResponse response, final String sourceCircleId) {
+        // The action is there, as the request succeeded.
+        if (response.isOk()) {
+            switch (request.getAction()) {
+                case ADD -> dataChanged(response, request.getCircleId(), response.getDataId());
+                case COPY -> dataChanged(response, request.getTargetCircleId(), response.getDataId());
+                case MOVE -> {
+                    dataChanged(response, sourceCircleId, request.getDataId());
+                    dataChanged(response, request.getTargetCircleId(), response.getDataId());
+                }
+                default -> dataChanged(response, sourceCircleId, request.getDataId());
+            }
         }
-        if (sourceCircleId != null) {
-            circles.add(sourceCircleId);
-        }
-        if (((action == Action.COPY) || (action == Action.MOVE)) && (request.getTargetCircleId() != null)) {
-            circles.add(request.getTargetCircleId());
-        }
-        return circles;
     }
 
-    private void dataChanged(final EDSResponse response, final Set<String> circles, final String dataId) {
-        if ((dataChanges != null) && response.isOk()) {
-            for (final String circleId : circles) {
-                if (circleId != null) {
-                    dataChanges.fire(new DataChange(circleId, dataId));
-                }
-            }
+    private void dataChanged(final EDSResponse response, final String circleId, final String dataId) {
+        if ((dataChanges != null) && response.isOk() && (circleId != null)) {
+            dataChanges.fire(new DataChange(circleId, dataId));
         }
     }
 }

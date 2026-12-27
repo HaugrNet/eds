@@ -561,7 +561,7 @@ nothing for anybody else, so a write is limited in two ways:
   the transaction ends however it ends; one which is somehow never given back is dropped
   after a minute (after the stream timeout, for a large copy or move), so it costs capacity
   for that long, and no more.
-- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock.** If a
+- **A counted write waits at most `EDS_DB_LOCK_TIMEOUT` (3 seconds by default) for each lock** (the deletion of another account and the change of a role up to 15 times that, at most 45 seconds, for the writes of that Member which are under way)**.** If a
   row is still held, the write is rolled back whole and answered `503` with the text
   that it conflicted with another change and was not carried out: nothing was changed,
   repeat it. An upload gets the same limit while it starts, which a second upload of the

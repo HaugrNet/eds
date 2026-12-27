@@ -51,6 +51,7 @@ import net.haugr.eds.core.exceptions.VerificationException;
 import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.MemberDao;
 import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.Settings;
@@ -1157,7 +1158,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // anything changes: the order every change of a Member and its Circles
         // takes. A Member or Circle deleted while this waited for it is told as
         // gone, or passed over.
-        if (!dao.lockMemberAloneIfThere(leaving.getId())) {
+        if (!dao.lockMemberAloneIfThere(leaving.getId(), LockTimeout.millis())) {
             throw new IdentificationException("No such Account exist.");
         }
         final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
@@ -1182,9 +1183,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return trustees;
     }
 
-    /** Locks another account, whose writes can't keep this off, and reads it again, before anything of it is written. */
+    /**
+     * Locks another account, whose writes can't keep this off, and reads it again, before anything of it is written. It may wait
+     * long for the writes under way, with a connection; only the Stone Administrator comes here, with a slot of the count.
+     */
     private void lockAloneAndReread(final MemberEntity account) {
-        if (!dao.lockMemberAloneIfThere(account.getId())) {
+        if (!dao.lockMemberAloneIfThere(account.getId(), LockTimeout.turnMillis())) {
             throw new IdentificationException("No such Account exist.");
         }
         dao.refresh(account);

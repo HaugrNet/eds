@@ -636,12 +636,15 @@ public class CommonDao {
      * with writes which hold the row one over the other: for the end of an account and a change of its role. The
      * transaction has no lock yet, and hasn't held the row of this Member before.
      *
-     * @param id Internal ID of the Member
+     * @param id    Internal ID of the Member
+     * @param queue How long it waits for the queue, in milliseconds; what is locked afterwards has the ordinary wait
      * @return Whether the Member is there, and locked
      */
-    public boolean lockMemberAloneIfThere(final long id) {
+    public boolean lockMemberAloneIfThere(final long id, final long queue) {
         guarded("lockMemberAloneIfThere");
+        limitLockWait(queue);
         Turnstile.MEMBERS.take(entityManager, id);
+        limitLockWait(LockTimeout.millis());
 
         return lockOneOfManyMembers(id);
     }

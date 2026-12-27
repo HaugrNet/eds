@@ -85,7 +85,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         locks.add(new Lock("lockCircles", d -> d.lockCircles(List.of(circle))));
         locks.add(new Lock("lockRowsOfCircle", d -> d.lockRowsOfCircle(circle)));
         locks.add(new Lock("lockMemberIfThere", d -> d.lockMemberIfThere(member.getId())));
-        locks.add(new Lock("lockMemberAloneIfThere", d -> d.lockMemberAloneIfThere(member.getId())));
+        locks.add(new Lock("lockMemberAloneIfThere", d -> d.lockMemberAloneIfThere(member.getId(), LockTimeout.turnMillis())));
         locks.add(new Lock("lockOneOfManyMembers", d -> d.lockOneOfManyMembers(member.getId())));
         locks.add(new Lock("lockChainRootIfThere", d -> d.lockChainRootIfThere(member.getId())));
         locks.add(new Lock("holdMemberIfThere", d -> d.holdMemberIfThere(member)));
@@ -469,6 +469,18 @@ final class LockSiteGuardTest extends DatabaseSetup {
         assertDoesNotThrow(() -> guarded.refresh(dao.find(CircleEntity.class, CIRCLE_1_ID)));
         assertDoesNotThrow(() -> guarded.find(CircleEntity.class, CIRCLE_1_ID));
         assertEquals(0, limit.inUse());
+    }
+
+    /** The long wait is for the queue of the Member alone: the Circles which are locked next are waited for as by any other write. */
+    @Test
+    void testTheLongWaitForTheQueueOfAMemberEndsWithIt() {
+        final long before = dao.limitLockWait(LockTimeout.millis());
+        try {
+            assertTrue(dao.lockMemberAloneIfThere(dao.find(MemberEntity.class, MEMBER_1_ID).getId(), LockTimeout.turnMillis()));
+            assertEquals(LockTimeout.millis(), dao.limitLockWait(LockTimeout.millis()));
+        } finally {
+            dao.restoreLockWait(before);
+        }
     }
 
     @Test

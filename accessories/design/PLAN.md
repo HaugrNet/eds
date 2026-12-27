@@ -4023,7 +4023,19 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
 - **The end of an account and the change of its role take the queue alone too** (`lockMemberAloneIfThere`), or a Member
   could keep them off with overlapping writes, each of which holds the own row. They wait there with no lock in hand,
   not even of the row of who asks, and they never pass the queue first: two which had passed it, such as two deletions
-  of the own account, would wait for each other. The wait is the ordinary one (`eds.db.lock.timeout`).
+  of the own account, would wait for each other.
+  The own deletion and the invalidation wait the ordinary time (`eds.db.lock.timeout`). The deletion of another account
+  and the change of a role wait up to 45 s (`LockTimeout.turnMillis`, 15 ordinary waits at most), as a write of the
+  Member may wait for several locks before it lets go, then they are answered `SERVICE_BUSY` with nothing changed; what
+  they lock next has the ordinary wait. Only the Stone Administrator can wait that long, with the passphrase, and is
+  counted as any writer (`WriteLimit`): four at once, each with one connection.
+- **What can outlast the 45 s:** only a request which has passed the queue of that Member and lives longer. An upload,
+  a download, a copy, a move and a thumbnail never pass it, however long they last: an upload holds the Trustee row, at
+  its end. Who does pass it (the changes of Circles, Trustees, accounts, settings, and an invitation, by the Member or
+  naming the Member) runs in the ordinary transaction of 60 s. It takes more than 45 s if it waits for many rows one
+  after the other, each for almost the ordinary time (new keys of a Member with many Circles), or deletes a Circle with
+  very much content, as a statement which runs isn't cut off at the 60 s. The administrator is told busy and sends the
+  request again.
 - The queue gives the order only. What a request relies on is kept by the lock of the row.
 - **The queue comes before the flush.** A flush may write the row, and a transaction which has written it and then
   waits in the queue behind the job, which waits for the row, is a deadlock. So the queue is taken with `doWork`, which

@@ -53,14 +53,17 @@ import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.StoreTestDatabases;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -78,6 +81,8 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
     private static final int TRIES = 5;
     /** For what the Member's own writes held off before they had a queue. */
     private static final int MANY_TRIES = 20;
+    /** Each of these takes up to six seconds. */
+    private static final int SLOW_TRIES = 10;
     /** What isn't through after this long, in seconds, is kept off; in a stone its transaction has 60. */
     private static final int PATIENCE = 20;
     private static final int WRITES = 4;
@@ -122,7 +127,8 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         int through = 0;
         final boolean many = ENDS.contains(act)
                 && List.of(Load.CHANGES_OF_A_CIRCLE, Load.CHANGES_AND_UPLOADS, Load.NEW_ENTRIES, Load.DELETIONS_BEHIND_A_SLOW_UPLOAD).contains(load);
-        final int tries = many ? MANY_TRIES : TRIES;
+        final int most = (load == Load.DELETIONS_BEHIND_A_SLOW_UPLOAD) ? SLOW_TRIES : MANY_TRIES;
+        final int tries = many ? most : TRIES;
         for (int i = 0; i < tries; i++) {
             final String outcome = attempt(act, load);
             outcomes.add(outcome);
@@ -131,6 +137,32 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         final String all = act + " beside " + load + ": " + through + " of " + tries + " through; " + String.join(" | ", outcomes);
 
         assertEquals(tries, through, all);
+    }
+
+    /** The wait has an end: then it is answered busy, with nothing changed, and succeeds when it is sent again. */
+    @ParameterizedTest
+    @EnumSource(value = Act.class, names = {"DELETION", "ROLE"})
+    void testWhoWaitsTooLongForTheMemberIsToldAndNothingIsChanged(final Act act) throws Exception {
+        final Scene scene = newScene("held for long " + NUMBERS.incrementAndGet());
+        final String busy;
+        System.setProperty(LockTimeout.PROPERTY, "50");
+        try (EntityManager em = database().factory().createEntityManager()) {
+            em.getTransaction().begin();
+            try {
+                assertTrue(new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, scene.member())));
+                busy = answerOf(act, scene.memberId(), scene.circleId());
+                em.getTransaction().commit();
+            } finally {
+                rollbackIfActive(em);
+            }
+        } finally {
+            System.clearProperty(LockTimeout.PROPERTY);
+        }
+
+        assertEquals("busy", busy);
+        assertEquals(MemberRole.STANDARD, inTransaction(em -> em.find(MemberEntity.class, scene.member()).getMemberRole()));
+        assertEquals(TrustLevel.WRITE, inTransaction(em -> em.find(TrusteeEntity.class, scene.trustee()).getTrustLevel()));
+        assertEquals("ok", answerOf(act, scene.memberId(), scene.circleId()));
     }
 
     private static Stream<Arguments> endsOfTheOwnAccount() {

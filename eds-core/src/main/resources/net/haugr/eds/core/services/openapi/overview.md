@@ -30,8 +30,12 @@ their JSON body:
 - `accountName`: the Member's account name.
 - `credential`: the credential as Base64 of its bytes (the passphrase in UTF-8, or the
   session key).
-- `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only where the operation says so). With `SESSION`, the
-  `accountName` is omitted and the `credential` holds the session key.
+- `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY`. With `SESSION`, the
+  `accountName` is omitted and the `credential` holds the session key. `INVITATION` is for
+  `POST /members/updateMember` only, which accepts an invitation with it. `RECOVERY` is for `POST /members/updateMember`,
+  which recovers an account with it, and for `POST /masterKey`, where the Stone Administrator may use it. Every other operation
+  refuses `RECOVERY`; `INVITATION` is refused by the other operations which change Members and by the acts which need
+  the passphrase, and taken as `PASSPHRASE` by the rest: an invitation token opens nothing there.
 
 To start a session, the client calls the login operation with the passphrase; EDS
 answers with a random session token in `session` (Base64), and stores only a keyed
@@ -46,8 +50,10 @@ somebody else lasting access, or take an account or a Circle away (`createMember
 another, `addTrustee`, and `alterTrustee` with a trust level) need the passphrase of the
 requester in the request (`credentialType` `PASSPHRASE`): they are done with the JSON API, and
 a Session is refused with `VERIFICATION_WARNING` (406). These acts have no resource form, as
-that form carries a Session only (the one `PUT /circles/{circleId}/trustees/{memberId}` is for
-the secret alone, and refuses a trust level with 406).
+that form carries a Session only (`PUT /circles/{circleId}/trustees/{memberId}` is for the
+secret alone, and refuses a trust level with 406). One more act can ask for it: with the setting
+`eds.auth.acts.need.passphrase` on (off by default), replacing the declaration of a feature needs
+the passphrase, by `declareFeature`, and `PUT /features/{feature}` refuses a replacement with 406.
 
 Credentials are checked on every request. A failed check returns the return code
 `AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets
@@ -132,7 +138,13 @@ decides. Each operation lists which of the two it answers.
 shortly as it is: every operation may answer it, when the stone is busy receiving
 bodies, or when the request changed the same data as another request at the same
 moment (nothing was changed); every operation which checks a passphrase also when
-the stone is busy checking others. Each operation lists when. (A wrong passphrase is
+the stone is busy checking others; and one which only reads also when its answer is over
+48 KiB and the stone, or the Member, has as many of such answers under way as the stone
+allows (32, and 6 of a Member: read an answer to its end before asking for the next ones). Answers
+with more than 256 KiB of content (of entries, or of a Data Object) are counted apart, before the content is
+loaded, and there are fewer: at a heap of 1 GB seven, and three of a Member. An
+answer whose client does not read it is cut off, by closing the connection, when all are taken
+and somebody asks who has fewer. Each operation lists when. (A wrong passphrase is
 answered a few seconds late when more wrong ones for the same account came from the
 same address a moment ago, the login delay; it is never answered busy for it, and the
 right passphrase is never made to wait.)
@@ -225,7 +237,9 @@ in the answer to the frame.
    once, and 32 KiB more each second; a signal over that is dropped too.
 6. `FILES` with a `circleId` and a `dataId` is sent to the connections which joined
    the Circle, after its files changed: a Data Object was added, uploaded, updated,
-   moved, copied or deleted, or got a thumbnail. Clients reload the files through the
+   moved, copied or deleted, or got a thumbnail. A move gives the Data Object a new ID: the
+   Circle it left is told the ID which is gone, the Circle it went to the new one. A copy is
+   told only to the Circle it was made in. Clients reload the files through the
    API, so they don't need to poll.
 7. A Member is present in a Circle while at least one of their connections has
    joined it. The others which joined are told with `PRESENT` when the first such

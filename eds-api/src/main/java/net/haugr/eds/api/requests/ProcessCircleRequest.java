@@ -271,7 +271,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
                     checkValidName(errors, Constants.FIELD_CIRCLE_NAME, circleName, Constants.MAX_NAME_LENGTH,
                             "The " + Constants.FIELD_CIRCLE_NAME + " may not exceed " + Constants.MAX_NAME_LENGTH + CHARACTERS, NameRule.Kind.IDENTITY);
                     checkValidAvatar(errors, avatar);
-                    checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
+                    checkStoredLength(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
                     checkCircleKey(errors);
                     break;
                 case UPDATE:
@@ -297,7 +297,7 @@ public final class ProcessCircleRequest extends Authentication implements Circle
     }
 
     private void checkCircleKey(final Map<String, String> errors) {
-        checkNotTooLong(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
+        checkStoredLength(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
                 "The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + CHARACTERS);
     }
 

@@ -240,7 +240,6 @@ CREATE TABLE eds_members (
   CONSTRAINT member_unique_name_lower       UNIQUE (name_lower),
   -- Nor can two accounts look the same (alice and a Cyrillic-a alice).
   CONSTRAINT member_unique_name_skeleton    UNIQUE (name_skeleton),
-  CONSTRAINT member_unique_salt             UNIQUE (salt),
   -- One Stone Administrator at most: NULLs are not equal to each other.
   CONSTRAINT member_unique_stone_admin      UNIQUE (stone_administrator),
   CONSTRAINT member_stone_admin_true        CHECK (stone_administrator IS NULL OR stone_administrator = TRUE)
@@ -557,9 +556,13 @@ CREATE TABLE eds_metadata (
 
   /* Primary & Foreign Keys */
   CONSTRAINT metadata_pk                    PRIMARY KEY (id),
-  -- The Circle's foreign key comes before the parent's: PostgreSQL checks them in
-  -- this order, so an insert takes the lock of the Circle's row before that of the
-  -- parent's, the order in which the delete of a Circle takes them.
+  -- PostgreSQL checks the Circle's foreign key before the parent's. (It is the order
+  -- of the names of its triggers, which end with an internal number, as text: where
+  -- that number gets a digit more between the two, 99999 to 100000, they change places.)
+  -- The order does not keep an insert and the delete of its Circle from a deadlock: the
+  -- insert has its key share of the Circle's row and waits for the parent's row, which
+  -- the delete holds, and the delete waits for the key share when it deletes the Circle.
+  -- PostgreSQL ends one of the two after about a second, and it is answered as busy.
   CONSTRAINT metadata_circle_fk             FOREIGN KEY (circle_id) REFERENCES eds_circles (id) ON DELETE CASCADE,
   CONSTRAINT metadata_parent_fk             FOREIGN KEY (parent_id) REFERENCES eds_metadata (id),
   CONSTRAINT metadata_datatype_fk           FOREIGN KEY (datatype_id) REFERENCES eds_datatypes (id),

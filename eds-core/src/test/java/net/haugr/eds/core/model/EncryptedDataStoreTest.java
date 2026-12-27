@@ -459,7 +459,8 @@ final class EncryptedDataStoreTest {
                 assertEquals(value[1], stored.read());
             }
             final EDSException unknown = assertThrows(EDSException.class, () -> EncryptedDataStore.read(connection, id + 1000, 0, 1));
-            assertEquals(ReturnCode.IDENTIFICATION_WARNING, unknown.getReturnCode());
+            assertEquals(ReturnCode.SERVICE_BUSY, unknown.getReturnCode());
+            assertEquals(EncryptedDataStore.REPLACED_MEANWHILE, unknown.getMessage());
 
             final long metadataId = metadataId(connection, id);
             final EncryptedDataStore.StoredHead head = EncryptedDataStore.heads(connection, List.of(metadataId), 4).get(metadataId);

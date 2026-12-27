@@ -155,18 +155,22 @@ interface LockDatabase {
      * @throws SQLException if it can't be made
      */
     static LockDatabase postgresql(final String url, final String name) throws SQLException {
-        final String named = url + "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
+        final String session = "&ApplicationName=" + name + "&options=-c%20lock_timeout%3D20000";
+        final String named = url + session;
+        // For the requests the schema comes before the one of PostgreSQL, so they pass the guard of turnstile-guard.sql.
+        final String checked = url + "%2Cpg_catalog" + session;
         final PGSimpleDataSource dataSource = StoreTestDatabases.postgresql(named);
         StoreTestDatabases.freshSchema(dataSource);
-        try (Connection connection = dataSource.getConnection(); Reader script = testData()) {
+        try (Connection connection = dataSource.getConnection(); Reader script = resource("/META-INF/data.sql"); Reader guard = resource("/turnstile-guard.sql")) {
             RunScript.execute(connection, script);
+            RunScript.execute(connection, guard);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
         final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(named, null), "The test database URL can be read");
         final EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
-                "jakarta.persistence.jdbc.url", named,
+                "jakarta.persistence.jdbc.url", checked,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
                 "jakarta.persistence.jdbc.password", login.getProperty("password", ""),
                 "jakarta.persistence.schema-generation.database.action", "none",
@@ -183,7 +187,8 @@ interface LockDatabase {
             }
 
             // The locks of LockSql are FOR NO KEY UPDATE here, as Hibernate takes on PostgreSQL, which doesn't
-            // wait for the key check of a row which names the locked one (PostgresLockModeTest).
+            // wait for the key check of a row which names the locked one (PostgresLockModeTest); but for those the
+            // stone takes with a native FOR UPDATE, which does wait: LOCK_MEMBER and LOCK_METADATA.
             @Override
             public LockSql.Dialect dialect() {
                 return LockSql.Dialect.POSTGRESQL;
@@ -206,9 +211,9 @@ interface LockDatabase {
         };
     }
 
-    /** The statements of the test data of the unit tests, which H2 loads with the persistence unit. */
-    private static Reader testData() {
-        final InputStream script = Objects.requireNonNull(LockDatabase.class.getResourceAsStream("/META-INF/data.sql"), "The test data is missing.");
+    /** A script: the test data of the unit tests, which H2 loads with the persistence unit, or the guard of the locks. */
+    private static Reader resource(final String name) {
+        final InputStream script = Objects.requireNonNull(LockDatabase.class.getResourceAsStream(name), name);
 
         return new InputStreamReader(script, StandardCharsets.UTF_8);
     }

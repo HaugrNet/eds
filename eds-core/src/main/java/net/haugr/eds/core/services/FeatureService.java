@@ -17,10 +17,12 @@
 package net.haugr.eds.core.services;
 
 import jakarta.inject.Inject;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -30,6 +32,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.FeatureRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
@@ -119,6 +122,25 @@ public class FeatureService {
         final String declaration = (body != null) ? body.getDeclaration() : null;
         return CommonService.runResourceRequest(settings, authorization, new Authentication(),
                 r -> featureBean.putFeature(r.getCredential(), feature, declaration), "PUT " + Constants.REST_FEATURES_BASE + "/{feature}");
+    }
+
+    /**
+     * Declare a feature with the credentials in the body:
+     * {@code POST /features/declareFeature} (FEATURES.md).
+     *
+     * @param declareFeatureRequest The credentials, the name of the feature and its declaration
+     * @return FeatureResponse
+     */
+    @Operation(summary = "Declare a feature with the credentials in the body",
+            description = "Adds a feature to those the stone offers, or replaces its declaration, with the passphrase or a Session in the body.")
+    @APIResponse(responseCode = "200", description = "The outcome of the request; see returnCode.",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = FeatureResponse.class)))
+    @POST
+    @Path(Constants.REST_FEATURES_DECLARE)
+    @Consumes(CommonService.CONSUMES)
+    @Produces(CommonService.PRODUCES)
+    public Response declareFeature(@NotNull final DeclareFeatureRequest declareFeatureRequest) {
+        return CommonService.runRequest(settings, () -> featureBean.declareFeature(declareFeatureRequest), Constants.REST_FEATURES_BASE + Constants.REST_FEATURES_DECLARE);
     }
 
     /**

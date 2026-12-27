@@ -28,7 +28,8 @@ import org.eclipse.microprofile.health.HealthCheckResponseBuilder;
  * health group {@value #GROUP}, on the management port:
  * {@code /q/health/group/sanity}. It is DOWN while any Data Object is marked
  * as failed, so monitoring raises an alarm, while a good backup still
- * exists. It is a separate group, so damaged data doesn't take the instance
+ * exists, and while that isn't known: the marked Data Objects could not be
+ * counted, or the last run ended by an exception. It is a separate group, so damaged data doesn't take the instance
  * out of service (readiness).</p>
  *
  * @author Kim Jensen
@@ -47,12 +48,14 @@ public class SanityHealthCheck implements HealthCheck {
     public HealthCheckResponse call() {
         final SanityReport.Snapshot report = SanityReport.current();
         final HealthCheckResponseBuilder builder = HealthCheckResponse.named("EDS sanity")
-                .status(report.failedTotal() == 0)
+                .status((report.failedTotal() == 0) && report.failedKnown() && !report.checkFailed())
                 .withData("enabled", report.enabled())
                 .withData("lastRun", (report.lastRun() != null) ? report.lastRun().toString() : "never")
                 .withData("checkedLastRun", report.checked())
                 .withData("failedLastRun", report.flawed())
-                .withData("failedObjects", report.failedTotal());
+                .withData("failedObjects", report.failedTotal())
+                .withData("failedObjectsKnown", report.failedKnown())
+                .withData("checkFailed", report.checkFailed());
 
         return builder.build();
     }

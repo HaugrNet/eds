@@ -44,7 +44,7 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.SHOW_TRUSTEES, "If true, Members can see all Circles of another Member, not only the shared ones. "
                 + "As any Member can list all Members, every account then sees every Circle of the stone and who is in it, "
                 + "though not its data; for small groups where everybody knows everybody.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, the sanity check runs when EDS starts.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, a sanity check runs in the background after each start of EDS.");
         DESCRIPTIONS.put(StandardSetting.SANITY_INTERVAL, "Days between sanity checks of a Data Object, 0 to 3650; 0 switches the checks off.");
         DESCRIPTIONS.put(StandardSetting.SESSION_TIMEOUT, "Lifetime of a session, in minutes, 5 to 10080 (a week).");
         DESCRIPTIONS.put(StandardSetting.SESSION_MAX_PER_MEMBER, "Sessions a Member may have at a time, 1 to 1000, one per login; a further login ends the one that expires first.");
@@ -64,6 +64,9 @@ final class SettingDescriptions {
                 + "before it is answered as busy (503), 0 to 60000.");
         DESCRIPTIONS.put(StandardSetting.AUTH_SOURCE_SHARE_PERCENT, "The share, in percent, of the places to check passphrases which one source (the address a request comes from) "
                 + "holds at most, 1 to 100, at least one place; a source over it waits in a short queue or is answered as busy (503), so one source cannot take all places.");
+        DESCRIPTIONS.put(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "If true, replacing the declaration of a feature needs the passphrase of the Stone Administrator in the request "
+                + "(`POST /features/declareFeature`), and a Session alone is refused, as the new declaration reaches the entries of every Circle which has the feature. "
+                + "If false (the default), a Session is enough. It decides this act only: the others which need the passphrase always do.");
         DESCRIPTIONS.put(StandardSetting.AUTH_LOCKOUT_MINUTES, "How long, in minutes, an account stays locked after too many failed attempts, 1 to 1440; the lock then heals itself.");
         DESCRIPTIONS.put(StandardSetting.DOWNLOAD_TOKEN_LIFETIME, "Lifetime of a download token for the content of one Data Object, in minutes, 1 to 1440; at most the rest of the Session.");
         DESCRIPTIONS.put(StandardSetting.RECOVERY_ENABLED, "If true (the default), every account gets an account recovery code, shown once to its Member, "

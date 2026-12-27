@@ -124,8 +124,8 @@ public class BodyReceiver {
     // a line for each nor a warning.
     private static final long SOURCE_FULL_LOG_NANOS = TimeUnit.MINUTES.toNanos(1);
 
-    // For a body whose end nobody told: an error (no memory) can end the work on a request without a word.
-    private static final Cleaner CLEANER = Cleaner.create();
+    /** For what a request holds and whose end nobody told: an error (no memory) can end the work on a request without a word. */
+    static final Cleaner CLEANER = Cleaner.create();
 
     private final Settings settings;
     private final AtomicLong lastSourceFullLog = new AtomicLong(System.nanoTime() - SOURCE_FULL_LOG_NANOS);

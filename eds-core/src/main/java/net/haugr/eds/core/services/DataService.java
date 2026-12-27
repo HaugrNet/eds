@@ -57,6 +57,7 @@ import net.haugr.eds.api.requests.Authentication;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.core.stream.ContentPolicy;
 import net.haugr.eds.core.source.RequestEnd;
+import net.haugr.eds.core.stream.LargeContent;
 import net.haugr.eds.core.stream.StreamLimit;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.common.Action;
@@ -602,7 +603,7 @@ public class DataService {
     @Consumes(CommonService.CONSUMES)
     @Produces(CommonService.PRODUCES)
     public Response fetch(@NotNull final FetchDataRequest fetchDataRequest) {
-        return CommonService.runRequest(settings, () -> shareBean.fetchData(fetchDataRequest), Constants.REST_DATA_BASE + Constants.REST_DATA_FETCH);
+        return CommonService.runRequest(settings, () -> shareBean.fetchData(fetchDataRequest, LargeContent.gate()), Constants.REST_DATA_BASE + Constants.REST_DATA_FETCH);
     }
 
     // =========================================================================

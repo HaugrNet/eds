@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.model;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -79,8 +80,9 @@ final class PostgresSetupLockTest {
             assertFalse(tryLock(second), "the first stone holds the setup");
 
             first.getTransaction().rollback();
+            // Waited for: the key is of the whole database, whatever the schema, and a class in a JVM beside this one may hold it.
             second.setAutoCommit(false);
-            assertTrue(tryLock(second), "the second stone may set up when the first has ended");
+            assertDoesNotThrow(() -> waitForLock(second), "the second stone may set up when the first has ended");
             second.rollback();
         }
     }
@@ -164,6 +166,16 @@ final class PostgresSetupLockTest {
                 System.setProperty(property, before);
             }
             Files.deleteIfExists(source);
+        }
+    }
+
+    /** Takes the lock of the setup; fails if it is held for longer than any test holds it. */
+    private static void waitForLock(final Connection connection) throws SQLException {
+        try (PreparedStatement timeout = connection.prepareStatement("SET LOCAL lock_timeout = '20s'");
+             PreparedStatement statement = connection.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+            timeout.execute();
+            statement.setLong(1, CommonDao.SETUP_LOCK);
+            statement.execute();
         }
     }
 

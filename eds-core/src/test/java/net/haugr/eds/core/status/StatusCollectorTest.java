@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The gathering for the status of a stone (STATUS.md): what is counted,
@@ -195,6 +196,39 @@ final class StatusCollectorTest {
         assertEquals(2, collector.recoveryRefusedTotal());
         countOne(11L);
         assertEquals(1.0, collector.sampleLoad(9 * SECOND).getValues().get("requests"));
+    }
+
+    /** Also not of what is counted after the last call of the pause, just before it ends. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testWhatIsCountedAtTheEndOfAPauseIsNotInTheFirstSampleAfterIt(final boolean offFromTheStart) {
+        if (!offFromTheStart) {
+            assertTrue(collector.loadDue(SECOND, 5));
+            collector.sampleLoad(SECOND);
+        }
+        assertFalse(collector.loadDue(2 * SECOND, 0));
+        countOne(7L);
+        assertFalse(collector.loadDue(3 * SECOND, 0));
+        countOne(8L);
+
+        assertTrue(collector.loadDue(4 * SECOND, 5));
+        final Map<String, Double> first = collector.sampleLoad(4 * SECOND).getValues();
+        assertNothingCounted(first);
+        assertNothingCounted(collector.day().getSamples().getLast().getValues());
+        assertEquals(2, collector.recoveryRefusedTotal());
+
+        // From then on everything counts, also what comes before the next call.
+        countOne(9L);
+        assertTrue(collector.loadDue(9 * SECOND, 5));
+        assertEquals(1.0, collector.sampleLoad(9 * SECOND).getValues().get("requests"));
+    }
+
+    @Test
+    void testWhatIsCountedBeforeTheFirstCallIsInTheFirstSample() {
+        countOne(7L);
+
+        assertTrue(collector.loadDue(SECOND, 5));
+        assertEquals(1.0, collector.sampleLoad(SECOND).getValues().get("requests"));
     }
 
     /** The first sample of another interval tells nothing of the old one, which may have been an hour. */

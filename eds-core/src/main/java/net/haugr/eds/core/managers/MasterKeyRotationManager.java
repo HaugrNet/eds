@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -46,8 +47,13 @@ import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.Turnstile;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.model.entities.CircleFeatureEntity;
 import net.haugr.eds.core.model.entities.EDSEntity;
+import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
+import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
@@ -82,7 +88,12 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     // org.hibernate.LockOptions.SKIP_LOCKED
     private static final int SKIP_LOCKED = -2;
     private static final String ID = "id";
-    private static final String CIRCLE = "e.circle";
+    private static final String EXTERNAL_ID = "e.externalId";
+    private static final String NAME = "e.name";
+    private static final String CIRCLE_KEY = "e.circleKey";
+    private static final String MEMBER_AND_CIRCLE = "str(e.member.id) || '/' || str(e.circle.id)";
+    /** How much of a value the count reads: its version is in the first characters, and the marker of an invitation is told from a longer text. */
+    private static final int VALUE_HEAD = ProcessMemberManager.INVITATION_MARKER.length() + 1;
     /** How many of the rows which are left are named, for the job to wait for them one by one. */
     private static final int NAMED_ROWS = 100;
     /** How long the job waits for a row, in milliseconds, unless {@link #heldWait()} has a reason for another time. */
@@ -90,23 +101,28 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     /** The tables which hold values or seals under the MasterKey, in the order the job takes them. */
     public enum Table {
-        MEMBERS("MemberEntity"),
-        TRUSTEES("TrusteeEntity", "e.member", CIRCLE, "e.key", "e.previousKey"),
-        INVITATIONS("InvitationEntity", "e.member", CIRCLE, "e.key"),
-        CIRCLES("CircleEntity"),
-        KEYS("KeyEntity"),
-        FEATURES("FeatureEntity"),
-        CIRCLE_FEATURES("CircleFeatureEntity", CIRCLE, "e.feature"),
-        METADATA("MetadataEntity", CIRCLE, "e.type"),
-        ENTRIES("EntryEntity", "e.metadata m", "m.circle", "m.type", "e.circleFeature f", "f.circle", "f.feature"),
-        SETTINGS("SettingEntity");
+        MEMBERS("MemberEntity", MemberEntity.TABLE, EXTERNAL_ID, "", "e.privateKey", "e.salt", "e.recoveryKey"),
+        TRUSTEES("TrusteeEntity", TrusteeEntity.TABLE, MEMBER_AND_CIRCLE, "", CIRCLE_KEY, "e.previousCircleKey"),
+        INVITATIONS("InvitationEntity", InvitationEntity.TABLE, MEMBER_AND_CIRCLE, "", CIRCLE_KEY),
+        CIRCLES("CircleEntity", CircleEntity.TABLE, EXTERNAL_ID, ""),
+        KEYS("KeyEntity", KeyEntity.TABLE, "str(e.id)", ""),
+        FEATURES("FeatureEntity", FeatureEntity.TABLE, NAME, ""),
+        CIRCLE_FEATURES("CircleFeatureEntity", CircleFeatureEntity.TABLE, "str(e.circle.id) || '/' || str(e.feature.id)", ""),
+        METADATA("MetadataEntity", MetadataEntity.TABLE, "e.externalId || ' of the Circle ' || c.externalId", " left join e.circle c"),
+        ENTRIES("EntryEntity", EntryEntity.TABLE, "m.externalId", " left join e.metadata m"),
+        SETTINGS("SettingEntity", SettingEntity.TABLE, NAME, "", "e.setting");
 
         private final String entity;
-        private final String references;
+        private final String sealTable;
+        private final String columns;
+        private final String joins;
 
-        Table(final String entity, final String... references) {
+        // The values are those of valuesOf(), in its order.
+        Table(final String entity, final String sealTable, final String name, final String joins, final String... values) {
             this.entity = entity;
-            this.references = Stream.of(references).map(" left join fetch "::concat).collect(Collectors.joining());
+            this.sealTable = sealTable;
+            this.columns = "e.id, e.rowMac, " + name + Stream.of(values).map(value -> ", substring(" + value + ", 1, " + VALUE_HEAD + ")").collect(Collectors.joining());
+            this.joins = joins;
         }
 
         // No join fetch of the keys of a Trustee here: the step locks the rows (PESSIMISTIC_WRITE), and
@@ -115,10 +131,10 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             return batch("e", "");
         }
 
-        // For a read without a lock: the rows with all they refer to, in one statement. A rotation of a Circle or a deletion which
-        // commits between two statements would take away what the rows of the first refer to. An outer join leaves out no row.
-        private String queryWhole() {
-            return batch("e", references);
+        // For the count, without a lock: what has a version and what names the row, in one statement. A rotation of a Circle or a deletion
+        // which commits between two would take away what the rows of the first refer to. An outer join leaves out no row.
+        private String queryVersions() {
+            return batch(columns, joins);
         }
 
         private String queryId() {
@@ -489,47 +505,33 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * @return The number of rows, and the first ones
      */
     public Left left(final int target) {
-        // Only the versions are read: a row which fails its seal is one which is left, and is counted, not a failure of the count.
-        final Left[] left = new Left[1];
-        RowSealListener.withoutCheck(() -> left[0] = leftUnchecked(target));
-
-        return left[0];
-    }
-
-    private Left leftUnchecked(final int target) {
+        // Only the versions are read, no entity: a row which fails its seal is one which is left, and is counted, not a failure of the count.
         long stale = 0;
         final List<StaleRow> named = new ArrayList<>();
         for (final Table table : Table.values()) {
-            long after = 0;
-            List<? extends EDSEntity> rows = batch(table, after, STALE_BATCH);
+            List<Object[]> rows = versions(table, 0);
             while (!rows.isEmpty()) {
-                for (final EDSEntity row : rows) {
-                    if (stale(row, target)) {
+                for (final Object[] row : rows) {
+                    final String name = (String) row[2];
+                    if (stale(table.sealTable, (String) row[1], name, Arrays.asList(Arrays.copyOfRange(row, FIRST_VALUE, row.length, String[].class)), target)) {
                         stale++;
                         if (named.size() < NAMED_ROWS) {
-                            named.add(staleRow(table, row.getId(), (Sealed) row));
+                            named.add(new StaleRow(table, (Long) row[0], table.sealTable + ' ' + name));
                         }
                     }
-                    after = row.getId();
                 }
-                entityManager.clear();
-                rows = batch(table, after, STALE_BATCH);
+                rows = versions(table, (Long) rows.getLast()[0]);
             }
         }
 
         return new Left(stale, named);
     }
 
-    private static StaleRow staleRow(final Table table, final long id, final Sealed row) {
-        final String circle = (row instanceof MetadataEntity metadata) ? (" of the Circle " + metadata.getCircle().getExternalId()) : "";
-
-        return new StaleRow(table, id, row.sealTable() + ' ' + row.sealKey() + circle);
-    }
-
     private static final int STALE_BATCH = 500;
+    private static final int FIRST_VALUE = 3;
 
-    private List<? extends EDSEntity> batch(final Table table, final long after, final int limit) {
-        return entityManager.createQuery(table.queryWhole(), EDSEntity.class).setParameter(AFTER, after).setMaxResults(limit).getResultList();
+    private List<Object[]> versions(final Table table, final long after) {
+        return entityManager.createQuery(table.queryVersions(), Object[].class).setParameter(AFTER, after).setMaxResults(STALE_BATCH).getResultList();
     }
 
     /**
@@ -552,13 +554,11 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         if (stale(target) > 0) {
             return Outcome.MORE;
         }
-        // The check let go of the entities it read: the MasterKey row is read anew to be changed.
-        final MasterKeyEntity taking = dao.findNextMasterKey();
 
         final int[] ended = new int[1];
         withinHeldWait(() -> masterKey.sealingWith(target, () -> ended[0] = endInvitations()));
         dao.removeAllSessions();
-        taking.setState(MasterKeyState.ACTIVE);
+        next.setState(MasterKeyState.ACTIVE);
         entityManager.flush();
         LOGGER.info("The MasterKey version {} is the current one: all Sessions ended, {} invitations which were not accepted ended.", target, ended[0]);
 
@@ -718,26 +718,34 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     /** Whether the row holds a seal or a value of another version than the target. */
     private static boolean stale(final EDSEntity row, final int target) {
-        if (RowSeal.versionOf(((Sealed) row).getRowMac()) != target) {
-            return true;
-        }
-        if ((row instanceof SettingEntity setting) && SettingsSeal.isManifest(setting.getName())) {
-            // The manifest holds a seal of the names as its value: it is made anew with the version too.
-            return RowSeal.versionOf(setting.getSetting()) != target;
-        }
-        if (row instanceof MemberEntity member) {
-            return !isPending(member) && (other(member.getSalt(), target) || other(member.getPrivateKey(), target)
-                    || ((member.getRecoveryKey() != null) && other(member.getRecoveryKey(), target)));
-        }
-        if (row instanceof TrusteeEntity trustee) {
-            return other(trustee.getCircleKey(), target) || ((trustee.getPreviousCircleKey() != null) && other(trustee.getPreviousCircleKey(), target));
-        }
+        final Sealed sealed = (Sealed) row;
 
-        return (row instanceof InvitationEntity grant) && other(grant.getCircleKey(), target);
+        return stale(sealed.sealTable(), sealed.getRowMac(), sealed.sealKey(), valuesOf(row), target);
     }
 
-    private static boolean other(final String sealed, final int target) {
-        return MasterKey.versionOf(sealed) != target;
+    /** The same of what the count reads: a value which is null is one the row doesn't have. */
+    private static boolean stale(final String table, final String rowMac, final String name, final List<String> values, final int target) {
+        final boolean valueLeft;
+        if (SettingEntity.TABLE.equals(table)) {
+            // The manifest holds a seal of the names as its value: it is made anew with the version too.
+            valueLeft = SettingsSeal.isManifest(name) && (RowSeal.versionOf(values.getFirst()) != target);
+        } else {
+            final boolean pending = MemberEntity.TABLE.equals(table) && ProcessMemberManager.INVITATION_MARKER.equals(values.getFirst());
+            valueLeft = !pending && values.stream().filter(Objects::nonNull).anyMatch(value -> MasterKey.versionOf(value) != target);
+        }
+
+        return valueLeft || (RowSeal.versionOf(rowMac) != target);
+    }
+
+    /** The values of a row which have a version, in the order of its {@link Table}. */
+    private static List<String> valuesOf(final EDSEntity row) {
+        return switch (row) {
+            case MemberEntity member -> Arrays.asList(member.getPrivateKey(), member.getSalt(), member.getRecoveryKey());
+            case TrusteeEntity trustee -> Arrays.asList(trustee.getCircleKey(), trustee.getPreviousCircleKey());
+            case InvitationEntity grant -> Collections.singletonList(grant.getCircleKey());
+            case SettingEntity setting -> Collections.singletonList(setting.getSetting());
+            default -> List.of();
+        };
     }
 
     /**

@@ -1523,9 +1523,11 @@ which started and ended meanwhile has deleted the secret, and the write is refus
 end of a rotation which comes while the write holds its Trustee row waits for it, and then finds the content
 on the retiring secret: `eds_data.key_id` references the key row without cascade, so deleting it fails and
 the next round re-encrypts the content. A write which inserts its content row only after the end deleted the
-secret fails on the same reference, also answered busy. On PostgreSQL the reference alone keeps a write's
-uncommitted row on the retiring secret: the insert holds a key share of the key row until it commits. The end
-takes the key row first, right after the Circle and before it counts the content or changes a Trustee row, with
+secret fails on the same reference, also answered busy. On PostgreSQL the insert also takes a key share of the
+key row until it commits, but PostgreSQL can lose a key share when the row is changed beside it, so nothing leans
+on it alone: what keeps the retiring secret for a write is the Trustee rows which it holds and reads anew before
+its commit (`confirmUsedTrustees`), as the end of the rotation has to change them.
+The key share only spares the end the wait. The end takes the key row first, right after the Circle and before it counts the content or changes a Trustee row, with
 `FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
 key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
 and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
@@ -4103,7 +4105,10 @@ an entry write of the same Member in one Circle both take the Trustee row before
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
 order above exists to keep that to the few places where two locks cannot be ordered (the first
-content of an object against its delete or move, above; an add to a Circle which is deleted).
+content of an object against its delete or move, above; an add to a Circle which is deleted; the
+deletion of an account against a copy or a move of the same Member between two Circles, as the cascade takes
+the Trustee rows in the order in which it finds them and the copy in the order of their IDs: one of the two
+is answered busy, and nothing is damaged).
 
 ## Authenticated rows
 
@@ -4200,9 +4205,11 @@ tampered row does not stop it.
 The replacement of the MasterKey walks the table too, and it is the largest sealed table (every
 folder, object, thumbnail and entry), so a take-over takes longer in proportion to the
 number of objects: a read of each row without a lock to count what is left each round, and one
-`UPDATE` of each row to seal it. The count reads the rows of a table with all they refer to in one
-statement, as a rotation (from its begin to its end) or a deletion which commits between two would take
-away what the rows of the first refer to, and the job would stop. The rows are loaded with their Circle and type; after each
+`UPDATE` of each row to seal it. The count loads no row: it reads the seal, the first characters of each
+value (its version) and what names the row, not the shared value of a Circle or the keys of a Member. It
+does so in one statement for a batch, with outer joins, as a rotation (from its begin to its end) or a
+deletion which commits between two would take away what the rows of the first refer to, and the job would
+stop. To be sealed, the rows are loaded with their Circle and type; after each
 batch the persistence context is cleared, so a batch which spans many Circles reads up to one
 Circle row more for each row (and checks it, which is a second HMAC). The job reads the batch
 with `PESSIMISTIC_WRITE` and `SKIP LOCKED` on the metadata alone (`PostgresRotationLockTest`

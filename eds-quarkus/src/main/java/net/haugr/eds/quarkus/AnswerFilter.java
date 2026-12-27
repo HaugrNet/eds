@@ -45,7 +45,8 @@ import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
 @ApplicationScoped
 public class AnswerFilter {
 
-    // Before the filter which counts the answers for the status, which has the default of 5000.
+    // Before the filter which counts the answers for the status, which has the default of 5000. Today the order changes nothing which
+    // can be seen: that one reads the return code, the HTTP status and the header of the length, and this one leaves all three alone.
     private static final int PRIORITY = 6000;
     // The methods of CircleFeatureService which answer with one entry.
     private static final Set<String> WRITES = Set.of("postEntry", "putEntry", "putEntryClosed");

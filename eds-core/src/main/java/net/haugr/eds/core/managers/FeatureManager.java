@@ -777,6 +777,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     private static FeatureDeclaration.Kind kind(final CircleFeatureEntity circleFeature, final String name) {
         final String feature = featureNamed(circleFeature.getFeature().getName());
+        throwConditionalNullException(name,
+                ReturnCode.VERIFICATION_WARNING, "An entry of the feature '" + circleFeature.getFeature().getName() + "' needs a kind, and none is given.");
         // What isn't a name can be of any length, and is not repeated.
         throwConditionalException(!FeatureDeclaration.isName(name),
                 ReturnCode.VERIFICATION_WARNING, feature + " declares no such kind, as what is given is not the name of one.");

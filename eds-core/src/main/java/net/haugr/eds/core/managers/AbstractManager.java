@@ -1310,9 +1310,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param keys    The Member's new public keys
      */
     protected final void rewrapCircleSecrets(final TrusteeEntity trustee, final MemberKeyPair.Public keys) {
-        final SecretEDSKey current = unwrap(trustee, trustee.getKey(), trustee.getCircleKey());
+        // The account is locked and still has the keys which were opened, but its Member has the new ones by now: a failure is damage.
+        final SecretEDSKey current = open(trustee, trustee.getKey(), trustee.getCircleKey());
         final KeyEntity previous = trustee.getPreviousKey();
-        final SecretEDSKey retiring = (previous != null) ? unwrap(trustee, previous, trustee.getPreviousCircleKey()) : null;
+        final SecretEDSKey retiring = (previous != null) ? open(trustee, previous, trustee.getPreviousCircleKey()) : null;
         trustee.setCircleKey(wrapCircleKey(keys, trustee.getMember(), trustee.getCircle(), trustee.getKey(), current));
         if (retiring != null) {
             trustee.setPreviousCircleKey(wrapCircleKey(keys, trustee.getMember(), trustee.getCircle(), previous, retiring));
@@ -1320,23 +1321,29 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     private SecretEDSKey unwrap(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
-        final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
-        final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
         try {
-            return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+            return open(trustee, key, wrapped);
         } catch (CryptoException e) {
             throw keysReplacedMeanwhile(trustee.getMember(), e);
         }
     }
 
+    private SecretEDSKey open(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
+        final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
+
+        return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+    }
+
     /**
      * The answer to a Circle Secret which the keys of the request can't open: if the Member's keys were replaced and committed
      * while the request ran (a rekey or a recovery came between the opening of the keys and the read of the row, which is
-     * wrapped to the new ones), it is busy, try again, as the next request has the new keys; any other failure stays.
+     * wrapped to the new ones), it is busy, try again, as the next request has the new keys; any other failure stays. The
+     * keys which the request opened are compared: its Member may have been read anew since.
      */
     private RuntimeException keysReplacedMeanwhile(final MemberEntity owner, final CryptoException failure) {
         final String committed = dao.committedPublicKey(owner.getId());
-        if (!Objects.equals(committed, owner.getPublicKey())) {
+        if (!Objects.equals(committed, keyPair.getPublic().armored())) {
             return new EDSException(ReturnCode.SERVICE_BUSY, KEYS_REPLACED_MEANWHILE, failure);
         }
 

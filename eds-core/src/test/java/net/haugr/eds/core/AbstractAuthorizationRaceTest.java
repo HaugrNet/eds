@@ -70,11 +70,13 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
@@ -1275,6 +1277,56 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
                 throw e.getCause();
             }
         });
+    }
+
+    /** The request opened the keys which are replaced while it waits for its account, and reads both rows anew: it is busy, no cryptographic error. */
+    @Test
+    void testARotationAskedForWhileTheKeysAreReplacedIsBusy() throws Exception {
+        final Account account = ownAccount("rotates while its keys are replaced");
+        final String circleId = circleToRotate(account);
+
+        final ProcessCircleResponse busy = whileTheAccountChanges(em -> assertTrue(rekey(em, account.name()).isOk()), em -> rotate(em, account, circleId));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode(), busy.getReturnMessage());
+        assertEquals(AbstractManager.KEYS_REPLACED_MEANWHILE, busy.getReturnMessage());
+    }
+
+    /** A Circle Secret which is wrapped to other keys, with nothing replaced meanwhile, is a cryptographic error: trying again doesn't help. */
+    @Test
+    void testACircleSecretWhichIsWrappedToOtherKeysIsNotBusy() {
+        final Account account = ownAccount("damaged secret");
+        final String circleId = circleToRotate(account);
+        inOwnTransaction(em -> {
+            final CommonDao dao = new CommonDao(em);
+            final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(circleId, account.id());
+            final String binding = circleId + '|' + account.id() + '|' + trustee.getKey().getId();
+            final MemberKeyPair.Public others = MemberKeyPair.generate(KeyAlgorithm.MLKEM1024_P384).getPublic();
+            final String inner = Crypto.wrapCircleKey(others, Crypto.stringToBytes("eds/trustee|" + binding), Crypto.generateSymmetricKey(settings.getSymmetricAlgorithm()));
+            trustee.setCircleKey(new Crypto(settings).sealWithMasterKey("eds/trustee-outer|" + binding, Crypto.stringToBytes(inner)));
+            return trustee;
+        });
+
+        final ProcessCircleResponse rotation = inOwnTransaction(em -> rotate(em, account, circleId));
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), rotation.getReturnCode(), rotation.getReturnMessage());
+        final ProcessMemberResponse keys = inOwnTransaction(em -> rekey(em, account.name()));
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), keys.getReturnCode(), keys.getReturnMessage());
+    }
+
+    /** A Circle in which the account is an Administrator, and whose secret may be rotated by request, committed. */
+    private String circleToRotate(final Account account) {
+        final String circleId = circleWithAdministrators("rotated by another administrator");
+        assertTrue(inOwnTransaction(em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.ADMIN)).isOk());
+        makeAskable(circleId);
+
+        return circleId;
+    }
+
+    private ProcessCircleResponse rotate(final EntityManager em, final Account account, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, account.name());
+        request.setAction(Action.ROTATE);
+        request.setCircleId(circleId);
+
+        return prepareManagementBean(em, settings).processCircle(request);
     }
 
     // =========================================================================

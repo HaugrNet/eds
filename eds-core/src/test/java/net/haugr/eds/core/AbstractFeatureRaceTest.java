@@ -42,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
@@ -78,6 +79,8 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * <p>What the removal of a feature and the listing of one do beside other requests, on a database which
@@ -88,7 +91,8 @@ import org.junit.jupiter.api.Test;
  * a transaction has. Only PostgreSQL shows the real cost of a statement and
  * the order in which it locks the rows, so that is the run which counts for the time. A page whose content is
  * more than a page may hold is refused here too, and a page is measured and read by one statement, on either database.
- * So is an entry which would come to be about itself, and one in a cycle of an older stone is opened and removed.</p>
+ * So is an entry which would come to be about itself, and one in a cycle of an older stone is opened and removed.
+ * Entries and their content are given as both were at one moment, whatever is written beside the read.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -131,6 +135,9 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     /** The rules of the kinds of the cycles; a Member's plan moves with each add under the step it names. */
     private static final String PLAIN = "'add': 'WRITE', 'remove': ['author'], 'close': ['author'], 'size': 100";
     private static final String PLAN_MOVES = "'plan': {" + PLAIN + ", 'about': 'step', 'keep': 'member'}";
+    private static final String SPOT = "'spot': {" + PLAIN + ", 'change': ['author'], 'keep': 'member'}";
+    private static final String NOTE = "'note': {" + PLAIN + "}";
+    private static final String PARTS = "eds_data_parts";
 
     private static final String CHANGE_DECLARATION = "UPDATE eds_features SET declaration = ? WHERE name = ?";
 
@@ -833,6 +840,181 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private static String textOf(final Entry entry) {
         return (entry.getContent() != null) ? new String(Base64.getDecoder().decode(entry.getContent()), StandardCharsets.UTF_8) : "(no content)";
+    }
+
+    // =========================================================================
+    // Entries are read with their content as both are at one moment: a write which
+    // is committed just before the statement which reads the content is seen wholly,
+    // one which is committed just after it isn't seen at all.
+    // =========================================================================
+
+    private enum Moment { BEFORE, AFTER }
+
+    @ParameterizedTest
+    @EnumSource(Moment.class)
+    void testAnEntryReplacedWhileAPageIsReadIsOnThePageWholly(final Moment moment) throws Exception {
+        inACircleOfItsOwn("replacedbeside", ruled -> {
+            declare(ruled, SPOT, NOTE);
+            put(ruled, "old");
+            turn(ruled, "note", null);
+
+            final EntryResponse page = readBeside(moment, () -> put(ruled, "new"), features -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all().kind("spot")));
+
+            assertEquals(List.of((moment == Moment.BEFORE) ? "3 new new changed" : "1 old old"), shown(page));
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(Moment.class)
+    void testAnEntryChangedWhileItIsReadIsGivenWholly(final Moment moment) throws Exception {
+        inACircleOfItsOwn("changedbeside", ruled -> {
+            declare(ruled, SPOT, NOTE);
+            final String spot = put(ruled, "old");
+            turn(ruled, "note", null);
+            final boolean before = moment == Moment.BEFORE;
+
+            final EntryResponse page = readBeside(moment, () -> change(ruled, spot, "new"), features -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()));
+            assertEquals(List.of("2 note", before ? "1 new new changed" : "1 old old"), shown(page).stream().map(text -> text.startsWith("2 ") ? "2 note" : text).toList());
+
+            final EntryResponse one = readBeside(moment, () -> change(ruled, spot, "newer"), features -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), spot));
+            assertEquals(List.of(before ? "1 newer newer changed" : "1 new new changed"), shown(one));
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(Moment.class)
+    void testAnEntryRemovedWhileItIsReadIsGivenWithItsContentOrNotFound(final Moment moment) throws Exception {
+        inACircleOfItsOwn("removedbeside", ruled -> {
+            declare(ruled, SPOT);
+            final String spot = put(ruled, "old");
+
+            final EntryResponse one = readBeside(moment, () -> remove(ruled, spot), features -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), spot));
+
+            if (moment == Moment.BEFORE) {
+                assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), one.getReturnCode(), "the entry is given: " + shown(one));
+            } else {
+                assertEquals(List.of("1 old old"), shown(accepted(one)));
+            }
+        });
+    }
+
+    @Test
+    void testAnEntryReplacedBetweenTwoPagesLeavesEveryOtherEntryGivenOnce() throws Exception {
+        inACircleOfItsOwn("pagesbeside", ruled -> {
+            declare(ruled, SPOT, NOTE);
+            put(ruled, "old");
+            final List<String> notes = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                notes.add(turn(ruled, "note", null));
+            }
+            final EntryQuery pages = EntryQuery.all().oldestFirst(true).limit(2);
+
+            final EntryResponse first = list(ruled, pages);
+            final String spot = put(ruled, "new");
+            final EntryResponse second = list(ruled, pages.after(first.getEntries().getLast().getPosition()));
+            final EntryResponse third = list(ruled, pages.after(second.getEntries().getLast().getPosition()));
+
+            final List<String> given = new ArrayList<>(idsOf(first));
+            given.addAll(idsOf(second));
+            given.addAll(idsOf(third));
+            assertEquals(List.of(spot, notes.getFirst(), notes.get(1), notes.get(2), notes.getLast(), spot), given);
+            assertEquals("1 old old", shown(first).getFirst());
+            assertEquals("6 new new changed", shown(third).getLast());
+        });
+    }
+
+    @Test
+    void testAPageIsReadByOneStatementWithItsContentHoweverManyEntriesItHas() throws Exception {
+        inACircleOfItsOwn("statements", ruled -> {
+            declare(ruled, NOTE);
+            turn(ruled, "note", null);
+            turn(ruled, "note", null);
+            final List<String> few = statementsOf(ruled, 2);
+            for (int i = 0; i < 7; i++) {
+                turn(ruled, "note", null);
+            }
+            final List<String> many = statementsOf(ruled, 9);
+
+            assertEquals(few.size(), many.size(), "the statements of a page of 2 and of 9 entries");
+            final List<String> content = many.stream().filter(sql -> sql.contains(PARTS)).toList();
+            assertEquals(1, content.size(), "the statements which read content: " + content);
+            assertEquals(content, many.stream().filter(sql -> sql.contains("eds_entries")).toList(), "the statement which reads the content also chooses and reads the entries");
+        });
+    }
+
+    private List<String> statementsOf(final Ruled ruled, final int size) {
+        final List<String> statements = new ArrayList<>();
+        final EntryResponse page = readBy(sql -> {
+            statements.add(sql.toLowerCase(Locale.ROOT));
+            return sql;
+        }, features -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()));
+        assertEquals(size, idsOf(accepted(page)).size());
+
+        return statements;
+    }
+
+    /**
+     * The answer of a read beside a write, which is committed just before the statement of the read which names the parts of the
+     * content, or just after it: before the next statement of the read, or after the read if there is none.
+     */
+    private EntryResponse readBeside(final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
+        final AtomicBoolean sent = new AtomicBoolean();
+        final AtomicInteger written = new AtomicInteger();
+        final EntryResponse response = readBy(sql -> {
+            final boolean content = sql.toLowerCase(Locale.ROOT).contains(PARTS);
+            if (((moment == Moment.BEFORE) ? content : sent.get()) && written.compareAndSet(0, 1)) {
+                write.run();
+            }
+            sent.compareAndSet(false, content);
+            return sql;
+        }, read);
+        assertTrue(sent.get(), "the read asked for content");
+        if ((moment == Moment.AFTER) && written.compareAndSet(0, 1)) {
+            write.run();
+        }
+        assertEquals(1, written.get(), "the write beside the read was made");
+
+        return response;
+    }
+
+    /** The answer of a read, whose statements the given one sees before they are sent. */
+    private EntryResponse readBy(final UnaryOperator<String> statements, final Function<FeatureBean, EntryResponse> read) {
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector(statements).openSession()) {
+            session.getTransaction().begin();
+            try {
+                return read.apply(new FeatureBean(session, settings));
+            } finally {
+                session.getTransaction().rollback();
+            }
+        }
+    }
+
+    /** The position, the name and the content of each entry, and whether it was changed. */
+    private static List<String> shown(final EntryResponse response) {
+        return response.getEntries().stream().map(entry -> entry.getPosition() + " " + entry.getName() + ' '
+                + textOf(entry)
+                + ((entry.getChanged() != null) ? " changed" : "")).toList();
+    }
+
+    private EntryResponse list(final Ruled ruled, final EntryQuery query) {
+        return accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(), query)));
+    }
+
+    /** The one spot of its Member, with the text as its name and its content. */
+    private String put(final Ruled ruled, final String text) {
+        final EntryRequest spot = body("spot", text);
+        spot.setName(text);
+        return idsOf(accepted(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), spot)))).getFirst();
+    }
+
+    private void change(final Ruled ruled, final String entryId, final String text) {
+        final EntryRequest changed = body(null, text);
+        changed.setName(text);
+        accepted(inOwnTransaction(em -> new FeatureBean(em, settings).changeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), entryId, changed)));
+    }
+
+    private void remove(final Ruled ruled, final String entryId) {
+        accepted(inOwnTransaction(em -> new FeatureBean(em, settings).removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), entryId)));
     }
 
     // =========================================================================

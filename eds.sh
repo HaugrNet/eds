@@ -1439,6 +1439,13 @@ function rotateMasterKey() {
 # the replaced one is kept beside it as .retired, to be destroyed with its
 # copies. Only when the replacement is done on every stone of the database.
 function finishMasterKey() {
+    local yes=false option
+    for option in "$@"; do
+        case "${option}" in
+            --yes) yes=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
     if [[ ! -s "${masterKeyNextFile}" ]]; then
         echo "There is no next MasterKey file ${masterKeyNextFile#"${scriptDir}"/}: nothing to finish."
         return 1
@@ -1449,7 +1456,7 @@ function finishMasterKey() {
     fi
     echo "Only when the replacement is done: the status of every stone of the database has the new"
     echo "masterKeyVersion, and the old one is retired (RUNNING.md, 'Replacing the MasterKey')."
-    if [[ "${1:-}" != --yes ]]; then
+    if [[ "${yes}" == false ]]; then
         local answer
         read -r -p "Make the next MasterKey the MasterKey? [y/N] " answer
         [[ "${answer}" == y || "${answer}" == Y || "${answer}" == yes ]] || return 1
@@ -1744,7 +1751,7 @@ case "${command}" in
             generate) generateMasterKey "$@" ;;
             load) noOptions "$@" && loadMasterKey ;;
             rotate) noOptions "$@" && rotateMasterKey ;;
-            finish) [[ $# -eq 0 || ( $# -eq 1 && "${1}" == --yes ) ]] || { usageError "Unknown option: ${1}"; exit 1; }; finishMasterKey "$@" ;;
+            finish) finishMasterKey "$@" ;;
             *) usageError "Unknown command: masterkey ${action}" ;;
         esac
         ;;

@@ -615,7 +615,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Avatar | `^[a-z0-9-]{0,32}$` |
 | Credential | 1024 bytes decoded; claim code 128 characters |
 | Public key, Circle's external key | 32768 characters; the public key `^[A-Za-z0-9._:+/=-]*$` |
-| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request |
+| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request. These, the public key and the external key are stored as given, so the spaces around them count |
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |

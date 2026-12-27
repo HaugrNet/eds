@@ -269,7 +269,7 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
         if ((circleKey == null) && ((secrets == null) || secrets.isEmpty())) {
             errors.put(Constants.FIELD_SECRETS, "Neither secrets nor a circleKey were given.");
         }
-        checkNotTooLong(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
+        checkStoredLength(errors, Constants.FIELD_CIRCLE_KEY, circleKey, Constants.MAX_CIRCLE_KEY_LENGTH,
                 "The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.");
         if (secrets != null) {
             if (secrets.size() > Constants.MAX_SECRETS_PER_REQUEST) {
@@ -296,7 +296,7 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     }
 
     private static void checkSecret(final Map<String, String> errors, final String field, final String value) {
-        checkNotTooLong(errors, field, value, Constants.MAX_SECRET_LENGTH, "A secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.");
+        checkStoredLength(errors, field, value, Constants.MAX_SECRET_LENGTH, "A secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.");
     }
 
     private static void checkValidTrustLevel(final Map<String, String> errors, final TrustLevel value) {

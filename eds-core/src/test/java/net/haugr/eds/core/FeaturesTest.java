@@ -69,6 +69,8 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.features.FeatureEvent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>Features (FEATURES.md): a feature is a declaration, and the stone stores and
@@ -2079,6 +2081,27 @@ final class FeaturesTest extends DatabaseSetup {
         final Entry replaced = turnOf(features, cycle.plan());
         assertEquals(cycle.step(), replaced.getAbout());
         assertTrue(replaced.getPosition() > before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"member", "member-about"})
+    void testAKindWhichBecomesOneForEachMemberKeepsTheOlderEntries(final String keep) {
+        final FeatureBean features = features();
+        declare(features, kind("post", ""), kind("vote", about("post")), kind("reply", about("vote")));
+        final String post = turn(features, "post", null);
+        final String older = turn(features, "vote", post);
+        final String newer = turn(features, "vote", post);
+        final String reply = turn(features, "reply", older);
+
+        declare(features, kind("post", ""), kind("vote", about("post") + ", \"keep\": \"" + keep + "\""), kind("reply", about("vote")));
+
+        // Each new one replaces the newest; the older one stays, with what is about it, until it is removed.
+        assertEquals(newer, turn(features, "vote", post));
+        assertEquals(newer, turn(features, "vote", post));
+        assertEquals(List.of(newer, reply, older, post), features.entries(session(MEMBER_2), CIRCLE_1_ID, TURNS, EntryQuery.all()).getEntries().stream().map(Entry::getEntryId).toList());
+        assertTrue(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, older).isOk());
+        assertEquals(newer, turn(features, "vote", post));
+        assertEquals(2L, count(Sql.COUNT_ENTRIES));
     }
 
     @Test

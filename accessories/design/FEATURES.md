@@ -259,6 +259,9 @@ mistyped rule is never silently no rule.
   feature which was switched off or removed meanwhile is answered as one which isn't switched on); with no free write slot it deletes nothing and
   still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
+  **A declaration which changes to `member` or `member-about` removes nothing**: a Member who has several entries of the
+  kind by then (for `member-about`, about one entry) keeps them. A new one replaces only the newest, and the older ones stay until they
+  are removed: an automatic removal could take the replies of others along.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
   hidden names, those starting with a dot, only when asked with `includeHidden`) but not add,
   change, move, copy or remove them, nor create anything in or move anything into the

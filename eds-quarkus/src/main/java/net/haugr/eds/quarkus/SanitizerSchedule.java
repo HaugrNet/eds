@@ -19,14 +19,17 @@ package net.haugr.eds.quarkus;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import net.haugr.eds.core.SanitizerBean;
-import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.peers.Claims;
 
 /**
- * <p>Schedules the hourly EDS Sanity checks, with the Quarkus Scheduler. The
- * checks themselves are made by the {@link SanitizerBean}, which runs them in
- * a transaction.</p>
+ * <p>Schedules the EDS Sanity checks, with the Quarkus Scheduler: one after
+ * the start, if {@code eds.sanity.check.startup} is true, and then one an
+ * hour. The checks themselves are made by the {@link SanitizerBean}, each in
+ * a transaction of its own.</p>
  *
  * <p>This is the only part of the Sanity checks which is specific to Quarkus;
  * another runtime would schedule {@link SanitizerBean#sanitize()} with its own
@@ -38,41 +41,82 @@ import net.haugr.eds.core.peers.Claims;
 @ApplicationScoped
 public class SanitizerSchedule {
 
+    /** The time from the begin of a run to the next one. */
+    static final long INTERVAL_NANOS = TimeUnit.HOURS.toNanos(1);
+
     private final SanitizerBean sanitizerBean;
+    private final DatabaseStartup databaseStartup;
+    private final Settings settings;
+    private final LongSupplier nanos;
+    // Volatile, as each tick may have another thread; no two ticks overlap.
+    private volatile boolean begun = false;
+    private volatile long lastBegan = 0;
 
     /**
      * CDI Constructor.
      *
-     * @param sanitizerBean The EDS Sanitizer Bean
+     * @param sanitizerBean   The EDS Sanitizer Bean
+     * @param databaseStartup The start of the stone, which the checks wait for
      */
     @Inject
-    public SanitizerSchedule(final SanitizerBean sanitizerBean) {
-        this.sanitizerBean = sanitizerBean;
+    public SanitizerSchedule(final SanitizerBean sanitizerBean, final DatabaseStartup databaseStartup) {
+        this(sanitizerBean, databaseStartup, Settings.getInstance(), System::nanoTime);
     }
 
     /**
-     * <p>Runs the hourly Sanity check, unless EDS is not yet started.</p>
+     * Constructor with all dependencies, for testing.
      *
-     * <p>The scheduler may fire this before startup has finished. On a fresh
-     * database that is the window in which the schema is still being created,
-     * so a run then would hit tables that do not exist yet. The MasterKey is
-     * the reliable "started" signal: it is loaded only after the schema exists
-     * (its key check value is read from {@code eds_masterkey}), so an unlocked
-     * MasterKey means the schema is in place. While EDS is locked there is also
-     * nothing useful to sanitize, so the check is simply skipped until the next
-     * hour. The initial Sanity check at startup is run separately, by
-     * {@code StartupBean}, if it is requested, after the schema is ready and the
-     * settings are loaded, whether or not the MasterKey is unlocked yet.</p>
+     * @param sanitizerBean   The EDS Sanitizer Bean
+     * @param databaseStartup The start of the stone, which the checks wait for
+     * @param settings        The EDS Settings
+     * @param nanos           The clock, as {@link System#nanoTime()}
      */
-    @Scheduled(identity = "eds-sanitizer", every = "1h", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    SanitizerSchedule(final SanitizerBean sanitizerBean, final DatabaseStartup databaseStartup, final Settings settings, final LongSupplier nanos) {
+        this.sanitizerBean = sanitizerBean;
+        this.databaseStartup = databaseStartup;
+        this.settings = settings;
+        this.nanos = nanos;
+    }
+
+    /**
+     * <p>Asks each minute whether a Sanity check is due, and runs it, so the
+     * start of the stone doesn't wait for a check, and a check which fails
+     * can't stop the start.</p>
+     *
+     * <p>Nothing is done before the start is over
+     * ({@link DatabaseStartup#isStartOver()}): on a new database the tables
+     * may not exist yet, and the load of the MasterKey may write rows which a
+     * run deletes. The checks need no key, so a locked stone runs them too.</p>
+     *
+     * <p>A run which fails is not repeated before the next one is due. One
+     * which another stone has the claim of is asked for again each minute.</p>
+     */
+    @Scheduled(identity = "eds-sanitizer", every = "1m", delayed = "10s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void runSanitizing() {
-        if (MasterKey.getInstance().isUnlocked()) {
-            // One stone of the database does it at a time; the others leave it to that one.
-            try (Claims.Claim claim = Claims.tryClaim(Claims.SANITY, 0)) {
-                if (claim != null) {
-                    sanitizerBean.sanitize();
-                }
+        if (databaseStartup.isStartOver()) {
+            if (!begun && !settings.hasSanityStartup()) {
+                // No check after the start: the first one is due an hour from now.
+                begin();
+            }
+            if (!begun || (nanos.getAsLong() - lastBegan >= INTERVAL_NANOS)) {
+                runWithClaim();
             }
         }
+    }
+
+    /** One stone of the database does it at a time; the others leave it to that one. */
+    private void runWithClaim() {
+        try (Claims.Claim claim = Claims.tryClaim(Claims.SANITY, 0)) {
+            if (claim != null) {
+                // Before the run, so one which fails is not repeated each minute.
+                begin();
+                sanitizerBean.sanitize();
+            }
+        }
+    }
+
+    private void begin() {
+        lastBegan = nanos.getAsLong();
+        begun = true;
     }
 }

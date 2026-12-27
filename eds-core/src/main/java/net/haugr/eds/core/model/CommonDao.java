@@ -827,8 +827,11 @@ public class CommonDao {
      * Object (or a key share of it, or of its folder, for a row it adds), and
      * then its Trustee row and the stored bytes (PLAN.md, The order of the locks), so the deletion
      * waits for the writes which hold some of them, and the writes which come
-     * later wait for the deletion, holding none: the two never wait for each
-     * other. The locks are exclusive ({@code FOR UPDATE}), so they wait for
+     * later wait for the deletion, holding none. Except for one: an add of a
+     * Data Object or folder has a key share of the Circle's row, by the foreign
+     * key, when it waits for its folder, and the deletion waits for that key
+     * share when it deletes the Circle. PostgreSQL ends one of the two after
+     * about a second, and it is answered as busy; nothing is lost. The locks are exclusive ({@code FOR UPDATE}), so they wait for
      * the key share which a row added to a Data Object or folder holds.
      *
      * @param circle The Circle

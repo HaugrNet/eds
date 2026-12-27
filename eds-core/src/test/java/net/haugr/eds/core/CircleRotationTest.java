@@ -29,6 +29,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -41,6 +43,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.haugr.eds.api.common.Action;
@@ -94,6 +97,14 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.StreamLimit;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
+import jakarta.transaction.HeuristicMixedException;
+import jakarta.transaction.HeuristicRollbackException;
+import jakarta.transaction.NotSupportedException;
+import jakarta.transaction.RollbackException;
+import jakarta.transaction.SystemException;
+import jakarta.transaction.UserTransaction;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -739,7 +750,7 @@ final class CircleRotationTest extends DatabaseSetup {
             assertEquals(ReturnCode.SUCCESS.getCode(), asked.getReturnCode());
             assertFalse(asked.getReturnMessage().contains("is being rotated"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("has not ended"), asked.getReturnMessage());
-            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check, counted when the request came"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("Nothing was done"), asked.getReturnMessage());
             assertEquals(2, keyIds(room).size());
 
@@ -1392,6 +1403,141 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testAReaderWhichStopsIsNotDamageAndTheObjectIsNotMarked() {
+        final String room = room("testAReaderWhichStopsIsNotDamageAndTheObjectIsNotMarked");
+        final Stored large = add(MEMBER_1, room, "large", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        final ConnectionSource readers = () -> {
+            throw new IllegalStateException("The reader stops, for the test.");
+        };
+
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            new RotationBean(entityManager, null, readers, mine, null).rotate(handoff);
+
+            // Told as for later, in each round, and as nothing worse: the content was not read, so nothing is known of it.
+            assertEquals(List.of(), log.errors());
+            assertTrue(log.infos().stream().anyMatch(info -> info.contains("is re-encrypted later")), log.infos().toString());
+            entityManager.flush();
+            entityManager.clear();
+            assertNotEquals(SanityStatus.FAILED, dataEntity(large.dataId()).getSanityStatus());
+            assertEquals(2, keyIds(room).size(), "The retiring secret stays for the object.");
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
+    /** The interrupt of the stop may meet a thread which copies before the thread of the job: it is the same stop. */
+    @Test
+    void testAnInterruptWhichMeetsACopyingThreadAloneIsTheStopToo() {
+        final String room = room("testAnInterruptWhichMeetsACopyingThreadAloneIsTheStopToo");
+        final Stored first = add(MEMBER_1, room, "first", 1000);
+        final Stored second = add(MEMBER_1, room, "second", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        // What the pool throws to a thread which is interrupted while it waits for a connection.
+        final ConnectionSource readers = () -> {
+            throw new SQLException("Interrupted, for the test.", new InterruptedException());
+        };
+
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            // Two threads copy, one after the other, as they share the Entity Manager of the test.
+            new RotationBean(entityManager, new OneAtATime(), readers, mine, null).rotate(handoff);
+
+            assertFalse(Thread.currentThread().isInterrupted(), "The thread of the job was not interrupted.");
+            assertEquals(List.of(), log.errors());
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
+            assertTrue(log.warnings().getFirst().contains("was interrupted"), log.warnings().getFirst());
+            assertFalse(CircleRotations.isWaiting(handoff.circleId()), "The Circle is not held back.");
+            entityManager.flush();
+            entityManager.clear();
+            assertNotEquals(SanityStatus.FAILED, dataEntity(first.dataId()).getSanityStatus());
+            assertNotEquals(SanityStatus.FAILED, dataEntity(second.dataId()).getSanityStatus());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
+    /** No round can re-encrypt what failed its check before, so the job doesn't wait for another one. */
+    @Test
+    void testAJobWithOnlyFailedObjectsLeftRunsOneRound() {
+        final Failed failed = roomWithAFailedObject("testAJobWithOnlyFailedObjectsLeftRunsOneRound");
+        final long circle = circle(failed.room()).getId();
+        final AtomicInteger pauses = new AtomicInteger();
+        try {
+            CircleRotations.stopWaitingHere(circle);
+            assertArrayEquals(failed.intact().bytes(), read(MEMBER_1, failed.intact().dataId()));
+            final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+            assertNotNull(handoff);
+            new RotationBean(entityManager, mine, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                }
+            }.rotate(handoff);
+
+            assertEquals(0, pauses.get());
+            assertEquals(2, keyIds(failed.room()).size(), "The retiring secret stays for the object.");
+            assertTrue(CircleRotations.isWaiting(circle));
+        } finally {
+            CircleRotations.forget(circle);
+        }
+    }
+
+    /** A sound object which is still left beside a failed one is worth another round, which re-encrypts it. */
+    @Test
+    void testAJobWithASoundObjectLeftBesideAFailedOneRunsAnotherRound() {
+        final String room = room("testAJobWithASoundObjectLeftBesideAFailedOneRunsAnotherRound");
+        final Stored failed = add(MEMBER_1, room, "failed", 1000);
+        final Stored sound = add(MEMBER_1, room, "sound", 1000);
+        dataEntity(failed.dataId()).setSanityStatus(SanityStatus.FAILED);
+        entityManager.flush();
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        final ConnectionSource readers = () -> {
+            throw new IllegalStateException("The reader stops, for the test.");
+        };
+        final AtomicInteger pauses = new AtomicInteger();
+
+        try {
+            new RotationBean(entityManager, null, readers, mine, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                    // From now on the content is read without the reader.
+                    mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), StandardSetting.DATA_MAX_INLINE_SIZE.getValue());
+                }
+            }.rotate(handoff);
+            entityManager.flush();
+            entityManager.clear();
+
+            assertEquals(1, pauses.get());
+            assertEquals(Status.ACTIVE, dataEntity(sound.dataId()).getKey().getStatus());
+            assertEquals(Status.RETIRING, dataEntity(failed.dataId()).getKey().getStatus());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
+    /** The end which fails is tried again in the next round, and only the last one is worth a warning. */
+    @Test
+    void testTheCauseOfAnEndWhichFailsIsAWarningInTheLastRound() {
+        final String room = room("testTheCauseOfAnEndWhichFailsIsAWarningInTheLastRound");
+        final CircleRotations.Handoff handoff = asked(room);
+
+        try (LogCapture log = LogCapture.ofDebug(RotationBean.class)) {
+            new RotationBean(failingToEnd(), mine, null).rotate(handoff);
+
+            assertEquals(4, log.debugs().stream().filter(line -> line.contains("couldn't end yet") && line.contains("The end fails, for the test.")).count(), log.debugs().toString());
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("failed in the last round") && line.contains("The end fails, for the test.")).count(),
+                    log.warnings().toString());
+            assertEquals(List.of(), log.errors());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
+    @Test
     void testAnInterruptedRotationStopsAndFreesTheCircle() {
         final String room = room("testAnInterruptedRotationStopsAndFreesTheCircle");
         final FakeUserTransaction transaction = new FakeUserTransaction();
@@ -1903,6 +2049,75 @@ final class CircleRotationTest extends DatabaseSetup {
             throw new IllegalStateException("The offer is of another Circle under the same ID.");
         }
         return handoff != null;
+    }
+
+    /** Asks for a rotation of the Circle, whose secret is old enough, and returns the secrets handed over. */
+    private CircleRotations.Handoff asked(final String circleId) {
+        age(circleId, OLD);
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, circleId)).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
+        assertNotNull(handoff);
+        return handoff;
+    }
+
+    /** An Entity Manager whose statement which locks the key row, the first of the end of a rotation, always fails. */
+    private EntityManager failingToEnd() {
+        return (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(), new Class<?>[] { EntityManager.class }, (proxy, method, arguments) -> {
+            if ("createNativeQuery".equals(method.getName()) && (arguments[0] instanceof String sql) && sql.startsWith("SELECT id FROM eds_keys")) {
+                throw new PersistenceException("The end fails, for the test.");
+            }
+            try {
+                return method.invoke(entityManager, arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
+    }
+
+    /** A transaction which another thread waits for: the threads of a job take turns with the Entity Manager of the test. */
+    private static final class OneAtATime implements UserTransaction {
+
+        private final FakeUserTransaction transaction = new FakeUserTransaction();
+        private final Semaphore turn = new Semaphore(1);
+
+        @Override
+        public void begin() throws NotSupportedException {
+            turn.acquireUninterruptibly();
+            transaction.begin();
+        }
+
+        @Override
+        public void commit() throws HeuristicMixedException, HeuristicRollbackException, RollbackException, SystemException {
+            try {
+                transaction.commit();
+            } finally {
+                turn.release();
+            }
+        }
+
+        @Override
+        public void rollback() throws SystemException {
+            try {
+                transaction.rollback();
+            } finally {
+                turn.release();
+            }
+        }
+
+        @Override
+        public void setRollbackOnly() {
+            transaction.setRollbackOnly();
+        }
+
+        @Override
+        public int getStatus() {
+            return transaction.getStatus();
+        }
+
+        @Override
+        public void setTransactionTimeout(final int seconds) throws SystemException {
+            transaction.setTransactionTimeout(seconds);
+        }
     }
 
     /**

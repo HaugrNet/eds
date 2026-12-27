@@ -19,7 +19,9 @@ package net.haugr.eds.core.model;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
@@ -183,6 +185,27 @@ public final class RotationDao extends DataDao {
         return entityManager.createQuery("select count(d.id) from DataEntity d where d.key = :key", Long.class)
                 .setParameter(KEY, key)
                 .getSingleResult();
+    }
+
+    /**
+     * The objects on each of the secrets, counted by one statement: an object which the rotation moves from one
+     * secret to the other meanwhile is counted once, on one of them.
+     *
+     * @param keys The secrets
+     * @return The number of objects by the ID of the secret; a secret with none is not in it
+     */
+    public Map<Long, Long> countDataOnKeys(final Collection<KeyEntity> keys) {
+        final Map<Long, Long> counts = HashMap.newHashMap(keys.size());
+        if (!keys.isEmpty()) {
+            final List<Object[]> rows = entityManager.createQuery("select d.key.id, count(d.id) from DataEntity d where d.key in :keys group by d.key.id", Object[].class)
+                    .setParameter("keys", keys)
+                    .getResultList();
+            for (final Object[] row : rows) {
+                counts.put((Long) row[0], (Long) row[1]);
+            }
+        }
+
+        return counts;
     }
 
     /**

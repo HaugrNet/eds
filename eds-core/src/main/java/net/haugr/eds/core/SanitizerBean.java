@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
 import java.util.List;
@@ -44,7 +45,7 @@ import org.slf4j.LoggerFactory;
  * removed or replaced with a valid record from a backup.</p>
  *
  * <p>The Sanity checks are run hourly by the runtime (see the
- * SanitizerSchedule in eds-quarkus), and optionally at startup.</p>
+ * SanitizerSchedule in eds-quarkus), and optionally once after each start.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -57,6 +58,8 @@ public class SanitizerBean {
     private static final int DEFAULT_BATCH_SIZE = 100;
     /** A run stops after this many transactions in a row failed, as each may have waited up to the transaction timeout. */
     static final int MAX_TRANSACTION_FAILURES_IN_A_ROW = 5;
+    /** The timeout of the count at the start: not from the settings, which are not checked yet then, and short, as the start waits for it. */
+    private static final int RECOUNT_SECONDS = 60;
 
     private final SanityManager manager;
     private final Settings settings;
@@ -103,10 +106,39 @@ public class SanitizerBean {
      * as soon as it has committed, so it is counted also if the run is broken
      * off, and the rest when the run has ended. A transaction which fails
      * for an object (its timeout, a failure at the commit) leaves that object
-     * unresolved, as a failed check does, and the run goes on.</p>
+     * unresolved, as a failed check does, and the run goes on. A run which
+     * ends by an exception is told in the report too.</p>
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public void sanitize() {
+        boolean ended = false;
+        try {
+            runChecks();
+            ended = true;
+        } finally {
+            if (!ended) {
+                SanityReport.checkFailed();
+            }
+        }
+    }
+
+    /**
+     * Counts the Data Objects which are marked as failed, for the
+     * {@link SanityReport}, without reading any content. The start of the
+     * stone asks for it, so a count which fails is logged and told in the
+     * report, and doesn't stop the start.
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public void recount() {
+        try {
+            final long marks = SanityReport.marks();
+            SanityReport.counted(countFailed(RECOUNT_SECONDS), marks);
+        } catch (EDSException | PersistenceException | IllegalStateException e) {
+            LOGGER.error("The Data Objects which are marked as failed could not be counted, so their number is not known until a sanity check has ended.", e);
+        }
+    }
+
+    private void runChecks() {
         final int timeout = settings.getStreamTransactionTimeout();
         StreamTransaction.run(userTransaction, timeout, () -> {
             manager.clearExpired();
@@ -119,10 +151,26 @@ public class SanitizerBean {
         // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
         // Asked after the checks: the marks of this run are in the count, and would be added a second time if it were asked before them.
         final long marks = SanityReport.marks();
-        final long failedTotal = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
+        final long failedTotal = countFailed(timeout);
         SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal, marks);
         LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed; {} could not be resolved and are left for the next run.",
                 counts.flawed, counts.checked, failedTotal, counts.unresolved);
+    }
+
+    /** Counts the marked Data Objects; a count which fails is told in the report. */
+    private long countFailed(final int timeout) {
+        final long failed;
+        boolean counted = false;
+        try {
+            failed = StreamTransaction.run(userTransaction, timeout, manager::countFailed);
+            counted = true;
+        } finally {
+            if (!counted) {
+                SanityReport.countFailed();
+            }
+        }
+
+        return failed;
     }
 
     /**

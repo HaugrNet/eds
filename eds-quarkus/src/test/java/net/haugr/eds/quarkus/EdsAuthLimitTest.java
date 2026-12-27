@@ -65,6 +65,7 @@ final class EdsAuthLimitTest {
     private static final int CONCURRENT_ATTEMPTS = 20;
     private static final String SAVING_VICTIM = "auth-limit-saving";
     private static final String DATA_VICTIM = "auth-limit-data";
+    private static final String FEATURE_VICTIM = "auth-limit-feature";
     // A locked account gets the same answer as a wrong passphrase.
     private static final String REFUSED_MESSAGE = "Cannot authenticate the Account from the given Credentials.";
 
@@ -243,6 +244,26 @@ final class EdsAuthLimitTest {
 
         assertEquals(3, failedLogins(DATA_VICTIM));
         assertEquals(AUTH_WARNING, authenticate(DATA_VICTIM, VICTIM_CREDENTIAL));
+    }
+
+    @Test
+    void testFailedDeclarationOfAFeatureCounts() {
+        // The bean of the features counts with the bean of the stone too, so the
+        // count outlives the refused request.
+        createVictim(FEATURE_VICTIM);
+        setMaxFailedAttempts("3");
+        for (int i = 0; i < 3; i++) {
+            given().contentType(ContentType.JSON)
+                    .body("""
+                            {"accountName": "%s", "credential": "%s", "feature": "board", "declaration": "{}"}
+                            """.formatted(FEATURE_VICTIM, WRONG_CREDENTIAL))
+                    .when().post("/features/declareFeature")
+                    .then().statusCode(200)
+                    .body("returnCode", equalTo(AUTH_WARNING));
+        }
+
+        assertEquals(3, failedLogins(FEATURE_VICTIM));
+        assertEquals(AUTH_WARNING, authenticate(FEATURE_VICTIM, VICTIM_CREDENTIAL));
     }
 
     private int failedLogins(final String account) {

@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
@@ -45,15 +46,23 @@ public final class SanityDao extends CommonDao {
         return findList(query);
     }
 
+    /**
+     * The failed content in the Circles which the Member administers, and in no other the Member belongs to.
+     *
+     * @param circleAdministrator The Member
+     * @param since               Only what was checked at this time or later
+     * @return The failed content
+     */
     public List<DataEntity> findFailedRecords(final MemberEntity circleAdministrator, final LocalDateTime since) {
         final Query query = entityManager
                 .createNamedQuery("data.findAllWithStateForMember")
                 .setParameter(STATUS, SanityStatus.FAILED)
                 .setParameter(SINCE, since)
-                .setParameter(MEMBER, circleAdministrator);
+                .setParameter(MEMBER, circleAdministrator)
+                .setParameter("levels", TrustLevel.getLevels(TrustLevel.ADMIN));
         final List<DataEntity> found = findList(query);
         if (!found.isEmpty()) {
-            // The Trustee rows only say which Circles the Member belongs to: they are checked.
+            // The Trustee rows say which Circles the Member administers: they are checked.
             verifyMemberships(circleAdministrator.getId());
         }
 

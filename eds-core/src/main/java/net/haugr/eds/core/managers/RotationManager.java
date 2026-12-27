@@ -213,6 +213,18 @@ public final class RotationManager extends AbstractManager<RotationDao, EDSRespo
     }
 
     /**
+     * Whether only Data Objects which failed their check, now or before, are left on the retiring secret: no
+     * round can re-encrypt them, so the rotation can't end until they are deleted, replaced or read sound again.
+     *
+     * @param rotation The rotation
+     * @return True if some are left, and all of them failed their check
+     */
+    public boolean isOnlyFailedLeft(final Rotation rotation) {
+        final KeyEntity retiring = dao.getReference(KeyEntity.class, rotation.previousKeyId());
+        return dao.findDataOnKey(retiring, 1).isEmpty() && (dao.countFailedOnKey(retiring) > 0);
+    }
+
+    /**
      * Re-encrypts one Data Object with the new secret, in its own content row:
      * the parts are replaced, and the row is switched to the new secret, in
      * the same transaction. Only the content row is locked, as everything

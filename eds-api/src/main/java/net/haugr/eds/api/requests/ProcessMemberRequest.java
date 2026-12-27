@@ -422,7 +422,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     checkNotNullOrEmpty(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, "The New Account Name is missing.");
                     checkValidAccountName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, newAccountErrorMessage, false);
                     checkValidId(errors, Constants.FIELD_CIRCLE_ID, circleId, "The given circleId is invalid.");
-                    checkNotTooLong(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
+                    checkStoredLength(errors, Constants.FIELD_SECRET, secret, Constants.MAX_SECRET_LENGTH, "The secret must be at most " + Constants.MAX_SECRET_LENGTH + CHARACTERS);
                     if ((secret != null) && (circleId == null)) {
                         errors.put(Constants.FIELD_SECRET, "A secret belongs to a Circle, so it needs a circleId.");
                     }
@@ -459,10 +459,10 @@ public final class ProcessMemberRequest extends Authentication implements Action
         checkValidAccountName(errors, Constants.FIELD_NEW_ACCOUNT_NAME, newAccountName, newAccountErrorMessage, true);
         checkValidDisplayName(errors, displayName);
         checkValidAvatar(errors, avatar);
-        checkNotTooLong(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
+        checkStoredLength(errors, Constants.FIELD_SETTINGS, settings, Constants.MAX_MEMBER_SETTINGS_LENGTH,
                 "The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + CHARACTERS);
-        checkNotTooLong(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
-        checkNotTooLong(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
+        checkStoredLength(errors, Constants.FIELD_VAULT, vault, Constants.MAX_VAULT_LENGTH, "The vault must be at most " + Constants.MAX_VAULT_LENGTH + CHARACTERS);
+        checkStoredLength(errors, Constants.FIELD_PUBLIC_KEY, publicKey, Constants.MAX_PUBLIC_KEY_LENGTH,
                 "The publicKey must be at most " + Constants.MAX_PUBLIC_KEY_LENGTH + CHARACTERS);
         if ((publicKey != null) && !Constants.PUBLIC_KEY_PATTERN.matcher(publicKey).matches()) {
             errors.put(Constants.FIELD_PUBLIC_KEY, "The publicKey may only hold letters, digits and the characters . _ : + / = -");

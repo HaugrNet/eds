@@ -332,10 +332,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
      *
-     * <p>Nothing is done, and the answer says so, in three cases, which are
+     * <p>Nothing is done, and the answer says so, in four cases, which are
      * read under the lock of the Circle: the rotation under way has not ended
      * (a RETIRING secret exists; the answer has the objects left and those
-     * which failed their check), the Circle is due already, or its Circle
+     * which failed their check, when the request came), a rotation has started while the
+     * request waited (without counts), the Circle is due already, or its Circle
      * Secret was made less than 10 minutes ago ({@code ROTATION_COOLDOWN}). Then the due
      * date is not touched and no secret is handed over: a rotation which is
      * due, or stopped under way, goes on at the next request of a Trustee
@@ -362,16 +363,17 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         holdOwnAccount();
         dao.lockCircle(entity);
         stillAdministratorOf(entity.getExternalId());
-        // The counts hold for the secret read before the lock only: if that rotation has ended meanwhile,
-        // or another has started, the old answer is the true one.
-        final KeyEntity retiringNow = (retiringBefore != null) ? rotations.findKey(entity, Status.RETIRING) : null;
-        final boolean stillRetiring = (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
+        // The counts hold for the secret read before the lock only: a rotation which started meanwhile is told without them.
+        final KeyEntity retiringNow = rotations.findKey(entity, Status.RETIRING);
+        final boolean stillRetiring = (retiringBefore != null) && (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
         final LocalDateTime now = Utilities.newDate();
         final KeyEntity active = rotations.findKey(entity, Status.ACTIVE);
         final String circle = theCircle(entity).substring(4);
         final String answer;
         if (stillRetiring) {
             answer = rotationNotEnded(entity, left, failed);
+        } else if (retiringNow != null) {
+            answer = CIRCLE_SECRET_OF + circle + " is not rotated again yet: a rotation has just started. Nothing was done.";
         } else if (entity.isRotationDue(now)) {
             answer = CIRCLE_SECRET_OF + circle + " is due already: nothing was done, it is rotated at the next request of a Trustee which reads it.";
         } else if ((active != null) && active.getAdded().isAfter(now.minus(ROTATION_COOLDOWN))) {
@@ -399,7 +401,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
         return CIRCLE_SECRET_OF + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
-                + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
+                + ", of which " + failed + " failed their check, counted when the request came. Objects which failed their check stay there until "
                 + "they are deleted, replaced or read sound again. Nothing was done. "
                 + "A rotation which is stuck is tried again at most once an hour.";
     }
@@ -440,7 +442,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // Data Objects and folders) are locked before the Trustee rows are
         // deleted: a write holds them, then its Trustee row, and only then
         // the stored bytes (PLAN.md, The order of the locks), so the two
-        // never wait for each other.
+        // don't wait for each other; an add can, see lockRowsOfCircle.
         dao.lockRowsOfCircle(entity);
         // Before deleting the Circle, all associated Trustees must be deleted.
         // This is to avoid having orphaned Trustees.

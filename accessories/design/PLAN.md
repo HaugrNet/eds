@@ -316,7 +316,7 @@ administrator" (status, listing status keys, create, invite; *OpenAPI*, "Roles")
 ## OpenAPI
 
 Scope: the API contract of the stone. It is the checked-in file
-`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 80 operations on 65 paths, 64
+`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 81 operations on 66 paths, 65
 schemas), generated from the annotations and texts of the code, checked against the code by
 the build, and served unchanged by the stone at `GET /api/v1/openapi.json` without
 authentication. Everything a client developer needs is in it, without reading the Java
@@ -350,8 +350,8 @@ than 200 means an EDS outcome.
 
 - **JSON API**: `accountName`; `credential`, the Base64 of its bytes (at most 1024 bytes
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
-  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
-  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is
+  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (`INVITATION` is for
+  `updateMember` only, `RECOVERY` for `updateMember` and `POST /masterKey`). With `SESSION` the `accountName` is omitted; one which is given is
   bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. Only `POST /masterKey`
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
@@ -558,7 +558,8 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed; with `eds.auth.acts.need.passphrase` on, the `PUT` adds and doesn't replace (406) |
+| `POST /features/declareFeature` | only the Stone Administrator | as the `PUT`, with the credentials in the body, so it can carry the passphrase; a JSON operation (HTTP 200, the outcome in `returnCode`) |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
@@ -618,7 +619,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Avatar | `^[a-z0-9-]{0,32}$` |
 | Credential | 1024 bytes decoded; claim code 128 characters |
 | Public key, Circle's external key | 32768 characters; the public key `^[A-Za-z0-9._:+/=-]*$` |
-| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request |
+| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request. These, the public key and the external key are stored as given, so the spaces around them count |
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |
@@ -1473,7 +1474,7 @@ database*).
    fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
    would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
    is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
-   feature touched is fired when the rounds are over, so the sockets reload. Every way of leaving sets the
+   feature touched is fired as soon as the step ends, also when it or the rest of the job fails, so the sockets reload. Every way of leaving sets the
    rotation due, so this one step serves them all, also for the Stone Administrator who is no Trustee and has no
    Circle Secret.
 3. **The job** re-encrypts every content whose `eds_data.key_id` isn't the current secret, in batches of
@@ -1492,7 +1493,8 @@ database*).
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
    left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
    start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
-   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; an end which fails is logged at DEBUG with its cause, in the last round
+   at WARN. A Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -1527,7 +1529,7 @@ takes the key row first, right after the Circle and before it counts the content
 `FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
 key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
 and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
-stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
+stored. The job waits 5 s between its five rounds; it stops after one of them when only objects which failed their check are left on the retiring secret. If the key row is still held after them, the Circle is
 tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
 write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
 become fewer, and the end is put off until the longest of them has ended (it lasts at most
@@ -1572,13 +1574,13 @@ Member's row goes with both.
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
 skipped; the rotation then can't end and keeps the retiring secret until the object is deleted, replaced or read sound again;
 the Circle's next try waits an hour, instead of every request starting a job which fails again. A failure of
-the database (a deadlock, say) only makes the object wait for the next round. A job which ends in any other
+the database (a deadlock, say), or a reader of the content which stops for any other reason, only makes the object wait for the next round. A job which ends in any other
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
-While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed, both as counted before it waited for the Circle; of a rotation which started while it waited it says so, without numbers. The inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
-The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. Where several objects are copied at a time, an interrupt of one of the copying threads alone marks no object either, but ends the job as any other exception does (ERROR, and the wait from 30 s).
+The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. The same holds where several objects are copied at a time and the interrupt meets one of the copying threads alone.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1593,7 +1595,8 @@ can't be swapped between rows.
   Deleting a Circle deletes its content before its keys.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
-unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
+unless running: `started`, `objects`, `objectsDone`; `CircleRotation`; the retiring secret is read before the active one, and the
+objects on both are counted by one statement, so a rotation which starts or moves an object meanwhile gives no wrong number); the socket frames `ROTATING` and
 `ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
@@ -2021,7 +2024,8 @@ stone would fail. The stone limits them instead of reading differently:
    `EDS_DB_LOCK_TIMEOUT` (3000 ms) for a row (PostgreSQL `lock_timeout`, set for the
    transaction only) and is then answered `SERVICE_BUSY`; the REST and the WebSocket
    path both map it. Uploads stay under the places of the streams, take no write
-   place, and their tail waits at least 30 seconds for the row it ends on. What
+   place, and their tail waits at least 30 seconds for the row it ends on, as the tail of a copy or
+   move of large content does (`LockTimeout.waitLongerAtTheEnd`). What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
    content after a download save the sanity status only if the row is free (`FOR UPDATE
    SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
@@ -2260,9 +2264,15 @@ Connections are held for as short a time as the work allows:
   whose secret can't be had, is not marked. Copy and move run in a transaction with the
   stream timeout; delete, update and move never load the old content (JPQL bulk delete;
   a managed instance is detached first so its cascade can't re-persist the metadata).
-- **Sanity job** (`SanitizerBean`, scheduled hourly by `SanitizerSchedule` once the
-  MasterKey is unlocked, one stone at a time through `Claims.SANITY`; also once at
-  startup if `eds.sanity.check.startup` is true): `SanityManager` first removes expired
+- **Sanity job** (`SanitizerBean`, scheduled by `SanitizerSchedule`, one stone at a time through
+  `Claims.SANITY`): `SanitizerSchedule` asks each minute, from 10 s after the scheduler began, whether a run
+  is due, and then takes the claim. Nothing is due before the start is over (`DatabaseStartup.isStartOver`: the database
+  is prepared, and the load of the MasterKey has ended, also by a failure; not `STARTED`, as that load
+  writes the rows of all Members in the start mode which seals them anew, and a run deletes expired invitations). The first
+  tick after that begins a run if `eds.sanity.check.startup` is true, so the start itself reads no content and waits for
+  no run; with false, that tick only sets the time from which the hour counts. The next run is due an hour after
+  the begin of the last one, which is set when the claim is given: a run which fails is not repeated each minute, a claim which
+  is refused is asked for again each minute. A locked stone runs it too. `SanityManager` first removes expired
   sessions and invitations; then, in blocks of 100 object IDs not checked within
   `eds.sanity.check.interval.days` (180; 0 switches the checks off) and not failed, it
   computes the digest over the stored ciphertext while reading it part by part and
@@ -2293,8 +2303,15 @@ Connections are held for as short a time as the work allows:
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
-  DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
-  `failedLastRun`, `failedObjects`).
+  DOWN while the total is above 0, is not known, or the last run failed (data: `enabled`, `lastRun`, `checkedLastRun`,
+  `failedLastRun`, `failedObjects`, `failedObjectsKnown`, `checkFailed`).
+  - *Counted at the start*, without reading content (`SanitizerBean.recount`, called by `StartupBean` once the settings are read, with
+    a timeout of 60 s, which is not a setting): so the marks made before a restart are told at once. A count which fails is logged and
+    doesn't stop the start.
+  - *Not known* (`failedObjectsKnown` false) until a count has succeeded, and after one which failed, at the start or at the end
+    of a run; the next one which succeeds sets it true. `failedObjects` stays a number.
+  - *A run which failed* (`checkFailed` true) ended by an exception, so the content behind it was not checked. Only
+    the next run which ends sets it false, not a count, as a count says nothing about the content.
   - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
     or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
     request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
@@ -2307,10 +2324,9 @@ Connections are held for as short a time as the work allows:
   - *Too high*: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the total until the
     next run which ends, also if the run under way made the mark, and a mark committed just before the count of a run can be
     in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while
-    runs fail, the stone is locked, or another stone or session holds the claim.
-  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as limits of today, the marks made before a
-    restart until the first run has ended (the last run is `never` until then), and a mark made by another stone until the own next run
-    which ends.
+    runs fail, or another stone or session holds the claim.
+  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as a limit of today, a mark made by another stone until
+    the own next run which ends.
 
   The group isn't part of readiness, so damaged data doesn't
   take the stone out of service. There is no metric (the stack has no metrics library).
@@ -2661,9 +2677,9 @@ its settings until the next message, gap or start.
 | `eds.system.locale` | `EN` | not checked | Locale of log numbers |
 | `eds.show.all.circles` | `false` | not checked | Members see every Circle's name, not only their own |
 | `eds.show.trustees` | `false` | not checked | A Member sees every Circle of every Member, not only shared ones |
-| `eds.sanity.check.startup` | `true` | not checked | Run the sanity check at startup |
+| `eds.sanity.check.startup` | `true` | not checked | Run a sanity check after each start, in the background |
 | `eds.sanity.check.interval.days` | `180` | 0 to 3650; 0 off | Days before an object is checked again |
-| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and at startup) |
+| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and after a start) |
 | `eds.session.timeout.minutes` | `480` | 5 to 10080 | Session lifetime |
 | `eds.session.max.per.member` | `10` | 1 to 1000 | Sessions of a Member; a login ends the one expiring first |
 | `eds.auth.max.failed.attempts` | `0` | 0 to 1000; 0 off | Failed passphrases before an account is locked |
@@ -2676,6 +2692,7 @@ its settings until the next message, gap or start.
 | `eds.auth.concurrent.passphrases` | `0` (half the processors) | 0 to 1024 | Passphrases checked at once |
 | `eds.auth.passphrase.wait.millis` | `2000` | 0 to 60000 | Wait for a place before answering busy |
 | `eds.auth.source.share.percent` | `25` | 1 to 100 | Share of those places one source holds at most (at least one) |
+| `eds.auth.acts.need.passphrase` | `false` | `true`, `false` | Replacing the declaration of a feature needs the passphrase in the request |
 | `eds.download.token.lifetime.minutes` | `60` | 1 to 1440 | Download token (at most the rest of the session) |
 | `eds.invitation.timeout.hours` | `168` | 1 to 720 | Invitation lifetime |
 | `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit |
@@ -2735,8 +2752,8 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 
 Operations of the JSON API without a resource form: `version`, `authenticated`, `login`,
 `logout`, `createMember`, `inviteMember`, `updateMember`, `alterMember`, `deleteMember`,
-`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`,
-`settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
+`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`, `declareFeature`
+(its `PUT` is for a Session), `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
 - **Version** (`POST /version`): without a credential `version` and `persistent` (the product of the database and the storage
@@ -2935,7 +2952,7 @@ before its `DONE`):
 | `DONE`, `ENTRIES`, `COUNTED` | `ref`, `circleId`, `feature`, `entries` / `count`, `returnMessage` | answers |
 | `ADDED`, `CHANGED`, `REMOVED` | `circleId`, `feature`, `entry` | an entry of a feature; `CHANGED` also for closed/opened; the content is left out when it is over 16384 characters of Base64 (read it with `GET`) and always for a removed entry |
 | `FEATURE` | `circleId`, `feature` | the feature was switched on, off or read-only in the Circle, or removed from it; the client reads the state again |
-| `FILES` | `circleId`, `dataId` | the files of the Circle changed: a Data Object was added, uploaded, updated, moved, copied, deleted, or got a thumbnail |
+| `FILES` | `circleId`, `dataId` | the files of the Circle changed: a Data Object was added, uploaded, updated, moved, copied, deleted, or got a thumbnail; a move tells the Circle it left the old id and the Circle it went to the new one, a copy only the Circle it was made in |
 | `SIGNAL` | `circleId`, `feature`, `memberId`, `accountName`, `signal`, `to` | a signal of another connection |
 | `PRESENT`, `ABSENT` | `circleId`, `memberId`, `accountName` | a Member came with their first shown connection, or went with their last |
 | `ROTATING`, `ROTATED` | `circleId` | the rotation of the Circle Secret started, or ended (*Crypto* C6) |
@@ -3030,7 +3047,8 @@ Rules the clients rely on; all are in the contract.
 ### Features and entries
 
 A feature is something a Circle has beside its files, a chat or a calendar. A feature is a
-**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`); the stone
+**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`, or
+`POST /features/declareFeature` with the passphrase); the stone
 stores and guards the **entries** and enforces the rules of the declaration, and knows nothing of what
 an entry holds (a client may encrypt it before the stone gets it).
 
@@ -3144,7 +3162,7 @@ others' Session.
 | A request with an expired Session | The row stays (a failed request leaves nothing, so the removal which the request makes is rolled back; the sanity job deletes it) and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
 | A new passphrase is set or the Member gets new keys (the Member's own change, recovery with a new passphrase, accepting an invitation, `rotateKeys`, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |
 | Deleting the account | The Sessions go with it (foreign key `ON DELETE CASCADE`) |
-| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`) while the stone is unlocked, and at the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
+| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`), on a locked stone too, and after the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
 | Replacement of the MasterKey | All Sessions removed at the take-over; the stragglers at the retirement |
 
 A **download token** is bound to the Session it was made with (its AAD is
@@ -3271,7 +3289,7 @@ tries a connection which has been idle for half a second before it hands it out 
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
 text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
-be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut of a connection which listens is found within 16 seconds (plus the time which the handlers of what it heard take, as they run on the listening thread) and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the
@@ -3717,7 +3735,8 @@ it had read, or, with the changed columns only, leave a seal which was made with
 
 ### The order of the locks
 
-The order decides what may wait for what, so no two requests wait for each other. From the first to
+The order decides what may wait for what, so no two requests wait for each other, but for the few places named
+below, where the database ends one of the two. From the first to
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
@@ -3862,7 +3881,11 @@ found (404); a feature which became read-only is read, and nothing is deleted.
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
 Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
 rows first would deadlock with every upload of the Circle. So the delete waits until the uploads which hold its
-rows are committed, and uploads which come later wait for the delete without holding anything. A content is
+rows are committed, and uploads which come later wait for the delete without holding anything. An add of a Data
+Object or a folder, which locks no Circle, can still deadlock with the delete: the delete holds the Circle's row
+`FOR NO KEY UPDATE`, so the foreign key of the new row gets its key share of it, and the add then waits for the folder,
+which the delete holds, while the delete of the Circle's row waits for the key share. The database ends one of the two after about a second; it is
+answered busy (503), nothing is lost, and a retry works. A content is
 deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
 is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
 which the rotation holds while it replaces them. A second delete of a Circle which waited for the first is
@@ -4020,7 +4043,7 @@ an entry write of the same Member in one Circle both take the Trustee row before
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
 order above exists to keep that to the few places where two locks cannot be ordered (the first
-content of an object against its delete or move, above).
+content of an object against its delete or move, above; an add to a Circle which is deleted).
 
 ## Authenticated rows
 
@@ -4187,8 +4210,8 @@ the key is loaded (start, and the unlock by request, which locks again on a fail
 the manifest row, and the memory of the stone is then set from the rows which were checked
 (`SettingManager.adoptStored`, called through `MasterKeyManager.adoptSettings`: every value as stored, the
 passphrase floors too, a setting which is not stored goes, `eds.is.ready` stays the stone's own), so
-what was read before the key is not used any longer; whether the sanity check runs at the start is
-decided before the key, from the rows as read. The unlock by request checks the rows first without the
+what was read before the key is not used any longer; whether a sanity check follows the start is
+decided when the start is over, so from the checked rows if the stone is unlocked, else from the rows as read. The unlock by request checks the rows first without the
 lock, before the work of a passphrase, and checks and sets them under the lock as its last step. Between the two it
 authenticates the Stone Administrator, and what that writes for an account (the new passphrase after a recovery
 code, the first account of a stone without accounts, a recovery code) is written with a copy of the rows which the

@@ -24,7 +24,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
@@ -202,11 +201,11 @@ final class RotationCooldownTest extends RotationFixture {
         final long circle = internalId(room);
         final RotationBean failing = new RotationBean(entityManager, mine, null) {
             @Override
-            RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+            RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started) {
                 if (fails.get()) {
                     throw new IllegalStateException("The rounds fail, for the test.");
                 }
-                return super.rounds(rotation, started, swept);
+                return super.rounds(rotation, started);
             }
         };
 

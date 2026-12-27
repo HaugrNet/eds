@@ -16,10 +16,13 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -28,7 +31,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import javax.net.SocketFactory;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
@@ -48,16 +53,23 @@ final class UnreadAnswers implements AutoCloseable {
     private final URL stone;
     private final List<Socket> connections = new ArrayList<>();
     private final List<Socket> sockets = new ArrayList<>();
+    private final List<InputStream> inputs = new ArrayList<>();
 
     UnreadAnswers(final URL stone) {
         this.stone = stone;
     }
 
-    /** Sends a request on a connection of its own and waits until its answer begins to come, which leaves it unread. */
+    /** Sends a request on a connection of its own and waits until its answer begins to come; the rest of it stays unread. */
     void send(final String request) throws IOException, GeneralSecurityException {
         connect();
         write(sockets.size() - 1, request);
-        BodyTestSupport.waitFor(this::isLastAnswered);
+        awaitBegin(inputs.getLast());
+    }
+
+    private static void awaitBegin(final InputStream answer) throws IOException {
+        answer.mark(1);
+        assertNotEquals(-1, answer.read(), "The connection was closed without an answer.");
+        answer.reset();
     }
 
     /** Sends a request on a connection of its own, and waits for nothing. */
@@ -67,8 +79,11 @@ final class UnreadAnswers implements AutoCloseable {
     }
 
     private void connect() throws IOException, GeneralSecurityException {
-        final Socket connection = new Socket();
-        connections.add(connection);
+        connections.add(SocketFactory.getDefault().createSocket());
+        connect(connections.getLast());
+    }
+
+    private void connect(final Socket connection) throws IOException, GeneralSecurityException {
         connection.setReceiveBufferSize(RECEIVE_BUFFER);
         connection.setSoTimeout(BodyTestSupport.READ_TIMEOUT_MILLIS);
         connection.connect(new InetSocketAddress(stone.getHost(), stone.getPort()));
@@ -78,6 +93,7 @@ final class UnreadAnswers implements AutoCloseable {
         } else {
             sockets.add(connection);
         }
+        inputs.add(new BufferedInputStream(sockets.getLast().getInputStream(), RECEIVE_BUFFER));
     }
 
     /** Sends more on a connection, whose answer is not read yet. */
@@ -85,28 +101,23 @@ final class UnreadAnswers implements AutoCloseable {
         sockets.get(index).getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
     }
 
-    // Asks the connection below TLS, which has the bytes before anybody reads them.
-    private boolean isLastAnswered() {
-        try {
-            return (connections.getLast() == sockets.getLast()) ? (connections.getLast().getInputStream().available() > 0) : (waitingWorkers() == sockets.size());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     /** The first line of an answer up to its status; the rest stays unread. */
     String status(final int index) throws IOException {
-        return new String(sockets.get(index).getInputStream().readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
+        return new String(inputs.get(index).readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
+    }
+
+    /** Reads more of an answer, whose connection stays open. */
+    void read(final int index, final int bytes) throws IOException {
+        assertEquals(bytes, inputs.get(index).readNBytes(bytes).length);
     }
 
     /** What comes on a connection until the stone closes it. */
     String untilClosed(final int index) throws IOException {
         final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final InputStream input = sockets.get(index).getInputStream();
         final byte[] buffer = new byte[RECEIVE_BUFFER];
         boolean open = true;
         while (open) {
-            open = readInto(input, buffer, read);
+            open = readInto(inputs.get(index), buffer, read);
         }
 
         return read.toString(StandardCharsets.US_ASCII);
@@ -131,11 +142,16 @@ final class UnreadAnswers implements AutoCloseable {
 
     /** Ends every connection at once, as a client does which is gone. */
     void leave() throws IOException {
-        for (final Socket connection : connections) {
-            if (!connection.isClosed()) {
-                connection.setSoLinger(true, 0);
-                connection.close();
-            }
+        final Iterator<Socket> open = connections.iterator();
+        while (open.hasNext()) {
+            leave(open.next());
+        }
+    }
+
+    private static void leave(final Socket connection) throws IOException {
+        if (!connection.isClosed()) {
+            connection.setSoLinger(true, 0);
+            connection.close();
         }
     }
 

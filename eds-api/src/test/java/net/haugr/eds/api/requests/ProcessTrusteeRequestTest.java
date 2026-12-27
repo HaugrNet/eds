@@ -23,6 +23,8 @@ import net.haugr.eds.api.TestUtilities;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.dtos.TrusteeSecret;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -219,5 +221,34 @@ final class ProcessTrusteeRequestTest {
         request.setSecrets(java.util.List.of(new net.haugr.eds.api.dtos.TrusteeSecret(memberId, "a"),
                 new net.haugr.eds.api.dtos.TrusteeSecret(memberId.toUpperCase(java.util.Locale.ROOT), "b")));
         assertEquals("The secret of a Member may be given once only.", request.validate().get(Constants.FIELD_SECRETS));
+    }
+
+    /** The secrets and the shared value are stored as given, so the spaces around them count. */
+    @Test
+    void testTheSpacesAroundAStoredValueCount() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final String memberId = UUID.randomUUID().toString();
+        request.setSecrets(java.util.List.of(new TrusteeSecret(memberId, " " + "s".repeat(Constants.MAX_SECRET_LENGTH - 1))));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH - 1) + " ");
+        assertEquals(Map.of(), request.validate());
+
+        request.setSecrets(java.util.List.of(new TrusteeSecret(memberId, " " + "s".repeat(Constants.MAX_SECRET_LENGTH))));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH) + " ");
+        final Map<String, String> errors = request.validate();
+        assertEquals("A secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.", errors.get(Constants.FIELD_SECRETS));
+        assertEquals("The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.", errors.get(Constants.FIELD_CIRCLE_KEY));
+    }
+
+    /** An entry without a Member, and one which is missing, are told as such. */
+    @Test
+    void testSecretsRefuseAnEntryWithoutAMember() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final TrusteeSecret nobody = new TrusteeSecret();
+        nobody.setSecret("a");
+        request.setSecrets(Arrays.asList(nobody, nobody));
+        assertEquals("Every secret needs a valid Member Id.", request.validate().get(Constants.FIELD_SECRETS));
+
+        request.setSecrets(Arrays.asList(new TrusteeSecret(UUID.randomUUID().toString(), "a"), null));
+        assertEquals("An entry of the secrets is missing.", request.validate().get(Constants.FIELD_SECRETS));
     }
 }

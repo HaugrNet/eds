@@ -32,6 +32,7 @@ import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -47,6 +48,7 @@ import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.Metadata;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
@@ -82,6 +84,7 @@ import org.junit.jupiter.api.Test;
 final class FeaturesTest extends DatabaseSetup {
 
     private static final String BOARD = "board";
+    private static final String REPLACED = "The feature 'board' was successfully replaced.";
     private static final String PHOTO = "photo";
     private static final String THREAD = "thread";
     private static final String TURNS = "turns";
@@ -103,6 +106,9 @@ final class FeaturesTest extends DatabaseSetup {
               "log":    {"add": "WRITE", "keep": "count:3", "size": 50},
               "tick":   {"add": "WRITE", "keep": "age:3600", "size": 50}
             }}""";
+
+    /** The board which keeps a note for one second only: a listing deletes those which are there. */
+    private static final String KEEPS_LESS = DECLARATION.replace("\"note\":   {", "\"note\":   {\"keep\": \"age:1\", ");
 
     private static final String ALBUM = "album";
     private static final int MIB = 1024 * 1024;
@@ -139,8 +145,122 @@ final class FeaturesTest extends DatabaseSetup {
 
         // A declaration is replaced, and counts from then on.
         final FeatureResponse replaced = features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION.replace("\"version\": 1", "\"version\": 2"));
-        assertEquals("The feature 'board' was successfully replaced.", replaced.getReturnMessage());
+        assertEquals(REPLACED, replaced.getReturnMessage());
         assertEquals(2, features.features(session(MEMBER_3)).getFeatures().getFirst().getVersion());
+    }
+
+    @Test
+    void testAReplacementAsksForThePassphraseWhenTheSwitchIsOn() {
+        final FeatureBean features = asking();
+        // The feature is new, so a Session is enough to offer it.
+        on(features);
+        final Entry first = add(features, MEMBER_2, "note", null, null, "first").getEntries().getFirst();
+        final Entry second = add(features, MEMBER_2, "note", null, null, "second").getEntries().getFirst();
+        entityManager.flush();
+        entityManager.createNativeQuery("update eds_entries set added = dateadd('HOUR', -2, added)").executeUpdate();
+        entityManager.clear();
+
+        assertAsksForThePassphrase(features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, KEEPS_LESS));
+        assertAsksForThePassphrase(features.declareFeature(bySession(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS)));
+
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(DECLARATION, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
+        final List<Entry> listed = features.entries(session(MEMBER_3), CIRCLE_1_ID, BOARD, EntryQuery.all().oldestFirst(true)).getEntries();
+        assertEquals(List.of(first.getEntryId(), second.getEntryId()), listed.stream().map(Entry::getEntryId).toList());
+    }
+
+    @Test
+    void testThePassphraseReplacesADeclarationWhenTheSwitchIsOn() {
+        final FeatureBean features = asking();
+        offer(features);
+
+        final FeatureResponse replaced = features.declareFeature(byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS));
+
+        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+        assertEquals(REPLACED, replaced.getReturnMessage());
+        assertEquals(KEEPS_LESS, replaced.getFeatures().getFirst().getDeclaration());
+        assertEquals(KEEPS_LESS, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
+    }
+
+    @Test
+    void testAWrongPassphraseReplacesNothingAndIsCountedAsAFailedLogin() {
+        final Settings mine = switchedOn();
+        mine.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "1");
+        final FeatureBean features = new FeatureBean(entityManager, mine);
+        offer(features);
+        final DeclareFeatureRequest wrong = byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS);
+        wrong.setCredential(credentialOf("a wrong passphrase"));
+
+        final FeatureResponse refused = features.declareFeature(wrong);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        // One failure locks the account here: now the right passphrase is refused as well.
+        final FeatureResponse locked = features.declareFeature(byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), locked.getReturnCode(), locked.getReturnMessage());
+        assertEquals(DECLARATION, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
+    }
+
+    @Test
+    void testTheCredentialOfADeclarationIsClearedWhateverTheAnswer() {
+        final FeatureBean features = asking();
+        offer(features);
+        final DeclareFeatureRequest wrong = byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS);
+        wrong.setCredential(credentialOf("a wrong passphrase"));
+
+        assertClearsTheCredential(features, byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS), ReturnCode.SUCCESS);
+        assertClearsTheCredential(features, bySession(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS), ReturnCode.VERIFICATION_WARNING);
+        assertClearsTheCredential(features, wrong, ReturnCode.AUTHENTICATION_WARNING);
+    }
+
+    @Test
+    void testNobodyIsAskedForThePassphraseForNothing() {
+        final FeatureBean features = asking();
+
+        // A new feature has no entries: the Session adds it, by either way.
+        final FeatureResponse added = features.declareFeature(bySession(Constants.ADMIN_ACCOUNT, BOARD, DECLARATION));
+        assertEquals("The feature 'board' was successfully added.", added.getReturnMessage());
+        assertTrue(features.putFeature(session(Constants.ADMIN_ACCOUNT), "calls", CALLS_DECLARATION).isOk());
+
+        // Who may not replace it at all is told so.
+        for (final FeatureResponse refused : List.of(features.putFeature(session(MEMBER_1), BOARD, KEEPS_LESS),
+                features.declareFeature(bySession(MEMBER_1, BOARD, KEEPS_LESS)), features.declareFeature(byPassphrase(MEMBER_1, BOARD, KEEPS_LESS)))) {
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        }
+
+        // What is no declaration of the feature is refused with its own text.
+        for (final String declaration : List.of("{}", CALLS_DECLARATION)) {
+            final FeatureResponse refused = features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, declaration);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
+            assertFalse(refused.getReturnMessage().contains("Passphrase"), refused.getReturnMessage());
+            assertEquals(refused.getReturnMessage(), features.declareFeature(bySession(Constants.ADMIN_ACCOUNT, BOARD, declaration)).getReturnMessage());
+        }
+    }
+
+    @Test
+    void testASessionAndThePassphraseReplaceADeclarationWhenTheSwitchIsOff() {
+        final FeatureBean features = features();
+        offer(features);
+
+        assertEquals(REPLACED, features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, KEEPS_LESS).getReturnMessage());
+        for (final DeclareFeatureRequest request : List.of(bySession(Constants.ADMIN_ACCOUNT, BOARD, DECLARATION), byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS))) {
+            final String declaration = request.getDeclaration();
+            assertEquals(REPLACED, features.declareFeature(request).getReturnMessage());
+            assertEquals(declaration, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
+        }
+    }
+
+    @Test
+    void testADeclarationNeedsARequestWithTheNameOfTheFeature() {
+        final FeatureBean features = features();
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.declareFeature(null).getReturnCode());
+        for (final String name : new String[] { null, "", "n".repeat(Constants.MAX_FEATURE_NAME_LENGTH + 1) }) {
+            final FeatureResponse refused = features.declareFeature(byPassphrase(Constants.ADMIN_ACCOUNT, name, DECLARATION));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode());
+            assertTrue(refused.getReturnMessage().contains("The name of the feature is missing or too long."), refused.getReturnMessage());
+        }
+        assertTrue(features.features(session(MEMBER_3)).getFeatures().isEmpty());
     }
 
     @Test
@@ -1453,7 +1573,8 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals(text, text(stored));
         assertEquals(answered.getPosition(), stored.getPosition());
         // The database keeps microseconds.
-        assertTrue(Duration.between(answered.getChanged(), stored.getChanged()).abs().toMillis() < 1, "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
+        assertTrue(Duration.between(answered.getChanged().atOffset(ZoneOffset.UTC), stored.getChanged().atOffset(ZoneOffset.UTC)).abs().toMillis() < 1,
+                "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
     }
 
     private static String kindOf(final String name, final int size) {
@@ -1934,6 +2055,46 @@ final class FeaturesTest extends DatabaseSetup {
 
     private FeatureBean features() {
         return new FeatureBean(entityManager, settings);
+    }
+
+    /** The features of a stone which asks for the passphrase when a declaration is replaced. */
+    private FeatureBean asking() {
+        return new FeatureBean(entityManager, switchedOn());
+    }
+
+    private Settings switchedOn() {
+        final Settings mine = newSettings();
+        mine.set(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "true");
+        return mine;
+    }
+
+    private static DeclareFeatureRequest byPassphrase(final String account, final String name, final String declaration) {
+        final DeclareFeatureRequest request = prepareRequest(DeclareFeatureRequest.class, account);
+        request.setFeature(name);
+        request.setDeclaration(declaration);
+        return request;
+    }
+
+    private DeclareFeatureRequest bySession(final String account, final String name, final String declaration) {
+        final DeclareFeatureRequest request = prepareSessionRequest(DeclareFeatureRequest.class, session(account));
+        request.setFeature(name);
+        request.setDeclaration(declaration);
+        return request;
+    }
+
+    private static void assertClearsTheCredential(final FeatureBean features, final DeclareFeatureRequest request, final ReturnCode expected) {
+        final byte[] held = request.getCredential();
+        assertFalse(Arrays.equals(new byte[held.length], held), "The request holds the credential before");
+
+        final FeatureResponse response = features.declareFeature(request);
+
+        assertEquals(expected.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertArrayEquals(new byte[held.length], held, "The credential is cleared, answered " + response.getReturnCode());
+    }
+
+    private static void assertAsksForThePassphrase(final FeatureResponse response) {
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("It is only permitted to replace the declaration of a feature when authenticating with Passphrase.", response.getReturnMessage());
     }
 
     private void offer(final FeatureBean features) {

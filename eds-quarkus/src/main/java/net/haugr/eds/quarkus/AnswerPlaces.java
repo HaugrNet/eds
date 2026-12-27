@@ -17,10 +17,11 @@
 package net.haugr.eds.quarkus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.EventLoop;
 import io.quarkus.runtime.StartupEvent;
-import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -29,6 +30,8 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
+import java.lang.ref.Reference;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -59,9 +62,10 @@ import org.slf4j.LoggerFactory;
  * however large: the write is done, and a client which is told busy would repeat it. The answers to the writes of entries are kept
  * small by {@link AnswerFilter}; what is left are changes of the settings and of the status keys.</p>
  *
- * <p>Either place is given back when RESTEasy is done with the request, on the thread which loaded and wrote the answer, however
- * that ended. Not when the request has ended: that is told at the close of the connection too, while the worker still holds the
- * answer and its thread.</p>
+ * <p>Either place is given back when RESTEasy is done with the request, however that ended, and the last of the answer has left the
+ * stone or its connection is closed: a worker can be done with an answer nobody reads, if the connection is slower than it. Not when
+ * the request has ended: that is told at the close of the connection too, while the worker still holds the answer. If an error
+ * (no memory) ends the work without a word, the place is given back when the request is garbage, and with it the answer.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -72,7 +76,7 @@ public class AnswerPlaces {
     private static final Logger LOGGER = LoggerFactory.getLogger(AnswerPlaces.class);
     // After the filter which leaves out what is large of an entry, and before the one which counts the answers for the status.
     private static final int PRIORITY = 5500;
-    private static final int PLACES = 32;
+    private static final int PLACES_OF_THE_STONE = 32;
     private static final int PLACES_OF_A_MEMBER = 6;
     // Only for a place which was forgotten; a slow client may read for hours.
     private static final long LIFETIME_SECONDS = TimeUnit.DAYS.toSeconds(1);
@@ -81,7 +85,7 @@ public class AnswerPlaces {
     private static final String CONTENT = "eds.answer.content";
 
     private final ObjectMapper mapper;
-    private final AtomicReference<Places> places = new AtomicReference<>(new Places(PLACES, PLACES_OF_A_MEMBER));
+    private final AtomicReference<Places> places = new AtomicReference<>(new Places(PLACES_OF_THE_STONE, PLACES_OF_A_MEMBER));
 
     /** How many places there are. */
     private record Places(int ofTheStone, int ofAMember) {
@@ -133,7 +137,7 @@ public class AnswerPlaces {
             stored = storedBytes;
             if (place == null) {
                 final StreamLimit.Place taken = LargeContent.take(memberId, context.get(RequestSource.PARAMETER), Settings.getInstance().getDataMaxInlineSize());
-                CurrentRequestManager.get().registerCompletionCallback(_ -> taken.release());
+                releaseWith(CurrentRequestManager.get(), taken);
                 place = taken;
             }
         }
@@ -170,8 +174,7 @@ public class AnswerPlaces {
         final String method = operation.getMethodName();
         if ((method != null) && (response.getEntity() instanceof EDSResponse answer)) {
             // Not from the request, which is a wrapper within a filter of the responses.
-            final ResteasyReactiveRequestContext handled = CurrentRequestManager.get();
-            final RoutingContext context = handled.serverRequest().unwrap(RoutingContext.class);
+            final RoutingContext context = CurrentRequestManager.get().serverRequest().unwrap(RoutingContext.class);
             final RequestFacts facts = context.get(RequestFacts.PARAMETER);
             final ContentPlace content = context.get(CONTENT);
             final boolean placed = (content != null) && content.isWritten();
@@ -180,12 +183,27 @@ public class AnswerPlaces {
                 try {
                     final StreamLimit.Place place = StreamLimit.ANSWERS.take(facts.memberId(), context.get(RequestSource.PARAMETER), now.ofTheStone(), now.ofAMember(),
                             LIFETIME_SECONDS, closer(context));
-                    handled.registerCompletionCallback(_ -> place.release());
+                    releaseWith(CurrentRequestManager.get(), place);
                 } catch (EDSException e) {
                     refuse(request, response, e);
                 }
             }
         }
+    }
+
+    // The one way for both kinds of places. Nothing is written with the empty buffer, whose turn comes after all of the answer. The
+    // listener holds the context, else the answer would be garbage, and its place given back, while its bytes wait in the connection.
+    private static void releaseWith(final ResteasyReactiveRequestContext handled, final StreamLimit.Place place) {
+        final RoutingContext context = handled.serverRequest().unwrap(RoutingContext.class);
+        handled.registerCompletionCallback(_ -> channel(context).writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(_ -> {
+            place.release();
+            Reference.reachabilityFence(context);
+        }));
+        BodyReceiver.CLEANER.register(context, place::release);
+    }
+
+    private static Channel channel(final RoutingContext context) {
+        return ((ConnectionBase) context.request().connection()).channel();
     }
 
     /**
@@ -202,7 +220,8 @@ public class AnswerPlaces {
     // As every refusal: with the status for the operations which answer with one, and else only with the code.
     private static void refuse(final ContainerRequestContext request, final ContainerResponseContext response, final EDSException busy) {
         response.setEntity(new EDSResponse(busy.getReturnCode(), busy.getMessage()));
-        if (HttpMethod.GET.equals(request.getMethod())) {
+        // A GET or a HEAD; what only reads and is a POST is a JSON operation.
+        if (!HttpMethod.POST.equals(request.getMethod())) {
             response.setStatus(busy.getReturnCode().getHttpCode());
         }
     }
@@ -210,17 +229,20 @@ public class AnswerPlaces {
     /**
      * What ends an answer whose place is taken away: it closes the connection, which wakes the worker. It only hands that to the
      * thread of the connection, as it is called with the lock of the limit held, and the end of an answer holds the lock of the
-     * connection when its place is given back. There it looks whether this answer has ended: the connection may have the next.
+     * connection when its place is given back. There it looks whether this answer is out: the connection may have the next.
+     * It holds the request weakly, as the limit holds the place, and with it this: else no request whose end nobody told is garbage.
      */
     static Runnable closer(final RoutingContext context) {
-        final HttpServerResponse answer = context.response();
-        final Channel channel = ((ConnectionBase) context.request().connection()).channel();
+        return closer(new WeakReference<>(context), channel(context).eventLoop());
+    }
 
+    private static Runnable closer(final WeakReference<RoutingContext> request, final EventLoop connection) {
         return () -> {
             try {
-                channel.eventLoop().execute(() -> {
-                    if (!answer.ended()) {
-                        closeFromTheFront(channel);
+                connection.execute(() -> {
+                    final RoutingContext unread = request.get();
+                    if ((unread != null) && (!unread.response().ended() || !channel(unread).isWritable())) {
+                        closeFromTheFront(channel(unread));
                     }
                 });
             } catch (RejectedExecutionException e) {

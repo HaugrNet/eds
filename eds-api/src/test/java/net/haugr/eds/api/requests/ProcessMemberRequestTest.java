@@ -380,6 +380,28 @@ final class ProcessMemberRequestTest {
         return request;
     }
 
+    /** The settings, the vault and the secret of an invitation are stored as given, so the spaces around them count. */
+    @Test
+    void testTheSpacesAroundAStoredValueCount() {
+        final ProcessMemberRequest update = updateWith(null);
+        update.setSettings(" " + "s".repeat(Constants.MAX_MEMBER_SETTINGS_LENGTH - 1));
+        update.setVault("v".repeat(Constants.MAX_VAULT_LENGTH - 1) + " ");
+        assertEquals(Map.of(), update.validate());
+
+        update.setSettings(" " + "s".repeat(Constants.MAX_MEMBER_SETTINGS_LENGTH));
+        update.setVault("v".repeat(Constants.MAX_VAULT_LENGTH) + " ");
+        final Map<String, String> errors = update.validate();
+        assertEquals("The settings must be at most " + Constants.MAX_MEMBER_SETTINGS_LENGTH + " characters.", errors.get(Constants.FIELD_SETTINGS));
+        assertEquals("The vault must be at most " + Constants.MAX_VAULT_LENGTH + " characters.", errors.get(Constants.FIELD_VAULT));
+
+        final ProcessMemberRequest invite = updateWith(null);
+        invite.setAction(Action.INVITE);
+        invite.setNewAccountName("bob");
+        invite.setCircleId(UUID.randomUUID().toString());
+        invite.setSecret(" " + "s".repeat(Constants.MAX_SECRET_LENGTH));
+        assertEquals("The secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.", invite.validate().get(Constants.FIELD_SECRET));
+    }
+
     /** The longest message of the stone names each field which is wrong; it is given whole. */
     @Test
     void testTheErrorsOfARequestWithEveryFieldWrongFitInAMessage() {

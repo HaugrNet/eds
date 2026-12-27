@@ -566,12 +566,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * Locks the account and reads it again, before anything of it is written.
-     * A save writes every column, so a change which was made from the account
-     * as it was read, and which waited behind another change of it, would
-     * write what the other changed back: the old salt and keys of a
-     * passphrase which was changed meanwhile, or the old role. The account
-     * is locked first, as the Member comes before the Circles in the order of
-     * the locks.
+     * A save writes the changed columns only, but the seal is made from the
+     * whole account, so a change which was made from the account as it was
+     * read, and which waited behind another change of it, would leave a seal
+     * which fails: it would be made with the old salt and keys of a passphrase
+     * which was changed meanwhile, or with the old role. The account is locked
+     * first, as the Member comes before the Circles in the order of the locks.
      *
      * @param account The account which is about to be changed
      * @return Whether it still has the keys its passphrase opens, as they were when it was read
@@ -585,7 +585,6 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         read.setKeyAlgorithm(account.getKeyAlgorithm());
         read.setMemberKey(account.getMemberKey());
         read.setPublicKey(account.getPublicKey());
-        read.setPrivateKey(account.getPrivateKey());
         if (!dao.lockMemberIfThere(account.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
@@ -595,24 +594,42 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * Whether the keys which a passphrase opens are those it was checked
-     * against: the salt, the algorithms and the stone's own keys. The public
+     * against: the salt, the algorithms and the stone's own keys. A new
+     * passphrase has a new salt, and new keys have a new public key. The salt
+     * is compared as it is, not as it is sealed, and the sealed private keys
+     * aren't compared: the replacement of the MasterKey seals both anew, which
+     * doesn't make the passphrase wrong. The public
      * key of a client isn't one of them, as the passphrase doesn't open it, so
      * a client registering it meanwhile doesn't make the passphrase wrong. The
      * credential is overwritten once the request is verified, so it can't be
      * checked again here, as {@link #keysNow} does: a change of the keys is
      * refused.
      */
-    private static boolean sameKeysOfThePassphrase(final MemberEntity read, final MemberEntity current) {
-        return Objects.equals(read.getSalt(), current.getSalt())
-                && (read.getPbeAlgorithm() == current.getPbeAlgorithm())
+    private boolean sameKeysOfThePassphrase(final MemberEntity read, final MemberEntity current) {
+        return (read.getPbeAlgorithm() == current.getPbeAlgorithm())
                 && Objects.equals(read.getPbeIterations(), current.getPbeIterations())
                 && (read.getKeyAlgorithm() == current.getKeyAlgorithm())
                 && Objects.equals(read.getPublicKey(), current.getPublicKey())
-                && Objects.equals(read.getPrivateKey(), current.getPrivateKey());
+                && sameValue(memberSaltAad(current), read.getSalt(), current.getSalt());
+    }
+
+    /** Whether two values are the same under the seal of the MasterKey, which each replacement of the MasterKey makes anew. */
+    private boolean sameValue(final String aad, final String read, final String current) {
+        boolean same = Objects.equals(read, current);
+        if (!same && (read != null) && (current != null)) {
+            try {
+                same = Objects.equals(stampOf(aad, read), stampOf(aad, current));
+            } catch (CryptoException _) {
+                // One of them doesn't open, so they are not the same: the salt of an invitation, say, is a keyed hash and no sealed value.
+                same = false;
+            }
+        }
+
+        return same;
     }
 
     /** Whether the account read before still has the keys its passphrase was checked against. */
-    private static boolean sameKeys(final MemberEntity read, final MemberEntity current) {
+    private boolean sameKeys(final MemberEntity read, final MemberEntity current) {
         return sameKeysOfThePassphrase(read, current) && Objects.equals(read.getMemberKey(), current.getMemberKey());
     }
 
@@ -1161,7 +1178,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new AuthenticationException(INVALID_RECOVERY);
         }
         dao.refresh(account);
-        if (!Objects.equals(openedWrapper, account.getRecoveryKey()) || !Objects.equals(openedKeys, account.getPublicKey())) {
+        if (!sameValue(RecoveryKeys.outerAad(account.getExternalId(), account.getKeyAlgorithm()), openedWrapper, account.getRecoveryKey())
+                || !Objects.equals(openedKeys, account.getPublicKey())) {
             RecoveryAttempts.refused();
             throw new AuthenticationException(INVALID_RECOVERY);
         }
@@ -1298,9 +1316,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param keys    The Member's new public keys
      */
     protected final void rewrapCircleSecrets(final TrusteeEntity trustee, final MemberKeyPair.Public keys) {
-        final SecretEDSKey current = unwrap(trustee, trustee.getKey(), trustee.getCircleKey());
+        // The account is locked and still has the keys which were opened, but its Member has the new ones by now: a failure is damage.
+        final SecretEDSKey current = open(trustee, trustee.getKey(), trustee.getCircleKey());
         final KeyEntity previous = trustee.getPreviousKey();
-        final SecretEDSKey retiring = (previous != null) ? unwrap(trustee, previous, trustee.getPreviousCircleKey()) : null;
+        final SecretEDSKey retiring = (previous != null) ? open(trustee, previous, trustee.getPreviousCircleKey()) : null;
         trustee.setCircleKey(wrapCircleKey(keys, trustee.getMember(), trustee.getCircle(), trustee.getKey(), current));
         if (retiring != null) {
             trustee.setPreviousCircleKey(wrapCircleKey(keys, trustee.getMember(), trustee.getCircle(), previous, retiring));
@@ -1308,23 +1327,29 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     private SecretEDSKey unwrap(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
-        final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
-        final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
         try {
-            return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+            return open(trustee, key, wrapped);
         } catch (CryptoException e) {
             throw keysReplacedMeanwhile(trustee.getMember(), e);
         }
     }
 
+    private SecretEDSKey open(final TrusteeEntity trustee, final KeyEntity key, final String wrapped) {
+        final String binding = trusteeBinding(trustee.getCircle(), trustee.getMember(), key);
+        final String inner = Crypto.bytesToString(crypto.openWithMasterKey(TRUSTEE_OUTER_AAD + binding, wrapped));
+
+        return Crypto.unwrapCircleKey(key.getAlgorithm(), keyPair, Crypto.stringToBytes(TRUSTEE_AAD + binding), inner);
+    }
+
     /**
      * The answer to a Circle Secret which the keys of the request can't open: if the Member's keys were replaced and committed
      * while the request ran (a rekey or a recovery came between the opening of the keys and the read of the row, which is
-     * wrapped to the new ones), it is busy, try again, as the next request has the new keys; any other failure stays.
+     * wrapped to the new ones), it is busy, try again, as the next request has the new keys; any other failure stays. The
+     * keys which the request opened are compared: its Member may have been read anew since.
      */
     private RuntimeException keysReplacedMeanwhile(final MemberEntity owner, final CryptoException failure) {
         final String committed = dao.committedPublicKey(owner.getId());
-        if (!Objects.equals(committed, owner.getPublicKey())) {
+        if (!Objects.equals(committed, keyPair.getPublic().armored())) {
             return new EDSException(ReturnCode.SERVICE_BUSY, KEYS_REPLACED_MEANWHILE, failure);
         }
 
@@ -1400,12 +1425,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** A fingerprint of the Member's salt, as it is whatever the MasterKey version which seals it. */
     private String saltStamp(final MemberEntity entity) {
-        final byte[] salt = crypto.openWithMasterKey(memberSaltAad(entity), entity.getSalt());
+        return stampOf(memberSaltAad(entity), entity.getSalt());
+    }
+
+    /** A fingerprint of a value which the MasterKey seals, as it is whatever the version which seals it; the value itself is let go of. */
+    private String stampOf(final String aad, final String sealed) {
+        final byte[] value = crypto.openWithMasterKey(aad, sealed);
+        final String stamp;
         try {
-            return Crypto.fingerprint(Base64.getEncoder().encodeToString(salt));
+            stamp = Crypto.fingerprint(Base64.getEncoder().encodeToString(value));
         } finally {
-            Arrays.fill(salt, (byte) 0);
+            Arrays.fill(value, (byte) 0);
         }
+
+        return stamp;
     }
 
     private void checkCredentials(final MemberEntity entity, final byte[] credential) {

@@ -55,8 +55,8 @@ import org.junit.jupiter.api.Test;
  * PostgreSQL then holds the transaction aborted, which Hibernate does not mark as rollback-only in a JTA transaction. The test
  * pins what the sanity run does with that: the check of the object answers "could not be resolved" (the line of the check
  * itself, once per object), the commit of the aborted transaction does not fail, so the catch around the transaction of an
- * object (its own line "its transaction failed") is not what ends the run; no verdict is stored; and the stone becomes ready
- * with the run completed. If a later driver throws at the commit of an aborted transaction, the line of the catch appears and
+ * object (its own line "its transaction failed") is not what ends the run; no verdict is stored; and the run which
+ * follows the start, on a stone which is ready, completes. If a later driver throws at the commit of an aborted transaction, the line of the catch appears and
  * this test says so. It is a pin of how the driver and the pool behave; it also passes without the catch around the transaction.
  * It needs PostgreSQL: {@code mvn -Pit verify} gives it ({@code EDS_DB_URL}); without, the test is skipped. The stone uses a
  * database of its own, made for the test on the same server and dropped after it.</p>
@@ -107,7 +107,7 @@ final class SanityFailedReadIT {
             try (Connection locker = open(url)) {
                 lockParts(locker);
                 try (TestStone stone = TestStone.start(TARGET, NAME, 18104, 19104, masterKey, options)) {
-                    assertTrue(stone.ready(), "The stone is ready, the run at startup is over.");
+                    assertTrue(stone.ready(), "The stone is ready, the run follows the start.");
                     check(stone);
                     assertEquals(OBJECTS, count(url, TOO_OLD), "no verdict and no date was stored");
                 } finally {
@@ -119,7 +119,7 @@ final class SanityFailedReadIT {
         }
     }
 
-    /** The log is read once the run at startup has said that it is complete; the stone may be reachable before that. */
+    /** The log is read once the run after the start has said that it is complete; the stone is ready before that. */
     private void awaitTheEndOfTheRun(final TestStone stone) {
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
         while (System.nanoTime() < end) {
@@ -128,7 +128,7 @@ final class SanityFailedReadIT {
             }
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(250));
         }
-        fail("The run of the sanity check at startup did not say that it was complete within 120 seconds.");
+        fail("The run of the sanity check after the start did not say that it was complete within 120 seconds.");
     }
 
     private void check(final TestStone stone) {

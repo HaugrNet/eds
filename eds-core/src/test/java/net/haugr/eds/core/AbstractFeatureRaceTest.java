@@ -55,6 +55,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.Entry;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -70,10 +71,14 @@ import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.jce.DataFormat;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -87,6 +92,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -369,6 +375,30 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(contentBefore - ENTRIES, single(COUNT_CONTENT_OF_CIRCLE, circle), "the content of the entries is gone, nothing else");
         assertEquals(sumOfParts(circle), storedBytes(circle), "the stored bytes are the bytes of the parts which are left");
         assertTrue(storedBytes(circle) < bytesBefore);
+    }
+
+    @Test
+    void testAReplacementWithASessionLeavesTheEntriesWhenThePassphraseIsAskedFor() throws Exception {
+        inACircleOfItsOwn("guarded", ruled -> {
+            declare(ruled, kept("note", "all"));
+            final String entryId = turn(ruled, "note", null);
+            final String keepsLess = declared(ruled.feature(), "note", PLAIN + ", 'keep': 'age:1'");
+            ageNotes(ruled, 1);
+            final Settings mine = newSettings();
+            mine.set(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "true");
+
+            final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+            final EDSResponse refused = inOwnTransaction(em -> new FeatureBean(em, mine).putFeature(admin, ruled.feature(), keepsLess));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(List.of(entryId), idsOf(inOwnTransaction(em -> new FeatureBean(em, mine).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()))));
+
+            // With the passphrase it is replaced, and the listing deletes what is past its age.
+            final DeclareFeatureRequest request = prepareRequest(DeclareFeatureRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setFeature(ruled.feature());
+            request.setDeclaration(keepsLess);
+            accepted(inOwnTransaction(em -> new FeatureBean(em, mine).declareFeature(request)));
+            assertEquals(List.of(), idsOf(inOwnTransaction(em -> new FeatureBean(em, mine).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()))));
+        });
     }
 
     @Test
@@ -687,6 +717,9 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             final List<String> fresh = new ArrayList<>();
 
             final EntryResponse page = rotated(ruled.circleId(), handoff -> pageAfter(em -> {
+                // The two are transactions of their own in the stone; here the add holds the Trustee whose keys the rotation wrote.
+                final CommonDao dao = new CommonDao(em);
+                assertTrue(dao.holdTrusteeIfThere(dao.findTrusteeByCircleAndMember(ruled.circleId(), MEMBER_1_ID)));
                 new RotationManager(settings, em, null).begin(handoff);
                 fresh.addAll(idsOf(new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "fresh"))));
             }, ruled, EntryQuery.all()));
@@ -1078,6 +1111,111 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    /** What a rotation of the Circle Secret does between two statements of a read: it begins and moves the entries, or moves them and ends. */
+    private enum Turn { BEGINS, ENDS }
+
+    /** The three ways to read entries. */
+    private enum Read { PAGE, WITHOUT_CONTENT, ENTRY }
+
+    @ParameterizedTest
+    @CsvSource({
+            "BEGINS, PAGE, BEFORE", "BEGINS, WITHOUT_CONTENT, BEFORE", "BEGINS, ENTRY, BEFORE", "BEGINS, PAGE, AFTER", "BEGINS, WITHOUT_CONTENT, AFTER", "BEGINS, ENTRY, AFTER",
+            "ENDS, PAGE, BEFORE", "ENDS, WITHOUT_CONTENT, BEFORE", "ENDS, ENTRY, BEFORE", "ENDS, PAGE, AFTER", "ENDS, WITHOUT_CONTENT, AFTER", "ENDS, ENTRY, AFTER"})
+    void testAnEntryIsReadWhateverARotationDoesMeanwhile(final Turn turn, final Read read, final Moment moment) throws Exception {
+        inACircleOfItsOwn("rotatedbeside", ruled -> {
+            declare(ruled, NOTE);
+            final String note = turn(ruled, "note", null);
+            final long failures = RowSealAlarm.failures();
+
+            final EntryResponse response = rotated(ruled.circleId(), handoff -> {
+                final RotationManager.Rotation begun = (turn == Turn.ENDS) ? begin(handoff) : null;
+                return readBeside("eds_entries", moment, () -> {
+                    if (begun == null) {
+                        move(begin(handoff));
+                    } else {
+                        move(begun);
+                        assertEquals(RotationManager.Outcome.DONE, inOwnTransaction(em -> new RotationManager(settings, em, null).end(begun)));
+                    }
+                }, features -> switch (read) {
+                    case PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all());
+                    case WITHOUT_CONTENT -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all().content(false));
+                    case ENTRY -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), note);
+                });
+            });
+
+            assertEquals(List.of((read == Read.WITHOUT_CONTENT) ? "(no content)" : "note"), textsOf(accepted(response)));
+            assertEquals(MEMBER_1_ID, response.getEntries().getFirst().getMemberId(), "the author");
+            assertEquals(failures, RowSealAlarm.failures(), "the alarms for a sound row");
+        });
+    }
+
+    /**
+     * A rotation begins and has moved the contents, but no author yet, and the Member who reads is removed from the Circle: the
+     * Trustee row is looked for again for the content, and the Member is refused, as one who comes afterwards is.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Read.class, names = { "PAGE", "ENTRY" })
+    void testAMemberRemovedWhileOnlyTheContentsAreMovedIsRefused(final Read read) throws Exception {
+        inACircleOfItsOwn("removedreader", ruled -> {
+            declare(ruled, NOTE);
+            final String note = turn(ruled, "note", null);
+            addWriter(ruled.circleId(), MEMBER_2_ID);
+            final byte[] reader = session(MEMBER_2);
+
+            final EntryResponse response = rotated(ruled.circleId(), handoff -> readBeside("eds_entries", Moment.BEFORE, () -> {
+                moveContents(begin(handoff));
+                removeTrustee(ruled.circleId(), MEMBER_2_ID);
+            }, features -> (read == Read.PAGE)
+                    ? features.entries(reader, ruled.circleId(), ruled.feature(), EntryQuery.all())
+                    : features.entry(reader, ruled.circleId(), ruled.feature(), note)));
+
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+            assertEquals(AbstractManager.NO_LONGER_PERMITTED, response.getReturnMessage());
+        });
+    }
+
+    /** The Trustee row is read again once in a request, however many entries of a page open with none of its secrets. */
+    @Test
+    void testAPageWithSeveralDamagedAuthorsReadsTheTrusteeAgainOnlyOnce() throws Exception {
+        inACircleOfItsOwn("damagedauthors", ruled -> {
+            declare(ruled, NOTE);
+            final List<String> notes = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                notes.add(turn(ruled, "note", null));
+            }
+            final long sound = readsOfTheTrustee(ruled);
+            inOwnTransaction(em -> {
+                notes.forEach(note -> entity(em, note).setAuthor(new byte[48]));
+                return null;
+            });
+
+            assertEquals(sound + 1, readsOfTheTrustee(ruled), "the reads of the Trustee for a page of five damaged authors");
+        });
+    }
+
+    private long readsOfTheTrustee(final Ruled ruled) {
+        return statementsOf(ruled, 5).stream().filter(sql -> sql.contains("from eds_trustees")).count();
+    }
+
+    private RotationManager.Rotation begin(final CircleRotations.Handoff handoff) {
+        return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+    }
+
+    /** Moves the content and the authors of all entries to the new secret, as the job does. */
+    private void move(final RotationManager.Rotation rotation) {
+        moveContents(rotation);
+        final long last = inOwnTransaction(em -> new RotationManager(settings, em, null).resealEntries(rotation, 0, 100));
+        assertTrue(last > 0, "the entries were sealed anew");
+    }
+
+    /** Moves the content of all entries alone, as the job does first. */
+    private void moveContents(final RotationManager.Rotation rotation) {
+        for (final long content : inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100))) {
+            final Boolean moved = inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, content));
+            assertEquals(Boolean.TRUE, moved);
+        }
+    }
+
     @Test
     void testAnEntryReplacedBetweenTwoPagesLeavesEveryOtherEntryGivenOnce() throws Exception {
         inACircleOfItsOwn("pagesbeside", ruled -> {
@@ -1141,17 +1279,21 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
      * content, or just after it: before the next statement of the read, or after the read if there is none.
      */
     private EntryResponse readBeside(final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
+        return readBeside(PARTS, moment, write, read);
+    }
+
+    private EntryResponse readBeside(final String table, final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
         final AtomicBoolean sent = new AtomicBoolean();
         final AtomicInteger written = new AtomicInteger();
         final EntryResponse response = readBy(sql -> {
-            final boolean content = sql.toLowerCase(Locale.ROOT).contains(PARTS);
+            final boolean content = sql.toLowerCase(Locale.ROOT).contains(table);
             if (((moment == Moment.BEFORE) ? content : sent.get()) && written.compareAndSet(0, 1)) {
                 write.run();
             }
             sent.compareAndSet(false, content);
             return sql;
         }, read);
-        assertTrue(sent.get(), "the read asked for content");
+        assertTrue(sent.get(), "the read asked for " + table);
         if ((moment == Moment.AFTER) && written.compareAndSet(0, 1)) {
             write.run();
         }
@@ -1470,12 +1612,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private Leaver leaverIn(final int pins) {
         final String circleId = circleOf(MEMBER_1, "leaver " + String.format("%08x", UUID.randomUUID().getMostSignificantBits() & 0xffffffffL));
-        final ProcessTrusteeRequest invite = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
-        invite.setAction(Action.ADD);
-        invite.setCircleId(circleId);
-        invite.setMemberId(MEMBER_2_ID);
-        invite.setTrustLevel(TrustLevel.WRITE);
-        assertTrue(inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(invite)).isOk());
+        addWriter(circleId, MEMBER_2_ID);
         final byte[] admin = session(Constants.ADMIN_ACCOUNT);
         final byte[] owner = session(MEMBER_1);
         final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
@@ -1495,6 +1632,16 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         return new Leaver(circleId, circle, single(FEATURE_ID, circle));
     }
 
+    private void addWriter(final String circleId, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        request.setTrustLevel(TrustLevel.WRITE);
+        final EDSResponse added = inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(request));
+        assertTrue(added.isOk(), added.getReturnMessage());
+    }
+
     private void removeTrustee(final String circleId, final String memberId) {
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
         request.setAction(Action.REMOVE);
@@ -1506,7 +1653,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** Begins the rotation of the Circle Secret, as the job does, with the secrets an administrator's request hands over. */
     private RotationManager.Rotation rotationOf(final String circleId) {
-        return rotated(circleId, handoff -> inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff)));
+        return rotated(circleId, this::begin);
     }
 
     /** What a test does with the secrets of a rotation which was asked for, and which it begins. */

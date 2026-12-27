@@ -464,7 +464,7 @@ final class RowSealAttackTest extends DatabaseSetup {
         final String dataId = prepareShareBean().processData(prepareAddDataRequest(MEMBER_2, CIRCLE_3_ID, "a file", 10)).getDataId();
         entityManager.createNativeQuery("UPDATE eds_data SET sanity_status = 'FAILED', sanity_checked = CURRENT_TIMESTAMP").executeUpdate();
         final long outsider = memberId(MEMBER_1);
-        entityManager.createNativeQuery("INSERT INTO eds_trustees (member_id, circle_id, key_id, trust_level, circle_key) VALUES (?, ?, ?, 'READ', 'x')")
+        entityManager.createNativeQuery("INSERT INTO eds_trustees (member_id, circle_id, key_id, trust_level, circle_key) VALUES (?, ?, ?, 'ADMIN', 'x')")
                 .setParameter(1, outsider).setParameter(2, CIRCLE_3).setParameter(3, CIRCLE_3).executeUpdate();
         entityManager.clear();
 

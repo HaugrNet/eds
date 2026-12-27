@@ -43,6 +43,7 @@ import jakarta.inject.Inject;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.net.InetSocketAddress;
@@ -244,13 +245,7 @@ final class EdsSpecificationRouteTest {
         private void fill(final int number, final URL to) throws IOException, GeneralSecurityException {
             final int step = contract().length / number;
             for (int i = 0; i < number; i++) {
-                final Socket socket = connected(to, SMALL_WINDOW);
-                sent.put(socket, 0);
-                if (i > 0) {
-                    send(socket, FILL + (i * step));
-                    assertTrue(within(() -> hasEnded(socket) && !hasUnsent(socket)), "The first answer is not on its way.");
-                }
-                ask(socket);
+                begin(connected(to, SMALL_WINDOW), i * step);
             }
             // The next is asked for when the one before is out, so that none waits behind another. What the system takes for a
             // client can grow, so the stone has to have something left for all of them at once, and nothing may move any more.
@@ -258,14 +253,30 @@ final class EdsSpecificationRouteTest {
             List<Long> last = List.of();
             while (!last.equals(unsent()) || !sent.keySet().stream().allMatch(this::hasUnsent)) {
                 assertTrue(System.nanoTime() < until, "The stone could always write, so this shows nothing.");
-                for (final Socket socket : sent.keySet()) {
-                    assertTrue(within(() -> isFull(socket) || hasEnded(socket)), "A contract was not sent.");
-                    if (hasEnded(socket) && !hasUnsent(socket)) {
-                        ask(socket);
-                    }
-                }
+                sent.keySet().forEach(this::askAgain);
                 last = unsent();
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
+            }
+        }
+
+        // Asks for a contract, and before it for something of a length of its own, if there is one.
+        private void begin(final Socket socket, final int length) throws IOException {
+            sent.put(socket, 0);
+            if (length > 0) {
+                send(socket, FILL + length);
+                assertTrue(within(() -> hasEnded(socket) && !hasUnsent(socket)), "The first answer is not on its way.");
+            }
+            ask(socket);
+        }
+
+        private void askAgain(final Socket socket) {
+            assertTrue(within(() -> isFull(socket) || hasEnded(socket)), "A contract was not sent.");
+            if (hasEnded(socket) && !hasUnsent(socket)) {
+                try {
+                    ask(socket);
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
             }
         }
 
@@ -307,7 +318,10 @@ final class EdsSpecificationRouteTest {
         /** Reads now all the contracts which the only client asked for. */
         void readAll(final byte[] contract) throws IOException {
             assertEquals(1, sent.size(), "Others were given something else before.");
-            final InputStream in = new BufferedInputStream(sent.keySet().iterator().next().getInputStream());
+            readAll(contract, new BufferedInputStream(sent.keySet().iterator().next().getInputStream()));
+        }
+
+        private void readAll(final byte[] contract, final InputStream in) throws IOException {
             for (int i = 0; i < contracts; i++) {
                 assertArrayEquals(contract, answer(in));
             }
@@ -315,20 +329,18 @@ final class EdsSpecificationRouteTest {
 
         @Override
         public void close() throws IOException {
-            IOException failed = null;
-            for (final Socket socket : sent.keySet()) {
-                try {
-                    socket.close();
-                } catch (final IOException e) {
-                    if (failed == null) {
-                        failed = e;
-                    } else {
-                        failed.addSuppressed(e);
-                    }
-                }
-            }
-            if (failed != null) {
+            final IOException failed = new IOException("A client was not closed.");
+            sent.keySet().forEach(socket -> close(socket, failed));
+            if (failed.getSuppressed().length > 0) {
                 throw failed;
+            }
+        }
+
+        private static void close(final Socket socket, final IOException failed) {
+            try {
+                socket.close();
+            } catch (final IOException e) {
+                failed.addSuppressed(e);
             }
         }
     }
@@ -498,12 +510,15 @@ final class EdsSpecificationRouteTest {
     void testARequestBehindAnUnreadContractIsServedWhenItIsRead() throws IOException, GeneralSecurityException {
         for (final URL to : List.of(plain, secured)) {
             try (Stuck stuck = new Stuck(to)) {
-                final InputStream in = new BufferedInputStream(stuck.input());
                 stuck.askAndSendBehind(version());
-                assertArrayEquals(contract(), answer(in));
-                assertTrue(new String(answer(in), StandardCharsets.UTF_8).contains("returnCode"));
+                assertContractAndVersion(new BufferedInputStream(stuck.input()));
             }
         }
+    }
+
+    private void assertContractAndVersion(final InputStream in) throws IOException {
+        assertArrayEquals(contract(), answer(in));
+        assertTrue(new String(answer(in), StandardCharsets.UTF_8).contains("returnCode"));
     }
 
     @Test
@@ -591,8 +606,8 @@ final class EdsSpecificationRouteTest {
         assertTrue(within(seen::allGone), "The stone did not see that the clients have gone.");
 
         StatusCollector.getInstance().sampleLoad(System.nanoTime());
-        assertEquals((double) others + asked, counted("requests"));
-        assertEquals(0.0, counted("failed"));
+        assertEquals((double) others + asked, counted("requests"), 0.0);
+        assertEquals(0.0, counted("failed"), 0.0);
         final double contracts = counted("bytesOut") / contract.length;
         assertTrue((contracts >= asked) && (contracts < asked + 1.0), () -> "Not the bytes of " + asked + " contracts, but of " + contracts);
         final double longest = StatusCollector.getInstance().day().getSamples().stream().mapToDouble(sample -> value(sample, "requestMillisMax")).reduce(0, Math::max);

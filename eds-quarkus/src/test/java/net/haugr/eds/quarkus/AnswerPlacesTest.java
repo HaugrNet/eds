@@ -57,7 +57,7 @@ final class AnswerPlacesTest {
             "DataService.downloadContent", "DataService.move", "DataService.postData", "DataService.postDataCopy", "DataService.postDataMove",
             "DataService.putDataById", "DataService.putThumbnail", "DataService.update", "DataService.uploadContent",
             "DataTypeService.delete", "DataTypeService.deleteDataTypeByName", "DataTypeService.process", "DataTypeService.putDataTypeByName",
-            "FeatureService.deleteFeature", "FeatureService.putFeature",
+            "FeatureService.declareFeature", "FeatureService.deleteFeature", "FeatureService.putFeature",
             "MasterKeyRotationService.rotate", "MasterKeyService.masterKey",
             "MemberService.alter", "MemberService.create", "MemberService.delete", "MemberService.invalidate",
             "MemberService.invite", "MemberService.login", "MemberService.logout", "MemberService.recovery", "MemberService.rotateKeys", "MemberService.update",

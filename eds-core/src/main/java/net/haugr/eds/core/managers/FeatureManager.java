@@ -43,6 +43,7 @@ import net.haugr.eds.api.dtos.CircleFeature;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.Feature;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -114,8 +115,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     private final List<FeatureEvent> events = new ArrayList<>();
     /** The Trustee row the request reads with, for content on a retiring secret. */
     private TrusteeEntity reader = null;
+    /** The key row of the Circle Secret which the request reads with. */
+    private long currentKeyId = 0;
     /** The retiring Circle Secret of the reader, while it is rotated; unwrapped once. */
     private SecretEDSKey retiring = null;
+    /** The Circle Secret of a rotation which began after the reader was read; looked for once. */
+    private SecretEDSKey next = null;
+    private boolean lookedForNext = false;
 
     public FeatureManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new FeatureDao(entityManager));
@@ -227,15 +233,17 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Adds a feature to those the stone offers, or replaces its declaration.
-     * A replaced declaration counts for what is written afterwards.
+     * A replaced declaration counts for what is written afterwards, in every
+     * Circle which has the feature, so the setting
+     * {@code eds.auth.acts.need.passphrase} can ask for the passphrase then.
      *
-     * @param token       Session token of the Stone Administrator
+     * @param request     The credentials of the Stone Administrator
      * @param name        Name of the feature
      * @param declaration The declaration
      * @return The feature
      */
-    public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
-        verifyRequest(request(token), Permission.FETCH_CIRCLE);
+    public FeatureResponse putFeature(final Authentication request, final String name, final String declaration) {
+        verifyRequest(request, Permission.FETCH_CIRCLE);
         onlyStoneAdministrator();
         enterWrite();
 
@@ -253,6 +261,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if (added) {
             entity = new FeatureEntity();
             entity.setName(name);
+        } else if (settings.hasPassphraseForActs()) {
+            requirePassphrase(request, "replace the declaration of a feature");
         }
         entity.setVersion(parsed.version());
         entity.setDeclaration(declaration);
@@ -261,6 +271,27 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final FeatureResponse response = new FeatureResponse(featureNamed(name) + " was successfully " + (added ? "added." : "replaced."));
         response.addFeature(convert(entity));
+
+        return response;
+    }
+
+    /**
+     * As {@link #putFeature}, with the credentials, the name and the
+     * declaration of one request, whose credential is cleared once it was
+     * checked, whatever the answer.
+     *
+     * @param request The request of the Stone Administrator
+     * @return The feature
+     */
+    public FeatureResponse declareFeature(final DeclareFeatureRequest request) {
+        // A request without a body has no name to go on with.
+        verify(request);
+        final FeatureResponse response;
+        try {
+            response = putFeature(request, request.getFeature(), request.getDeclaration());
+        } finally {
+            Arrays.fill(request.getCredential(), (byte) 0);
+        }
 
         return response;
     }
@@ -624,12 +655,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         verifyRequest(request(token), Permission.FETCH_DATA);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
+        // The secret first, as for a page: a rotation which ends before the entry is opened takes the retiring one from the Trustee.
+        final SecretEDSKey circleSecret = circleSecret(trustee);
         final Map<String, LocalDateTime> expiry = expiry(circleFeature);
         final FeatureDao.EntriesWithContent found = withContent(maximum -> dao.findEntryWithContent(circleFeature, entryId, expiry, maximum), NO_LIMIT);
         refuseUnknown(found.entries().isEmpty(), entryId);
 
         final EntryResponse response = new EntryResponse();
-        response.addEntry(convert(found, circleId, circleSecret(trustee)).getFirst());
+        response.addEntry(convert(found, circleId, circleSecret).getFirst());
 
         return response;
     }
@@ -703,7 +736,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     /**
      * Reads entries with their content. The statement which reads them measures their content, and reads none of it above its
      * bound. The first look is for what is small, as most of it is. More is announced to who gives the answer before it is loaded
-     * ({@link ContentGate}), and looked for again, up to what may be given, or, without a limit, up to what was measured.
+     * ({@link net.haugr.eds.core.stream.ContentGate}), and looked for again, up to what may be given, or, without a limit, up to what was measured.
      *
      * @param look  Reads the entries, with at most so many stored bytes of content
      * @param limit The most stored bytes which may be given
@@ -1253,10 +1286,17 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee) {
+        readBy(trustee);
+        return unwrapCircleKey(trustee);
+    }
+
+    private void readBy(final TrusteeEntity trustee) {
         refreshTrustee(trustee);
         reader = trustee;
+        currentKeyId = trustee.getKey().getId();
         retiring = null;
-        return unwrapCircleKey(trustee);
+        next = null;
+        lookedForNext = false;
     }
 
     /** The Circle Secret unwrapped before the Circle is locked, and the key row it is of. */
@@ -1286,9 +1326,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee, final Early early) {
-        refreshTrustee(trustee);
-        reader = trustee;
-        retiring = null;
+        readBy(trustee);
         return (trustee.getKey().getId() == early.keyId()) ? early.secret() : unwrapCircleKey(trustee);
     }
 
@@ -1300,15 +1338,23 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return retiring;
     }
 
-    /** The secret an entry's content is stored with: the current one, or the retiring one while it is rotated. */
-    private SecretEDSKey contentSecret(final SecretEDSKey circleSecret, final DataEntity data) {
-        final long keyId = data.getKey().getId();
-        if ((reader == null) || Objects.equals(reader.getKey().getId(), keyId)) {
-            return circleSecret;
+    /**
+     * The secret of an entry which isn't sealed with the one the request reads with: the retiring one, or, if there is none, that of a
+     * rotation which began since, and has moved the entry already. The Trustee row is read again for that, once in a request.
+     */
+    private SecretEDSKey otherSecret() {
+        final SecretEDSKey previous = (next == null) ? retiringSecret() : null;
+        if ((previous == null) && (reader != null) && !lookedForNext) {
+            lookedForNext = true;
+            refreshTrustee(reader);
+            next = (reader.getKey().getId() == currentKeyId) ? null : unwrapCircleKey(reader);
         }
-        return ((reader.getPreviousKey() != null) && Objects.equals(reader.getPreviousKey().getId(), keyId))
-                ? retiringSecret()
-                : unwrapCircleKey(reader, keyId);
+        return (previous == null) ? next : previous;
+    }
+
+    /** The secret an entry's content is stored with, or null if the Trustee has it no longer, or not yet. */
+    private SecretEDSKey contentSecret(final SecretEDSKey circleSecret, final DataEntity data) {
+        return ((reader == null) || (data.getKey().getId() == currentKeyId)) ? circleSecret : otherSecret();
     }
 
     /**
@@ -1351,7 +1397,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 .map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
         final List<String> authors = new ArrayList<>(entities.size());
         for (final EntryEntity entity : entities) {
-            authors.add(EntrySeals.openAuthor(circleSecret, this::retiringSecret, circleId, entity));
+            authors.add(EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entity));
         }
         final Map<String, String> names = dao.findMemberNames(authors.stream().filter(Objects::nonNull).collect(Collectors.toSet()));
 
@@ -1385,17 +1431,24 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** The decrypted content, Base64; null if it can't be read. */
     private String content(final SecretEDSKey circleSecret, final DataEntity data, final MetadataEntity metadata) {
-        try {
-            final byte[] content = DataFormat.decrypt(contentSecret(circleSecret, data), dataContext(data), data.getData());
-            final String encoded = Base64.getEncoder().encodeToString(content);
-            Arrays.fill(content, (byte) 0);
-            return encoded;
-        } catch (RuntimeException e) {
-            // A damaged entry mustn't hide the others; the sanity check
-            // reports the damage.
-            LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
-            return null;
+        // Not in the try: a Member who is found removed from the Circle as the Trustee is read again is refused, which is no damage.
+        final SecretEDSKey secret = contentSecret(circleSecret, data);
+        String encoded = null;
+        if (secret == null) {
+            LOGGER.warn("The entry {} can't be read: the Circle Secret of the entry is not available.", metadata.getExternalId());
+        } else {
+            try {
+                final byte[] content = DataFormat.decrypt(secret, dataContext(data), data.getData());
+                encoded = Base64.getEncoder().encodeToString(content);
+                Arrays.fill(content, (byte) 0);
+            } catch (RuntimeException e) {
+                // A damaged entry mustn't hide the others; the sanity check
+                // reports the damage.
+                LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
+            }
         }
+
+        return encoded;
     }
 
     private static String describe(final FeatureState state) {
@@ -1406,7 +1459,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         };
     }
 
-    private static Authentication request(final byte[] token) {
+    /**
+     * The request of a Session.
+     *
+     * @param token Session token
+     * @return The request
+     * @throws EDSException AUTHENTICATION_WARNING, if there is no token
+     */
+    public static Authentication request(final byte[] token) {
         throwConditionalException((token == null) || (token.length == 0),
                 ReturnCode.AUTHENTICATION_WARNING, "The Session token is missing.");
         final Authentication request = new Authentication();

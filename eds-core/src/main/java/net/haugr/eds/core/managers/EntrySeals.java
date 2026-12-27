@@ -103,19 +103,19 @@ final class EntrySeals {
     /**
      * Opens the author of an entry while the Circle Secret may be rotated
      * (PLAN.md, Crypto C6): the entries are sealed anew one by one, so it is
-     * either secret.
+     * either secret: the one the request reads with, or the other of the rotation.
      *
-     * @param current  The current Circle Secret
-     * @param previous The retiring one, read only if needed; null without a rotation
+     * @param current  The Circle Secret the request reads with
+     * @param other    The other one, read only if needed: the retiring one, or that of a rotation which began since the Trustee was read; null for none
      * @param circleId The Circle
      * @param entry    The entry
      * @return The Member's external ID, or null if there is none or it opens with neither secret
      */
-    static String openAuthor(final SecretEDSKey current, final Supplier<SecretEDSKey> previous, final String circleId, final EntryEntity entry) {
+    static String openAuthor(final SecretEDSKey current, final Supplier<SecretEDSKey> other, final String circleId, final EntryEntity entry) {
         String author = tryOpenAuthor(current, circleId, entry);
-        final SecretEDSKey retiring = ((author == null) && (entry.getAuthor() != null)) ? previous.get() : null;
-        if (retiring != null) {
-            author = tryOpenAuthor(retiring, circleId, entry);
+        final SecretEDSKey second = ((author == null) && (entry.getAuthor() != null)) ? other.get() : null;
+        if (second != null) {
+            author = tryOpenAuthor(second, circleId, entry);
         }
         if ((author == null) && (entry.getAuthor() != null)) {
             // The row holds its seal, so the author was given to it by a holder of the MasterKey, or damaged: the

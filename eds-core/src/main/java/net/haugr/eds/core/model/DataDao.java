@@ -130,9 +130,10 @@ public class DataDao extends CommonDao {
      *
      * @param dataId Internal Id of the content
      * @param key    The Key (current Circle Secret)
+     * @return How many rows were changed: 0 if the row is gone, 1 otherwise
      */
-    public void updateContentKey(final long dataId, final KeyEntity key) {
-        entityManager.createNamedQuery("data.updateContentKey")
+    public int updateContentKey(final long dataId, final KeyEntity key) {
+        return entityManager.createNamedQuery("data.updateContentKey")
                 .setParameter("id", dataId)
                 .setParameter("key", key)
                 .setParameter("status", SanityStatus.OK)

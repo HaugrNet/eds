@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
@@ -110,8 +111,17 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
      * @param circles  Their DTOs, in the same order
      */
     private void addRotations(final List<CircleEntity> entities, final List<Circle> circles) {
-        final Map<Long, KeyEntity> active = byCircle(dao.findKeys(entities, Status.ACTIVE));
+        // The retiring secrets first: a secret which retires after that is not told as the previous one yet. The
+        // other way round, it would be read as the active one and as the retiring one, and its objects counted twice.
         final Map<Long, KeyEntity> retiring = byCircle(dao.findKeys(entities, Status.RETIRING));
+        final Map<Long, KeyEntity> active = byCircle(dao.findKeys(entities, Status.ACTIVE));
+        // While the secret is rotated, all content of the Circle is on the previous or the current one; counted on
+        // the keys, by their index, not by a join through all Metadata of the Circle, and both at once, as the
+        // rotation moves the objects from one to the other meanwhile.
+        final List<KeyEntity> rotated = Stream.concat(
+                retiring.values().stream(),
+                retiring.keySet().stream().filter(active::containsKey).map(active::get)).toList();
+        final Map<Long, Long> counts = dao.countDataOnKeys(rotated);
         for (int i = 0; i < entities.size(); i++) {
             final CircleEntity entity = entities.get(i);
             final Circle circle = circles.get(i);
@@ -121,13 +131,9 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
             final KeyEntity previous = retiring.get(entity.getId());
             if (previous != null) {
                 final CircleRotation rotation = new CircleRotation();
-                // While the secret is rotated, all content of the Circle is on
-                // the previous or the current one; counted on the keys, by
-                // their index, not by a join through all Metadata of the
-                // Circle.
-                final long done = (current != null) ? dao.countDataOnKey(current) : 0;
+                final long done = (current != null) ? counts.getOrDefault(current.getId(), 0L) : 0;
                 rotation.setStarted(circle.getSecretRotated());
-                rotation.setObjects(done + dao.countDataOnKey(previous));
+                rotation.setObjects(done + counts.getOrDefault(previous.getId(), 0L));
                 rotation.setObjectsDone(done);
                 circle.setRotation(rotation);
             }

@@ -131,10 +131,6 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             // Unreachable Code by design.
             default -> throw new IllegalActionException("Unsupported Action.");
         };
-        // A copy may have taken long: its folder must still be there as it is committed, or nobody would find the new Data Object.
-        if (copied != null) {
-            throwConditionalException(!dao.holdFolderIfThere(copied.getParentId()), ReturnCode.IDENTIFICATION_WARNING, NO_FOLDER);
-        }
         // The checks before the commit: the Member may still write in the
         // Circles the request used (a large copy may take long), the stored
         // bytes are written once the Trustee rows are held, and what was added

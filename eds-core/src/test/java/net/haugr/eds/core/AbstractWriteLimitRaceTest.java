@@ -515,23 +515,6 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
         assertBusyIn(4000, LockSql.LOCK_STORAGE, circleIdOf(to), () -> inOwnTransaction(em -> copying(em, limit).processData(copyRequest(Action.COPY, small, from, to))));
     }
 
-    /** The folder a copy or a move goes to is held at the end; while another transaction writes its row, that is a wait as every other. */
-    @ParameterizedTest
-    @EnumSource(value = Action.class, names = { "COPY", "MOVE" })
-    void testACopyIntoAFolderWhoseRowIsHeldIsBusy(final Action action) throws Exception {
-        final WriteLimit limit = limit();
-        final String from = circleOf(MEMBER_1, unique("folder from"));
-        final String to = circleOf(MEMBER_1, unique("folder to"));
-        final String small = objectIn(from, "small " + UUID.randomUUID(), 20);
-        final String folder = folderIn(to, "held " + UUID.randomUUID());
-
-        assertBusyIn(4000, LockSql.LOCK_METADATA_FOR_A_SEAL, metadataIdOf(folder), () -> inOwnTransaction(em -> {
-            final ProcessDataRequest request = copyRequest(action, small, from, to);
-            request.setTargetFolderId(folder);
-            return copying(em, limit).processData(request);
-        }));
-    }
-
     @Test
     void testALockOfTheDatabaseWhichIsNotWaitedForIsBackAfterAWrite() {
         // H2 keeps the limit for a connection, and the connections of a test come from a pool, which the test can't

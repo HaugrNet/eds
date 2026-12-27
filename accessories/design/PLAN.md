@@ -3731,9 +3731,7 @@ the last a transaction takes the classes below; a class which the request does n
    (`DataDao.lockContentWithThumbnails`; the move, the update with data, the upload, the thumbnail and the
    delete all take them together before anything else changes).
 4. **The row of the Data Object or folder** (`lockObject`, `lockMetadata`), or a key share of it or of its
-   folder, which a row added to it takes. A copy or move holds its target folder too, shared, as the last step before the
-   Trustee rows (`DataDao.holdFolderIfThere`; `FOR UPDATE` on H2): PostgreSQL can lose the key share when the row of the
-   folder is written at the same moment, and the new Data Object would be left without its folder.
+   folder, which a row added to it takes.
 5. **The Trustee rows**, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`). The Trustee row comes
    before the stored bytes for every writer (below). A copy or move between two Circles holds two Trustee rows
    of the Member, in the order of their IDs, while the rotation of the Member's keys (which locks the Member's
@@ -3923,7 +3921,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
 | `FeatureManager` offer, withdraw a feature | own Member (shared) | the mark (refused before the lock for every other Member) |
-| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object (and the target folder of a copy or move), Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
+| `UploadDataManager`, `ProcessDataManager`, `MediaManager` | content, Data Object, Trustee rows, then stored bytes (held from the first change, written after the Trustee hold) | Trustee level and the Circle Secret written with, still the row's current or retiring one (`confirmUsedTrustees`), and the storage ceiling, before the commit (`confirmTrusteesAndWriteStoredBytes`) |
 | `ProcessDataTypeManager` | own Member (shared) | the mark (refused before the lock for every other Member) |
 | `SettingManager` (a change) | own Member (shared; exclusive on H2), the manifest row of the settings (exclusive, `lockSettings`) | the mark; the settings rows read anew, and what changed is decided against them, not against the memory of the stone; the passphrase floors read anew (a floor is only raised); a request with a map takes the lock also when it changes nothing, a read (an empty map) takes none |
 | `SettingManager` (a peer reload) | the settings manifest alone (exclusive, `lockSettings`) | the rows and their seals, before applying the snapshot |

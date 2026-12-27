@@ -48,8 +48,7 @@ enum LockSql {
     DELETE_DATA_BY_ID, DELETE_PARTS_OF_DATA, EXTERNAL_KEY_OF_CIRCLE,
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, SUM_OF_OBJECT_COUNT, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
-    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, LOCK_METADATA_FOR_A_SEAL,
-    ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
+    COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
     LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION,
     DELETE_SESSIONS_OF_MEMBER,
     INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY, LOCK_TRUSTEE_OF_MEMBER1,
@@ -76,7 +75,7 @@ enum LockSql {
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
-            case LOCK_METADATA, LOCK_METADATA_FOR_A_SEAL -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
+            case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             // H2 takes no key share for an insert which names the key: the row is locked as a whole.
             case HOLD_KEY -> "SELECT id FROM eds_keys WHERE id = ? FOR UPDATE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR UPDATE";
@@ -98,8 +97,6 @@ enum LockSql {
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
             // The one lock of the stone which is the native FOR UPDATE (CommonDao.lockMetadata), not what Hibernate takes.
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
-            // What the job which replaces the MasterKey holds while it seals the row anew: a row may be added to the folder beside it.
-            case LOCK_METADATA_FOR_A_SEAL -> "SELECT id FROM eds_metadata WHERE id = ? FOR NO KEY UPDATE";
             // What an insert of a row which names the key holds on the key row until it commits (a foreign key check).
             case HOLD_KEY -> "SELECT id FROM eds_keys WHERE id = ? FOR KEY SHARE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";

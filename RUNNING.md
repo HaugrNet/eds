@@ -1383,6 +1383,16 @@ call's JSON are Go strings, which cannot be wiped), so a terminal left open can 
 - **Who is who.** The list of users marks the first as "first admin" and the others
   as "admin"; the member data has `firstAdministrator`.
 
+#### Removing somebody who works against you
+
+The Stone Administrator deletes the account (`deleteMember` with the `memberId`). It waits up to
+45 seconds for the writes of that Member which are under way; if it is answered `503`, send it again. If the account is the last
+Member or the last Administrator of a Circle, it is refused with the names of these Circles (the first ones; `fetchMembers` with the `memberId` lists all of the account, so keep that list before you go on). Where there is no time to look at
+each of them, send it with `"leaveCircles": true`: the account goes at once, and the answer names what is left behind.
+Afterwards, make another Member an Administrator of each Circle which has none (`alterTrustee`), and delete the Circles
+which nobody is left in (`deleteCircle`): **their data is lost for good**, and they take storage until then. If the answer
+says busy because a Circle is held, another account may keep it busy: `fetchMembers` shows who shares it.
+
 ## Option 2: Podman Container
 
 Run EDS as a single Quarkus container, with rootless Podman. EDS does not ship

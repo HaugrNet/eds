@@ -310,6 +310,36 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         assertEquals(1, MasterKey.getInstance().getVersion());
     }
 
+    /** The rows of a Circle without a Trustee are sealed anew like all others, and it can be deleted afterwards. */
+    @Test
+    void testACircleWhichNobodyIsLeftInDoesNotStopTheJob() {
+        populate();
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_4);
+        create.setAction(Action.CREATE);
+        create.setCircleName("nobody is left here");
+        final String circleId = prepareManagementBean().processCircle(create).getCircleId();
+        // As in the stone, where the deletion has an EntityManager of its own, without the Session of the login.
+        entityManager.flush();
+        entityManager.clear();
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(MEMBER_4_ID);
+        delete.setLeaveCircles(true);
+        assertTrue(prepareManagementBean().processMember(delete).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        start();
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd(new Told()));
+
+        assertEquals(0L, stale(2));
+        final ProcessCircleRequest remove = prepareRequest(ProcessCircleRequest.class, Constants.ADMIN_ACCOUNT);
+        remove.setAction(Action.DELETE);
+        remove.setCircleId(circleId);
+        final EDSResponse removed = prepareManagementBean().processCircle(remove);
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+    }
+
     @Test
     void testWhenTheJobIsDoneTheNewMasterKeyIsCurrentAndTheOldIsRetired() {
         populate();

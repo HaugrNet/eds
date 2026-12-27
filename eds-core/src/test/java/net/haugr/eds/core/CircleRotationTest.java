@@ -541,6 +541,25 @@ final class CircleRotationTest extends DatabaseSetup {
         }
     }
 
+    /** The job has the secrets, so it needs no Trustee: it ends although the account of the last one is deleted meanwhile. */
+    @Test
+    void testTheRotationEndsAlthoughNobodyIsLeftInTheCircle() {
+        final String left = createCircle(MEMBER_4, "testTheRotationEndsAlthoughNobodyIsLeftInTheCircle");
+        age(left, OLD);
+        add(MEMBER_4, left, "lost", 100);
+        final RotationManager.Rotation rotation = begin(left);
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(MEMBER_4_ID);
+        delete.setLeaveCircles(true);
+        assertTrue(bean().processMember(delete).isOk());
+
+        new RotationBean(entityManager, mine, null).rotate(handoff(rotation));
+
+        assertEquals(List.of(activeKey(left).getId()), keyIds(left));
+        assertFalse(circle(left).isRotationDue(Utilities.newDate()));
+    }
+
     @Test
     void testARemovalDuringTheRotationRotatesAgain() {
         final String other = room("testARemovalDuringTheRotationRotatesAgain, the other");

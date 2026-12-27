@@ -51,6 +51,7 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
@@ -163,6 +164,48 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         assertEquals(MemberRole.STANDARD, inTransaction(em -> em.find(MemberEntity.class, scene.member()).getMemberRole()));
         assertEquals(TrustLevel.WRITE, inTransaction(em -> em.find(TrusteeEntity.class, scene.trustee()).getTrustLevel()));
         assertEquals("ok", answerOf(act, scene.memberId(), scene.circleId()));
+    }
+
+    /** Each new Circle has the Member as its only Trustee, so there is always another one which would be left behind. */
+    @Test
+    void testAMemberWhoMakesCirclesWithoutAPauseIsDeletedIfTheyMayBeLeft() throws Exception {
+        for (int i = 0; i < TRIES; i++) {
+            final String name = "maker of circles " + NUMBERS.incrementAndGet();
+            final String memberId = newMember(name);
+            final byte[] token = session(name);
+            final EDSResponse refused;
+            final EDSResponse deleted;
+            try (Writers writers = new Writers()) {
+                for (int j = 0; j < WRITES; j++) {
+                    writers.add(em -> send(em, newCircleOf(token)), true);
+                }
+                writers.awaitTheFirst();
+                refused = inTransaction(em -> send(em, deletion(memberId, null)));
+                deleted = inTransaction(em -> send(em, deletion(memberId, true)));
+                writers.closed = true;
+                assertTrue(writers.failures.isEmpty(), () -> "The writes failed: " + writers.failures);
+            }
+
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertTrue(refused.getReturnMessage().contains(Constants.FIELD_LEAVE_CIRCLES), refused.getReturnMessage());
+            assertTrue(deleted.isOk(), deleted.getReturnMessage());
+            assertTrue(deleted.getReturnMessage().contains("Left without a Member"), deleted.getReturnMessage());
+        }
+    }
+
+    private static ProcessMemberRequest deletion(final String memberId, final Boolean leaveCircles) {
+        return member(Constants.ADMIN_ACCOUNT, Action.DELETE, request -> {
+            request.setMemberId(memberId);
+            request.setLeaveCircles(leaveCircles);
+        });
+    }
+
+    private static ProcessCircleRequest newCircleOf(final byte[] token) {
+        final ProcessCircleRequest request = prepareSessionRequest(ProcessCircleRequest.class, token.clone());
+        request.setAction(Action.CREATE);
+        request.setCircleName("one of many " + NUMBERS.incrementAndGet());
+
+        return request;
     }
 
     private static Stream<Arguments> endsOfTheOwnAccount() {

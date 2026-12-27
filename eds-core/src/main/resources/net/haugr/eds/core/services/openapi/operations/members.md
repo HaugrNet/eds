@@ -228,15 +228,16 @@ secret is not changed by this: that is what the rotation of a Circle's secret is
 ## POST /members/deleteMember
 permission: PROCESS_MEMBER
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator and names a `memberId` (the account to delete); this is told before the account is looked up, so also for an own or an unknown `memberId`.
-- ILLEGAL_ACTION: The Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle.
+- ILLEGAL_ACTION: The Stone Administrator deletes their own account, the Stone Administrator account is to be deleted, or the account is the last Trustee, or the last Administrator, of a Circle and `leaveCircles` isn't set.
 - IDENTIFICATION_WARNING: No Member with the given `memberId` exists.
-- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or an account is deleted with a Session, which needs the passphrase: the own account, or another account (deleted by the Stone Administrator). A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
+- VERIFICATION_WARNING: The request is invalid (required fields are missing, values are too long or IDs are invalid), or an account is deleted with a Session, which needs the passphrase: the own account, or another account (deleted by the Stone Administrator), or `leaveCircles` is set without a `memberId`. A wrong passphrase is `AUTHENTICATION_WARNING`, as at a login.
 
 **Fields:**
 
 | Field | Required | Notes |
 |---|---|---|
 | `memberId` | no | The account to delete (Stone Administrator only). Omit to delete the requester's own account, which needs the passphrase. |
+| `leaveCircles` | no | Only with a `memberId`. `true` deletes the account although Circles are left without an Administrator, or without anybody who can read them. Default: such an account is refused. |
 
 Deletes the account and its Trustee records. Data stored in Circles stays with the
 Circles. The pending invitations into each of its Circles are deleted too. This can't be undone.
@@ -248,8 +249,20 @@ cannot delete them, so a wrongly made account, or a mistyped invitation, is remo
 by the Stone Administrator; every Member who is not the Stone Administrator, an
 administrator too, may delete their own account.
 
-An account which is the last Trustee of a Circle can't be deleted: nobody could unlock
-that Circle's data afterwards. Such Circles are deleted, or get another Trustee, first.
+An account which is the last Trustee of a Circle isn't deleted: nobody could unlock
+that Circle's data afterwards. Nor is one which is the last Administrator of a Circle. Such
+Circles are deleted, or get another Trustee or Administrator, first. The refusal names both kinds
+of Circles, each apart: the first ones by name, up to 100 of them or 600 characters, and how many more there
+are. `fetchMembers` with the `memberId` lists all Circles of the account.
+
+If the account must go all the same, as its Member works against the stone, the Stone Administrator
+sets `leaveCircles`. The answer then names the Circles which were left behind, as the refusal does:
+
+- without an Administrator: nothing is lost. The Stone Administrator makes another Trustee of the
+  Circle an Administrator (`alterTrustee`), or deletes it.
+- without a Trustee: **the data is lost for good**, as nobody holds the Circle's secret any more. The
+  Circle is still listed, keeps its name and counts towards the storage until the Stone Administrator
+  deletes it (`deleteCircle`). It gets no new Trustee, and its secret isn't rotated.
 
 ## POST /members/fetchMembers
 permission: FETCH_MEMBER

@@ -67,6 +67,9 @@ import org.slf4j.LoggerFactory;
  */
 public final class EncryptedDataStore {
 
+    /** The answer to a request whose content row went while it ran: an update with data makes a new row, and the Data Object is still there. */
+    public static final String REPLACED_MEANWHILE = "The content of the Data Object was replaced or deleted by another request at the same moment; try again.";
+
     private static final Logger LOGGER = LoggerFactory.getLogger(EncryptedDataStore.class);
 
     private static final String WRITE_CHECKSUM = "UPDATE eds_data SET checksum = ? WHERE id = ?";
@@ -339,7 +342,7 @@ public final class EncryptedDataStore {
             next += count;
         }
         if ((next == offset) && (length(connection, dataId) < 0)) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No data found for the internal Id " + dataId + '.');
+            throw new EDSException(ReturnCode.SERVICE_BUSY, REPLACED_MEANWHILE);
         }
 
         return bytes.toByteArray();
@@ -545,7 +548,7 @@ public final class EncryptedDataStore {
         try (PreparedStatement statement = connection.prepareStatement(WRITE_CHECKSUM)) {
             statement.setString(1, checksum);
             statement.setLong(2, dataId);
-            requireOneRow(statement.executeUpdate(), dataId);
+            requireOneRow(statement.executeUpdate());
         }
     }
 
@@ -590,9 +593,9 @@ public final class EncryptedDataStore {
         }
     }
 
-    private static void requireOneRow(final int updated, final long dataId) {
+    private static void requireOneRow(final int updated) {
         if (updated != 1) {
-            throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "No data found for the internal Id " + dataId + '.');
+            throw new EDSException(ReturnCode.SERVICE_BUSY, REPLACED_MEANWHILE);
         }
     }
 

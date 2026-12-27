@@ -343,7 +343,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_DB_PASSWORD` | (empty) | PostgreSQL password |
 | `EDS_DB_RETRY_INTERVAL` | 10s | How often to retry, while PostgreSQL cannot be reached |
 | `EDS_DB_POOL_SIZE` | 30 | Connections in the pool of the database, for both databases; the stone's limit of the writes reads the same value (property `eds.db.pool.size`, which `application.properties` sets from this variable), so the two can't drift apart as long as the pool is set with the variable or with `-Deds.db.pool.size`: a pool set only in a file given with `-Dquarkus.config.locations` is seen by the datasources and not by the limit of the writes, so set it with the variable. A content download or upload holds one while it runs, at most `eds.stream.max.downloads` (16) at once. The writes in the write path hold one each (a copy or move of large content two), and the stone takes a write only while its writes and the streams in use are together fewer than the pool less a reserve: the reserve is a fifth of the pool, rounded up, and at least 4, so 6 for 30 (24 for the writes and the streams together), 8 for 40 (32), 12 for 60 (48); a pool of 4 or less allows 1; see "Writes and locks" below. The reserve is left for everything else (logins, reads, the background work); the check of a passphrase takes a second connection for a moment and the peers and rotations hold a few. A reader which keeps exactly the slowest pace holds one of the 16 stream connections for up to an hour (the transaction timeout; about 118 MB at 32 KiB/s). PostgreSQL's `max_connections` must allow this for each stone which uses it; if the pool is made smaller than the downloads at once, lower `eds.stream.max.downloads` below it. Anything but a whole number from 1 to 100000 is read as 30 by the limit of the writes (a datasource would refuse it). A request which finds the pool empty for its acquisition time (5 seconds) is answered `503` (`SERVICE_BUSY`) with the text that the stone had no free database connection, and nothing of it was carried out; a limit of the database server itself (PostgreSQL `max_connections`, state 53300) or a connection it refuses is still an error of the database. A load test sets the pool of the stone it starts with `-Deds.load.pool` |
-| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. It is also how long a stone which reads the settings again, told by another stone, waits for the lock of the settings before it gives up and keeps the settings it has. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Keep it near the default while the MasterKey is replaced: the job lets go of the old MasterKey about a minute and a half after the take-over and does not wait for requests under way. A file or folder whose add sealed its row with the old MasterKey and then waited for locks for longer than that is stored with a seal no stone can check: it and the listing of its folder answer `INTEGRITY_ERROR` until a start with `EDS_RESEAL_ON_START=true`. With the default the waits are normally far shorter. They add up: an add takes up to four row locks after it sealed its row, and can wait more than once for one of them, each time up to this limit. So do not raise the limit while a replacement runs. Anything but a whole number in that range is the default. See "Writes and locks" below |
+| `EDS_DB_LOCK_TIMEOUT` / `eds.db.lock.timeout` | 3000 | How long, in milliseconds, a write waits for a lock of the database (a row which another request holds) before it gives up and is answered `503`, 1 to 600000. It is also how long a stone which reads the settings again, told by another stone, waits for the lock of the settings before it gives up and keeps the settings it has. On PostgreSQL it is `lock_timeout` of the transaction, for each lock it waits for, not for the whole request: a write which waits for several locks one after the other can wait several times as long. Keep it near the default while the MasterKey is replaced: the job lets go of the old MasterKey about a minute and a half after the take-over and does not wait for requests under way. A file or folder whose add sealed its row with the old MasterKey and then waited for locks for longer than that is stored with a seal no stone can check: it and the listing of its folder answer `INTEGRITY_ERROR` until a start with `EDS_RESEAL_ON_START=true`. With the default the waits are normally far shorter. They add up: an add takes up to four row locks after it sealed its row, and can wait more than once for one of them, each time up to this limit. So do not raise the limit while a replacement runs. The job itself waits twice as long for a row which a request has locked, at least 5 minutes. On PostgreSQL keep the limit above `deadlock_timeout` of the database (1 second by default): two requests and the replacement can wait for each other in a ring which the database resolves after that time, and with a shorter limit a request is answered `503` instead. Anything but a whole number in that range is the default. See "Writes and locks" below |
 | `EDS_MASTERKEY_URL` / `eds.masterkey.url` | (none, locked) | URL of the MasterKey source (e.g. `file:///run/secrets/eds-masterkey`), read at startup: a `file:` URL without a host, or `https:` (no redirects; the server must speak TLS 1.3, one of TLS 1.2 only is refused), of at most 16 KiB, read within 10 s. Without it, EDS stays locked until it is unlocked with the MasterKey request; see below |
 | `EDS_MASTERKEY_PRIVATE_SOURCES` / `eds.masterkey.private.sources` | (none) | `true` lets a MasterKey request name an `https:` source at an address which isn't public (loopback, private, link-local, reserved, or one which carries such an IPv4 address); see *MasterKey* below. Not needed for `EDS_MASTERKEY_URL`, which is read wherever it is |
 | `EDS_MASTERKEY_NEXT_URL` / `eds.masterkey.next.url` | (none) | URL of the source of the MasterKey which is to replace the current one, the same on every stone, given beside it, for a replacement (see "Replacing the MasterKey"); read as the current source (a `file:` source which others may read is read with the same warning), and checked for the strength of a MasterKey and for being no MasterKey this EDS used: not the current one, and not one which a replacement retired. The next MasterKey can also be given in the MasterKey request (`nextSecret`), with no source on the server, see "Replacing the MasterKey" |
@@ -457,7 +457,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `eds.stream.max.object.size` | 1048576000 | Largest content upload, in bytes |
-| `eds.stream.transaction.timeout.seconds` | 3600 | Transaction timeout of a content upload, download, or sanity check of one object |
+| `eds.stream.transaction.timeout.seconds` | 3600 | Transaction timeout of a content upload, download, or sanity check of one object, and of a step of the replacement of the MasterKey, which waits 5 minutes for a row which a request has locked (longer only if `EDS_DB_LOCK_TIMEOUT` is more than half of that), but at most a quarter of this timeout |
 | `eds.stream.read.batch.size` | 4194304 | The size of the parts content is stored in, which is what one query writes or reads; kept within 64 KiB and 16 MiB. A change is for content written after it |
 | `eds.stream.max.downloads` | 16 | Content downloads and uploads the stone streams at once, together, 0 to 1000; `0` for no limit, which leaves nothing for the other requests if enough clients don't read or send slowly. One beyond it is answered `503` (`SERVICE_BUSY`) before it starts. A value above `EDS_DB_POOL_SIZE` less its reserve (24 for 30) is held at that; `0` stays no limit |
 | `eds.stream.max.downloads.per.member` | 6 | Content downloads and uploads one Member has at once, together, 0 to 1000; `0` for no limit. A browser reads six at once, so a lower value breaks a page with many images. Beyond it: `503` |
@@ -560,12 +560,14 @@ nothing for anybody else, so a write is limited in two ways:
   same new object, which waits for the first, then meets; but not at its end, where it
   waits up to 30 seconds (or the limit, if that is longer) for the row of the stored bytes of
   the Circle: the work of hours is not thrown away for a change which held a row for a few
-  seconds. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
+  seconds. A copy or move of large content waits as long at its end. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
   when it is on) has the same limit on the row of the account, and is answered `503` with it.
   A request which finds no free connection in the pool within 5 seconds (see `EDS_DB_POOL_SIZE`) is
   answered `503` too, with the text that the stone had no free database connection for it and did
   not carry it out; the log has one line of INFO for each such answer.
   The same answer is given to a frame on the socket which meets a held row.
+- **A login waits while its account is changed.** While the keys or the passphrase of an account are changed, a login to the
+  same account waits, and is answered `503` (try again) after `EDS_DB_LOCK_TIMEOUT`.
 
 What this means for the clients: a `503` for a write says that nothing was done. A change
 of an object (rename, move, delete, thumbnail) while another upload of its first content
@@ -584,7 +586,8 @@ denied: a write is taken only while the writes and the streams in use are under 
 (24 of the 30 connections, a large copy counted twice; streams which start after the writes
 are not refused, which `SECURITY.md` lists as an accepted limit; the check of a passphrase takes a second connection for a moment, in a
 transaction of its own, while the request keeps its own, so a few more can be in use: a request which
-then finds the pool empty is answered `503` (`SERVICE_BUSY`) after 5 seconds, it does not hang), and nothing else waits for a row held by an upload: a read never waits
+then finds the pool empty is answered `503` (`SERVICE_BUSY`) after 5 seconds, it does not hang), and, but for the replacement of the MasterKey (one row at a time, with one connection,
+"Replacing the MasterKey"), nothing else waits for a row held by an upload: a read never waits
 for one (the fetch of inline content skips a held row when it saves the sanity status), a login
 or a logout gives up after the lock timeout, and the logins which can meet a held row are limited
 by the places of the passphrases; before the limits it was the
@@ -782,7 +785,11 @@ source, so destroy the old copies, and the old source after the replacement is d
    ask for them. It is refused unless that stone has the new source, no other replacement runs, and the last one was completed. There is no
    Tolk command for it yet.
 4. The job waits a minute and a half (for the other stones to load the new MasterKey, also one which missed the message and loads it at its look of each minute), then seals every stored value anew in the background. Requests and logins go on;
-   from the same moment what they write is sealed with the new MasterKey too, so the job ends however busy the stone is. Follow `masterKeyRotationRemaining` (and
+   from the same moment what they write is sealed with the new MasterKey too, so the job ends however busy the stone is: for a row which requests lock it waits in line, one row at a time.
+   A slow upload can delay the end by as long as a stream may take; another request for a row the job waits for may be answered 503 (try again).
+   The warning "... is kept busy by another transaction" names such a row (the table, the key and, for a Data Object, the Circle); it needs nothing
+   until it has come back for longer than `eds.stream.transaction.timeout.seconds`. Then the holder is most likely a session of the
+   database which is not the stone's: on PostgreSQL `pg_blocking_pids` finds it and `pg_terminate_backend` ends it; a restart of the stone ends every hold of its own. Follow `masterKeyRotationRemaining` (and
    `masterKeyVersion`) in the status: the rows left of the old version, -1 when no job measured it. The job can be stopped and is taken up again
    (by any stone, within a minute), also after a restart: the rows which are left are its state.
 5. At the take-over **all Sessions end** (everyone logs in again) and **invitations which were not accepted end** (the Stone Administrator invites
@@ -1078,6 +1085,7 @@ properties of the start.
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
+| `eds.auth.acts.need.passphrase` | false | Whether replacing the declaration of a feature needs the Stone Administrator's passphrase in the request ("The Stone Administrator", the passphrase for the acts which last). It decides this act only |
 
 ### The Account Recovery Code
 
@@ -1337,6 +1345,14 @@ forms of five of these acts (`POST /members`, `PUT` and `DELETE /members/{id}`, 
 only. `PUT /circles/{id}/trustees/{id}` is left for the Trustee's secret alone and answers 406
 for a trust level. The JSON operations answer HTTP 200 and tell the outcome in `returnCode`,
 so check it: a wrong passphrase is `returnCode` 401 in a 200, and does not end any Session.
+One act more can ask for the passphrase, if you want it to: replacing the declaration of a
+feature the stone offers, which reaches the entries of every Circle that has the feature
+(`SECURITY.md`, "What replacing a feature reaches"). Set `eds.auth.acts.need.passphrase` to
+`true` for it; it is off by default, and the acts above ask whatever it says. With it on, the
+JSON operation `declareFeature` (`POST /features/declareFeature`, with `feature` and
+`declaration`) takes the passphrase, and a Session answers 406; a feature which is new is offered
+with a Session as before. Rune ("Update" in the Features pane) and Tolk (`offer`) send a
+Session, so they are refused then, for a feature which is offered already; use the operation.
 Rune asks for the passphrase in a dialog (the invite and the new-user dialogs have a field
 for it); Tolk has one such act, the change of a stone's setting (`tolk stone set`), and takes the
 account's passphrase from its container: it asks for the container's passphrase at a terminal,
@@ -2142,7 +2158,9 @@ directly. A pooler in transaction mode does not work at all: the channel between
 has done `LISTEN`, and the claims of work which one stone at a time does are advisory locks of a session, and both need
 the connection to stay the same. A network which is cut without a reset (a firewall which drops the packets, a host which vanishes) is found by the channel between the stones
 within 16 seconds: the channel asks its listening connection something every 10 seconds, and every statement of the channel waits at most 5
-seconds for the database; a database which does not answer a repeated `LISTEN` within 5 seconds counts as cut. Until it is found, the stone hears
+seconds for the database; a database which does not answer a repeated `LISTEN` within 5 seconds counts as cut. The 16
+seconds are for a connection which is open and listens. What the stone does with a message which it heard (it may read the database for it)
+comes before the next question and is added, and a cut in the middle of a message is not found by the question. Until it is found, the stone hears
 nothing from the others, and a status key which was withdrawn on another stone is accepted for at most 60 seconds after the stone last
 checked it in the database. A text which the stone says over such a connection waits 5 seconds and is then sent once more on a fresh
 connection; it is lost if that fails too, as any text which can't be sent is, and the other stones then usually find a number missing at the

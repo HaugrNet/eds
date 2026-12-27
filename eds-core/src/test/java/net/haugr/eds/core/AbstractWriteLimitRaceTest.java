@@ -79,6 +79,8 @@ import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * <p>What a long write does to the writes which wait for the rows it holds,
@@ -476,6 +478,43 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
         }
     }
 
+    /** A copy or a move of large content has worked as long as an upload may, so it waits as long at its end: the row is held for longer than the lock timeout. */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "COPY", "MOVE" })
+    void testACopyOfLargeContentWhichMeetsAHeldRowAtItsEndIsNotRolledBack(final Action action) throws Exception {
+        final WriteLimit limit = limit();
+        final String from = circleOf(MEMBER_1, unique("large from"));
+        final String to = circleOf(MEMBER_1, unique("large to"));
+        final String large = objectIn(from, "large " + UUID.randomUUID(), 5_000);
+        final long target = circleIdOf(to);
+
+        settings.set(StandardSetting.DATA_MAX_INLINE_SIZE, "1000");
+        try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            lock(holder, LockSql.LOCK_STORAGE, target);
+            final Future<Outcome> copy = executor.submit(() -> timed(() -> inOwnTransaction(em -> copying(em, limit).processData(copyRequest(action, large, from, to)))));
+            BlockedSessions.awaitStrict(database, 1, copy);
+            // Three times the lock timeout of the test, which would have ended the wait.
+            assertThrows(TimeoutException.class, () -> copy.get(1_000, TimeUnit.MILLISECONDS));
+            holder.commit();
+
+            final Outcome copied = copy.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals(ReturnCode.SUCCESS.getCode(), copied.code(), copied.toString());
+        } finally {
+            settings.set(StandardSetting.DATA_MAX_INLINE_SIZE, StandardSetting.DATA_MAX_INLINE_SIZE.getValue());
+        }
+    }
+
+    /** A copy of small content is a short write as every other, and gives up after the lock timeout. */
+    @Test
+    void testACopyOfSmallContentWhichMeetsAHeldRowAtItsEndIsBusy() throws Exception {
+        final WriteLimit limit = limit();
+        final String from = circleOf(MEMBER_1, unique("small from"));
+        final String to = circleOf(MEMBER_1, unique("small to"));
+        final String small = objectIn(from, "small " + UUID.randomUUID(), 20);
+
+        assertBusyIn(4000, LockSql.LOCK_STORAGE, circleIdOf(to), () -> inOwnTransaction(em -> copying(em, limit).processData(copyRequest(Action.COPY, small, from, to))));
+    }
+
     @Test
     void testALockOfTheDatabaseWhichIsNotWaitedForIsBackAfterAWrite() {
         // H2 keeps the limit for a connection, and the connections of a test come from a pool, which the test can't
@@ -687,6 +726,11 @@ abstract class AbstractWriteLimitRaceTest extends DatabaseSetup {
 
     private ShareBean shares(final EntityManager em, final WriteLimit limit) {
         return new ShareBean(em, settings, null, null, null, new AuthLimitBean(em, settings), limit);
+    }
+
+    /** As {@link #shares}, with the second connection which a copy of large content reads its source with. */
+    private ShareBean copying(final EntityManager em, final WriteLimit limit) {
+        return new ShareBean(em, settings, null, null, database.dataSource()::getConnection, new AuthLimitBean(em, settings), limit);
     }
 
     private FeatureBean features(final EntityManager em, final WriteLimit limit) {

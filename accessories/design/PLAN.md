@@ -316,7 +316,7 @@ administrator" (status, listing status keys, create, invite; *OpenAPI*, "Roles")
 ## OpenAPI
 
 Scope: the API contract of the stone. It is the checked-in file
-`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 80 operations on 65 paths, 64
+`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 81 operations on 66 paths, 65
 schemas), generated from the annotations and texts of the code, checked against the code by
 the build, and served unchanged by the stone at `GET /api/v1/openapi.json` without
 authentication. Everything a client developer needs is in it, without reading the Java
@@ -350,8 +350,8 @@ than 200 means an EDS outcome.
 
 - **JSON API**: `accountName`; `credential`, the Base64 of its bytes (at most 1024 bytes
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
-  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
-  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is
+  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (`INVITATION` is for
+  `updateMember` only, `RECOVERY` for `updateMember` and `POST /masterKey`). With `SESSION` the `accountName` is omitted; one which is given is
   bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. Only `POST /masterKey`
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
@@ -558,7 +558,8 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed; with `eds.auth.acts.need.passphrase` on, the `PUT` adds and doesn't replace (406) |
+| `POST /features/declareFeature` | only the Stone Administrator | as the `PUT`, with the credentials in the body, so it can carry the passphrase; a JSON operation (HTTP 200, the outcome in `returnCode`) |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
@@ -618,7 +619,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Avatar | `^[a-z0-9-]{0,32}$` |
 | Credential | 1024 bytes decoded; claim code 128 characters |
 | Public key, Circle's external key | 32768 characters; the public key `^[A-Za-z0-9._:+/=-]*$` |
-| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request |
+| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request. These, the public key and the external key are stored as given, so the spaces around them count |
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |
@@ -1473,7 +1474,7 @@ database*).
    fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
    would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
    is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
-   feature touched is fired when the rounds are over, so the sockets reload. Every way of leaving sets the
+   feature touched is fired as soon as the step ends, also when it or the rest of the job fails, so the sockets reload. Every way of leaving sets the
    rotation due, so this one step serves them all, also for the Stone Administrator who is no Trustee and has no
    Circle Secret.
 3. **The job** re-encrypts every content whose `eds_data.key_id` isn't the current secret, in batches of
@@ -1492,7 +1493,8 @@ database*).
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
    left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
    start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
-   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; an end which fails is logged at DEBUG with its cause, in the last round
+   at WARN. A Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -1527,7 +1529,7 @@ takes the key row first, right after the Circle and before it counts the content
 `FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
 key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
 and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
-stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
+stored. The job waits 5 s between its five rounds; it stops after one of them when only objects which failed their check are left on the retiring secret. If the key row is still held after them, the Circle is
 tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
 write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
 become fewer, and the end is put off until the longest of them has ended (it lasts at most
@@ -1572,13 +1574,13 @@ Member's row goes with both.
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
 skipped; the rotation then can't end and keeps the retiring secret until the object is deleted, replaced or read sound again;
 the Circle's next try waits an hour, instead of every request starting a job which fails again. A failure of
-the database (a deadlock, say) only makes the object wait for the next round. A job which ends in any other
+the database (a deadlock, say), or a reader of the content which stops for any other reason, only makes the object wait for the next round. A job which ends in any other
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
-While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed, both as counted before it waited for the Circle; of a rotation which started while it waited it says so, without numbers. The inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
-The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. Where several objects are copied at a time, an interrupt of one of the copying threads alone marks no object either, but ends the job as any other exception does (ERROR, and the wait from 30 s).
+The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. The same holds where several objects are copied at a time and the interrupt meets one of the copying threads alone.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1593,7 +1595,8 @@ can't be swapped between rows.
   Deleting a Circle deletes its content before its keys.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
-unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
+unless running: `started`, `objects`, `objectsDone`; `CircleRotation`; the retiring secret is read before the active one, and the
+objects on both are counted by one statement, so a rotation which starts or moves an object meanwhile gives no wrong number); the socket frames `ROTATING` and
 `ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
@@ -2021,7 +2024,8 @@ stone would fail. The stone limits them instead of reading differently:
    `EDS_DB_LOCK_TIMEOUT` (3000 ms) for a row (PostgreSQL `lock_timeout`, set for the
    transaction only) and is then answered `SERVICE_BUSY`; the REST and the WebSocket
    path both map it. Uploads stay under the places of the streams, take no write
-   place, and their tail waits at least 30 seconds for the row it ends on. What
+   place, and their tail waits at least 30 seconds for the row it ends on, as the tail of a copy or
+   move of large content does (`LockTimeout.waitLongerAtTheEnd`). What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
    content after a download save the sanity status only if the row is free (`FOR UPDATE
    SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
@@ -2703,6 +2707,7 @@ its settings until the next message, gap or start.
 | `eds.auth.concurrent.passphrases` | `0` (half the processors) | 0 to 1024 | Passphrases checked at once |
 | `eds.auth.passphrase.wait.millis` | `2000` | 0 to 60000 | Wait for a place before answering busy |
 | `eds.auth.source.share.percent` | `25` | 1 to 100 | Share of those places one source holds at most (at least one) |
+| `eds.auth.acts.need.passphrase` | `false` | `true`, `false` | Replacing the declaration of a feature needs the passphrase in the request |
 | `eds.download.token.lifetime.minutes` | `60` | 1 to 1440 | Download token (at most the rest of the session) |
 | `eds.invitation.timeout.hours` | `168` | 1 to 720 | Invitation lifetime |
 | `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit |
@@ -2762,8 +2767,8 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 
 Operations of the JSON API without a resource form: `version`, `authenticated`, `login`,
 `logout`, `createMember`, `inviteMember`, `updateMember`, `alterMember`, `deleteMember`,
-`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`,
-`settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
+`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`, `declareFeature`
+(its `PUT` is for a Session), `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
 - **Version** (`POST /version`): without a credential `version` and `persistent` (the product of the database and the storage
@@ -2962,7 +2967,7 @@ before its `DONE`):
 | `DONE`, `ENTRIES`, `COUNTED` | `ref`, `circleId`, `feature`, `entries` / `count`, `returnMessage` | answers |
 | `ADDED`, `CHANGED`, `REMOVED` | `circleId`, `feature`, `entry` | an entry of a feature; `CHANGED` also for closed/opened; the content is left out when it is over 16384 characters of Base64 (read it with `GET`) and always for a removed entry |
 | `FEATURE` | `circleId`, `feature` | the feature was switched on, off or read-only in the Circle, or removed from it; the client reads the state again |
-| `FILES` | `circleId`, `dataId` | the files of the Circle changed: a Data Object was added, uploaded, updated, moved, copied, deleted, or got a thumbnail |
+| `FILES` | `circleId`, `dataId` | the files of the Circle changed: a Data Object was added, uploaded, updated, moved, copied, deleted, or got a thumbnail; a move tells the Circle it left the old id and the Circle it went to the new one, a copy only the Circle it was made in |
 | `SIGNAL` | `circleId`, `feature`, `memberId`, `accountName`, `signal`, `to` | a signal of another connection |
 | `PRESENT`, `ABSENT` | `circleId`, `memberId`, `accountName` | a Member came with their first shown connection, or went with their last |
 | `ROTATING`, `ROTATED` | `circleId` | the rotation of the Circle Secret started, or ended (*Crypto* C6) |
@@ -3057,7 +3062,8 @@ Rules the clients rely on; all are in the contract.
 ### Features and entries
 
 A feature is something a Circle has beside its files, a chat or a calendar. A feature is a
-**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`); the stone
+**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`, or
+`POST /features/declareFeature` with the passphrase); the stone
 stores and guards the **entries** and enforces the rules of the declaration, and knows nothing of what
 an entry holds (a client may encrypt it before the stone gets it).
 
@@ -3298,7 +3304,7 @@ tries a connection which has been idle for half a second before it hands it out 
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
 text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
-be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut of a connection which listens is found within 16 seconds (plus the time which the handlers of what it heard take, as they run on the listening thread) and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the
@@ -3408,7 +3414,7 @@ answers a changed row. It never holds a key or a source.
 | `name` | VARCHAR(75) | account name, as written (NFC, trimmed) |
 | `name_lower` | VARCHAR(75) | `CaseFolding` (the full fold, `NameForms.fold`) of `name`; `UNIQUE`; the key a login finds the account by |
 | `name_skeleton` | VARCHAR(256) | `NameForms.skeleton` of `name`: what the name looks like; `UNIQUE`; sealed |
-| `salt` | VARCHAR(256) | the passphrase salt sealed under the MasterKey (AAD `eds/member/salt|<external id>`); `UNIQUE`. For an invitation which is not accepted: a keyed hash of its token |
+| `salt` | VARCHAR(256) | the passphrase salt sealed under the MasterKey (AAD `eds/member/salt|<external id>`); not `UNIQUE`: the job seals it anew, and would wait for whoever refers to the row. For an invitation which is not accepted: a keyed hash of its token |
 | `pbe_algorithm` | VARCHAR(25) | default `PBE_GCM_256`; sealed; the algorithm must be of the type `PASSWORD` |
 | `pbe_iterations` | INTEGER | PBKDF2 iterations of the current passphrase; sealed; 1 to 5,000,000 |
 | `key_algorithm` | VARCHAR(25) | default `MLKEM1024_P384` |
@@ -3666,12 +3672,13 @@ roll them back.
 ### Locking and stale writes
 
 A lock takes the row; it doesn't reload an entity which the persistence context holds already, and Hibernate
-writes every column of an entity it saves. A request which read the Circle, waited for a lock the rotation
-held and then saved would write the rotation's work back to what it had read (the new external key would be
-lost). The rules:
+writes every column of an entity it saves, but for Circle, Member and Metadata, which write the changed ones. A
+request which read a row, waited for a lock another held and then saved would write the other's work back to what
+it had read, or, with the changed columns only, leave a seal which was made with the old values and fails. The rules:
 
-- **Lock, then read, then change.** A row which is written whole is locked and read anew before it is
-  changed; what was read before the lock isn't used for what is written. `CommonDao.lockCircle` does it
+- **Lock, then read, then change.** A row is locked and read anew before it is changed, also one which writes its
+  changed columns only: its seal is made from the whole entity. What was read before the lock isn't used for what
+  is written. `CommonDao.lockCircle` does it
   (`refresh(circle, PESSIMISTIC_WRITE)`), as does `findAndLockCircle`. A change made to the entity before the
   call is written first (only its changed columns), then read over. The queries which lock
   (`lockCircleIfThere`, `lockMemberIfThere`) leave the entity as it is, and their callers read it with
@@ -3714,7 +3721,7 @@ lost). The rules:
   Circle of a copy or move is one of them. The same check refuses a write whose Circle Secret was rotated,
   from start to end, meanwhile (C6, "A write which took the secret before the rotation started").
 - **The renewal of an expired invitation locks its row.** An invitation which has expired holds its name no
-  longer: a new one is made over the same row, which is written whole. A request which finds the invitation of
+  longer: a new one is made over the same row. A request which finds the invitation of
   the name expired (by the name, else by its skeleton) locks the row, exclusive, and reads it anew, before the
   chain and the Circle (`ProcessMemberManager.holdAccountNamed`), so an acceptance which is committing, a
   renewal by another inviter or a delete of the row meanwhile is seen as committed: the account is refused or
@@ -3722,8 +3729,12 @@ lost). The rules:
   the request waits for the chain or the Circle was not locked and is answered SERVICE_BUSY ("The invitation
   expired while the request waited; try again."); the retry finds it expired and locks it. A pending
   invitation is not locked, so it does not block its own acceptance.
-- **A second line: `@DynamicUpdate` on the Circle**, so a save of one column writes that column only, and
-  never the external key which a rotation stored. It doesn't replace the lock.
+- **A second line: `@DynamicUpdate` on Circle, Member and Metadata.** A save writes the changed columns only, so
+  it never writes back the external key of a Circle which a rotation stored, and it does not wait for those who
+  refer to the row with a foreign key (`FOR KEY SHARE`) because a name in it is stored compressed or moved out: PostgreSQL takes a column
+  of a unique constraint which is written with its own value for changed then. It does not replace the lock.
+  `KeyColumnUpdateGuardTest` finds an entity which needs it and lacks it, `HeldRowsPostgresTest` shows the job
+  passing an open copy into such a folder, and `AbstractChangedColumnsTest` loads the rows after every kind of change.
 - **No `@Version`** on the Circle: it would add a column, a lost update would fail the request
   which waited correctly, and every writer would have to retry. The lock serializes the writers; a version
   only turns a missed refresh into an error, which the test of each writer catches in the build.
@@ -3739,14 +3750,17 @@ lost). The rules:
 
 ### The order of the locks
 
-The order decides what may wait for what, so no two requests wait for each other. From the first to
+The order decides what may wait for what, so no two requests wait for each other, but for the few places named
+below, where the database ends one of the two. From the first to
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
    authorize; an invitation without a Circle takes it first, the Circle path takes no hold on it), then the
    expired invitation of the name (exclusive, the renewal only, found by the name or its skeleton), then, for an invitation by a Member without the role `ADMIN` while an invitation
-   limit is on, the row of the Member at the root of the chain of invitations (exclusive; taken after the
-   hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
+   limit is on, the row of the Member at the root of the chain of invitations (`CommonDao.lockChainRootIfThere`; taken
+   before the Circle: `ProcessMemberManager.lockTheChain`; it and the hold on the account of the name, for an invitation of an
+   account, in the order of their IDs, and where they are one row the lock comes first, as two requests which hold a row
+   and then want it alone wait for each other: `holdBesideTheChain`), then the
    row of another Member it changes or deletes, and the row of every Member to whose
    public key it wraps a Circle Secret (shared, read anew). The rotation of a Member's keys locks the row
    before it reads the Member's Trustee rows, so it either came first and the new key is read, or it waits for
@@ -3755,6 +3769,9 @@ the last a transaction takes the classes below; a class which the request does n
    it locked the Circle, in a transaction of its own, and the rotation of a Member's keys locks all the Member's
    Circles before it reads its Trustee rows anew; the acceptance of an invitation wraps to the account's own
    new keys under its own row, locked. The settings manifest row is a leaf after this class (below).
+   A change of an account takes its row with `FOR UPDATE` (`lockMemberIfThere`), so a login, whose Session refers to the
+   Member, waits for a new passphrase. The root of a chain is locked with the weaker `FOR NO KEY UPDATE`, as nothing of it
+   is written, so its Member can log in meanwhile.
 2. **The Circles**, in the order of their IDs; then, for the end of a rotation only, the key row of the
    retiring secret, with `SKIP LOCKED` and never waited for (below).
 3. **The content rows** of a Data Object and its thumbnails, in the order of their IDs
@@ -3764,9 +3781,9 @@ the last a transaction takes the classes below; a class which the request does n
    folder, which a row added to it takes.
 5. **The Trustee rows**, shared (`FOR UPDATE` on H2, which has no `FOR SHARE`). The Trustee row comes
    before the stored bytes for every writer (below). A copy or move between two Circles holds two Trustee rows
-   of the Member, in the order of their IDs, while the rotation of the Member's keys (which locks the Member's
-   Circles first) changes them in the order it read them: if the two meet, one is rolled back as a deadlock and
-   answered busy, and a retry succeeds.
+   of the Member, in the order of their IDs, and the rotation of the Member's keys (which locks the Member's
+   Circles first) locks them in the same order before it changes the first: if the two meet, one waits for the other
+   (`MasterKeyLockOrderPostgresTest`).
 6. **The stored bytes** of the Circles (`eds_circle_storage`), in the order of their IDs; every writer takes
    them after its Trustee row (5): the data writers hold their changes from the first one and write them after
    the Trustee hold (`AbstractManager.confirmTrusteesAndWriteStoredBytes`).
@@ -3835,7 +3852,8 @@ manifest row (M) and of the settings rows (S), with the Member row (m):
 | `MasterKeyManager.forgetStoredSource` | M (explicit), the row read anew, S delete, then UPDATE of M; the Member writes of the unlock come before; no lock when the row is not there |
 | `MasterKeyRotationManager.renewManifest` | its own transaction; M (explicit, `lockSettings`, before it reads the rows), then the rows, then an UPDATE of M only; a missing manifest takes no lock and answers false |
 | `MasterKeyRotationManager` rewrap, SETTINGS batch | `SKIP LOCKED`: never waits |
-| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked and read again), MasterKey rows, Sessions; no M |
+| `MasterKeyRotationManager.rewrapHeld`, for a settings row which was left | its own transaction; that one row (S or M), waited for up to `heldWait`, and no other |
+| `MasterKeyRotationManager` flip and retire | the setup lock, then Member rows (pending invitations, each locked, waited for up to `heldWait`, and read again), MasterKey rows, Sessions; no M |
 | `RowResealer.reseal` (startup mode) | Members, ..., entries, then M (explicit, before any settings row is written), the settings last, then an UPDATE of M; a missing manifest takes no lock |
 | `MasterKeyManager.adoptSettings` (the start, the unlock and the first setup by request) | at the start nothing but the setup lock and what the start mode took before; in the unlock m; then M (explicit, before it reads the rows), the S rows read anew, no write; a missing manifest takes no lock and fails the check |
 | the Circle, Trustee and stored-bytes writers, `rotateKeys`, own passphrase | never S or M |
@@ -3878,7 +3896,11 @@ found (404); a feature which became read-only is read, and nothing is deleted.
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
 Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
 rows first would deadlock with every upload of the Circle. So the delete waits until the uploads which hold its
-rows are committed, and uploads which come later wait for the delete without holding anything. A content is
+rows are committed, and uploads which come later wait for the delete without holding anything. An add of a Data
+Object or a folder, which locks no Circle, can still deadlock with the delete: the delete holds the Circle's row
+`FOR NO KEY UPDATE`, so the foreign key of the new row gets its key share of it, and the add then waits for the folder,
+which the delete holds, while the delete of the Circle's row waits for the key share. The database ends one of the two after about a second; it is
+answered busy (503), nothing is lost, and a retry works. A content is
 deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
 is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
 which the rotation holds while it replaces them. A second delete of a Circle which waited for the first is
@@ -3922,7 +3944,9 @@ them either.
 key row is deleted between the statement which read the Trustee and the one which read the key) is served, or
 answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
-PostgreSQL): `holdTrusteeIfThere` and `MasterKeyRotationManager.Table`.
+PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees` and the two queries of
+`MasterKeyRotationManager.Table` (a batch, and one row).
+
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
 it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
 those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a
@@ -3936,17 +3960,17 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessCircleManager` create for another Member | own Member (shared), the owner (shared) | the mark (for an unmarked Member the `memberId` is ignored); the owner read anew |
 | `ProcessCircleManager` create an own Circle | own Member (shared) | the Member read anew |
 | `ProcessTrusteeManager` add | the added Member (shared), Circle, own Trustee row (shared) | the added Member read anew; Trustee level (`lockedOwnTrustee`) |
-| `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared); for the secret of another Trustee also the target Trustee row | Trustee level (`lockedOwnTrustee`); the target read anew |
-| `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (shared); the named Trustee rows are not held first, their writes lock them after the Circle | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read after the Circle lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
-| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee; an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`), then the invitation rows of the Circle (deleted, last; for alter only on a demotion) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
-| `ProcessTrusteeManager` leave | Circle, own Trustee row, then the invitation rows of the Circle (deleted, last) | the last Trustee and the last Administrator counted anew |
-| `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (exclusive), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+| `ProcessTrusteeManager` set secrets (`alterSecret`) | Circle, own Trustee row (shared), then the Trustee row whose secret it is, own or another's (`lockTrusteeIfThere`) | Trustee level (`lockedOwnTrustee`); the target read anew |
+| `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (shared); then each named Trustee row (`lockOneOfManyTrustees`), before the first is changed | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read anew under its lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
+| `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee (`lockTrusteeIfThere`); an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`), then the invitation rows of the Circle (deleted, last; for alter only on a demotion) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
+| `ProcessTrusteeManager` leave | Circle, own Trustee row (`lockTrusteeIfThere`), then the invitation rows of the Circle (deleted, last) | the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` invite into a Circle | an account of the name (shared) and, for a non-administrator while an invitation limit is on, the Member at the root of its chain (`lockChainRootIfThere`), the lower ID first, Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
 | `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (`holdTrusteeIfThere`: a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockOneOfManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
@@ -3958,7 +3982,38 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `MasterKeyManager.adoptSettings` (the start, the unlock and the first setup by request) | the settings manifest (exclusive, `lockSettings`), as the last lock: after the setup lock at the start, after the Member row in the unlock and in the first setup | the rows read anew and their seals, then the memory of the stone set from them, the passphrase floors as stored |
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
+| `MasterKeyRotationManager` (the job) | a batch of rows of one table (exclusive, `SKIP LOCKED`); for a row which was left that row alone (exclusive, waited for, `rewrapHeld`; a Member or Trustee row behind its queue) | the seal of each row and that it is still of another version; a row which is gone is passed over |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
+
+### The queue before a Member or Trustee row
+
+Shared locks of one row can follow each other without a gap, one over the other, and PostgreSQL gives a further one
+while somebody waits to lock the row alone. So whoever waits for the row alone may wait for as long as requests come.
+The job which replaces the MasterKey must come to its end, so it has a turn (`Turnstile`):
+
+- Whoever holds or locks **one** row of `eds_members` or `eds_trustees` first passes its queue, a shared advisory lock
+  with the table and the ID as its two numbers, kept until the commit (`holdMemberIfThere`, `lockMemberIfThere`,
+  `lockChainRootIfThere`, `holdTrusteeIfThere`, `lockTrusteeIfThere`). The job takes the same lock alone, then the row
+  (`MasterKeyRotationManager.rewrapHeld`): it waits for those who are there, and those who come later wait for it.
+- The queue gives the order only. What a request relies on is kept by the lock of the row.
+- **The queue comes before the flush.** A flush may write the row, and a transaction which has written it and then
+  waits in the queue behind the job, which waits for the row, is a deadlock. So the queue is taken with `doWork`, which
+  flushes nothing, and nobody writes or locks a row before its hold but through these methods: a second pass of a queue
+  is given at once.
+- **Rows taken in a loop don't pass**, as each pass takes a place in the lock table of the database (60,000 in one
+  transaction end with `out of shared memory`): the sweep of the job, the pending invitations at the flip, the Trustee rows at the
+  start and the end of a rotation, of new keys (`lockOneOfManyTrustees`) and of the secrets of several. None of them is
+  held later in the same transaction.
+- **Two rows, the job at the second:** the holder of the first waits behind the job, which waits for a holder who may
+  wait for the first. PostgreSQL finds it after `deadlock_timeout` and lets the shared one go ahead, without an error;
+  so `eds.db.lock.timeout` must be the longer of the two (`RUNNING.md`).
+- While the job waits for a row, a request which needs that row waits too, up to its own limit, and is then answered
+  `SERVICE_BUSY`. A foreign key which refers to the row passes the job, as the job changes no key column.
+- H2 has no queue: a hold is exclusive there, and one stone runs on it.
+
+`LockSiteGuardTest` lists who takes these locks and who doesn't pass, and in the PostgreSQL tests a function in the
+place of the advisory lock (`turnstile-guard.sql`) fails a request which wrote or locked the row first. What waits for
+the job, and the job for it, is in `TurnstilePostgresTest`, `MasterKeyHeldRowPostgresTest` and `HoldsUnderLoadPostgresTest`.
 
 ### Further rules of the order
 
@@ -3983,24 +4038,27 @@ Every operation which locks, and what it checks again once it holds the lock:
 - *The advisory locks* are outside the order of rows: the transaction locks of the schema
   and of the setup (`pg_advisory_xact_lock`) are taken first in their transaction, and a
   claim (`pg_try_advisory_lock`, on the one `bigint` key of the claim) is held on a connection
-  of its own and never waited for, so none of them can be part of a cycle.
+  of its own and never waited for, so none of them can be part of a cycle. They have one number, the queues before a
+  Member or Trustee row two (above), so the two kinds never meet.
 - *The job which replaces the MasterKey* takes the rows of a batch with `FOR NO KEY UPDATE SKIP LOCKED` on PostgreSQL
-  (`FOR UPDATE SKIP LOCKED` on H2), so it waits for no row which a request holds, and can't deadlock with it. A request
-  which locks, holds or writes a row of the batch waits until the batch commits.
+  (`FOR UPDATE SKIP LOCKED` on H2), so it waits for no row which a request holds. Its write of a row doesn't wait on
+  PostgreSQL either for whoever only refers to it (the Session of an open login, an open copy into the folder), as it
+  changes no column of a unique constraint, which is why `eds_members.salt` has none (`HeldRowsPostgresTest`). So a
+  batch waits for nobody with its rows in hand. A request which locks, holds or writes a row of the batch waits until
+  the batch commits. Only for a row which was left does the job wait, with no other row in hand.
 
 **H2.** H2 is for tests and trials, with one stone. It has no `FOR SHARE`, no advisory locks
 (`lockSetup` locks nothing, every claim is given); locked rows are skipped as on PostgreSQL
 (`SKIP LOCKED`); it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
 timeout for an upload which streams, and is answered busy if the upload takes longer.
-Its Trustee hold is exclusive, so two requests of one Member which hold two Trustee rows or a Trustee row
-and the Member's keys (a copy or move between two Circles against `rotateKeys`, class 5 of the order above) can
-deadlock there as on PostgreSQL, and are answered busy; a data write and an entry write of the same Member in
-one Circle cannot, as both take the Trustee row before the stored bytes.
+Its Trustee hold is exclusive, so two requests of one Member which need the same Trustee row come one after the
+other; those which take two of them do it in the order of their IDs (class 5 of the order above), and a data write and
+an entry write of the same Member in one Circle both take the Trustee row before the stored bytes.
 
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
-order above exists to keep that to the few places where two locks cannot be ordered (a copy
-or move between two Circles against the rotation of the Member's keys).
+order above exists to keep that to the few places where two locks cannot be ordered (the first
+content of an object against its delete or move, above; an add to a Circle which is deleted).
 
 ## Authenticated rows
 
@@ -4097,7 +4155,9 @@ tampered row does not stop it.
 The replacement of the MasterKey walks the table too, and it is the largest sealed table (every
 folder, object, thumbnail and entry), so a take-over takes longer in proportion to the
 number of objects: a read of each row without a lock to count what is left each round, and one
-`UPDATE` of each row to seal it. The rows are loaded with their Circle and type; after each
+`UPDATE` of each row to seal it. The count reads the rows of a table with all they refer to in one
+statement, as a rotation (from its begin to its end) or a deletion which commits between two would take
+away what the rows of the first refer to, and the job would stop. The rows are loaded with their Circle and type; after each
 batch the persistence context is cleared, so a batch which spans many Circles reads up to one
 Circle row more for each row (and checks it, which is a second HMAC). The job reads the batch
 with `PESSIMISTIC_WRITE` and `SKIP LOCKED` on the metadata alone (`PostgresRotationLockTest`
@@ -4128,8 +4188,8 @@ answers as a wrong passphrase) clears the context first (`CommonDao.clear`).
 **Rules which follow.** A decision which reads authority loads the entity; a column query (the
 name of the first account while the stone is locked) only picks whom to spend the cost on.
 A covered column changes by a flush of the entity, never by a statement
-(`SealedEntitiesTest` scans the main sources for it). `CircleEntity` updates only the columns
-which changed (`@DynamicUpdate`). The tests which write a covered column with SQL seal the row
+(`SealedEntitiesTest` scans the main sources for it). `CircleEntity`,
+`MemberEntity` and `MetadataEntity` update only the columns which changed (`@DynamicUpdate`). The tests which write a covered column with SQL seal the row
 anew (`Seals`); test data is made with the same entities (`GenerateTestData`).
 
 **A row which fails.** A bad row fails the whole call, also a listing, with `INTEGRITY_ERROR`
@@ -4145,7 +4205,7 @@ which read the key) is not a failed seal: the 11 named queries of `TrusteeEntity
 fetch`, in the same statement, and a load which still finds the previous key gone is answered `SERVICE_BUSY`
 (try again), with one INFO line and no alarm. Two loaders stay without the join, because they
 lock the rows and PostgreSQL refuses a lock on the nullable side of an outer join: the master key rotation's
-steps (`MasterKeyRotationManager.Table`, under `withoutCheck`) and `CommonDao.holdTrusteeIfThere` (the
+steps, for a batch and for one row (`MasterKeyRotationManager.Table`, under `withoutCheck`), and `CommonDao.holdTrusteeIfThere` and `lockOneOfManyTrustees` (the
 Trustee is in the persistence context already); a new loader without the join is caught by the busy answer. The login of a Member of a Circle whose row fails
 also fails, as it reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
 whole (a page is loaded and checked as one); a row moved or put into a folder fails the
@@ -4385,11 +4445,17 @@ would hold every row of the database).
    | Invitation | the grant (`circle_key`) |
    | every sealed row | `row_mac` |
 
-   After the settings, the manifest is made anew. After each round the stale rows are counted
-   (`MasterKeyRotationManager.stale`, by reading, no lock; shown as `masterKeyRotationRemaining` in
-   the status).
-4. If nothing is left, the flip (below); `MORE` if values came meanwhile (the next run takes
-   them). After 10 rounds with something left it logs a warning and is taken up again.
+   After the settings, the manifest is made anew. After each round the stale rows are counted, and the first
+   100 named (`MasterKeyRotationManager.left`, by reading, no lock; the count is shown as
+   `masterKeyRotationRemaining` in the status).
+4. If nothing is left, the flip (below); `MORE` if values came meanwhile (the next run takes them). Else, but for the last
+   round, the job waits for the rows which were named, in order, each in a transaction which holds nothing else
+   (`rewrapHeld`), a Member or Trustee row behind its queue ("The queue before a Member or Trustee row"), so it gets its
+   turn however the requests for the row follow each other (`MasterKeyHeldRowPostgresTest`). The wait (`heldWait`) is 5
+   minutes, or twice the lock timeout if that is more, and at most a quarter of `eds.stream.transaction.timeout.seconds`,
+   as a row can cost three waits. The first row which does not come free gives a warning which names it, and the next
+   round begins; a failure which is no conflict with another transaction ends the run (`MasterKeyHeldRowTest`). After
+   10 rounds with something left it logs a warning and is taken up again.
 5. After the flip: the last steps.
 
 **Failure handling.** A row is sealed anew only if its seal holds, with the version it names, and
@@ -4432,10 +4498,13 @@ the job starts on it) seals what its writers write with the new version too, fro
 (`MasterKey.writeNewer`, the same wait, for the other stones to load it); the lookup tokens and the
 check value stay those of the current version until the flip. So the rows of the old version only
 become fewer, and the job comes to an end however much is written (when writers kept writing the old
-version, a writer who wrote twice a second kept it from ever ending). A value which a writer writes
+version, a writer who wrote twice a second kept it from ever ending), and however long requests lock a
+row in turn ("Order of work", 4). A value which a writer writes
 with the old version behind the job (a stone without the new source, or before its wait is over) is
 found by the next pass. Not chosen: a flip which takes the last rows under a lock (it makes requests
-wait, and still needs the writers to stop writing the old version), and a write-free moment (an
+wait, and still needs the writers to stop writing the old version; the job waits for a held row before
+the flip, one row at a time), a lock of the whole table (every request would wait for the slowest holder of any of its
+rows), exclusive holds (the requests which hold one row would come one by one, every day), and a write-free moment (an
 operator cannot make one).
 
 ### The flip

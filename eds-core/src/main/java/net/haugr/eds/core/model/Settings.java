@@ -289,6 +289,15 @@ public final class Settings {
     }
 
     /**
+     * Whether replacing the declaration of a feature needs the passphrase in the request: false by default.
+     *
+     * @return True if a Session is not enough
+     */
+    public boolean hasPassphraseForActs() {
+        return Boolean.parseBoolean(get(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE.getKey()).trim());
+    }
+
+    /**
      * Whether Members have an account recovery code: true by default.
      *
      * @return True if codes are made and accepted

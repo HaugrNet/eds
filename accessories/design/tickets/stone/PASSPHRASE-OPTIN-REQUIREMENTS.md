@@ -6,6 +6,10 @@ until G1 (see the checklist at the end). Nothing was built, nothing was run. The
 and from the earlier design note `PASSPHRASE-OPTIN-DESIGN.md`, which is INPUT to L2 and not a decision: this document says
 what must hold and why; how it is built is for L2.
 
+**Changed by R19-FEAT-3 (2026-12-27).** The setting exists: `eds.auth.acts.need.passphrase` (Q6: confirmed by the owner), one switch, default `false`, strict
+values (FR-1, FR-2 and FR-4 hold already). It decides one act so far, replacing the declaration of a feature. This ticket comes after it and adds its four acts;
+what that changes below is marked "(R19-FEAT-3)".
+
 Marks: **[DECISION NEEDED]** is a proposal the owner has not confirmed; the recommended default is in section 6.
 
 ## 1. L0: the ticket
@@ -48,7 +52,7 @@ available and is not weakened.
 
 Every requirement has an acceptance criterion written as an observable behaviour of the stone at the API level
 (given / when / then). "Governed acts" are the acts which the setting decides; "always-guarded acts" are those which need the
-passphrase in the request whatever the setting says. "The setting" is the new stone setting; its key is an open question (Q6).
+passphrase in the request whatever the setting says. "The setting" is the new stone setting; its key is `eds.auth.acts.need.passphrase` (Q6).
 
 ### 2.1 The setting
 
@@ -75,8 +79,8 @@ value and the stored value is unchanged. Rationale: this is a security switch; a
 
 ### 2.2 Which acts it governs
 
-**FR-5 Scope.** PROPOSAL [DECISION NEEDED, Q1]:
-- **Governed by the setting (four acts):** creating an account (`createMember`), inviting (`inviteMember`, into a Circle or
+**FR-5 Scope.** PROPOSAL [DECISION NEEDED, Q1]: five acts, the four below and (R19-FEAT-3) replacing the declaration of a feature, which is governed already.
+- **Governed by the setting (the four acts of this ticket):** creating an account (`createMember`), inviting (`inviteMember`, into a Circle or
   without), adding a Trustee (`addTrustee`), changing the trust level of a Trustee (`alterTrustee` with a level).
 - **Always guarded, whatever the setting says:** changing the role of an account, changing the settings (a request with any
   entry), deleting a Circle, deleting another account, and the acts on the own credentials (new passphrase, recovery, rekey,
@@ -97,6 +101,8 @@ role, and the role change (always guarded) must not be reachable by making a new
 **FR-5b The resource forms do not change.** The acts which have no resource form today (they could carry a Session only) stay
 without one, and the one resource form which is left, `PUT .../trustees/{memberId}`, refuses a trust level with 406 whatever
 the setting says. Reason: the contract must not depend on a setting. [DECISION NEEDED, Q4]
+(R19-FEAT-3) The one exception is `PUT /features/{feature}`: it answers a replacement by the setting, as it takes one with a Session today and
+the default must not take that away.
 - Given the setting `false`, when `PUT .../trustees/{memberId}` is made with a trust level and a Session, then 406 and nothing
   is changed; the same with `true`. The secret alone is accepted as today.
 
@@ -109,6 +115,8 @@ the setting says. Reason: the contract must not depend on a setting. [DECISION N
 - The checks which do not concern the passphrase are unchanged: the permission of the account (403/405), the limits of
   invitations, the name rules, the "last Administrator" rules, the Circle rules.
 - A refused act (any reason) writes nothing, as today.
+
+(R19-FEAT-3) FR-6 and FR-7 hold for the fifth act too, with its own operation, `declareFeature`; adding a new feature is not governed.
 
 **FR-7 On: today's rule, unchanged.**
 - Given the setting `true`, when each of the four governed acts is made with a Session alone, then the answer is 406
@@ -156,7 +164,8 @@ with the rights of its Member, a Session token which has left can:
   that Circle; in a room that accomplice then reads the Circle's content (the stone unwraps it for them), in a chamber the
   accomplice gets a Trustee row and no readable content without the shared value, which a Session does not hold;
 - of an administrator: make accounts (standard) and invite without a Circle, so accomplice accounts exist;
-- of the Stone Administrator: the same, with the exception of FR-5a.
+- of the Stone Administrator: the same, with the exception of FR-5a; and (R19-FEAT-3) replace the declaration of a feature, which reaches the entries of
+  every Circle that has it (`SECURITY.md`, "What replacing a feature reaches").
 - It still cannot: change a role, change a setting (so it cannot switch the setting itself), delete a Circle or another
   account, nor read anything which the Session could not read before. Everything the paragraph "Limit" of `SECURITY.md`
   already lists for a stolen Session stays.
@@ -184,7 +193,7 @@ is changed by the ticket, and the suites for them pass as they are.
   tokens is a "stolen Session" and FR-12 applies. The documents say this, so nobody reads the setting as a protection against
   the operator. (To be verified against the code and the existing text in L2.)
 
-**FR-15 No new place to guess a passphrase.** The setting adds no request, no field and no answer through which a passphrase
+**FR-15 No new place to guess a passphrase.** (R19-FEAT-3) The operation `declareFeature` came with that ticket and is checked by the one check. This ticket adds no request, no field and no answer through which a passphrase
 can be tried; a passphrase is checked, if sent, by the one check of every login with the same cost, delay and lock (FR-8).
 Acceptance: given N wrong passphrases on governed acts with the setting off and then on, then the delay, the lock and the
 counting are identical to N wrong passphrases on a login; a test counts the places at which a passphrase is verified before and
@@ -290,16 +299,16 @@ Asked now, before any design (DOD-LEVELS, L1). Q1 to Q10 are those of the design
 | # | Question | Recommended default |
 |---|---|---|
 | Q1 | The scope: exactly four governed acts (createMember, inviteMember, addTrustee, alterTrustee with a level); role change, delete another account, delete a Circle and settings change always guarded (FR-5). | Yes, exactly these. |
-| Q2 | One switch for the four acts, not one per act or group. | One. |
+| Q2 | One switch for the four acts, not one per act or group. | One, the one which is there (R19-FEAT-3). |
 | Q3 | Client flow (Session first, prompt on 406, retry; no read of the setting; no new contract field). It does not bind the stone, but decides FR-3 and FR-16. | Yes; the clients follow in their own tickets. |
 | Q4 | The resource form `PUT .../trustees/{memberId}` with a trust level stays refused with 406 in both modes (the contract does not depend on a setting), FR-5b. | Yes. |
 | Q5 | `createMember` with the role ADMIN stays always guarded (FR-5a). | Yes. |
-| Q6 | The key name (the design note proposes `eds.auth.grants.need.passphrase`; the name must say "enhanced security / passphrase for grants"). | The proposed name; the owner may prefer a name with the word "enhanced". |
+| Q6 | The key name. | Answered: `eds.auth.acts.need.passphrase`, confirmed by the owner on 2026-12-26 (R19-FEAT-3). |
 | Q7 | Strict values `true` / `false` only (FR-4). | Strict. |
 | Q8 | Tolk's settings table: a care mark for the value which weakens (here the default is the weak value). Client follow-up, asked now so the contract text is right. | No mark. |
 | Q9 | Rune keeps its confirm dialog in the off mode (a click is not an act without a question) and reveals the passphrase field on a 406. Client follow-up. | Yes. |
 | Q10 | A line in the release notes for stones of earlier snapshots: the guard is off after the upgrade (FR-18). | One line. |
-| Q11 | `REQUIREMENTS.md` section 2 says "a setting that must be changed to be safe is a defect of the default". This setting makes the strict rule the one which must be chosen. Record it as a named exception owned by the owner (so the rule and the setting do not contradict)? | Yes: one sentence in the section 2 or in the limit list, "accepted by the owner 2026-12-16". |
+| Q11 | `REQUIREMENTS.md` section 2 says "a setting that must be changed to be safe is a defect of the default". This setting makes the strict rule the one which must be chosen. Record it as a named exception owned by the owner (so the rule and the setting do not contradict)? | Yes: one sentence in the section 2 or in the limit list, "accepted by the owner 2026-12-16". (R19-FEAT-3) The exception is there for the declaration of a feature; the four acts are added to it, with the date 2026-12-16. |
 | Q12 | Can a deployment ship with the setting on (an environment or configuration value for the first start of a new stone), or only the Stone Administrator, after the first start, by the settings request? | Only by the settings request (no new place to configure). |
 | Q13 | Is a change of the setting recorded in a way the other administrators can see (a log line, an entry), as it lowers the protection of everyone? | A log line at the change (no audit feature); no more. |
 | Q14 | Does turning the setting on end or limit Sessions already open (they only get 406 for the four acts)? | No (FR-10). |

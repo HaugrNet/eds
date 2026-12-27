@@ -74,6 +74,8 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.managers.AbstractManager;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
@@ -289,6 +291,26 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The Member who is removed while something is added to the root of the Circle
+    // =========================================================================
+
+    /** The root is looked for by a Trustee of the Circle; a Member who was removed just before is told so, and not that the Circle is broken. */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "ADD", "COPY", "MOVE" })
+    void testAMemberRemovedBeforeTheRootIsLookedForIsToldSo(final Action action) {
+        final String from = createCircle("removed from");
+        final String to = createCircle("removed to");
+        final String file = addCommitted(from, "Moved.txt");
+        final ProcessDataRequest request = (action == Action.ADD) ? add(to, null, "Late") : transfer(action, file, to);
+
+        final ProcessDataResponse refused = overtaken(em -> prepareShareBean(em, settings).processData(request),
+                new Moment(LOOKUP.and(sql -> sql.contains("='/'")), () -> removeTrustees(to)));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, refused.getReturnMessage());
+    }
+
+    // =========================================================================
     // The Data Type or the Circle which is deleted while something is added
     // =========================================================================
 
@@ -392,6 +414,29 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
         }
         assertStoredBytesAreTheSumOfTheParts(circle);
+    }
+
+    /**
+     * An update with data makes a new row for the content. An upload which has looked for the row waits for none of its own, so
+     * another update can take the row it found away: just before the upload writes to it, or just before it reads the ETag of it.
+     * The Data Object is still there, so the upload is answered busy, and not that there is no such data, with the internal ID of a row.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAnUploadWhoseContentRowIsReplacedTwiceMeanwhileIsAnsweredAsBusy(final boolean conditional) {
+        final String circle = createCircle("upload race");
+        final String file = addCommitted(circle, "Replaced");
+        final byte[] token = token(MEMBER_1);
+        final Predicate<String> held = sql -> sql.contains("from eds_data ") && sql.contains("for update");
+        final Predicate<String> used = conditional ? PARTS : sql -> sql.startsWith("update eds_data ");
+
+        final ProcessDataResponse answer = overtaken(
+                em -> prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(generateData(500)), 500, conditional ? "\"any\"" : null),
+                new Moment(held, () -> commit(update(file, "Replaced once", generateData(20)))),
+                new Moment(used, () -> commit(update(file, "Replaced twice", generateData(30)))));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        assertEquals(EncryptedDataStore.REPLACED_MEANWHILE, answer.getReturnMessage());
     }
 
     /** Criterion 6: of two first uploads with If-None-Match: * at once, one is stored and the other is 412 with nothing stored. */

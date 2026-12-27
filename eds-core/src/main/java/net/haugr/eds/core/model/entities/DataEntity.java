@@ -102,7 +102,8 @@ import jakarta.persistence.Table;
                 "where t.circle = d.metadata.circle" +
                 "  and d.sanityStatus = :status" +
                 "  and d.sanityChecked >= :since" +
-                "  and t.member = :member")
+                "  and t.member = :member" +
+                "  and t.trustLevel in :levels")
 @NamedQuery(name = "data.findIdsForSanityCheck",
         query = "select new net.haugr.eds.core.model.DueObject(d.id, d.sanityChecked) " +
                 "from DataEntity d " +

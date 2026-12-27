@@ -28,19 +28,28 @@ import org.junit.jupiter.api.Test;
  */
 final class ProcessDataManagerGoneTest {
 
+    private static final String TYPE = "violates foreign key constraint \"metadata_datatype_fk\" on table";
+    private static final String CIRCLE = "violates foreign key constraint \"metadata_circle_fk\" on table";
+    private static final String PARENT = "violates foreign key constraint \"metadata_parent_fk\" on table";
+
     @Test
     void testTheKeyOfTheDataTypeSaysTheDataTypeIsGone() {
-        assertEquals("The Data Type was deleted meanwhile.", ProcessDataManager.gone("violates foreign key constraint \"metadata_datatype_fk\" on table"));
+        assertEquals("The Data Type was deleted meanwhile.", ProcessDataManager.gone(TYPE, true));
+        assertEquals("The Data Type was deleted meanwhile.", ProcessDataManager.gone(TYPE, false));
     }
 
+    /** The root folder goes only with its Circle, whichever of the two keys the database names. */
     @Test
-    void testTheKeyOfTheCircleSaysTheCircleIsGone() {
-        assertEquals("The Circle was deleted meanwhile.", ProcessDataManager.gone("violates foreign key constraint \"metadata_circle_fk\" on table"));
+    void testWhatWasToBeInTheRootFolderSaysTheCircleIsGone() {
+        assertEquals("The Circle was deleted meanwhile.", ProcessDataManager.gone(CIRCLE, true));
+        assertEquals("The Circle was deleted meanwhile.", ProcessDataManager.gone(PARENT, true));
     }
 
+    /** Another folder is gone with its Circle too, whichever of the two keys the database names. */
     @Test
-    void testTheKeyOfTheParentOrNoNameSaysTheFolderIsGone() {
-        assertEquals("The folder is gone, it was deleted meanwhile.", ProcessDataManager.gone("violates foreign key constraint \"metadata_parent_fk\" on table"));
-        assertEquals("The folder is gone, it was deleted meanwhile.", ProcessDataManager.gone(""));
+    void testWhatWasToBeInAnotherFolderSaysTheFolderIsGone() {
+        assertEquals("The folder is gone, it was deleted meanwhile.", ProcessDataManager.gone(CIRCLE, false));
+        assertEquals("The folder is gone, it was deleted meanwhile.", ProcessDataManager.gone(PARENT, false));
+        assertEquals("The folder is gone, it was deleted meanwhile.", ProcessDataManager.gone("", false));
     }
 }

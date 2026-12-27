@@ -71,6 +71,9 @@ final class SettingValuesTest extends DatabaseSetup {
                 Arguments.of(StandardSetting.DATA_MAX_INLINE_SIZE, "67108865"),
                 Arguments.of(StandardSetting.DATA_MAX_TOTAL_SIZE, "-1"),
                 Arguments.of(StandardSetting.RECOVERY_ENABLED, "yes"),
+                Arguments.of(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "yes"),
+                Arguments.of(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "TRUE"),
+                Arguments.of(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, ""),
                 Arguments.of(StandardSetting.PASSPHRASE_MIN_LENGTH, "1"),
                 Arguments.of(StandardSetting.PASSPHRASE_MIN_ENTROPY_BITS, "1"),
                 Arguments.of(StandardSetting.STONE_NAME, "n".repeat(Constants.MAX_STONE_NAME_LENGTH + 1)),
@@ -146,6 +149,7 @@ final class SettingValuesTest extends DatabaseSetup {
         ends.put(StandardSetting.CIRCLE_SECRET_ROTATION_THREADS.getKey(), "64");
         ends.put(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getKey(), "0");
         ends.put(StandardSetting.AUTH_SOURCE_SHARE_PERCENT.getKey(), "1");
+        ends.put(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE.getKey(), "true");
 
         final SettingResponse response = change(ends);
 

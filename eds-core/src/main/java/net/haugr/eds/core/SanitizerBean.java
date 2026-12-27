@@ -149,7 +149,7 @@ public class SanitizerBean {
             final long marks = SanityReport.marks();
             SanityReport.counted(countFailed(RECOUNT_SECONDS), marks);
         } catch (EDSException | PersistenceException | IllegalStateException e) {
-            LOGGER.error("The Data Objects which are marked as failed could not be counted, so their number is not known until the next count, within about an hour: {}", e.getMessage(), e);
+            LOGGER.error("The Data Objects which are marked as failed could not be counted, so their number is not known until the next count, within about an hour.", e);
         }
     }
 

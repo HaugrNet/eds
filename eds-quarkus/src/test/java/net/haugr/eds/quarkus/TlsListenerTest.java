@@ -119,6 +119,7 @@ final class TlsListenerTest {
         }
     }
 
+    /** A client which trusts the certificate of the test, and no other. */
     static SSLContext trusting() throws GeneralSecurityException, IOException {
         final KeyStore trust = KeyStore.getInstance("PKCS12");
         trust.load(null, null);

@@ -144,7 +144,10 @@ public final class Entry implements Serializable {
     private Boolean closed = null;
 
     /** The content of the entry, Base64-encoded. */
-    @Schema(description = "The content, Base64-encoded. In a listing it is left out when asked for.")
+    @Schema(description = "The content, Base64-encoded. In a listing it is left out when asked for. "
+            + "One of more than 16384 characters is left out of the answer to an add, a change or a close of the resource API, and of "
+            + "the announcements of the socket. Null does not mean empty: read the entry by itself; if the content is null there too, "
+            + "the stone cannot read it. A client must never write such a null back as an empty text, which would empty the entry.")
     @JsonbProperty(value = Constants.FIELD_CONTENT)
     @JsonbNillable
     private String content = null;

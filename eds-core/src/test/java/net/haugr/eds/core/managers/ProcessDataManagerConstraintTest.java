@@ -58,7 +58,7 @@ final class ProcessDataManagerConstraintTest extends DatabaseSetup {
         }));
 
         assertTrue(captured[0].contains("metadata_datatype_fk"), captured[0]);
-        assertEquals(NO_TYPE, ProcessDataManager.gone(captured[0]));
+        assertEquals(NO_TYPE, ProcessDataManager.gone(captured[0], true));
     }
 
     @Test
@@ -78,7 +78,7 @@ final class ProcessDataManagerConstraintTest extends DatabaseSetup {
         }));
 
         assertTrue(captured[0].contains("metadata_circle_fk"), captured[0]);
-        assertEquals(NO_CIRCLE, ProcessDataManager.gone(captured[0]));
+        assertEquals(NO_CIRCLE, ProcessDataManager.gone(captured[0], true));
     }
 
     private static MetadataEntity metadataOf(final CircleEntity circle, final Long parentId, final DataTypeEntity type) {

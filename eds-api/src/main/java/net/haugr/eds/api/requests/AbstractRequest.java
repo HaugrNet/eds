@@ -175,6 +175,22 @@ public abstract class AbstractRequest implements Serializable {
     }
 
     /**
+     * Checks that a text which is stored as it is given, with the spaces around it, is not longer than the given
+     * maximum; {@link #checkNotTooLong(Map, String, String, int, String)} is for those which are trimmed.
+     *
+     * @param errors    Error Map
+     * @param field     Key for the Error Map
+     * @param value     The String to check, may be null
+     * @param maxLength The maximum length the String may have
+     * @param message   Message to add to Error Map if validation failed
+     */
+    protected static void checkStoredLength(final Map<String, String> errors, final String field, final String value, final int maxLength, final String message) {
+        if ((value != null) && (value.length() > maxLength)) {
+            errors.put(field, message);
+        }
+    }
+
+    /**
      * Checks a display name, if given: after trimming (leading and trailing
      * white space removed, see {@link #trimmedDisplayName(String)}) it has 1
      * to {@link Constants#MAX_DISPLAY_NAME_LENGTH} characters and follows the

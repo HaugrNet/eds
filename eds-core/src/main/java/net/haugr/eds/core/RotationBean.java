@@ -35,7 +35,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
-import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
@@ -174,9 +173,7 @@ public class RotationBean {
         announce(rotation.externalId(), false);
 
         final long started = System.currentTimeMillis();
-        final Set<String> swept = new TreeSet<>();
-        final RotationManager.Outcome outcome = rounds(rotation, started, swept);
-        announceFeatures(rotation.externalId(), swept);
+        final RotationManager.Outcome outcome = rounds(rotation, started);
         if (outcome == RotationManager.Outcome.MORE) {
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} can't end yet: Data Objects are left on the retiring secret, "
                     + "of which those which failed their check stay until they are deleted, replaced or read sound again, or a write on it is still running, or the entries of Members who left "
@@ -192,20 +189,21 @@ public class RotationBean {
     }
 
     /** The rounds of the job: the sweep, the Data Objects, the entries sealed anew, and the end; see {@link #rotateOnce}. */
-    RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+    RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started) {
         RotationManager.Outcome outcome = RotationManager.Outcome.MORE;
         boolean sweepDone = false;
         for (int round = 0; (round < MAX_ROUNDS) && (outcome == RotationManager.Outcome.MORE); round++) {
             // The entries of Members who left go first, and are tried again in the next round if this fails. The
             // rotation doesn't end before they went, as the end would set the next one due a period from now.
-            sweepDone = sweepDone || removeLeft(rotation, swept, round == 0);
+            sweepDone = sweepDone || removeLeft(rotation, round == 0);
             long failed = reencryptAll(rotation);
             if (graceUntil(started + GRACE_MILLIS)) {
                 failed += reencryptAll(rotation);
             }
             resealEntries(rotation);
-            outcome = sweepDone ? endStep(rotation) : RotationManager.Outcome.MORE;
-            if ((outcome == RotationManager.Outcome.MORE) && (failed > 0)) {
+            outcome = sweepDone ? endStep(rotation, round == (MAX_ROUNDS - 1)) : RotationManager.Outcome.MORE;
+            if ((outcome == RotationManager.Outcome.MORE) && ((failed > 0) || (sweepDone && step(manager -> manager.isOnlyFailedLeft(rotation))))) {
+                // What failed its check stays on the retiring secret, so another round can't end the rotation either.
                 break;
             }
             if (waitsBeforeAnotherRound(outcome, round)) {
@@ -252,7 +250,14 @@ public class RotationBean {
         return true;
     }
 
-    private RotationManager.Outcome endStep(final RotationManager.Rotation rotation) {
+    /**
+     * Tries to end the rotation.
+     *
+     * @param rotation The rotation
+     * @param last     Whether no round is left: the cause is then why the rotation is put off, and logged as a warning
+     * @return What was found, MORE if the end failed
+     */
+    private RotationManager.Outcome endStep(final RotationManager.Rotation rotation, final boolean last) {
         try {
             return step(manager -> manager.end(rotation));
         } catch (RecordIntegrityException e) {
@@ -261,7 +266,11 @@ public class RotationBean {
         } catch (RuntimeException e) {
             // An object written with the retiring secret while the end ran;
             // it is re-encrypted in the next round.
-            LOGGER.debug("The rotation of the Circle {} couldn't end yet.", rotation.externalId(), e);
+            if (last) {
+                LOGGER.warn("The end of the rotation of the Circle {} failed in the last round: {}", rotation.externalId(), e.getMessage(), e);
+            } else {
+                LOGGER.debug("The rotation of the Circle {} couldn't end yet.", rotation.externalId(), e);
+            }
             return RotationManager.Outcome.MORE;
         }
     }
@@ -288,14 +297,15 @@ public class RotationBean {
     }
 
     /**
-     * Removes the entries of Members who left, batch by batch.
+     * Removes the entries of Members who left, batch by batch, and tells the sockets which features lost some: at once,
+     * as what was removed is committed, however this or the rest of the job ends.
      *
      * @param rotation The rotation
-     * @param swept    The names of the features they were of, to which they are added
      * @param trace    Whether a failure is logged with its stack trace; the rounds after the first log one line
      * @return False if it failed, to be tried again; the stone stopping is not a failure but is passed on
      */
-    private boolean removeLeft(final RotationManager.Rotation rotation, final Set<String> swept, final boolean trace) {
+    private boolean removeLeft(final RotationManager.Rotation rotation, final boolean trace) {
+        final Set<String> swept = new TreeSet<>();
         try {
             long last = 0;
             while (last >= 0) {
@@ -314,6 +324,8 @@ public class RotationBean {
                 LOGGER.warn("The entries of Members who left the Circle {} could not be removed yet; it is tried again: {}", rotation.externalId(), e.getMessage());
             }
             return false;
+        } finally {
+            announceFeatures(rotation.externalId(), swept);
         }
     }
 
@@ -389,10 +401,9 @@ public class RotationBean {
         return Thread.currentThread().isInterrupted() || ContentCopier.isInterrupt(e);
     }
 
-    /** Whether the content itself failed, not the database, nor the stop. */
+    /** Whether the content itself failed, not the database, nor its reader, nor the stop. */
     private static boolean damaged(final RuntimeException e) {
-        return (e instanceof CryptoException)
-                || ((e instanceof EDSException failure) && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR));
+        return (e instanceof CryptoException) || ((e instanceof EDSException failure) && ContentCopier.isDamage(failure));
     }
 
     private static void waitFor(final Future<?> future) {
@@ -402,6 +413,10 @@ public class RotationBean {
             Thread.currentThread().interrupt();
             throw new Interrupted(e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof Interrupted interrupted) {
+                // The stop met the copy of the worker first: it is the same stop.
+                throw interrupted;
+            }
             throw new IllegalStateException("A worker of the rotation failed.", e);
         }
     }

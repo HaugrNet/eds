@@ -495,7 +495,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
 | `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one at startup); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
+| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one after a start); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
 
 A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would
@@ -568,7 +568,7 @@ nothing for anybody else, so a write is limited in two ways:
   same new object, which waits for the first, then meets; but not at its end, where it
   waits up to 30 seconds (or the limit, if that is longer) for the row of the stored bytes of
   the Circle: the work of hours is not thrown away for a change which held a row for a few
-  seconds. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
+  seconds. A copy or move of large content waits as long at its end. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
   when it is on) has the same limit on the row of the account, and is answered `503` with it.
   A request which finds no free connection in the pool within 5 seconds (see `EDS_DB_POOL_SIZE`) is
   answered `503` too, with the text that the stone had no free database connection for it and did
@@ -864,8 +864,8 @@ MasterKey, fails its check when the stone loads it: the request is answered with
 status counts the failures. A request which finds such a row fails as a whole, also a list. The stone reads the settings
 rows at the start, before it has the MasterKey, so it cannot check their seal then; as soon as the
 MasterKey is loaded, at the start or by an unlock with the MasterKey request, it reads them again, checks them, and uses
-what it checked, in place of what it read before (a locked stone runs on the rows as it read them until then, and
-whether the sanity check runs at the start is decided before the MasterKey is there). If the settings fail the check (a row which was changed, or one which was deleted), the stone
+what it checked, in place of what it read before (a locked stone runs on the rows as it read them until then;
+whether a sanity check follows the start is decided when the start is over, so from the checked rows if the stone is unlocked). If the settings fail the check (a row which was changed, or one which was deleted), the stone
 is not ready and locks the MasterKey again, and the log says so. What it read stays in memory as it was read: it is
 not put back to the defaults. `eds.is.ready` stays false until the stone is started again, also after a first setup with the MasterKey request which was refused because setting rows are there which the new key cannot check: once you have removed or repaired those rows the same request succeeds and installs the MasterKey, but the stone is not ready before you start it again; the other settings stay as read until a later unlock with the MasterKey request, or a start, finds rows which pass the check and sets them. If the settings fail the check when the stone reads them again while it
 runs, it keeps what it has.
@@ -1089,6 +1089,7 @@ properties of the start.
 | `eds.auth.max.failed.attempts` | 0 | Failed attempts within the window before the account is locked, 0 to 1000; `0` switches the lock off |
 | `eds.auth.failed.window.minutes` | 15 | The window in which failed attempts are counted, and after which a name is forgotten by the delay, 1 to 1440 |
 | `eds.auth.lockout.minutes` | 15 | How long the lock lasts, 1 to 1440 |
+| `eds.auth.acts.need.passphrase` | false | Whether replacing the declaration of a feature needs the Stone Administrator's passphrase in the request ("The Stone Administrator", the passphrase for the acts which last). It decides this act only |
 
 ### The Account Recovery Code
 
@@ -1288,8 +1289,8 @@ Stone Administrator, under that name and with that passphrase. `admin` is what t
     nowhere: write it down then.
   - Until the start of the stone has ended, nothing claims it, with or without the code: a claim
     which comes in the moment between the readiness of the health check and the banner in the log
-    (the stone sets its readiness first, then loads its settings and, if asked, runs the sanity check
-    at start, and only then sets the claim) is refused as a wrong code is: a MasterKey request
+    (the stone sets its readiness first, then loads its settings and counts the objects which are
+    marked as failed, and only then sets the claim) is refused as a wrong code is: a MasterKey request
     with "Invalid credentials", a login as the login of an unknown account. While the stone still
     waits for its database it answers a database error or busy, as for any request. Send the claim again when
     the banner is there; `eds.sh`, the `stone` script and Tolk send a claim once. The readiness of
@@ -1346,6 +1347,14 @@ forms of five of these acts (`POST /members`, `PUT` and `DELETE /members/{id}`, 
 only. `PUT /circles/{id}/trustees/{id}` is left for the Trustee's secret alone and answers 406
 for a trust level. The JSON operations answer HTTP 200 and tell the outcome in `returnCode`,
 so check it: a wrong passphrase is `returnCode` 401 in a 200, and does not end any Session.
+One act more can ask for the passphrase, if you want it to: replacing the declaration of a
+feature the stone offers, which reaches the entries of every Circle that has the feature
+(`SECURITY.md`, "What replacing a feature reaches"). Set `eds.auth.acts.need.passphrase` to
+`true` for it; it is off by default, and the acts above ask whatever it says. With it on, the
+JSON operation `declareFeature` (`POST /features/declareFeature`, with `feature` and
+`declaration`) takes the passphrase, and a Session answers 406; a feature which is new is offered
+with a Session as before. Rune ("Update" in the Features pane) and Tolk (`offer`) send a
+Session, so they are refused then, for a feature which is offered already; use the operation.
 Rune asks for the passphrase in a dialog (the invite and the new-user dialogs have a field
 for it); Tolk has one such act, the change of a stone's setting (`tolk stone set`), and takes the
 account's passphrase from its container: it asks for the container's passphrase at a terminal,
@@ -1533,9 +1542,9 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read and the first sanity check runs). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
+| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, with the counts and the time of the last run. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, the stone is locked, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as limits of today, the marks made before a restart are missing until the first run has ended (`lastRun` is `never` until then), and a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made at the start or by the last run; the next one which succeeds sets it right), and after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it an hour later; then one runs each hour, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as a limit of today, a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;
@@ -2139,7 +2148,9 @@ directly. A pooler in transaction mode does not work at all: the channel between
 has done `LISTEN`, and the claims of work which one stone at a time does are advisory locks of a session, and both need
 the connection to stay the same. A network which is cut without a reset (a firewall which drops the packets, a host which vanishes) is found by the channel between the stones
 within 16 seconds: the channel asks its listening connection something every 10 seconds, and every statement of the channel waits at most 5
-seconds for the database; a database which does not answer a repeated `LISTEN` within 5 seconds counts as cut. Until it is found, the stone hears
+seconds for the database; a database which does not answer a repeated `LISTEN` within 5 seconds counts as cut. The 16
+seconds are for a connection which is open and listens. What the stone does with a message which it heard (it may read the database for it)
+comes before the next question and is added, and a cut in the middle of a message is not found by the question. Until it is found, the stone hears
 nothing from the others, and a status key which was withdrawn on another stone is accepted for at most 60 seconds after the stone last
 checked it in the database. A text which the stone says over such a connection waits 5 seconds and is then sent once more on a fresh
 connection; it is lost if that fails too, as any text which can't be sent is, and the other stones then usually find a number missing at the

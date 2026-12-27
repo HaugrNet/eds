@@ -81,11 +81,11 @@ final class OpenApiResponseKeysTest {
         }
         assertEquals(43, counts.get("4XX"));
         assertEquals(41, counts.get("5XX"));
-        assertEquals(80, counts.get("200"));
+        assertEquals(81, counts.get("200"));
         assertEquals(2, counts.get("206"));
-        assertEquals(52, counts.get("400"));
-        assertEquals(80, counts.get("405"));
-        assertEquals(52, counts.get("415"));
+        assertEquals(53, counts.get("400"));
+        assertEquals(81, counts.get("405"));
+        assertEquals(53, counts.get("415"));
         assertEquals(7, counts.size());
     }
 
@@ -100,6 +100,6 @@ final class OpenApiResponseKeysTest {
             patterns.merge(String.join(" ", order), 1, Integer::sum);
         }
         // The order of the generator, as it was with the lowercase ranges.
-        assertEquals(Map.of("200 400 415 405", 35, "200 4XX 5XX 400 415 405", 17, "200 4XX 5XX 405", 24, "200 206 4XX 405", 2, "200 405", 2), patterns);
+        assertEquals(Map.of("200 400 415 405", 36, "200 4XX 5XX 400 415 405", 17, "200 4XX 5XX 405", 24, "200 206 4XX 405", 2, "200 405", 2), patterns);
     }
 }

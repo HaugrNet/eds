@@ -659,15 +659,36 @@ final class ShareBeanUploadTest extends DatabaseSetup {
         move.setAction(Action.MOVE);
         move.setDataId(moved);
         move.setTargetCircleId(CIRCLE_2_ID);
-        assertTrue(bean.processData(move).isOk());
-        assertEquals(List.of(CIRCLE_1_ID, CIRCLE_2_ID), announced.stream().map(DataChange::circleId).toList());
+        final ProcessDataResponse gone = bean.processData(move);
+        assertTrue(gone.isOk(), gone.getReturnMessage());
+        // The Circle it left knows the old id only, and the one it went to the new one only.
+        assertEquals(List.of(new DataChange(CIRCLE_1_ID, moved), new DataChange(CIRCLE_2_ID, gone.getDataId())), announced);
 
         announced.clear();
         final ProcessDataRequest delete = prepareRequest(ProcessDataRequest.class, MEMBER_1);
         delete.setAction(Action.DELETE);
         delete.setDataId(deleted);
         assertTrue(bean.processData(delete).isOk());
-        assertEquals(List.of(CIRCLE_1_ID), announced.stream().map(DataChange::circleId).toList());
+        assertEquals(List.of(new DataChange(CIRCLE_1_ID, deleted)), announced);
+    }
+
+    /** A move inside a Circle makes a new Data Object as well: the Circle is told both ids. */
+    @Test
+    void testAMoveInsideACircleTellsItTheOldIdAndTheNewOne() {
+        final List<DataChange> announced = new ArrayList<>();
+        final ShareBean bean = announcing(announced);
+        final String moved = register(bean, "moved inside");
+        announced.clear();
+
+        final ProcessDataRequest move = prepareRequest(ProcessDataRequest.class, MEMBER_1);
+        move.setAction(Action.MOVE);
+        move.setDataId(moved);
+        move.setTargetCircleId(CIRCLE_1_ID);
+        move.setDataName("moved inside, with a new name");
+        final ProcessDataResponse response = bean.processData(move);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(List.of(new DataChange(CIRCLE_1_ID, moved), new DataChange(CIRCLE_1_ID, response.getDataId())), announced);
     }
 
     // =========================================================================

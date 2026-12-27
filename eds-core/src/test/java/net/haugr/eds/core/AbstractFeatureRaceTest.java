@@ -55,6 +55,7 @@ import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.Entry;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
@@ -73,6 +74,7 @@ import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
@@ -372,6 +374,30 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         assertEquals(contentBefore - ENTRIES, single(COUNT_CONTENT_OF_CIRCLE, circle), "the content of the entries is gone, nothing else");
         assertEquals(sumOfParts(circle), storedBytes(circle), "the stored bytes are the bytes of the parts which are left");
         assertTrue(storedBytes(circle) < bytesBefore);
+    }
+
+    @Test
+    void testAReplacementWithASessionLeavesTheEntriesWhenThePassphraseIsAskedFor() throws Exception {
+        inACircleOfItsOwn("guarded", ruled -> {
+            declare(ruled, kept("note", "all"));
+            final String entryId = turn(ruled, "note", null);
+            final String keepsLess = declared(ruled.feature(), "note", PLAIN + ", 'keep': 'age:1'");
+            ageNotes(ruled, 1);
+            final Settings mine = newSettings();
+            mine.set(StandardSetting.AUTH_ACTS_NEED_PASSPHRASE, "true");
+
+            final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+            final EDSResponse refused = inOwnTransaction(em -> new FeatureBean(em, mine).putFeature(admin, ruled.feature(), keepsLess));
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(List.of(entryId), idsOf(inOwnTransaction(em -> new FeatureBean(em, mine).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()))));
+
+            // With the passphrase it is replaced, and the listing deletes what is past its age.
+            final DeclareFeatureRequest request = prepareRequest(DeclareFeatureRequest.class, Constants.ADMIN_ACCOUNT);
+            request.setFeature(ruled.feature());
+            request.setDeclaration(keepsLess);
+            accepted(inOwnTransaction(em -> new FeatureBean(em, mine).declareFeature(request)));
+            assertEquals(List.of(), idsOf(inOwnTransaction(em -> new FeatureBean(em, mine).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()))));
+        });
     }
 
     @Test

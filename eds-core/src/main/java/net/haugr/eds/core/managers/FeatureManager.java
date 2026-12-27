@@ -43,6 +43,7 @@ import net.haugr.eds.api.dtos.CircleFeature;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.Feature;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -232,15 +233,17 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Adds a feature to those the stone offers, or replaces its declaration.
-     * A replaced declaration counts for what is written afterwards.
+     * A replaced declaration counts for what is written afterwards, in every
+     * Circle which has the feature, so the setting
+     * {@code eds.auth.acts.need.passphrase} can ask for the passphrase then.
      *
-     * @param token       Session token of the Stone Administrator
+     * @param request     The credentials of the Stone Administrator
      * @param name        Name of the feature
      * @param declaration The declaration
      * @return The feature
      */
-    public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
-        verifyRequest(request(token), Permission.FETCH_CIRCLE);
+    public FeatureResponse putFeature(final Authentication request, final String name, final String declaration) {
+        verifyRequest(request, Permission.FETCH_CIRCLE);
         onlyStoneAdministrator();
         enterWrite();
 
@@ -258,6 +261,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if (added) {
             entity = new FeatureEntity();
             entity.setName(name);
+        } else if (settings.hasPassphraseForActs()) {
+            requirePassphrase(request, "replace the declaration of a feature");
         }
         entity.setVersion(parsed.version());
         entity.setDeclaration(declaration);
@@ -266,6 +271,27 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final FeatureResponse response = new FeatureResponse(featureNamed(name) + " was successfully " + (added ? "added." : "replaced."));
         response.addFeature(convert(entity));
+
+        return response;
+    }
+
+    /**
+     * As {@link #putFeature}, with the credentials, the name and the
+     * declaration of one request, whose credential is cleared once it was
+     * checked, whatever the answer.
+     *
+     * @param request The request of the Stone Administrator
+     * @return The feature
+     */
+    public FeatureResponse declareFeature(final DeclareFeatureRequest request) {
+        // A request without a body has no name to go on with.
+        verify(request);
+        final FeatureResponse response;
+        try {
+            response = putFeature(request, request.getFeature(), request.getDeclaration());
+        } finally {
+            Arrays.fill(request.getCredential(), (byte) 0);
+        }
 
         return response;
     }
@@ -1433,7 +1459,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         };
     }
 
-    private static Authentication request(final byte[] token) {
+    /**
+     * The request of a Session.
+     *
+     * @param token Session token
+     * @return The request
+     * @throws EDSException AUTHENTICATION_WARNING, if there is no token
+     */
+    public static Authentication request(final byte[] token) {
         throwConditionalException((token == null) || (token.length == 0),
                 ReturnCode.AUTHENTICATION_WARNING, "The Session token is missing.");
         final Authentication request = new Authentication();

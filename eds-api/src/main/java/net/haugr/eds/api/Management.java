@@ -162,10 +162,12 @@ public interface Management {
      *       However, as most systems also use backups, it is possible to
      *     recover the encrypted data from a backup, but the question is how far
      *     back the backup has to go. To ensure that a backup is correct and
-     *     that there are no problems in the database, the sanity checks can be
-     *     enabled at startup, meaning that when EDS is started up, all
-     *     encrypted data is checked and verified. If a check fails - then the
-     *     field is marked with a failed Sanity check, and the date of the
+     *     that there are no problems in the database, a sanity check can be
+     *     enabled at startup, meaning that once EDS has started, encrypted
+     *     data which was not checked for a while (see
+     *     'eds.sanity.check.interval.days') is checked and verified in the
+     *     background. The start doesn't wait for it. If a check fails - then
+     *     the data is marked with a failed Sanity check, and the date of the
      *     check.</i>
      *   </li>
      *   <li>

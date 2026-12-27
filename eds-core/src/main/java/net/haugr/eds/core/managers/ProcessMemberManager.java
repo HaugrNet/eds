@@ -1116,6 +1116,9 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             if (isStoneAdministrator(member)) {
                 throw new IllegalActionException(STONE_ADMINISTRATOR_NOT_DELETABLE);
             }
+            // Read again under the lock: a Trustee row which is removed while this waits would be left here, and refer to
+            // an account which is gone.
+            dao.detach(trustees);
             checkNotLastTrustee(member);
             rotateAfterLeaving(member);
             response = new ProcessMemberResponse(ReturnCode.SUCCESS, theMember(member) + " has been successfully deleted.");

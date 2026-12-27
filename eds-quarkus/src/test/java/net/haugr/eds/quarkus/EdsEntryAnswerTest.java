@@ -165,6 +165,7 @@ final class EdsEntryAnswerTest {
             refused(room, "", note.formatted("\"name\": \"" + text + '"'), ReturnCode.VERIFICATION_WARNING, "The name is too long");
             refused(room, "", "{\"kind\": \"note\", \"content\": \"" + text + "!\"}", ReturnCode.VERIFICATION_WARNING, "Base64");
             refused(room, '/' + id, NAMED.formatted(text), ReturnCode.VERIFICATION_WARNING, "The name is too long");
+            refused(room, "", "{\"content\": \"\"}", ReturnCode.VERIFICATION_WARNING, "An entry of the feature 'longrefusals' needs a kind, and none is given.");
             // The names of a kind and the IDs which a client may have wrong are named as before.
             refused(room, "", note.replace("note", "photo").formatted("\"about\": null"), ReturnCode.VERIFICATION_WARNING,
                     "The feature 'longrefusals' declares no kind 'photo'.");

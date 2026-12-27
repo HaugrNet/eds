@@ -31,6 +31,8 @@ import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.SocketFrame;
 import net.haugr.eds.core.exceptions.EDSException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The frames of the socket as JSON: what is refused when it is read, and
@@ -80,6 +82,13 @@ final class SocketCodecTest {
     void testANumberIsWholeAndFitsALong() {
         assertRefused("{\"type\":\"LIST\",\"limit\":1.5}", "The field 'limit' must be a whole number.");
         assertRefused("{\"type\":\"LIST\",\"after\":123456789012345678901234567890}", "The field 'after' must be a whole number.");
+    }
+
+    /** The parser has exceptions of its own for such numbers, wherever they are: each such frame was a 500 and an ERROR. */
+    @ParameterizedTest
+    @MethodSource("net.haugr.eds.core.JsonFactoriesTest#numbersOutOfRange")
+    void testAFrameWithANumberOutOfRangeIsRefused(final String text) {
+        assertRefused(text, "The frame must be a JSON object.");
     }
 
     @Test

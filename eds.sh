@@ -161,6 +161,9 @@ EDS - Encrypted Data Share Control Script
                                  its one-time claim code is needed: taken
                                  from EDS_CLAIM_CODE, else from the log of the
                                  container, else asked for
+    masterkey load --next        The same, and send the next MasterKey with it
+                                 (generate --next): for the replacement on an
+                                 EDS which is not started with both files
 
   FitNesse:
     fitnesse start               Start the FitNesse test suite in the
@@ -474,7 +477,7 @@ function doBuild() {
     [[ "${withPodman}" == true ]] && tools=(podman)
     [[ ${#images[@]} -gt 0 && "${withPodman}" != true ]] && tools+=(podman)
     [[ "${buildTolk}" == true ]] && tools+=(go)
-    [[ "${withSbom}" == true ]] && tools+=(grype jq syft)
+    [[ "${withSbom}" == true ]] && tools+=(grype jq syft unzip)
     # The flow tests of Rune and Tolk need all three, with the tests; the script checks the rest
     local flowRuns=false
     [[ "${withTest}" == true && "${withFlow}" == true && "${buildEds}" == true && "${buildRune}" == true && "${buildTolk}" == true ]] && flowRuns=true
@@ -728,6 +731,7 @@ function sbomChecks() {
 
     section "SBOMs"
     sbomValidate "Maven" "${mavenSbom:-${targetDir}/eds-<version>-cyclonedx.json}" "1.6"
+    sbomCheckJar "Maven" "${mavenSbom}" "${appJar}"
     sbomValidate "Rune (npm)" "${runeSbom}" ""
     if [[ "${withTolk}" == true ]]; then
         sbomValidate "Tolk (Go)" "${tolkSbom}" ""
@@ -817,6 +821,41 @@ function sbomValidate() {
         else
             ok "${label}: CycloneDX ${actualSpec}, ${components} components ($(sbomCountMaven "${file}") Maven)"
         fi
+    fi
+}
+
+# Every library which names itself in the JAR must be in the Maven SBOM, as the scan sees only what is listed
+# there: Quarkus ships a library also when Maven gives it the scope test, which the SBOM leaves out. A library
+# in the JAR tells its name and version in its pom.properties. H2, the PostgreSQL driver and Hibernate have
+# none, so their versions are those of the root pom. The parts of Narayana are packed into one library, which is
+# listed. Any other library without a pom.properties (Caffeine, OpenTelemetry, JCTools, hibernate-models and
+# Typesafe Config, for example) is not seen here, and would pass if the SBOM did not list it.
+#   $1 = label, $2 = SBOM file, $3 = JAR
+function sbomCheckJar() {
+    local label="${1}" file="${2}" jar="${3}"
+    # A missing or empty file is reported by sbomValidate
+    [[ -s "${file}" ]] || return 0
+
+    local shipped lacking name
+    shipped=$(unzip -p "${jar}" 'META-INF/maven/*/pom.properties' 2> /dev/null | tr -d '\r' | awk -F= '
+        { value[$1] = $2 }
+        ("groupId" in value) && ("artifactId" in value) && ("version" in value) {
+            print value["groupId"] "/" value["artifactId"] "@" value["version"]
+            split("", value)
+        }' | grep -v '^org\.jboss\.narayana')
+    if [[ -z "${shipped}" ]]; then
+        fail "${label}: the libraries in ${jar#"${scriptDir}"/} could not be read"
+        return
+    fi
+    for name in com.h2database/h2 org.postgresql/postgresql org.hibernate.orm/hibernate-core; do
+        shipped+=$'\n'"${name}@$(sed -n "s/.*<version\.${name#*/}>\(.*\)<.*/\1/p" "${scriptDir}/pom.xml")"
+    done
+    lacking=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "${shipped}") \
+        <(jq -r '.components[]?.purl? // empty' "${file}" | sed 's,^pkg:maven/,,; s,?.*,,; s,%2B,+,g' | LC_ALL=C sort -u))
+    if [[ -n "${lacking}" ]]; then
+        fail "${label}: in the JAR and not in the SBOM: ${lacking//$'\n'/, }"
+    else
+        ok "${label}: every library which names itself in ${jar##*/} is listed ($(sort -u <<< "${shipped}" | wc -l | tr -d ' '))"
     fi
 }
 
@@ -1353,12 +1392,26 @@ function askAdministrator() {
 # with the given passphrase; later, it unlocks EDS after a start without a
 # source. A running, unlocked EDS takes only its own MasterKey again: this
 # request never changes the MasterKey, so another file is refused (405);
-# 'masterkey rotate' replaces it. The secret and the passphrase are sent via
-# stdin, so they don't show in the process list.
+# 'masterkey rotate' replaces it. With --next, the MasterKey which is to
+# replace it is sent too, for a stone which is not started with both files. The
+# secrets and the passphrase are sent via stdin, so they don't show in the
+# process list.
 function loadMasterKey() {
+    local withNext=false option
+    for option in "$@"; do
+        case "${option}" in
+            --next) withNext=true ;;
+            *) usageError "Unknown option: ${option}"; return 1 ;;
+        esac
+    done
     if [[ ! -s "${masterKeyFile}" ]]; then
         echo "The MasterKey file ${masterKeyFile#"${scriptDir}"/} doesn't exist."
         echo "Create one with '${script} masterkey generate'."
+        return 1
+    fi
+    if [[ "${withNext}" == true && ! -s "${masterKeyNextFile}" ]]; then
+        echo "The next MasterKey file ${masterKeyNextFile#"${scriptDir}"/} doesn't exist. If another stone of the database has one, copy that"
+        echo "file here; make one with '${script} masterkey generate --next' only if no stone has one: every stone must have the same."
         return 1
     fi
     if [[ -z "$(edsVersion)" ]]; then
@@ -1384,8 +1437,11 @@ function loadMasterKey() {
     local claim=""
     [[ -n "${claimCode}" ]] && claim=$(printf ',"claimCode":"%s"' "${claimCode}")
 
+    local next=""
+    [[ "${withNext}" == true ]] && next=$(printf ',"nextSecret":"%s"' "$(base64 -w0 < "${masterKeyNextFile}")")
+
     local response returnCode message
-    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${claim}" \
+    response=$(printf '{"accountName":"%s","credential":"%s","secret":"%s"%s%s}' "${adminAccount}" "$(printf '%s' "${adminPassphrase}" | base64 -w0)" "$(base64 -w0 < "${masterKeyFile}")" "${next}" "${claim}" \
         | curl -q --noproxy '*' -s -X POST -H "Content-Type: application/json" --data-binary @- "http://localhost:${PORT}/api/v1/masterKey")
     returnCode=$(echo "${response}" | grep -o '"returnCode":[0-9]*' | cut -d: -f2)
     message=$(echo "${response}" | grep -o '"returnMessage":"[^"]*"' | cut -d'"' -f4)
@@ -1396,7 +1452,7 @@ function loadMasterKey() {
         return 0
     fi
     echo "The MasterKey was not loaded: ${message:-no answer from EDS} (${returnCode:-?})"
-    if [[ "${returnCode}" == "405" ]]; then
+    if [[ "${returnCode}" == "405" && "${withNext}" == false ]]; then
         echo "EDS is unlocked, and this file is not its MasterKey. This request never changes the MasterKey:"
         echo "the file to use is the one EDS was set up with, kept as it was. To replace it, see"
         echo "RUNNING.md, 'Replacing the MasterKey' ('${script} masterkey generate --next')."
@@ -1698,7 +1754,8 @@ _eds_sh() {
             stop | install) words=(--remove) ;;
             masterkey)
                 if [[ ${COMP_CWORD} -eq 2 ]]; then words=(generate load rotate finish)
-                elif [[ "${COMP_WORDS[2]}" == generate ]]; then words=(--next --force); fi ;;
+                elif [[ "${COMP_WORDS[2]}" == generate ]]; then words=(--next --force)
+                elif [[ "${COMP_WORDS[2]}" == load ]]; then words=(--next); fi ;;
             fitnesse) [[ ${COMP_CWORD} -eq 2 ]] && words=(start stop) ;;
         esac
         given=" ${COMP_WORDS[*]:2:COMP_CWORD-2} "
@@ -1749,7 +1806,7 @@ case "${command}" in
         [[ $# -gt 0 ]] && shift
         case "${action}" in
             generate) generateMasterKey "$@" ;;
-            load) noOptions "$@" && loadMasterKey ;;
+            load) loadMasterKey "$@" ;;
             rotate) noOptions "$@" && rotateMasterKey ;;
             finish) finishMasterKey "$@" ;;
             *) usageError "Unknown command: masterkey ${action}" ;;

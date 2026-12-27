@@ -88,7 +88,7 @@ convention both clients follow; this file says what Rune does in each. The twelv
   `generate-sources`, from the contract `openapi.json` unpacked from the `eds-api`
   artifact, output `src/api/` (git-ignored), before Quinoa runs. Never
   hand-edited: change the API, update the contract, regenerate.
-- Versions: Quinoa 2.9.3, Node 24.22.0, Vite 8.3.4, TypeScript 6.0.3;
+- Versions: Quinoa 2.9.3, Node 24.22.0, Vite 8.4.6, TypeScript 6.0.3;
   `package-lock.json` is checked in. Runtime packages: `@fontsource/inter` and
   `@fontsource/space-grotesk` 5.3.0 (OFL, so Rune makes no requests to font
   services) and `marked` 18.3.0 (the Markdown lexer, see "Documents"). Development
@@ -162,6 +162,7 @@ What Rune keeps in the browser, and where (the stone never sees any of it):
 | `localStorage` `rune.location.<member>` | what this device reports to which room |
 | `localStorage` `rune.stones.<member>` | the other stones of the status screen, with their status keys |
 | `localStorage` `rune.chambers.<member>`, `rune.keys.seen.<member>` | which rooms this device knows as chambers (a JSON array of room ids); the public keys it has seen, for the warning of a changed key (a JSON object, member id to public key) |
+| `localStorage` `rune.entered.<member>` | the rooms the person entered on this device, or has read on another (a JSON array of room ids): Rune opens no other chamber by itself; kept after a logout, and after leaving the room |
 | `localStorage` `rune.hint.home-screen`, `rune.calls.told`, `rune.server.persistent` | the closed home-screen hint (`1`); that the call notice was shown (`yes`); what the stone last said of its database (for the maintenance page) |
 | IndexedDB `rune-keys` (version 1, one store `accounts`, keyed by member id) | the account key of each Member who used the device, as a key which can derive and cannot be read again |
 | IndexedDB `rune` (version 1, one store `downloads`, keyed by `key`) | the records of downloads (`storage.ts`) |
@@ -238,8 +239,9 @@ or an account recovery code in web storage: they are shown once.
   opened again. The page says "Welcome to Rune" and "You were invited as <name>. Choose a passphrase to join.",
   and warns that until the link is used it works for anyone who finds it, also in the browser's history ("Join
   now if you can"); it has the passphrase twice (at least 15 characters) and the link "I already have an account",
-  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys)
-  is tried again without the steps before it (`AcceptProgress`). A tab which has a session says
+  which forgets the invitation and shows the login. The stone takes a token once, so a step which fails after it (the login, the keys,
+  the room key of a chamber) is told and tried again without the steps before it (`AcceptProgress`);
+  for the keys and the room key the next try logs in again, as the session may have ended meanwhile. A tab which has a session says
   that joining logs it out of that account. The QR encoder is Rune's own (`qr.ts`: byte mode, error
   correction level M, versions 1 to 40); there is no QR library.
 - **The acts which last** ask for the passphrase again, because the stone refuses the session alone
@@ -380,7 +382,10 @@ and decide every text, time and date of Rune.
   the rooms pane looks the same for both. The strengths are one block in `styles.css`. The mark comes from the
   stone's flag `Circle.chamber`, which the lists of Circles carry for every Circle (they carry no shared value): a chamber is a Circle with
   the flag, or one whose own answer (`GET /circles/{circleId}`) has a shared value of the convention, or one this device remembers, and the states `stripped` and
-  `viewing` count as chambers (`E2E.md`, "The kind of a Circle").
+  `viewing` count as chambers (`E2E.md`, "The kind of a Circle"). The list of rooms takes the mark from the list alone and
+  opens no room for it: the memberships don't name the kind, so Rune asks `GET /circles` when they hold a room whose
+  kind it does not know yet, and keeps the answer until the logout, as a kind never changes. If the list were wrong,
+  the mark would be; nothing is written by it, as every write asks for the Circle itself.
 - **What the hints of a chamber say**: who can read it, not that the stone cannot. "E2E" on a pane: "Chat:
   end-to-end encrypted in this chamber. Only its members can read the content, with the key of the chamber on
   their devices."; the pill "Chamber" and the text in "Keys for chambers" say the same of a chamber. No text of
@@ -459,7 +464,18 @@ and decide every text, time and date of Rune.
 - **The lists follow the stone**: the stone does not tell a member that they were added to a room, or that a room
   or a user was made. The rooms pane looks every 20 seconds while Rune is visible, when one comes back to it, when
   the connection is back and when a room was left, and shows the lists anew only when they changed, so what is
-  open or being typed stays. A new room or user shows after 20 seconds at most; being removed shows at once.
+  open or being typed stays. A new room or user shows after 20 seconds at most; being removed shows at once. A list
+  shown anew joins on the socket, and counts the unread messages of, only the rooms which are new in it, or whose kind or own
+  marker it could not read before. After the keys of the Member changed all are counted again at once; after a lost
+  connection, the next time the list is shown anew, not at the reconnect.
+- **A chamber is opened when somebody enters it** (`mayOpen` in `e2e/rooms.ts`). Others put a person into chambers, as many
+  as they like, and to open one costs the stone two requests and two unwraps. So by itself Rune opens only rooms,
+  and the chambers the person has entered: chosen on this device (`rune.entered.<memberId>` in the browser's storage), or
+  read on any device (the stone has a receipt of theirs). Until then the person sees the chamber in the list, with its
+  mark and its number of messages, and gets the notification of a new message, and **is not told**: that a call set in its
+  calendar starts soon or now, and that a call is going on in it. The others see their messages there as sent, not as received.
+  Entering the chamber once is enough; from then on it is like a room, on this device, and on another one as soon as a
+  message was read. A new message, or a call which begins while Rune is open, is still told, and opens the chamber.
 - **New room**: the dialog offers room or chamber. A room is encrypted in transit and in storage, the stone
   encrypts and decrypts for its members, and only they can read the content; a chamber is a room with end-to-end
   encryption on top. The dialog says what a chamber asks of its members: a key pair each, what an invitation link
@@ -487,7 +503,8 @@ are there.
   value of the convention: `ready`, `behind`, `waiting` or `locked` as the keys allow. The flag and no usable shared
   value: `stripped` for a Member who is a Trustee, `viewing` for one who is not (the Stone Administrator, who never
   gets the value): reading, no writing. No flag and a shared value: `stripped`. Neither: a room, unless this device
-  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content.
+  remembers it as a chamber (then `stripped`). In no case with the flag does Rune send plain content. A read
+  of the own record in the chamber which fails is an error which is told, never `waiting` or `viewing`.
 - **The keys of the Member**: `e2e/identity.ts` and `device.ts`. The account key is kept in the browser's key store
   (IndexedDB `rune-keys`, store `accounts`, keyed by member id) as a key which can derive and cannot be read again; the key pair is in the vault on the
   stone. Keys are made when the Member creates a chamber or joins one by a link, or with "Make my keys" (in the
@@ -504,7 +521,8 @@ are there.
   the Key, and How"). Nobody reads, types or pastes a key, and there is no field for one. Rune tends the open
   chamber (`tendChamber` in `account.ts`, `watchKeys` in `components/app.ts`): an administrator's Rune gives the key
   to those who wait for it, every 5 seconds while anyone waits (every 30 after two minutes), and the Rune of a member
-  who waits opens the chamber when the key has come. The refusals of a chamber say whose turn it is. A chamber is
+  who waits opens the chamber when the key has come. A chamber which could not be read is looked at again in the same way: the
+  panes tell the failure, and are shown anew once it is ready. The refusals of a chamber say whose turn it is. A chamber is
   unusable for a member without the key.
 - **Checking keys** (`E2E.md`): a device remembers the public keys it has seen; a member with another key is marked
   with the members, and gets no room key from a repair or a change of key until the person has compared the
@@ -567,7 +585,8 @@ Rune has no device card: a further device is not added without typing the recove
 
 - Messages on entries of the general socket (`chat.ts`, behind the interface the chat pane uses): replies,
   reactions (six, `reactions.ts`), editing and deleting one's own messages, checkmarks for sent, received and read
-  (`RECEIVED` frame, receipts by position), typing indicator (a signal), unread counts, notifications, pasting and
+  (a message is received, or read, when every other member has it; one who has not entered a chamber yet keeps its messages
+  at sent), typing indicator (a signal), unread counts, notifications, pasting and
   dropping files. Reactions are kept with the entry they came from: only the end of that entry ends them, and an
   earlier entry does not replace a later one.
 - An administrator of the room sees "Delete message" on the messages of others (the chat pane keeps the trust level
@@ -1062,8 +1081,10 @@ time. The design, the stone's part and the messages of a call are there.
   and the browser asks for the microphone, and for the camera when it is first switched on.
 - **The relay**: under "Features" an administrator of the room names STUN and TURN servers, one per line ("Relay…").
 - **A call set for a time**: in the calendar an event can be a voice or a video call (`X-EDS-CALL` in its VEVENT). Such an event shows a
-  telephone, and "Join the call" in its dialog. `reminders.ts` looks at the calendars of all rooms and tells ten minutes before a call and
-  when it starts, with "Join"; a notification too, if chosen.
+  telephone, and "Join the call" in its dialog. `reminders.ts` looks at the calendars of the rooms at the login and every half an
+  hour, and at the one of a room when it changed, and tells ten minutes before a call and
+  when it starts, with "Join"; a notification too, if chosen. A chamber the person has never entered is left out ("A chamber is
+  opened when somebody enters it").
 - **Serving**: the header `Permissions-Policy` allows the microphone, the camera and the position for Rune itself, and for nothing embedded
   in it (see "Serving").
 

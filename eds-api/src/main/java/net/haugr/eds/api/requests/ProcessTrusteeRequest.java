@@ -31,7 +31,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -283,7 +282,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     }
 
     private static void validateSecretEntry(final Map<String, String> errors, final Set<String> members, final TrusteeSecret entry) {
-        if ((entry != null) && (entry.getMemberId() != null) && !members.add(entry.getMemberId().toLowerCase(Locale.ROOT))) {
+        // The ID is in lower case already, see TrusteeSecret.
+        if ((entry != null) && (entry.getMemberId() != null) && !members.add(entry.getMemberId())) {
             errors.put(Constants.FIELD_SECRETS, "The secret of a Member may be given once only.");
         }
         if (entry == null) {

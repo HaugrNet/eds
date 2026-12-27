@@ -31,8 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Constants;
@@ -50,7 +56,9 @@ import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.FeatureManager;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -76,6 +84,7 @@ final class FeaturesTest extends DatabaseSetup {
     private static final String BOARD = "board";
     private static final String PHOTO = "photo";
     private static final String THREAD = "thread";
+    private static final String TURNS = "turns";
     private static final String THREAD_DECLARATION = """
             {"feature": "thread", "version": 1, "kinds": {
               "topic": {"add": "WRITE", "close": ["administrators"], "size": 100},
@@ -96,13 +105,15 @@ final class FeaturesTest extends DatabaseSetup {
             }}""";
 
     private static final String ALBUM = "album";
+    private static final int MIB = 1024 * 1024;
     /** The content of a photo: thirteen of them are 26 MiB, more than the content of a page may be. */
-    private static final int PHOTO_BYTES = 2 * 1024 * 1024;
+    private static final int PHOTO_BYTES = 2 * MIB;
     private static final int PHOTOS = 13;
     private static final String ALBUM_DECLARATION = """
             {"feature": "album", "version": 1, "kinds": {
               "photo":   {"add": "WRITE", "size": 2097152},
-              "caption": {"add": "WRITE", "size": 100}
+              "caption": {"add": "WRITE", "size": 100},
+              "cover":   {"add": "WRITE", "change": ["author"], "keep": "member", "size": 100}
             }}""";
 
     // =========================================================================
@@ -945,6 +956,26 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheClosedEntryOfAMemberIsNotReplaced() {
+        final FeatureBean features = features();
+        declare(features, kind("spot", ", \"keep\": \"member\""));
+        final String spot = turn(features, "spot", null);
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, true).isOk());
+
+        final EntryResponse refused = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("spot", null, "moved", "moved"));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The entry is closed.", refused.getReturnMessage());
+        final Entry kept = turnOf(features, spot);
+        assertEquals("spot", text(kept));
+        assertEquals(1L, kept.getPosition());
+        // Opened again, it is.
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, false).isOk());
+        assertEquals(spot, turn(features, "spot", null));
+        assertEquals(2L, turnOf(features, spot).getPosition());
+    }
+
+    @Test
     void testAnEntryOpenedAgainWorksAsBefore() {
         final FeatureBean features = features();
         on(features);
@@ -1281,6 +1312,168 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAPageGivesTheSameEntriesWithTheirContentAsWithout() {
+        final FeatureBean features = features();
+        on(features);
+        final byte[] reader = session(MEMBER_3);
+        final Entry note = add(features, MEMBER_2, "note", null, "a%1", "a%1").getEntries().getFirst();
+        for (final String name : List.of("a_1", "a!1", "ab", "a%2")) {
+            assertTrue(add(features, MEMBER_2, "note", null, name, name).isOk());
+        }
+        assertTrue(add(features, MEMBER_3, "vote", note.getEntryId(), "a%vote", "a%vote").isOk());
+        assertTrue(add(features, MEMBER_2, "tick", null, "a%old", "a%old").isOk());
+        entityManager.flush();
+        entityManager.createNativeQuery("update eds_entries set added = dateadd('HOUR', -2, added) where kind = 'tick'").executeUpdate();
+        entityManager.clear();
+        assertTrue(add(features, MEMBER_2, "note", null, "a%last", "a%last").isOk());
+        // Read-only, so the expired tick at position 7 is hidden by the statement and not deleted before it.
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.READONLY).isOk());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertPage(features, reader, List.of(8L, 6L, 5L, 4L, 3L, 2L, 1L), EntryQuery::all);
+        assertPage(features, reader, List.of(1L, 2L, 3L, 4L, 5L, 6L, 8L), () -> EntryQuery.all().oldestFirst(true));
+        assertPage(features, reader, List.of(8L, 5L, 4L), () -> EntryQuery.all().kind("note").limit(3));
+        assertPage(features, reader, List.of(6L), () -> EntryQuery.all().about(note.getEntryId()));
+        assertPage(features, reader, List.of(8L, 6L, 5L, 1L), () -> EntryQuery.all().namePrefix("a%"));
+        assertPage(features, reader, List.of(2L), () -> EntryQuery.all().namePrefix("a_"));
+        assertPage(features, reader, List.of(3L), () -> EntryQuery.all().namePrefix("a!"));
+        assertPage(features, reader, List.of(3L, 4L), () -> EntryQuery.all().after(2L).before(6L).oldestFirst(true).limit(2));
+        assertPage(features, reader, List.of(5L), () -> EntryQuery.all().kind("note").namePrefix("a%").after(1L).before(8L));
+        assertPage(features, reader, List.of(6L), () -> EntryQuery.all().kind("vote").about(note.getEntryId()).namePrefix("a%").after(5L).before(7L).oldestFirst(true));
+        assertPage(features, reader, List.of(), () -> EntryQuery.all().kind("tick"));
+        assertPage(features, reader, List.of(), () -> EntryQuery.all().after(8L));
+    }
+
+    /** Each entry has its name as its content, so a content with a wrong entry shows. */
+    private static void assertPage(final FeatureBean features, final byte[] reader, final List<Long> positions, final Supplier<EntryQuery> query) {
+        final EntryResponse with = features.entries(reader, CIRCLE_1_ID, BOARD, query.get());
+        assertEquals(positions, positions(with));
+        assertEquals(positions, positions(features.entries(reader, CIRCLE_1_ID, BOARD, query.get().content(false))), "the page without the content");
+        with.getEntries().forEach(entry -> assertEquals(entry.getName(), text(entry), "the content of the entry at " + entry.getPosition()));
+    }
+
+    @Test
+    void testAContentOfSeveralPartsIsOneEntryOfThePage() {
+        final FeatureBean features = features();
+        declare(features, kindOf("scan", 5 * MIB));
+        // As they are stored: a content of nothing and a small one in one part, then two and three parts.
+        final List<byte[]> contents = List.of(filled(0, 0), filled(5 * MIB, 1), filled(100, 2), filled(5000, 3));
+        for (final byte[] content : contents) {
+            assertTrue(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, scan(content)).isOk());
+        }
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(List.of(1, 3, 1, 2), entityManager.createQuery(
+                "select size(d.parts) from DataEntity d join EntryEntity e on e.metadata = d.metadata order by e.position", Integer.class).getResultList());
+
+        final EntryResponse page = features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all().oldestFirst(true));
+
+        assertEquals(List.of(1L, 2L, 3L, 4L), positions(page));
+        for (int i = 0; i < contents.size(); i++) {
+            assertArrayEquals(contents.get(i), Base64.getDecoder().decode(page.getEntries().get(i).getContent()), "the content of the entry at " + (i + 1));
+        }
+        assertEquals(List.of(4L, 3L, 2L), positions(features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all().limit(3))), "the newest three entries");
+        assertArrayEquals(contents.get(1), Base64.getDecoder().decode(turnOf(features, page.getEntries().get(1).getEntryId()).getContent()), "the entry of three parts by itself");
+        assertEquals("", turnOf(features, page.getEntries().getFirst().getEntryId()).getContent(), "the entry without a byte by itself");
+    }
+
+    @Test
+    void testAnEntryWhichIsMoreThanAPageMayHoldIsReadByItself() {
+        final Settings larger = Settings.independent();
+        larger.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), String.valueOf(20 * MIB));
+        final FeatureBean features = new FeatureBean(entityManager, larger);
+        declare(features, kindOf("scan", 17 * MIB));
+        final byte[] content = filled(17 * MIB, 7);
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, scan(content));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertArrayEquals(content, Base64.getDecoder().decode(turnOf(features, added.getEntries().getFirst().getEntryId()).getContent()));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all()).getReturnCode());
+    }
+
+    /** Entries are read only when they are read with their content: what is written after a read, in the same persistence context, is stored all the same. */
+    @Test
+    void testWhatIsWrittenAfterARead() {
+        final FeatureBean features = features();
+        declare(features, kind("spot", ", \"change\": [\"author\"], \"keep\": \"member\""));
+        final String spot = turn(features, "spot", null);
+        entityManager.flush();
+        entityManager.clear();
+        final byte[] reader = session(MEMBER_3);
+
+        assertWritten(features, TURNS, "spot", spot, () -> features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all()));
+        assertWritten(features, TURNS, "spot", spot, () -> features.entry(reader, CIRCLE_1_ID, TURNS, spot));
+        assertWritten(features, TURNS, "spot", spot, () -> features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all().content(false)));
+
+        // The content which was just written is still at hand: a page without the content leaves its entry there too.
+        turn(features, "spot", null);
+        assertTrue(features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all().content(false)).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals("spot", text(turnOf(features, spot)));
+    }
+
+    @Test
+    void testWhatIsWrittenAfterAPageWasRefused() {
+        final FeatureBean features = features();
+        album(features);
+        final byte[] reader = session(MEMBER_3);
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, ALBUM, body("cover", null, null, "cover"));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertWritten(features, ALBUM, "cover", added.getEntries().getFirst().getEntryId(), () -> assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(),
+                features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all()).getReturnCode()));
+    }
+
+    /** The one entry which member2 has of the kind is changed after a read, and replaced after another; each is stored. */
+    private void assertWritten(final FeatureBean features, final String feature, final String kind, final String entryId, final Runnable read) {
+        read.run();
+        final EntryResponse changed = features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, feature, entryId, body(null, null, "changed", "changed"));
+        assertTrue(changed.isOk(), changed.getReturnMessage());
+        assertStored(features, feature, entryId, changed.getEntries().getFirst(), "changed");
+
+        read.run();
+        final EntryResponse replaced = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, feature, body(kind, null, "replaced", "replaced"));
+        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+        assertStored(features, feature, entryId, replaced.getEntries().getFirst(), "replaced");
+    }
+
+    private void assertStored(final FeatureBean features, final String feature, final String entryId, final Entry answered, final String text) {
+        entityManager.flush();
+        entityManager.clear();
+        final Entry stored = features.entry(session(MEMBER_3), CIRCLE_1_ID, feature, entryId).getEntries().getFirst();
+        entityManager.clear();
+        assertEquals(text, stored.getName());
+        assertEquals(text, text(stored));
+        assertEquals(answered.getPosition(), stored.getPosition());
+        // The database keeps microseconds.
+        assertTrue(Duration.between(answered.getChanged(), stored.getChanged()).abs().toMillis() < 1, "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
+    }
+
+    private static String kindOf(final String name, final int size) {
+        return '"' + name + "\": {\"add\": \"WRITE\", \"size\": " + size + '}';
+    }
+
+    private static byte[] filled(final int size, final int with) {
+        final byte[] content = new byte[size];
+        Arrays.fill(content, (byte) with);
+
+        return content;
+    }
+
+    private static EntryRequest scan(final byte[] content) {
+        final EntryRequest scan = body("scan", null, null, null);
+        scan.setContent(Base64.getEncoder().encodeToString(content));
+
+        return scan;
+    }
+
+    @Test
     void testCounting() {
         final FeatureBean features = features();
         final Listed listed = listed(features);
@@ -1345,7 +1538,8 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         final byte[] administrator = session(Constants.ADMIN_ACCOUNT);
         final String aged = "{\"feature\": \"aged\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"keep\": \"age:9223372036854775807\", \"size\": 10}}}";
-        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, \"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
+        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, "
+                + "\"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "aged", aged).getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "circle", circle).getReturnCode());
@@ -1528,6 +1722,212 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // Cycles: no declaration has one, the entries stored under two could
+    // =========================================================================
+
+    @Test
+    void testAnEntryIsNotMovedUnderOneWhichIsAboutIt() {
+        final FeatureBean features = features();
+        declare(features, kind("plan", ""), kind("step", about("plan")));
+        final String plan = turn(features, "plan", null);
+        final String step = turn(features, "step", plan);
+        declare(features, kind("plan", movedUnder("step")), kind("step", ""));
+        final Entry before = turnOf(features, plan);
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("plan", step, "moved", "moved")));
+
+        // Nothing of it is written: the transaction of the test is not rolled back by the refusal.
+        entityManager.flush();
+        entityManager.clear();
+        final Entry after = turnOf(features, plan);
+        assertNull(after.getAbout());
+        assertEquals(before.getPosition(), after.getPosition());
+        assertEquals(before.getName(), after.getName());
+        assertEquals("plan", text(after));
+    }
+
+    @Test
+    void testAnEntryIsNotMovedUnderOneWhichIsAboutItThroughAThird() {
+        final FeatureBean features = features();
+        declare(features, kind("plan", ""), kind("step", about("plan")), kind("note", about("step")));
+        final String plan = turn(features, "plan", null);
+        final String note = turn(features, "note", turn(features, "step", plan));
+        declare(features, kind("plan", movedUnder("note")), kind("step", ""), kind("note", about("step")));
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("plan", note, null, "moved")));
+        assertNull(turnOf(features, plan).getAbout());
+    }
+
+    @Test
+    void testAnEntryIsNotMovedUnderTheEndOfAChainLongerThanADeclarationAllows() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("k0", chain.getLast(), null, "moved")));
+        assertNull(turnOf(features, chain.getFirst()).getAbout());
+    }
+
+    @Test
+    void testAnEntryIsAboutAClosedOneSixteenLevelsAboveIt() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+        entity(chain.get(chain.size() - 1 - FeatureDeclaration.MAX_ABOUT_DEPTH)).setClosed(Boolean.TRUE);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast(), true));
+        assertRefusedAsAboutAClosedOne(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast()));
+    }
+
+    @Test
+    void testAnOldCycleOfMoreThanARemovalTakesIsRemovedByTwo() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+        link(chain.getFirst(), chain.getLast());
+
+        final EntryResponse removed = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getFirst());
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertEquals(chain.subList(0, chain.size() - 1).reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
+        // The one which is left is about an entry which is gone, so nothing is about itself.
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertNull(turnOf(features, chain.getLast()).getAbout());
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+
+        final EntryResponse rest = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast());
+        assertTrue(rest.isOk(), rest.getReturnMessage());
+        assertEquals(0L, count(Sql.COUNT_ENTRIES));
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    @Test
+    void testAnEntryOfAnOldCycleIsOpenedAndMovedOutOfIt() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final byte[] author = session(MEMBER_2);
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), true).isOk());
+
+        final EntryResponse opened = features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), false);
+        assertTrue(opened.isOk(), opened.getReturnMessage());
+        assertFalse(turnOf(features, cycle.plan()).getClosed());
+
+        // About a new entry, the plan leaves the cycle, and there is none any more: the way back is refused.
+        final String other = turn(features, "step", null);
+        assertEquals(cycle.plan(), turn(features, "plan", other));
+        assertEquals(other, turnOf(features, cycle.plan()).getAbout());
+        assertEquals(cycle.plan(), turnOf(features, cycle.step()).getAbout());
+        assertRefusedAsCycle(features.addEntry(author, CIRCLE_1_ID, TURNS, body("plan", cycle.step(), null, "back")));
+    }
+
+    @Test
+    void testAnEntryUnderAnotherClosedOneIsNotOpened() {
+        final FeatureBean features = features();
+        final byte[] author = session(MEMBER_2);
+        declare(features, kind("plan", ""), kind("step", about("plan")), kind("note", about("step")));
+        final String plan = turn(features, "plan", null);
+        final String step = turn(features, "step", plan);
+        final String note = turn(features, "note", step);
+        for (final String entry : List.of(note, step, plan)) {
+            assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, entry, true).isOk());
+        }
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, step, false));
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, note, false));
+        // From above, each is opened.
+        for (final String entry : List.of(plan, step, note)) {
+            final EntryResponse opened = features.closeEntry(author, CIRCLE_1_ID, TURNS, entry, false);
+            assertTrue(opened.isOk(), opened.getReturnMessage());
+        }
+    }
+
+    @Test
+    void testAnEntryOfAnOldCycleUnderAnotherClosedOneIsNotOpened() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final byte[] author = session(MEMBER_2);
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), true).isOk());
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.step(), true));
+        // Both closed, as no request leaves them: each stands in the way of the other.
+        entity(cycle.step()).setClosed(Boolean.TRUE);
+        entityManager.flush();
+        entityManager.clear();
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.step(), false));
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), false));
+    }
+
+    @Test
+    void testAnAddUnderAnOldCycleIsDone() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final String under = turn(features, "note", cycle.plan());
+
+        // A new entry, and the same one moved to another parent under the cycle and back.
+        final String mark = turn(features, "mark", under);
+        final String other = turn(features, "note", cycle.plan());
+        assertEquals(mark, turn(features, "mark", other));
+        assertEquals(other, turnOf(features, mark).getAbout());
+        assertEquals(mark, turn(features, "mark", under));
+    }
+
+    @Test
+    void testAnAddAboutTheSameEntryIsDoneInAnOldCycleToo() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final long before = turnOf(features, cycle.plan()).getPosition();
+
+        assertEquals(cycle.plan(), turn(features, "plan", cycle.step()));
+
+        final Entry replaced = turnOf(features, cycle.plan());
+        assertEquals(cycle.step(), replaced.getAbout());
+        assertTrue(replaced.getPosition() > before);
+    }
+
+    @Test
+    void testAnOldCycleIsPruned() {
+        final FeatureBean features = features();
+        oldCycle(features);
+        declare(features, kind("plan", movedUnder("step")), kind("step", ", \"keep\": \"count:1\""));
+
+        final String newest = turn(features, "step", null);
+
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertNull(turnOf(features, newest).getAbout());
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    @Test
+    void testOnlyWhoMayRemovesAnEntryOfAnOldCycle() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TURNS, cycle.plan()).getReturnCode());
+        assertEquals(2L, count(Sql.COUNT_ENTRIES));
+    }
+
+    @Test
+    void testAnOldCycleIsRemovedWithWhatIsAboutIt() {
+        final List<FeatureEvent> events = new ArrayList<>();
+        final FeatureBean features = new FeatureBean(entityManager, settings, events::add);
+        final OldCycle cycle = oldCycle(features);
+        final String beside = turn(features, "note", cycle.plan());
+        entityManager.flush();
+        entityManager.clear();
+        events.clear();
+
+        final EntryResponse removed = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, cycle.plan());
+
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        final List<String> told = removed.getEntries().stream().map(Entry::getEntryId).toList();
+        assertEquals(3, told.size());
+        assertEquals(Set.of(cycle.plan(), cycle.step(), beside), Set.copyOf(told));
+        assertTrue(told.indexOf(beside) < told.indexOf(cycle.plan()), "what is about an entry is told before it");
+        assertEquals(told, events.stream().filter(event -> event.change() == FeatureEvent.Change.REMOVED).map(event -> event.entry().getEntryId()).toList());
+        assertEquals(3, events.size());
+        assertEquals(0L, count(Sql.COUNT_ENTRIES));
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    // =========================================================================
     // Internal helper methods
     // =========================================================================
 
@@ -1589,6 +1989,94 @@ final class FeaturesTest extends DatabaseSetup {
         entityManager.clear();
     }
 
+    /** A plan and a step which are about each other, as an older stone let them become. */
+    private record OldCycle(String plan, String step) {}
+
+    /** Member2's plan is about their step; the link the other way is written past the rules, with a right seal. */
+    private OldCycle oldCycle(final FeatureBean features) {
+        declare(features, kind("plan", movedUnder("step")), kind("step", ""), kind("note", about("plan")), kind("mark", movedUnder("note")));
+        final String step = turn(features, "step", null);
+        final String plan = turn(features, "plan", step);
+        link(step, plan);
+
+        return new OldCycle(plan, step);
+    }
+
+    /**
+     * Eighteen entries, each about the one before: two more than one declaration lets a chain have, so they are
+     * stored under two. At last the first kind is one which moves, under the last.
+     */
+    private List<String> chain(final FeatureBean features) {
+        final int length = FeatureDeclaration.MAX_ABOUT_DEPTH + 2;
+        final List<String> chain = new ArrayList<>();
+        while (chain.size() < length) {
+            // The kind of the last entry is declared again, about nothing.
+            final int first = Math.max(0, chain.size() - 1);
+            final int end = Math.min(length, first + FeatureDeclaration.MAX_ABOUT_DEPTH);
+            declare(features, IntStream.range(first, end).mapToObj(i -> kind("k" + i, (i > first) ? about("k" + (i - 1)) : "")).toArray(String[]::new));
+            for (int i = chain.size(); i < end; i++) {
+                chain.add(turn(features, "k" + i, chain.isEmpty() ? null : chain.getLast()));
+            }
+        }
+        final String last = "k" + (length - 1);
+        declare(features, kind("k0", movedUnder(last)), kind(last, ""));
+
+        return chain;
+    }
+
+    /** The declaration of the feature is replaced by one of these kinds. */
+    private void declare(final FeatureBean features, final String... kinds) {
+        final FeatureResponse declared = features.putFeature(session(Constants.ADMIN_ACCOUNT), TURNS,
+                "{\"feature\": \"turns\", \"version\": 1, \"kinds\": {" + String.join(", ", kinds) + "}}");
+        assertTrue(declared.isOk(), declared.getReturnMessage());
+        final CircleFeatureResponse on = features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, TURNS, FeatureState.ON);
+        assertTrue(on.isOk(), on.getReturnMessage());
+    }
+
+    private static String kind(final String name, final String rules) {
+        return '"' + name + "\": {\"add\": \"WRITE\", \"remove\": [\"author\"], \"close\": [\"author\"], \"size\": 100" + rules + '}';
+    }
+
+    private static String about(final String kind) {
+        return ", \"about\": \"" + kind + '"';
+    }
+
+    /** The one entry of a Member, which each add moves under the entry it names. */
+    private static String movedUnder(final String kind) {
+        return about(kind) + ", \"keep\": \"member\"";
+    }
+
+    /** An entry of member2, with its kind as its content. */
+    private String turn(final FeatureBean features, final String kind, final String about) {
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body(kind, about, null, kind));
+        assertTrue(added.isOk(), added.getReturnMessage());
+
+        return added.getEntries().getFirst().getEntryId();
+    }
+
+    private Entry turnOf(final FeatureBean features, final String entryId) {
+        final EntryResponse read = features.entry(session(MEMBER_3), CIRCLE_1_ID, TURNS, entryId);
+        assertTrue(read.isOk(), read.getReturnMessage());
+
+        return read.getEntries().getFirst();
+    }
+
+    private void link(final String entryId, final String aboutId) {
+        entity(entryId).setAboutId(entity(aboutId).getId());
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private static void assertRefusedAsCycle(final EntryResponse response) {
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("The entry would be about itself, through what it is about.", response.getReturnMessage());
+    }
+
+    private static void assertRefusedAsAboutAClosedOne(final EntryResponse response) {
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("The entry is about a closed one.", response.getReturnMessage());
+    }
+
     private static EntryRequest body(final String kind, final String about, final String name, final String text) {
         final EntryRequest body = new EntryRequest();
         body.setKind(kind);
@@ -1629,8 +2117,12 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     private EntryEntity entity(final Entry entry) {
+        return entity(entry.getEntryId());
+    }
+
+    private EntryEntity entity(final String entryId) {
         return entityManager.createQuery("select e from EntryEntity e where e.metadata.externalId = :id", EntryEntity.class)
-                .setParameter("id", entry.getEntryId()).getSingleResult();
+                .setParameter("id", entryId).getSingleResult();
     }
 
     private DataEntity data(final Entry entry) {
@@ -1642,7 +2134,8 @@ final class FeaturesTest extends DatabaseSetup {
     private enum Sql {
         COUNT_CIRCLE_FEATURES, COUNT_BOARDS,
         FEATURE_FOLDER, COUNT_ENTRIES,
-        COUNT_METADATA_BY_ID, STORED_BYTES_OF_ENTRIES
+        COUNT_METADATA_BY_ID, STORED_BYTES_OF_ENTRIES,
+        STORED_BYTES_OF_CIRCLE, PARTS_OF_CIRCLE
     }
 
     private static String sql(final Sql statement) {
@@ -1654,6 +2147,9 @@ final class FeaturesTest extends DatabaseSetup {
             case COUNT_METADATA_BY_ID -> "SELECT COUNT(*) FROM eds_metadata WHERE id = ?";
             case STORED_BYTES_OF_ENTRIES -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id"
                     + " JOIN eds_entries e ON e.metadata_id = d.metadata_id";
+            case STORED_BYTES_OF_CIRCLE -> "SELECT s.stored_bytes FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?";
+            case PARTS_OF_CIRCLE -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id"
+                    + " JOIN eds_metadata m ON m.id = d.metadata_id JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
         };
     }
 

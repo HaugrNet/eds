@@ -133,6 +133,21 @@ final class SecretsTest extends DatabaseSetup {
         assertNull(secretOf(bean, Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, MEMBER_2_ID));
     }
 
+    /**
+     * The own row of the requester decides who sees a secret, never the row which is asked for: also when that is the
+     * row of an administrator.
+     */
+    @Test
+    void testTheRowOfAnotherMemberGivesTheSecretToAnAdministratorOfTheCircleOnly() {
+        final ManagementBean bean = prepareManagementBean();
+        assertTrue(bean.processTrustee(secretsRequest(MEMBER_1, CIRCLE_1_ID,
+                new TrusteeSecret(MEMBER_1_ID, SECRET_1), new TrusteeSecret(MEMBER_2_ID, SECRET_2))).isOk());
+
+        assertEquals(SECRET_2, secretOfTheRow(bean, MEMBER_1, CIRCLE_1_ID, MEMBER_2_ID));
+        assertNull(secretOfTheRow(bean, MEMBER_2, CIRCLE_1_ID, MEMBER_1_ID));
+        assertNull(secretOfTheRow(bean, Constants.ADMIN_ACCOUNT, CIRCLE_1_ID, MEMBER_1_ID));
+    }
+
     @Test
     void testSecretIsSealedInTheDatabase() {
         final ManagementBean bean = prepareManagementBean();
@@ -324,6 +339,15 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processTrustee(again).getReturnCode());
         assertNull(secretOf(bean, MEMBER_1, id, MEMBER_1_ID));
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(chamberRequest("deep chamber", deepValue)).getReturnCode());
+    }
+
+    /** So is one with a number the parser can't take. */
+    @Test
+    void testAKeyWithANumberOutOfRangeIsNotOfTheConvention() {
+        final ManagementBean bean = prepareManagementBean();
+        for (final String value : JsonFactoriesTest.numbersOutOfRange()) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(chamberRequest("chamber of numbers", value)).getReturnCode());
+        }
     }
 
     private static ProcessTrusteeRequest repair(final String circleId, final int keyVersion) {
@@ -661,6 +685,18 @@ final class SecretsTest extends DatabaseSetup {
             }
         }
         return null;
+    }
+
+    /** The secret as the fetch of one row, with the Circle and the Member, answers it. */
+    private static String secretOfTheRow(final ManagementBean bean, final String account, final String circleId, final String memberId) {
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, account);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        final FetchTrusteeResponse response = bean.fetchTrustees(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(1, response.getTrustees().size());
+        assertEquals(memberId, response.getTrustees().getFirst().getMemberId());
+        return response.getTrustees().getFirst().getSecret();
     }
 
     private static String vaultOf(final ManagementBean bean, final String account, final String memberId) {

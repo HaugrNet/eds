@@ -51,6 +51,9 @@ public class EDSResponse implements Serializable {
     @Serial
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
+    /** What a Return Message which was cut ends with. */
+    private static final String CUT = "... (cut)";
+
     /** The EDS Return Code. */
     @Schema(description = "Outcome of the request, see the EDSResponse schema.")
     @JsonbProperty(Constants.FIELD_RETURN_CODE)
@@ -79,7 +82,7 @@ public class EDSResponse implements Serializable {
      * @param returnMessage The EDS Return Message
      */
     public EDSResponse(final String returnMessage) {
-        this.returnMessage = returnMessage;
+        this.returnMessage = bounded(returnMessage);
     }
 
     /**
@@ -91,7 +94,24 @@ public class EDSResponse implements Serializable {
      */
     public EDSResponse(final ReturnCode returnCode, final String returnMessage) {
         this.returnCode = returnCode.getCode();
-        this.returnMessage = returnMessage;
+        this.returnMessage = bounded(returnMessage);
+    }
+
+    /**
+     * A message may name what a client sent, or what the database holds,
+     * however long that is; the answer must stay small all the same.
+     */
+    private static String bounded(final String message) {
+        final String result;
+        if ((message == null) || (message.length() <= Constants.MAX_RETURN_MESSAGE_LENGTH)) {
+            result = message;
+        } else {
+            final int end = Constants.MAX_RETURN_MESSAGE_LENGTH - CUT.length();
+            // Never between the two halves of a character.
+            result = message.substring(0, Character.isHighSurrogate(message.charAt(end - 1)) ? (end - 1) : end) + CUT;
+        }
+
+        return result;
     }
 
     // =========================================================================
@@ -122,7 +142,7 @@ public class EDSResponse implements Serializable {
      * @param returnMessage Return Message
      */
     public final void setReturnMessage(final String returnMessage) {
-        this.returnMessage = returnMessage;
+        this.returnMessage = bounded(returnMessage);
     }
 
     /**

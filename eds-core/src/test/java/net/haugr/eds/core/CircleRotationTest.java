@@ -70,6 +70,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.FetchMemberResponse;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
@@ -107,6 +108,8 @@ import jakarta.transaction.UserTransaction;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -126,6 +129,8 @@ final class CircleRotationTest extends DatabaseSetup {
 
     /** A Circle Secret of this age is old enough to be rotated by request. */
     private static final Duration OLD = Duration.ofMinutes(11);
+    private static final String SECRET_1 = "for member1";
+    private static final String SECRET_2 = "for member2";
     private static final String BOARD = "board";
     private static final String DECLARATION = """
             {"feature": "board", "version": 1, "kinds": {
@@ -1699,6 +1704,123 @@ final class CircleRotationTest extends DatabaseSetup {
         final FetchCircleRequest unknown = prepareRequest(FetchCircleRequest.class, Constants.ADMIN_ACCOUNT);
         unknown.setCircleId(UUID.randomUUID().toString());
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), bean().fetchCircles(unknown).getReturnCode());
+    }
+
+    @Test
+    void testAListOfMembershipsUnwrapsNoCircleSecret() {
+        final List<String> chambers = dueChambersWithSecrets("testAListOfMembershipsUnwrapsNoCircleSecret");
+
+        assertListWithoutSecrets(memberships(MEMBER_1, null, null), MEMBER_1_ID, chambers);
+        assertListWithoutSecrets(memberships(MEMBER_1, MEMBER_1_ID, null), MEMBER_1_ID, chambers);
+    }
+
+    @Test
+    void testTheListOfAnotherMemberUnwrapsNoCircleSecret() {
+        final List<String> chambers = dueChambersWithSecrets("testTheListOfAnotherMemberUnwrapsNoCircleSecret");
+        for (final String chamber : chambers) {
+            addTrustee(chamber, ADMIN_ID, TrustLevel.ADMIN);
+            CircleRotations.forget(circle(chamber).getId());
+        }
+
+        assertListWithoutSecrets(memberships(Constants.ADMIN_ACCOUNT, MEMBER_2_ID, null), MEMBER_2_ID, chambers);
+    }
+
+    @Test
+    void testASecretWhichCantBeOpenedHoldsNoListBackAndIsToldByTheFetchOfItsCircle() {
+        final List<String> chambers = dueChambersWithSecrets("testASecretWhichCantBeOpenedHoldsNoListBackAndIsToldByTheFetchOfItsCircle");
+        final TrusteeEntity damaged = trustees(chambers.getFirst()).stream()
+                .filter(t -> MEMBER_1_ID.equals(t.getMember().getExternalId())).findFirst().orElseThrow();
+        damaged.setExternalKey(new byte[] { 1, 2, 3 });
+        save(damaged);
+
+        assertListWithoutSecrets(memberships(MEMBER_1, null, null), MEMBER_1_ID, chambers);
+
+        final FetchTrusteeResponse intact = memberships(MEMBER_1, MEMBER_1_ID, chambers.get(1));
+        assertTrue(intact.isOk(), intact.getReturnMessage());
+        assertEquals(SECRET_1, intact.getTrustees().getFirst().getSecret());
+        assertEquals(ReturnCode.CRYPTO_ERROR.getCode(), memberships(MEMBER_1, MEMBER_1_ID, chambers.getFirst()).getReturnCode());
+    }
+
+    @Test
+    void testTheFetchOfOneMembershipGivesItsSecretAndUnwrapsOnlyThatOne() {
+        final List<String> chambers = dueChambersWithSecrets("testTheFetchOfOneMembershipGivesItsSecretAndUnwrapsOnlyThatOne");
+
+        final FetchTrusteeResponse response = memberships(MEMBER_1, MEMBER_1_ID, chambers.get(1));
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(1, response.getTrustees().size());
+        assertEquals(SECRET_1, response.getTrustees().getFirst().getSecret());
+        assertTrue(offered(chambers.get(1)));
+        assertFalse(offered(chambers.get(0)));
+        assertFalse(offered(chambers.get(2)));
+    }
+
+    @Test
+    void testTheFetchOfOneCircleTakesNoStatementForTheOtherCirclesOfTheMember() {
+        final String name = "testTheFetchOfOneCircleTakesNoStatementForTheOtherCirclesOfTheMember";
+        final String chamber = chamberRoom(name);
+        setSecrets(chamber);
+
+        final long before = statementsOfTheFetchOf(chamber);
+        dueChambersWithSecrets(name);
+
+        assertEquals(before, statementsOfTheFetchOf(chamber));
+    }
+
+    /** The statements of the fetch of all Trustees of a Circle by member1, with nothing of an earlier request in the persistence context. */
+    private long statementsOfTheFetchOf(final String circleId) {
+        entityManager.flush();
+        entityManager.clear();
+        final Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
+        statistics.clear();
+        statistics.setStatisticsEnabled(true);
+        try {
+            final FetchTrusteeResponse response = memberships(MEMBER_1, null, circleId);
+            assertTrue(response.isOk(), response.getReturnMessage());
+            assertEquals(3, response.getTrustees().size());
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+    }
+
+    private void assertListWithoutSecrets(final FetchTrusteeResponse response, final String memberId, final List<String> chambers) {
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertTrue(response.getTrustees().stream().map(Trustee::getCircleId).toList().containsAll(chambers));
+        for (final Trustee trustee : response.getTrustees()) {
+            assertEquals(memberId, trustee.getMemberId());
+            assertNull(trustee.getSecret());
+        }
+        for (final String chamber : chambers) {
+            assertFalse(offered(chamber));
+        }
+    }
+
+    private FetchTrusteeResponse memberships(final String account, final String memberId, final String circleId) {
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, account);
+        request.setMemberId(memberId);
+        request.setCircleId(circleId);
+        return bean().fetchTrustees(request);
+    }
+
+    /** As {@link #dueChambers}, with a secret of member1 and one of member2 in each. */
+    private List<String> dueChambersWithSecrets(final String name) {
+        final List<String> chambers = dueChambers(name);
+        for (final String chamber : chambers) {
+            setSecrets(chamber);
+            CircleRotations.forget(circle(chamber).getId());
+        }
+        return chambers;
+    }
+
+    private void setSecrets(final String chamber) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.SECRETS);
+        request.setCircleId(chamber);
+        request.setSecrets(List.of(secret(MEMBER_1_ID, SECRET_1), secret(MEMBER_2_ID, SECRET_2)));
+        final ProcessTrusteeResponse response = bean().processTrustee(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
     }
 
     private static void assertFlagOnly(final ManagementBean seeing, final String account, final String chamber) {

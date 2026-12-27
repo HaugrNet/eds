@@ -93,6 +93,8 @@ final class ManagementBeanMasterKeyTest extends DatabaseSetup {
         MasterKey.forgetUnauthenticatedRead();
         System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
         System.clearProperty(MasterKeyManager.PRIVATE_SOURCES_PROPERTY);
+        // Two tests switch the lock of the accounts on; the settings are those of every class of the JVM.
+        settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, StandardSetting.AUTH_MAX_FAILED_ATTEMPTS.getValue());
     }
 
     /** The source the stone is configured with, as the operator gives it; empty for none. */

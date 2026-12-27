@@ -67,15 +67,15 @@ HTTP status of the return code instead, see below.) All response objects share t
   problems the caller can correct (invalid input, missing permission, wrong
   credentials); `5xx` values are errors inside EDS that need an administrator.
 - `returnMessage`: a human-readable explanation, e.g. which request fields are
-  invalid.
+  invalid. It has at most 2000 characters; a longer one is cut and ends with `... (cut)`.
 
 The response also has an `ok` flag, which is `true` when `returnCode` is `200`. The
 complete list of return codes is in the `EDSResponse` schema (`x-eds-return-codes`),
 and each operation lists the codes it can return (`x-eds-return-codes` on the
 operation) and the trust level it requires (`x-eds-trust-level`).
 
-Only requests that don't reach EDS get another HTTP status: malformed JSON or invalid
-field values (400), a missing request body (400, with a constraint-violation body),
+Only requests that don't reach EDS get another HTTP status: malformed JSON (or anything but
+white space after the JSON of the body) or invalid field values (400), a missing request body (400, with a constraint-violation body),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415).
 So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
 limit by the kind of request: 64 KiB for `login`, `logout`, `authenticated`, `version` and
@@ -98,9 +98,15 @@ The body of these answers is an answer of EDS with a `returnCode`: of the 413 it
 the 503 it is 503, and of the 411, the 408 and the 400 below it is 406 (`VERIFICATION_WARNING`,
 the request is invalid), with a text. A body is also answered 503 when the bodies of its kind under way
 together hold the part of the stone's memory (its heap) which is kept for that kind (the
-three parts are a sixteenth, a quarter and the rest of a quarter of the heap), not only when
+three parts are a sixteenth, a quarter and the rest of an eighth of the heap), not only when
 the address has as many as it allows; a flood of one kind does not use up another's part. These answers belong to every operation which takes a body; the JSON operations do not list
 them.
+
+The JSON of a body has at most 10,000 tokens (a brace, a bracket, a name and a value are one
+each), so one request can change about 4,990 settings; `setSecrets` with its 500 secrets has
+about 3,000. The name of a field, and so the key of a setting, has at most 768 bytes of UTF-8.
+A body with more is answered 400 with the returnCode 406; the changes are then sent in several
+requests.
 
 A path under `/api/v1` which is not written in its plain form is answered 400 before anything of
 the body is read, and the connection is closed: a segment which is empty (a trailing slash is
@@ -115,7 +121,7 @@ What the HTTP layer answers itself has no answer of EDS: the response has the HT
 and no `returnCode`, and its body is empty or a short page. Besides the statuses above (400
 for a malformed `%` escape, which the router refuses before the stone reads the request, 404, 405,
 415), these are a request line over `quarkus.http.limits.max-initial-line-length`
-(414), headers over `quarkus.http.limits.max-header-size` (431), and a query parameter of an
+(414), headers over `quarkus.http.limits.max-header-size` or more than 100 of them (431), and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature), which is answered 404.
 

@@ -107,7 +107,6 @@ type Trustee struct {
 	CircleAvatar string `json:"circleAvatar"`
 	TrustLevel   string `json:"trustLevel"`
 	PublicKey    string `json:"publicKey"`
-	Secret       string `json:"secret"`
 	Added        string `json:"added"`
 	Changed      string `json:"changed"`
 }
@@ -292,7 +291,9 @@ func (c *Client) Logout(ctx context.Context, token string) error {
 }
 
 // MyTrustees lists the rooms the account is in, with its access to each. An
-// account in no room gets an empty list.
+// account in no room gets an empty list. The stone answers this list without
+// the secrets of the memberships (null, also where there is one), and Tolk
+// needs none: it does not read chambers.
 func (c *Client) MyTrustees(ctx context.Context, token string) ([]Trustee, error) {
 	out := &FetchTrusteeResponse{}
 	err := c.call(ctx, OpMyTrustees, "", FetchTrusteeRequest{Credential: token, CredentialType: CredentialSession}, out, &out.Envelope)

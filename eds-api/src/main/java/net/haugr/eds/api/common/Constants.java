@@ -81,19 +81,24 @@ public final class Constants {
      */
     public static final Pattern ID_PATTERN = Pattern.compile(ID_PATTERN_REGEX);
 
+    /** The length of an id, which is a UUID as text. */
+    private static final int ID_LENGTH = 36;
+
     /**
      * <p>Ids are written in lower case everywhere, but a client may send them
      * in upper or mixed case (the hexadecimal digits of a UUID are case
      * insensitive, and some tools print them in upper case). Every id which
      * enters the stone is put in lower case with this method, before it is
-     * checked and used. A value which is no id is changed in case only, and
-     * is refused by the check as before.</p>
+     * checked and used. A value which is no id is changed in case only, or
+     * not at all if it is longer than an id, and is refused by the check as
+     * before: a request may hold a text of many megabytes here, which is not
+     * worth another copy.</p>
      *
      * @param id An id as sent by a client, may be null
-     * @return The id in lower case, or null if it was null
+     * @return The id in lower case, or null if it was null; a longer value as it was
      */
     public static String lowerId(final String id) {
-        return (id == null) ? null : id.toLowerCase(java.util.Locale.ROOT);
+        return ((id == null) || (id.length() > ID_LENGTH)) ? id : id.toLowerCase(java.util.Locale.ROOT);
     }
 
     /**
@@ -368,8 +373,14 @@ public final class Constants {
 
     /** Max length of a signal (FEATURES.md). */
     public static final int MAX_SIGNAL_LENGTH = 32768;
-    /** The longest content, Base64-encoded, which an announcement of an entry carries; a longer one is fetched. */
+    /**
+     * The longest content, Base64-encoded, which an announcement of an entry carries, and the answer of the resource
+     * API to the write of one; a longer one is fetched.
+     */
     public static final int MAX_ANNOUNCED_CONTENT = 16384;
+
+    /** The most characters of the message of an answer; a longer one is cut, and says so at its end. */
+    public static final int MAX_RETURN_MESSAGE_LENGTH = 2000;
     /** Field :: Load, how busy a stone is, as a part of its status (STATUS.md). */
     public static final String FIELD_LOAD = "load";
     /** Field :: Day, the load of the last day in steps. */

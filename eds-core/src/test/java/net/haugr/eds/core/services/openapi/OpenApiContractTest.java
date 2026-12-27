@@ -23,6 +23,7 @@ import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
+import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import java.io.IOException;
 import java.io.Reader;
@@ -73,6 +74,33 @@ final class OpenApiContractTest {
             fail("The API differs from the contract " + CONTRACT.normalize() + " in " + differences.size()
                     + " place(s). If the change is intended, update the contract with -D" + UPDATE + "=true and commit it:\n  "
                     + String.join("\n  ", differences.subList(0, Math.min(MAX_REPORTED, differences.size()))));
+        }
+    }
+
+    /**
+     * A client which takes a content that was left out for an empty one, and writes it back, loses somebody's text. So the
+     * contract says at each place where something can be left out that it is, and that it is not empty.
+     */
+    @Test
+    void testTheContractSaysWhatTheAnswersToTheWritesOfEntriesLeaveOut() throws IOException {
+        final JsonObject contract = read(CONTRACT).asJsonObject();
+        final String entries = "/paths/~1circles~1{circleId}~1features~1{feature}~1entries";
+        final String entry = entries + "~1{entryId}";
+
+        for (final String operation : List.of(entries + "/post", entry + "/put", entry + "~1closed/put")) {
+            says(contract, operation, "`content` of more than 16384 characters of Base64", "is left out", "Null does not mean empty",
+                    "`GET .../entries/{entryId}`", "must never write such a null back as `\"\"`");
+        }
+        says(contract, entry + "/delete", "over 48 KiB", "`entries` is null", "Null does not mean empty", "are removed all the same");
+        says(contract, "/components/schemas/Entry/properties/content", "more than 16384 characters", "left out", "Null does not mean empty",
+                "never write such a null back as an empty text");
+        says(contract, "/components/schemas/EntryResponse/allOf/1/properties/entries", "over 48 KiB", "Null does not mean empty");
+    }
+
+    private static void says(final JsonObject contract, final String place, final String... texts) {
+        final String description = ((JsonString) contract.getValue(place + "/description")).getString().replaceAll("\\s+", " ");
+        for (final String text : texts) {
+            assertTrue(description.contains(text), () -> place + " does not say '" + text + "': " + description);
         }
     }
 

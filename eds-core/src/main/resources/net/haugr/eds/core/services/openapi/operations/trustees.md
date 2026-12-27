@@ -107,6 +107,10 @@ permission: FETCH_TRUSTEE
 With both fields, returns the one Trustee record of that Member in that Circle.
 With neither, returns the requester's own Trustee records.
 
-A Trustee's `secret` (see `alterTrustee`) is returned with the requester's own
-records, and with all records of a Circle the requester administers. Nobody else
-gets it, also not the Stone Administrator.
+A Trustee's `secret` (see `alterTrustee`) is returned only if `circleId` is given:
+with the requester's own record, and with all records if the requester administers
+the Circle. Nobody else gets it, also not the Stone Administrator. Without a
+`circleId`, `secret` is null in every record, also where there is one: each would cost
+the unwrap of a Circle's key, and others decide how many Circles a Member is in. A
+client which needs a secret asks for the record of that Circle, and never takes the
+null of a list for "there is no secret".

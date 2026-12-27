@@ -401,4 +401,27 @@ final class ProcessMemberRequestTest {
         invite.setSecret(" " + "s".repeat(Constants.MAX_SECRET_LENGTH));
         assertEquals("The secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.", invite.validate().get(Constants.FIELD_SECRET));
     }
+
+    /** The longest message of the stone names each field which is wrong; it is given whole. */
+    @Test
+    void testTheErrorsOfARequestWithEveryFieldWrongFitInAMessage() {
+        final ProcessMemberRequest request = new ProcessMemberRequest();
+        request.setAction(Action.UPDATE);
+        request.setCredentialType(CredentialType.RECOVERY);
+        request.setAccountName("x".repeat(Constants.MAX_NAME_LENGTH + 1));
+        request.setCredential(new byte[1]);
+        request.setClaimCode("x".repeat(100_000));
+        request.setNewCredential(new byte[Constants.MAX_CREDENTIAL_LENGTH + 1]);
+        request.setNewAccountName("x".repeat(Constants.MAX_NAME_LENGTH + 1));
+        request.setDisplayName("");
+        request.setAvatar("?");
+        request.setSettings("x".repeat(Constants.MAX_MEMBER_SETTINGS_LENGTH + 1));
+        request.setVault("x".repeat(Constants.MAX_VAULT_LENGTH + 1));
+        request.setPublicKey("?");
+        final Map<String, String> errors = request.validate();
+
+        assertEquals(10, errors.size(), errors::toString);
+        final int length = errors.toString().length() + "Request Object contained errors:".length() + errors.size() * "\nKey: , Error: ".length();
+        assertTrue(length < Constants.MAX_RETURN_MESSAGE_LENGTH, () -> "The message has " + length + " characters.");
+    }
 }

@@ -3929,10 +3929,10 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` invite into a Circle | an account of the name (shared) and, for a non-administrator while an invitation limit is on, the Member at the root of its chain (`lockChainRootIfThere`), the lower ID first, Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
-| `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
-| `ProcessMemberManager` role of another | the Member | only the Stone Administrator, whose mark never moves |
+| `ProcessMemberManager` delete another | the Member (alone in its queue), its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |
+| `ProcessMemberManager` role of another | the Member (alone in its queue) | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockOneOfManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockOneOfManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
@@ -3957,6 +3957,10 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
   with the table and the ID as its two numbers, kept until the commit (`holdMemberIfThere`, `lockMemberIfThere`,
   `lockChainRootIfThere`, `holdTrusteeIfThere`, `lockTrusteeIfThere`). The job takes the same lock alone, then the row
   (`MasterKeyRotationManager.rewrapHeld`): it waits for those who are there, and those who come later wait for it.
+- **The end of an account and the change of its role take the queue alone too** (`lockMemberAloneIfThere`), or a Member
+  could keep them off with overlapping writes, each of which holds the own row. They wait there with no lock in hand,
+  not even of the row of who asks, and they never pass the queue first: two which had passed it, such as two deletions
+  of the own account, would wait for each other. The wait is the ordinary one (`eds.db.lock.timeout`).
 - The queue gives the order only. What a request relies on is kept by the lock of the row.
 - **The queue comes before the flush.** A flush may write the row, and a transaction which has written it and then
   waits in the queue behind the job, which waits for the row, is a deadlock. So the queue is taken with `doWork`, which

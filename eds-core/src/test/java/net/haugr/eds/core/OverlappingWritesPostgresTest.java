@@ -23,9 +23,11 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import jakarta.persistence.EntityManager;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,15 +44,21 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.StoreTestDatabases;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.services.ConflictFailures;
+import net.haugr.eds.core.stream.WriteLimit;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -68,12 +76,18 @@ import org.junit.jupiter.params.provider.MethodSource;
 final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest {
 
     private static final int TRIES = 5;
+    /** For what the Member's own writes held off before they had a queue. */
+    private static final int MANY_TRIES = 20;
     /** What isn't through after this long, in seconds, is kept off; in a stone its transaction has 60. */
     private static final int PATIENCE = 20;
     private static final int WRITES = 4;
     private static final int UPLOADS = 6;
     private static final int SMALL = 1024;
     private static final int LARGE = 10 * 1024 * 1024;
+
+    private static final String FEATURE = "notes";
+    private static final String DECLARATION = "{\"feature\": \"notes\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"size\": 100}}}";
+    private static final WriteLimit WRITE_LIMIT = WriteLimit.of(null, WRITES, 16, System::currentTimeMillis, true);
 
     private static final AtomicInteger NUMBERS = new AtomicInteger();
 
@@ -87,11 +101,18 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
     /** What is done to the Member. */
     private enum Act { DELETION, ROLE, REMOVAL, LEVEL }
 
+    /** What takes the queue of the Member alone. */
+    private static final List<Act> ENDS = List.of(Act.DELETION, Act.ROLE);
+
     /** What the Member does meanwhile. */
-    private enum Load { NOTHING, CHANGES_OF_A_CIRCLE, SMALL_UPLOADS, LARGE_UPLOADS, SMALL_UPLOADS_AND_A_SLOW_ONE, SMALL_UPLOADS_AND_COPIES, LARGE_UPLOADS_AND_COPIES }
+    private enum Load { NOTHING, CHANGES_OF_A_CIRCLE, SMALL_UPLOADS, LARGE_UPLOADS, SMALL_UPLOADS_AND_A_SLOW_ONE, SMALL_UPLOADS_AND_COPIES, LARGE_UPLOADS_AND_COPIES,
+        CHANGES_AND_UPLOADS, NEW_ENTRIES, DELETIONS_BEHIND_A_SLOW_UPLOAD }
 
     private static Stream<Arguments> cases() {
-        return Stream.of(Act.values()).flatMap(act -> Stream.of(Load.values()).map(load -> Arguments.of(act, load)));
+        return Stream.of(Act.values()).flatMap(act -> Stream.of(Load.values())
+                // Who administers a Circle can keep its row busy; what another administrator does in it waits for that row, not for a queue.
+                .filter(load -> (load != Load.DELETIONS_BEHIND_A_SLOW_UPLOAD) || ENDS.contains(act))
+                .map(load -> Arguments.of(act, load)));
     }
 
     @ParameterizedTest
@@ -99,14 +120,80 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
     void testAMemberWhoWritesWithoutAPauseKeepsNothingOff(final Act act, final Load load) throws Exception {
         final List<String> outcomes = new ArrayList<>();
         int through = 0;
-        for (int i = 0; i < TRIES; i++) {
+        final boolean many = ENDS.contains(act)
+                && List.of(Load.CHANGES_OF_A_CIRCLE, Load.CHANGES_AND_UPLOADS, Load.NEW_ENTRIES, Load.DELETIONS_BEHIND_A_SLOW_UPLOAD).contains(load);
+        final int tries = many ? MANY_TRIES : TRIES;
+        for (int i = 0; i < tries; i++) {
             final String outcome = attempt(act, load);
             outcomes.add(outcome);
             through += outcome.startsWith("ok") ? 1 : 0;
         }
-        final String all = act + " beside " + load + ": " + through + " of " + TRIES + " through; " + String.join(" | ", outcomes);
+        final String all = act + " beside " + load + ": " + through + " of " + tries + " through; " + String.join(" | ", outcomes);
 
-        assertEquals(TRIES, through, all);
+        assertEquals(tries, through, all);
+    }
+
+    private static Stream<Arguments> endsOfTheOwnAccount() {
+        return Stream.of(Arguments.of(Action.DELETE, Action.DELETE), Arguments.of(Action.DELETE, Action.INVALIDATE), Arguments.of(Action.INVALIDATE, Action.INVALIDATE));
+    }
+
+    /** Each takes the queue alone; if it had passed it before, as other writes do, the two would wait for each other. */
+    @ParameterizedTest
+    @MethodSource("endsOfTheOwnAccount")
+    void testTwoRequestsWhichEndTheOwnAccountDoNotWaitForEachOther(final Action first, final Action second) throws Exception {
+        final Scene scene = newScene("two ends " + NUMBERS.incrementAndGet());
+        final List<String> answers = new ArrayList<>();
+        try (ExecutorService executor = Executors.newFixedThreadPool(2); EntityManager em = database().factory().createEntityManager()) {
+            final List<Future<String>> ends = new ArrayList<>();
+            em.getTransaction().begin();
+            try {
+                assertTrue(new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, scene.member())));
+                for (final Action action : List.of(first, second)) {
+                    ends.add(executor.submit(answer(other -> send(other, member(scene.name(), action, request -> { })))));
+                }
+                BlockedSessions.awaitStrict(database(), 2, ends.toArray(new Future<?>[0]));
+                em.getTransaction().commit();
+            } finally {
+                rollbackIfActive(em);
+            }
+            for (final Future<String> end : ends) {
+                answers.add(end.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            }
+        }
+
+        assertTrue(answers.contains("ok"), answers.toString());
+        assertTrue(answers.stream().allMatch(answer -> List.of("ok", "No such Account exist.").contains(answer)), answers.toString());
+    }
+
+    /** The upload holds its content, which the deletion of the Circle waits for, and the deletion of the account waits for the Circle: the upload must not wait for the account. */
+    @Test
+    void testAnUploadADeletionOfItsCircleAndOneOfTheAccountAllEnd() throws Exception {
+        final Scene scene = newScene("three ends");
+        final byte[] token = session(scene.name());
+        final String file = newObject(token, scene.circleId(), "the file", 0);
+        final byte[] content = generateData(SMALL);
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final InputStream held = new SequenceInputStream(new HeldInput(reading, release), new ByteArrayInputStream(content));
+        try (ExecutorService executor = Executors.newFixedThreadPool(3)) {
+            final Future<String> upload;
+            final Future<String> circle;
+            final Future<String> account;
+            try {
+                upload = executor.submit(answer(em -> prepareShareBean(em, settings).uploadContent(token, file, held, content.length, null)));
+                awaitLatch(reading);
+                circle = executor.submit(answer(em -> send(em, circle(Action.DELETE, scene.circleId(), null))));
+                BlockedSessions.awaitStrict(database(), 1, circle);
+                account = executor.submit(answer(em -> send(em, member(Constants.ADMIN_ACCOUNT, Action.DELETE, request -> request.setMemberId(scene.memberId())))));
+                BlockedSessions.awaitStrict(database(), 2, circle, account);
+            } finally {
+                release.countDown();
+            }
+
+            assertEquals("ok", upload.get(WAIT_SECONDS, TimeUnit.SECONDS), "The upload");
+            assertEquals("ok", circle.get(WAIT_SECONDS, TimeUnit.SECONDS), "The deletion of the Circle");
+            assertEquals("ok", account.get(WAIT_SECONDS, TimeUnit.SECONDS), "The deletion of the account");
+        }
     }
 
     private String attempt(final Act act, final Load load) throws Exception {
@@ -123,7 +210,7 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
 
         final String outcome;
         try (Writers writers = new Writers(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            start(writers, load, token, circleId, files, source);
+            start(writers, load, name, token, circleId, files, source);
             writers.awaitTheFirst();
             final int before = writers.done.get();
             final long begun = System.nanoTime();
@@ -167,14 +254,28 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         return answer;
     }
 
-    private void start(final Writers writers, final Load load, final byte[] token, final String circleId, final List<String> files, final String source) {
-        final boolean uploads = (load != Load.NOTHING) && (load != Load.CHANGES_OF_A_CIRCLE);
+    private void start(final Writers writers, final Load load, final String name, final byte[] token, final String circleId, final List<String> files, final String source) {
+        final boolean uploads = !List.of(Load.NOTHING, Load.CHANGES_OF_A_CIRCLE, Load.NEW_ENTRIES, Load.DELETIONS_BEHIND_A_SLOW_UPLOAD).contains(load);
         final boolean large = (load == Load.LARGE_UPLOADS) || (load == Load.LARGE_UPLOADS_AND_COPIES);
         final byte[] content = generateData(large ? LARGE : SMALL);
         final int slow = (load == Load.SMALL_UPLOADS_AND_A_SLOW_ONE) ? 1 : 0;
-        if (load == Load.CHANGES_OF_A_CIRCLE) {
+        if ((load == Load.CHANGES_OF_A_CIRCLE) || (load == Load.CHANGES_AND_UPLOADS)) {
             for (int i = 0; i < WRITES; i++) {
                 writers.add(em -> send(em, change(token, circleId)), true);
+            }
+        }
+        if (load == Load.NEW_ENTRIES) {
+            offerTheFeature(circleId);
+            for (int i = 0; i < WRITES; i++) {
+                writers.add(em -> new FeatureBean(em, settings, null, WRITE_LIMIT).addEntry(token.clone(), circleId, FEATURE, note()), true);
+            }
+        }
+        if (load == Load.DELETIONS_BEHIND_A_SLOW_UPLOAD) {
+            final SlowInput body = new SlowInput(writers);
+            writers.add(em -> prepareShareBean(em, settings).uploadContent(token.clone(), files.getFirst(), body, -1, null), false);
+            awaitLatch(body.reading);
+            for (int i = 0; i < WRITES; i++) {
+                writers.add(em -> send(em, removal(name, circleId)), true);
             }
         }
         for (int i = 0; uploads && (i < UPLOADS); i++) {
@@ -188,6 +289,30 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
                 writers.add(em -> send(em, copy(token, circleId, source)), true);
             }
         }
+    }
+
+    /** The feature is there for the whole class, and is switched on in the Circle. */
+    private void offerTheFeature(final String circleId) {
+        final byte[] admin = session(Constants.ADMIN_ACCOUNT);
+        final byte[] owner = session(MEMBER_1);
+        ok(inTransaction(em -> new FeatureBean(em, settings, null, WRITE_LIMIT).putFeature(admin, FEATURE, DECLARATION)));
+        ok(inTransaction(em -> new FeatureBean(em, settings, null, WRITE_LIMIT).setCircleFeature(owner, circleId, FEATURE, FeatureState.ON)));
+    }
+
+    private static EntryRequest note() {
+        final EntryRequest note = new EntryRequest();
+        note.setKind("note");
+        note.setContent(Base64.getEncoder().encodeToString(generateData(50)));
+
+        return note;
+    }
+
+    private static ProcessCircleRequest removal(final String name, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, name);
+        request.setAction(Action.DELETE);
+        request.setCircleId(circleId);
+
+        return request;
     }
 
     private String newObject(final byte[] token, final String circleId, final String name, final int bytes) {
@@ -277,10 +402,32 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         }
     }
 
+    /** The begin of a body, which holds it back until the test releases it, and is empty. */
+    private static final class HeldInput extends InputStream {
+
+        private final CountDownLatch reading;
+        private final CountDownLatch release;
+
+        private HeldInput(final CountDownLatch reading, final CountDownLatch release) {
+            this.reading = reading;
+            this.release = release;
+        }
+
+        @Override
+        public int read() {
+            reading.countDown();
+            awaitLatch(release);
+
+            return -1;
+        }
+    }
+
     /** A body which arrives at about 160 KB a second until the test closes the requests. */
     private static final class SlowInput extends InputStream {
 
         private final Writers writers;
+
+        private final CountDownLatch reading = new CountDownLatch(1);
 
         private SlowInput(final Writers writers) {
             this.writers = writers;
@@ -293,6 +440,7 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
 
         @Override
         public int read(final byte[] bytes, final int offset, final int length) {
+            reading.countDown();
             int count = -1;
             if (!writers.closed) {
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));

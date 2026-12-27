@@ -762,7 +762,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new IllegalActionException("The role of the Stone Administrator Account may not be altered.");
         }
         // Read again once locked, so a passphrase changed meanwhile isn't undone.
-        lockAndRereadMember(entity);
+        lockAloneAndReread(entity);
         // An invitation is made a STANDARD account on purpose: a link which
         // falls into the wrong hands must not give more than that.
         if (hasPendingInvitation(entity)) {
@@ -1157,7 +1157,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // anything changes: the order every change of a Member and its Circles
         // takes. A Member or Circle deleted while this waited for it is told as
         // gone, or passed over.
-        if (!dao.lockMemberIfThere(leaving.getId())) {
+        if (!dao.lockMemberAloneIfThere(leaving.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
         final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
@@ -1182,6 +1182,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         return trustees;
     }
 
+    /** Locks another account, whose writes can't keep this off, and reads it again, before anything of it is written. */
+    private void lockAloneAndReread(final MemberEntity account) {
+        if (!dao.lockMemberAloneIfThere(account.getId())) {
+            throw new IdentificationException("No such Account exist.");
+        }
+        dao.refresh(account);
+    }
+
     private ProcessMemberResponse processDeleteAsAdmin(final ProcessMemberRequest request) {
         final MemberEntity found = dao.find(MemberEntity.class, request.getMemberId());
 
@@ -1191,16 +1199,11 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         if (Objects.equals(member.getId(), found.getId())) {
             throw new IllegalActionException("It is not permitted to delete yourself.");
         }
-        // The requesting Stone Administrator's own row first, held and read
-        // anew, then the account to delete, locked and read anew (the Members
-        // in the order of the locks). The Stone Administrator is the
-        // requester and is refused as its own target above, so no other
-        // Account carries the mark.
-        confirmAdministratorRole();
-        if (!dao.lockMemberIfThere(found.getId())) {
-            throw new IdentificationException("No such Account exist.");
-        }
-        dao.refresh(found);
+        // The Stone Administrator is the requester and is refused as its own
+        // target above, so no other Account carries the mark. The own row isn't
+        // held: the mark never moves, and that account can't be deleted,
+        // invalidated or given another role. So this waits with nothing in hand.
+        lockAloneAndReread(found);
         checkNotLastTrustee(found);
         rotateAfterLeaving(found);
         touchedMemberId = found.getExternalId();

@@ -85,6 +85,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         locks.add(new Lock("lockCircles", d -> d.lockCircles(List.of(circle))));
         locks.add(new Lock("lockRowsOfCircle", d -> d.lockRowsOfCircle(circle)));
         locks.add(new Lock("lockMemberIfThere", d -> d.lockMemberIfThere(member.getId())));
+        locks.add(new Lock("lockMemberAloneIfThere", d -> d.lockMemberAloneIfThere(member.getId())));
         locks.add(new Lock("lockOneOfManyMembers", d -> d.lockOneOfManyMembers(member.getId())));
         locks.add(new Lock("lockChainRootIfThere", d -> d.lockChainRootIfThere(member.getId())));
         locks.add(new Lock("holdMemberIfThere", d -> d.holdMemberIfThere(member)));
@@ -383,6 +384,10 @@ final class LockSiteGuardTest extends DatabaseSetup {
             "ProcessMemberManager.rowsWhichAreStillThere", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
             "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
             "MasterKeyRotationManager.flip", "the pending invitations, which nobody holds");
+    /** Who takes the queue of a Member alone, as the first lock of the transaction. */
+    private static final Map<String, String> ALONE = Map.of(
+            "ProcessMemberManager.lockAloneAndReread", "the deletion of another account and the change of its role",
+            "ProcessMemberManager.lockAndMarkCircles", "the deletion of an account, which may have the queue alone already, and the invalidation");
 
     /**
      * Whoever holds or locks the row of a Member or a Trustee passes its queue first ({@link Turnstile}), before anything is
@@ -396,6 +401,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         final List<String> without = new ArrayList<>();
         final List<String> late = new ArrayList<>();
         final List<String> many = new ArrayList<>();
+        final List<String> alone = new ArrayList<>();
         final List<String> queries = new ArrayList<>();
 
         for (final Path file : javaFiles(MAIN)) {
@@ -404,7 +410,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
             for (final Map.Entry<String, List<String>> method : methods(lines).entrySet()) {
                 final String text = String.join("\n", method.getValue());
                 final String name = type + '.' + method.getKey();
-                final int queue = text.indexOf(".pass(entityManager");
+                final int queue = Math.max(text.indexOf("Turnstile.MEMBERS.take(entityManager"), text.indexOf(".pass(entityManager"));
                 if (rows.matcher(text).find() && (locks(method.getValue()) || writes(method.getValue()))) {
                     if (queue < 0) {
                         without.add(name);
@@ -413,6 +419,9 @@ final class LockSiteGuardTest extends DatabaseSetup {
                     }
                 }
                 final int lock = text.indexOf("lockOneOfMany");
+                if (text.contains("lockMemberAloneIfThere(") && !"lockMemberAloneIfThere".equals(method.getKey())) {
+                    alone.add(name);
+                }
                 if ((lock >= 0) && !method.getKey().startsWith("lockOneOfMany") && ((queue < 0) || (queue > lock))) {
                     many.add(name);
                 }
@@ -424,6 +433,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         assertEquals(List.of(), late, "The queue is passed after the flush, which may write the row");
         assertEquals(WITHOUT_THE_QUEUE.keySet(), Set.copyOf(without), "Who locks or changes Members or Trustees without their queue");
         assertEquals(LOCKING_MANY.keySet(), Set.copyOf(many), "Who locks without the queue");
+        assertEquals(ALONE.keySet(), Set.copyOf(alone), "Who takes the queue of a Member alone, which nobody may do who has passed it");
         assertEquals(QUERIES_WITHOUT_THE_QUEUE, queries);
     }
 

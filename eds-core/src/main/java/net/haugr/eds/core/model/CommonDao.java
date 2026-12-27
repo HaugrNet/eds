@@ -632,6 +632,21 @@ public class CommonDao {
     }
 
     /**
+     * As {@link #lockMemberIfThere}, but alone in the queue (see {@link Turnstile}), so the Member can't keep it off
+     * with writes which hold the row one over the other: for the end of an account and a change of its role. The
+     * transaction has no lock yet, and hasn't held the row of this Member before.
+     *
+     * @param id Internal ID of the Member
+     * @return Whether the Member is there, and locked
+     */
+    public boolean lockMemberAloneIfThere(final long id) {
+        guarded("lockMemberAloneIfThere");
+        Turnstile.MEMBERS.take(entityManager, id);
+
+        return lockOneOfManyMembers(id);
+    }
+
+    /**
      * As {@link #lockMemberIfThere}, without the queue: for many Members, none of which is held later (see {@link Turnstile}).
      *
      * @param id Internal ID of the Member

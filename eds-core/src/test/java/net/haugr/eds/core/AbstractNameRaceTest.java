@@ -74,6 +74,7 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
@@ -392,6 +393,29 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
             assertEquals(1, count(LockSql.COUNT_DATA_OF_OBJECT, file));
         }
         assertStoredBytesAreTheSumOfTheParts(circle);
+    }
+
+    /**
+     * An update with data makes a new row for the content. An upload which has looked for the row waits for none of its own, so
+     * another update can take the row it found away: just before the upload writes to it, or just before it reads the ETag of it.
+     * The Data Object is still there, so the upload is answered busy, and not that there is no such data, with the internal ID of a row.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAnUploadWhoseContentRowIsReplacedTwiceMeanwhileIsAnsweredAsBusy(final boolean conditional) {
+        final String circle = createCircle("upload race");
+        final String file = addCommitted(circle, "Replaced");
+        final byte[] token = token(MEMBER_1);
+        final Predicate<String> held = sql -> sql.contains("from eds_data ") && sql.contains("for update");
+        final Predicate<String> used = conditional ? PARTS : sql -> sql.startsWith("update eds_data ");
+
+        final ProcessDataResponse answer = overtaken(
+                em -> prepareShareBean(em, settings).uploadContent(token, file, new ByteArrayInputStream(generateData(500)), 500, conditional ? "\"any\"" : null),
+                new Moment(held, () -> commit(update(file, "Replaced once", generateData(20)))),
+                new Moment(used, () -> commit(update(file, "Replaced twice", generateData(30)))));
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode(), answer.getReturnMessage());
+        assertEquals(EncryptedDataStore.REPLACED_MEANWHILE, answer.getReturnMessage());
     }
 
     /** Criterion 6: of two first uploads with If-None-Match: * at once, one is stored and the other is 412 with nothing stored. */

@@ -195,7 +195,9 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             checkIfMatch(id);
             // Create-only: the content exists, so the first writer was another (the rows are held, so this is the answer to the later one).
             throwConditionalException(ifNoneMatch != null, ReturnCode.PRECONDITION_FAILED, CONTENT_EXISTS);
-            dao.updateContentKey(id, trustee.getKey());
+            // An update with data makes a new row for the content: one which came after this looked for the row has taken it away,
+            // and the Data Object is still there.
+            throwConditionalException(dao.updateContentKey(id, trustee.getKey()) == 0, ReturnCode.SERVICE_BUSY, EncryptedDataStore.REPLACED_MEANWHILE);
         } else {
             checkIfMatch(-1);
             final DataEntity entity = new DataEntity();

@@ -352,6 +352,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate (the certificate first, then its chain, in one file) and its key (PKCS#8 or `EC PRIVATE KEY`, not encrypted), as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). **TLS 1.3 only, with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024`, `X25519MLKEM768` and `secp384r1`**, see "TLS settings of the stone". The certificate should have an EC key on P-384; one with an RSA or P-256 key is served but warned about at the start and by `stone check`. Both or none: one of the two stops the start; empty is as none. Both given only in a file of `quarkus.config.locations` stops the start too (see "Run" above). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS. The keys `quarkus.http.ssl.certificate.*` are not used (the stone stops at the start if one is set) |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `quarkus.http.http2` / `QUARKUS_HTTP_HTTP2` | `false` | Leave it: the stone speaks HTTP/1.1 only, on the ports 8080 and 8443, and does not start if this is switched on. A client which offers HTTP/2 as well is served over HTTP/1.1; a proxy may speak HTTP/2 to its clients and speaks HTTP/1.1 to the stone |
+| `quarkus.thread-pool.max-threads` / `QUARKUS_THREAD_POOL_MAX_THREADS` | 200 | The worker threads, which answer the requests. All are made at the start and none ends, as a thread which is made for a request keeps this request and its answer in memory for as long as it lives. To change the number, change this one alone: `quarkus.thread-pool.core-threads`, how many are made at the start, follows it. Leave `core-threads` and `quarkus.thread-pool.prefill` as they are: with fewer at the start than the most, the stone starts without a word, and a few large answers at once can then fill the heap. The numbers of the streams and of the waiting requests (16 and 64) are chosen for 200 |
 | `QUARKUS_TLS_STONE_PROTOCOLS`, `_CIPHER_SUITES`, `_KEY_EXCHANGE_GROUPS` | `TLSv1.3`, `TLS_AES_256_GCM_SHA384`, `SecP384r1MLKEM1024,X25519MLKEM768,secp384r1` | The TLS settings of the stone's own listener (`quarkus.tls.stone.*`, the TLS configuration `stone`), which only touch the server; the connections of the stone to PostgreSQL or a MasterKey source are not changed by them. `X25519MLKEM768` is the post-quantum hybrid the browsers of today offer (a 256-bit class group, outside the baseline, in the default since 2.0; remove it from the list to go back to the baseline groups only). `QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY` (default `client-negotiated`) can be set to `relaxed` if the stone does not start on a JDK without a hybrid group, see "TLS settings of the stone". See "TLS settings of the stone" |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain application port (8080); the management interface at 127.0.0.1:9000 is separate and stays. `redirect` and `disabled` need a certificate: `disabled` without one stops the start with "EDS_INSECURE_REQUESTS=disabled needs a TLS certificate (EDS_TLS_CERT and EDS_TLS_KEY): without one the stone would serve nothing." (no plain HTTP and no HTTPS leaves nothing to serve). Read from the environment, a system property, a `.env` file in the working directory of the process, `config/application.properties` or `application.properties`; **not from a file given by `quarkus.config.locations`**: the stone then stops with "EDS_INSECURE_REQUESTS=disabled would not close the plain port: the HTTP layer has quarkus.http.insecure-requests=<value or (not set)>. Set EDS_INSECURE_REQUESTS in the environment, in a .env file in the working directory of the process (that is where it is read from, not beside the JAR), in config/application.properties there or in application.properties; a file given by quarkus.config.locations is not read in time for it. If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled." An explicit `QUARKUS_HTTP_INSECURE_REQUESTS` which is not `disabled` contradicts `disabled` and stops the start in the same way |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. A client uses the HTTPS address: a plain-HTTP request is redirected only after its body (a passphrase) was sent in the clear. Only a host name or an address, no scheme and no path; anything else stops the start |
@@ -420,24 +421,35 @@ The size of a request body:
   105 KiB/s from the first second to arrive within 130 seconds; content which a
   slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
   The bodies of a class hold at most the pool of the class: a sixteenth, a
-  quarter and the rest of a budget of a quarter of the heap (at least 32 MiB),
-  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies. One
+  quarter and the rest of a budget of an eighth of the heap (at least 32 MiB),
+  4, 16 and 44 MiB at `-Xmx512m`, the large pool at least two large bodies. One
   source (see `EDS_TRUSTED_PROXIES`) holds at most its share of each pool, in bytes: a
   quarter of the first two and half of the large one, but never less than two bodies
   of the largest class of the pool (so two inline uploads of the full size fit, and a third
-  large body of any size is then answered `503` while they are held) (2, 8 and 44 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
-  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). At the largest inline size, 64 MiB, a large body is
-  87 MiB and the floor of the large pool is 173 MiB, so give the stone a heap of at least 1 GiB
-  when `eds.data.max.inline.size` is raised that far. The stone does not count the bodies of a source, only
+  large body of any size is then answered `503` while they are held) (1, 4 and 32 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
+  128 m and 256 m, 2, 8 and 44 at 1 g, 4, 16 and 88 at 2 g). A body costs up to seven times its bytes
+  while it is parsed, before the login is checked, so the heap must fit the largest inline content,
+  as the large pool always holds two such bodies:
+
+  | Heap (`-Xmx`) | `eds.data.max.inline.size` at most |
+  |---|---|
+  | 512 MB | 15 MiB (the default is 10) |
+  | 1 GB | 32 MiB |
+  | 2 GB | 64 MiB, the largest there is |
+
+  The stone does not check this. A heap of less than 512 MB is not recommended: there a few large
+  bodies, which need no account, can fill it. At 512 MB one source can hold so much of the large pool
+  that an inline content of more than about 8 MiB of anybody else is answered `503` meanwhile. The stone does not count the bodies of a source, only
   their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
   `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
-  (128 m) to 3.4 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
+  (128 m) to 1.7 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
   source answered `503` for as long as it sends (`SECURITY.md`, "The size of a request"). A flood of one class is
   answered `503` for that class while it runs, and does not touch the others: one of
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
   class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
   of the large class inline content, secrets and entries. So clients which send their bodies slowly hold no
-  thread of the stone. The bytes of a request are held until its response ends.
+  thread of the stone. The bytes of a request count until its response ends, or, if its client
+  left before, until the thread which works on it is done.
   Reserving the large class for the authenticated is a candidate for 2.1.
 
 The streaming settings are EDS settings, changed with the settings request:
@@ -1008,11 +1020,10 @@ What it leaves, written down as limits:
 - **The owner's login ends the guesser's delay** when both come from the same source (an
   accepted passphrase forgets the name for that source).
 - **Waiting uses threads.** A request which waits holds a worker thread of the stone: up to
-  16 of one source (its share) and 64 in all. The worker pool of Quarkus, which the stone
-  does not change, has at most the larger of 200 and 8 threads per processor (200 on a box
-  with 2 processors, checked in Quarkus 3.40), and threads are made when they are needed,
-  so these 64 and the at most 16 streams leave the other requests their threads; the waiting
-  requests do not stop the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
+  16 of one source (its share) and 64 in all. The stone has 200 worker threads, all made at
+  the start (`quarkus.thread-pool.max-threads`, see "Properties"), so these 64 and the at
+  most 16 streams leave the other requests their threads; the waiting requests do not stop
+  the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
   request, or one whose account row failed, which waits, also holds the database
   connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
 - **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of
@@ -2400,8 +2411,8 @@ Whichever proxy it is:
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
 | Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
 
-The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
-`-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are
+The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
+`-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
 for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `SECURITY.md`, "The
 size of a request".
 

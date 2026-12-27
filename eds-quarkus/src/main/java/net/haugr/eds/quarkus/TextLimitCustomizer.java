@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.jackson.ObjectMapperCustomizer;
 import jakarta.enterprise.context.ApplicationScoped;
+import net.haugr.eds.api.common.Constants;
 
 /**
  * <p>Lets the object mapper of the stone read a text as long as the body which holds it. A content of the
@@ -34,6 +35,20 @@ import jakarta.enterprise.context.ApplicationScoped;
 public final class TextLimitCustomizer implements ObjectMapperCustomizer {
 
     /**
+     * The most tokens of one body; a brace, a bracket, a name and a value are one each. A body of many small
+     * pieces, as empty objects, costs ten times its size and more of the heap, and it is parsed before the login
+     * is checked. The largest request, {@link Constants#MAX_SECRETS_PER_REQUEST} secrets, has six for each.
+     */
+    static final long MAX_TOKENS = 20L * Constants.MAX_SECRETS_PER_REQUEST;
+
+    /**
+     * The longest name of a field, in bytes of UTF-8: the key of a setting may have 256 characters, of at most
+     * three bytes each. Jackson keeps the names it has read, unknown ones too, for all requests which follow, up
+     * to 6,000 of them, and each may have 50,000 bytes by default.
+     */
+    static final int MAX_NAME_BYTES = 3 * 256;
+
+    /**
      * Default Constructor.
      */
     public TextLimitCustomizer() {
@@ -42,6 +57,7 @@ public final class TextLimitCustomizer implements ObjectMapperCustomizer {
 
     @Override
     public void customize(final ObjectMapper objectMapper) {
-        objectMapper.getFactory().setStreamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).build());
+        objectMapper.getFactory().setStreamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE)
+                .maxTokenCount(MAX_TOKENS).maxNameLength(MAX_NAME_BYTES).build());
     }
 }

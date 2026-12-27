@@ -1459,7 +1459,7 @@ takes the key row first, right after the Circle and before it counts the content
 `FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
 key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
 and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
-stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
+stored. The job waits 5 s between its five rounds; it stops after one of them when only objects which failed their check are left on the retiring secret. If the key row is still held after them, the Circle is
 tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
 write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
 become fewer, and the end is put off until the longest of them has ended (it lasts at most

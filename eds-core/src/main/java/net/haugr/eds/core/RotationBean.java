@@ -204,7 +204,8 @@ public class RotationBean {
             }
             resealEntries(rotation);
             outcome = sweepDone ? endStep(rotation) : RotationManager.Outcome.MORE;
-            if ((outcome == RotationManager.Outcome.MORE) && (failed > 0)) {
+            if ((outcome == RotationManager.Outcome.MORE) && ((failed > 0) || (sweepDone && step(manager -> manager.isOnlyFailedLeft(rotation))))) {
+                // What failed its check stays on the retiring secret, so another round can't end the rotation either.
                 break;
             }
             if (waitsBeforeAnotherRound(outcome, round)) {

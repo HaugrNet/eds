@@ -1449,6 +1449,32 @@ final class CircleRotationTest extends DatabaseSetup {
         }
     }
 
+    /** No round can re-encrypt what failed its check before, so the job doesn't wait for another one. */
+    @Test
+    void testAJobWithOnlyFailedObjectsLeftRunsOneRound() {
+        final Failed failed = roomWithAFailedObject("testAJobWithOnlyFailedObjectsLeftRunsOneRound");
+        final long circle = circle(failed.room()).getId();
+        final AtomicInteger pauses = new AtomicInteger();
+        try {
+            CircleRotations.stopWaitingHere(circle);
+            assertArrayEquals(failed.intact().bytes(), read(MEMBER_1, failed.intact().dataId()));
+            final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+            assertNotNull(handoff);
+            new RotationBean(entityManager, mine, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                }
+            }.rotate(handoff);
+
+            assertEquals(0, pauses.get());
+            assertEquals(2, keyIds(failed.room()).size(), "The retiring secret stays for the object.");
+            assertTrue(CircleRotations.isWaiting(circle));
+        } finally {
+            CircleRotations.forget(circle);
+        }
+    }
+
     @Test
     void testAnInterruptedRotationStopsAndFreesTheCircle() {
         final String room = room("testAnInterruptedRotationStopsAndFreesTheCircle");

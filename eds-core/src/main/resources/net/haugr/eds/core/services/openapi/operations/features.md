@@ -50,7 +50,7 @@ The rules of a kind:
 | `keep` | no | What is kept: `all` (the default); `member`, one entry per Member, where a new one replaces the old; `member-about`, one per Member about each entry; `age:<seconds>`, entries up to an age, from 1 to 315360000 seconds (ten years); `count:<number>`, the newest up to a number. `member` and `member-about` replace the Member's old entry by an add, so they follow `add` and not `change` or `remove`: whoever may add the kind may always replace their own entry of it (a closed one excepted), also where `change` is empty; a kind whose entries must not be replaced says `all`. |
 | `about` | no | The kind of entry which an entry of this kind is about. Such an entry names the other when it is added, and goes when the other is removed. A chain of kinds, each about the one before, has at most 16 kinds, and no kind is about itself, directly or through others. |
 | `leave` | no | Only `remove` is known: when the author of an entry of this kind is no longer a Trustee of the Circle, the stone removes the entry, in the next rotation of the Circle Secret, which leaving a Circle sets due. Absent: the entries stay. Not for a kind which another kind is about. |
-| `size` | yes | The largest content of an entry in bytes, at most `eds.data.max.inline.size`. Larger things are files, which an entry can name. |
+| `size` | yes | The largest content of an entry in bytes, at most `eds.data.max.inline.size`, which is checked when the declaration is added or replaced: a kind keeps its size when the setting is lowered afterwards. Larger things are files, which an entry can name. |
 
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
 

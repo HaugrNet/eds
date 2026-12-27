@@ -349,8 +349,8 @@ than 200 means an EDS outcome.
 
 - **JSON API**: `accountName`; `credential`, the Base64 of its bytes (at most 1024 bytes
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
-  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
-  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is
+  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two are for
+  `updateMember` only). With `SESSION` the `accountName` is omitted; one which is given is
   bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. Only `POST /masterKey`
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,

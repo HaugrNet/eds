@@ -193,6 +193,7 @@ public class BodyLimit {
                 Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_PROCESS, Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_DELETE,
                 Constants.REST_DATATYPES_BASE + Constants.REST_DATATYPES_FETCH,
                 data + Constants.REST_DATA_COPY, data + Constants.REST_DATA_MOVE, data + Constants.REST_DATA_DELETE, data + Constants.REST_DATA_FETCH,
+                Constants.REST_FEATURES_BASE + Constants.REST_FEATURES_DECLARE,
                 data + "/{dataId}/token", data + "/{dataId}/copy", data + "/{dataId}/move");
         add(routes, BodyClass.JSON, HttpMethod.PUT, members + "/{memberId}", circle, circle + "/rotation", circle + "/trustees/{memberId}",
                 Constants.REST_DATATYPES_BASE + "/{typeName}", circle + Constants.REST_FEATURES_BASE + "/{feature}",

@@ -16,13 +16,13 @@
  */
 package net.haugr.eds.core;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.persistence.PersistenceException;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
@@ -98,22 +98,21 @@ final class StartupBeanTest extends DatabaseSetup {
         assertTrue(Boolean.parseBoolean(settings.get(StandardSetting.IS_READY.getKey())));
     }
 
+    /** The count of the Data Objects which are marked as failed is for the health only: the stone starts without it. */
     @Test
-    void testStartupWithSanityCheck() {
-        final var sanitizerBean = prepareSanitizerBean();
-        final var bean = new StartupBean(entityManager, sanitizerBean, settings);
-        settings.set(StandardSetting.SANITY_STARTUP.getKey(), "true");
-
-        bean.startup();
-
-        assertTrue(Boolean.parseBoolean(settings.get(StandardSetting.IS_READY.getKey())));
-    }
-
-    @Test
-    void testRunSanitizing() {
-        final var sanitizerBean = prepareSanitizerBean();
+    void testStartupWithACountWhichFails() {
+        final var sanitizerBean = prepareSanitizerBean(acting("data.countWithStatus", false, () -> {
+            throw new PersistenceException("The database failed.");
+        }), settings);
         final var bean = new StartupBean(entityManager, sanitizerBean, settings);
 
-        assertDoesNotThrow(bean::runSanitizing);
+        assertEquals(Outcome.READY, bean.startup());
+
+        assertTrue(settings.isReady());
+        assertFalse(SanityReport.current().failedKnown());
+
+        // It fails once only: the next count sets the report right.
+        sanitizerBean.recount();
+        assertTrue(SanityReport.current().failedKnown());
     }
 }

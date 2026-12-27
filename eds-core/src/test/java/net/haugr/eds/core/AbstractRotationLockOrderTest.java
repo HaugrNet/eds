@@ -35,9 +35,9 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.Utilities;
@@ -67,8 +67,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.CredentialType;
+import net.haugr.eds.api.dtos.Circle;
 import net.haugr.eds.api.dtos.Member;
 import net.haugr.eds.api.dtos.Trustee;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
@@ -105,6 +107,8 @@ import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.setup.Seals;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
 import org.hibernate.StaleStateException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -629,13 +633,15 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testARotateRequestWhichWaitsForARotationWhichStartedMeanwhileDoesNothing() throws Exception {
-        // The request meets the new secret, which is young: it does nothing, so it can't write back what it read before.
+        // The request meets the secret of a rotation which it had not seen before it waited: it does nothing, so it can't write back
+        // what it read before, and says why, without the numbers, which it counted before.
         checkAgainstTheStartOfARotation("rotate racing", (circleId, memberId) -> em -> {
             final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
             request.setAction(Action.ROTATE);
             request.setCircleId(circleId);
             final ProcessCircleResponse response = new ManagementBean(em, null, settings, null, null).processCircle(request);
             assertTrue(response.isOk(), response.getReturnMessage());
+            assertTrue(response.getReturnMessage().contains("a rotation has just started. Nothing was done"), response.getReturnMessage());
         });
     }
 
@@ -1529,6 +1535,79 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
     }
 
     /**
+     * A rotation which starts between the two reads of a Circle's secrets: it is not told yet. Its previous secret must not be
+     * read as the active one and as the retiring one, as each object would then be counted twice and told as done.
+     */
+    @Test
+    void testARotationWhichStartsWhileTheSecretsAreReadIsNotToldWithWrongNumbers() {
+        final String circleId = createCircleWithContent("start while read");
+        final long circle = circleIdOf(circleId);
+        final AtomicInteger reads = new AtomicInteger();
+
+        final Circle read = fetchWhile(circleId, sql -> {
+            if (sql.contains("from eds_keys ") && sql.contains("status=") && (reads.incrementAndGet() == 2)) {
+                beginRotation(circleId, circle, settings);
+            }
+        });
+
+        assertEquals(2, reads.get(), "the statements which read the secrets");
+        assertNull(read.getRotation());
+        final Circle next = fetchWhile(circleId, sql -> { });
+        assertNotNull(next.getRotation());
+        assertEquals(1, next.getRotation().getObjects());
+        assertEquals(0, next.getRotation().getObjectsDone());
+        CircleRotations.forget(circle);
+    }
+
+    /**
+     * An object which moves to the new secret while the objects are counted: one statement counts those on both secrets, so there is
+     * no between, and the object is on one of the two. The object is moved before a second one would be sent.
+     */
+    @Test
+    void testAnObjectWhichMovesWhileTheObjectsAreCountedIsNotMissed() throws SQLException {
+        final String circleId = createCircleWithContent("move while counted");
+        final long circle = circleIdOf(circleId);
+        final RotationManager.Rotation rotation = beginRotation(circleId, circle, settings);
+        final long data = dataRowOf(circle);
+        final AtomicInteger counts = new AtomicInteger();
+
+        final Circle read = fetchWhile(circleId, sql -> {
+            if (sql.contains("count(") && sql.contains("from eds_data ") && (counts.incrementAndGet() == 2)) {
+                assertEquals(Boolean.TRUE, inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, data)));
+            }
+        });
+
+        assertNotNull(read.getRotation());
+        assertEquals(1, read.getRotation().getObjects());
+        assertEquals(1, counts.get(), "the statements which count the objects");
+        // Moved, it is counted on the new secret.
+        assertEquals(Boolean.TRUE, inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, data)));
+        final Circle next = fetchWhile(circleId, sql -> { });
+        assertEquals(1, next.getRotation().getObjects());
+        assertEquals(1, next.getRotation().getObjectsDone());
+        CircleRotations.forget(circle);
+    }
+
+    /** What the Circle's administrator reads of it, with something which is done before each statement of the request is sent. */
+    private Circle fetchWhile(final String circleId, final Consumer<String> before) {
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        request.setCircleId(circleId);
+        try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
+            before.accept(sql.toLowerCase(Locale.ROOT));
+            return sql;
+        }).openSession()) {
+            session.getTransaction().begin();
+            try {
+                final FetchCircleResponse response = prepareManagementBean(session, settings).fetchCircles(request);
+                assertTrue(response.isOk(), response.getReturnMessage());
+                return response.getCircles().getFirst();
+            } finally {
+                session.getTransaction().rollback();
+            }
+        }
+    }
+
+    /**
      * The end of a rotation takes the key row of the retiring secret first, and doesn't wait for it: a write which
      * has put a row on the secret holds it until it commits. The end answers that more is to be done, and has
      * changed nothing, so it holds no Trustee row which that write needs at its end.
@@ -1571,7 +1650,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 void pauseBeforeAnotherRound() {
                     pauses.incrementAndGet();
                 }
-            }.rounds(rotation, System.currentTimeMillis(), new TreeSet<>()));
+            }.rounds(rotation, System.currentTimeMillis()));
             holder.rollback();
 
             assertEquals(RotationManager.Outcome.MORE, outcome);

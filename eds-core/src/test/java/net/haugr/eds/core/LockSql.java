@@ -28,9 +28,12 @@ package net.haugr.eds.core;
  */
 enum LockSql {
     DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
+    COUNT_OWN_QUEUES, TRY_ONE_NUMBER, WRITE_MEMBER, SHARE_MEMBER,
+    LOWER_TRUSTEE, OTHER_KEY_OF_TRUSTEE, RAISE_MEMBER, OTHER_KEYS_OF_MEMBER, COUNT_FAILED_LOGIN,
     LOCK_MEMBER, LOCK_DATA, PROBE_DATA,
     GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
-    RESTART_CIRCLE_IDS_ROTATION, RESTART_CIRCLE_IDS_KEY_SEAL, RESTART_CIRCLE_IDS_CLAIM, RESTART_CIRCLE_IDS_FEATURE_RACE, RESTART_CIRCLE_IDS_CHAMBER_CONTENT, COUNT_RACED, COUNT_RENAMED,
+    RESTART_CIRCLE_IDS_ROTATION, RESTART_CIRCLE_IDS_KEY_SEAL, RESTART_CIRCLE_IDS_CLAIM, RESTART_CIRCLE_IDS_FEATURE_RACE, RESTART_CIRCLE_IDS_CHAMBER_CONTENT,
+    RESTART_CIRCLE_IDS_HELD_ROWS, RESTART_CIRCLE_IDS_HOLDS_UNDER_LOAD, COUNT_RACED, COUNT_RENAMED,
     COUNT_MOVED_UNDER_TARGET, COUNT_MOVED_IN_CIRCLE, DELETE_MOVED,
     COUNT_BOARD, COUNT_METADATA_NAMED, METADATA_ID,
     DELETE_METADATA, COUNT_CHILDREN, COUNT_DATA_OF_OBJECT,
@@ -49,7 +52,7 @@ enum LockSql {
     STORE_EXTERNAL_KEY_OF_CIRCLE, AVATAR_OF_CIRCLE, LOCK_STORAGE,
     SUM_OF_STORED_BYTES, SUM_OF_OBJECT_COUNT, BLOCKED_SESSIONS_NAMED, COUNT_ADMINISTRATORS_OF_CIRCLE, TRUST_LEVEL_OF_MEMBER_IN_CIRCLE,
     COUNT_DATA_OF_CIRCLE, COUNT_DATA_OFF_THE_ACTIVE_KEY, COUNT_KEYS_OF_CIRCLE, LOCK_METADATA, ADD_STORED_BYTES, DATA_ID_OF_METADATA, CURRENT_LOCK_TIMEOUT, DAMAGE_CHECKSUM, SANITY_STATUS_OF_DATA,
-    LOCK_MEMBER_AGAINST_ITS_SESSIONS, OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION,
+    OLDEST_SESSION_OF_MEMBER, COUNT_SESSIONS_OF_MEMBER, DELETE_SESSION,
     DELETE_SESSIONS_OF_MEMBER,
     INSERT_KEY_ROW, CHANGE_ALGORITHM_OF_KEY, LOCK_TRUSTEE_OF_MEMBER1,
     INSERT_DATATYPE, DELETE_DATATYPE, CIRCLE_ROW;
@@ -73,7 +76,6 @@ enum LockSql {
             case DUE_YESTERDAY -> "UPDATE eds_circles SET rotate_circle_key_due = DATEADD('DAY', -1, CURRENT_TIMESTAMP) WHERE id = ?";
             case LOCK_CIRCLE -> "SELECT id FROM eds_circles WHERE id = ? FOR UPDATE";
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR UPDATE";
-            case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR UPDATE";
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             // H2 takes no key share for an insert which names the key: the row is locked as a whole.
@@ -93,13 +95,16 @@ enum LockSql {
             case DUE_YESTERDAY -> "UPDATE eds_circles SET rotate_circle_key_due = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE id = ?";
             case LOCK_CIRCLE -> "SELECT id FROM eds_circles WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA_KEY -> "SELECT key_id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
-            case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR NO KEY UPDATE";
             case LOCK_DATA -> "SELECT id FROM eds_data WHERE id = ? FOR NO KEY UPDATE";
-            // The one lock of the stone which is the native FOR UPDATE (CommonDao.lockMetadata), not what Hibernate takes.
+            // A native FOR UPDATE (CommonDao.lockMetadata), not what Hibernate takes.
             case LOCK_METADATA -> "SELECT id FROM eds_metadata WHERE id = ? FOR UPDATE";
             // What an insert of a row which names the key holds on the key row until it commits (a foreign key check).
             case HOLD_KEY -> "SELECT id FROM eds_keys WHERE id = ? FOR KEY SHARE";
             case LOCK_STORAGE -> "SELECT circle_id FROM eds_circle_storage WHERE circle_id = ? FOR NO KEY UPDATE";
+            // The queues before rows (Turnstile) which the transaction has passed: the advisory locks with two numbers.
+            case COUNT_OWN_QUEUES -> "SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 AND pid = pg_backend_pid()";
+            // The one number with the same bits as the two of the queue of a Member (turnstile-guard.sql has eds_space).
+            case TRY_ONE_NUMBER -> "SELECT pg_try_advisory_xact_lock((eds_space(1162104130)::BIGINT << 32) | CAST(? AS BIGINT))";
             case BLOCKED_SESSIONS_NAMED -> "SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'";
             // In milliseconds, as H2 tells it: the setting is read in its own unit.
             case CURRENT_LOCK_TIMEOUT -> "SELECT CAST(setting AS BIGINT) FROM pg_settings WHERE name = 'lock_timeout'";
@@ -112,6 +117,8 @@ enum LockSql {
             case RESTART_CIRCLE_IDS_CLAIM -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4348967297";
             case RESTART_CIRCLE_IDS_FEATURE_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4350967297";
             case RESTART_CIRCLE_IDS_CHAMBER_CONTENT -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4354967297";
+            case RESTART_CIRCLE_IDS_HELD_ROWS -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4358967297";
+            case RESTART_CIRCLE_IDS_HOLDS_UNDER_LOAD -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4360967297";
             default -> common();
         };
     }
@@ -125,6 +132,13 @@ enum LockSql {
             case RESTART_CIRCLE_IDS_CLAIM -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4298967297";
             case RESTART_CIRCLE_IDS_FEATURE_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4300967297";
             case RESTART_CIRCLE_IDS_CHAMBER_CONTENT -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4304967297";
+            case WRITE_MEMBER -> "UPDATE eds_members SET altered = altered WHERE id = ?";
+            case SHARE_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR SHARE";
+            case LOWER_TRUSTEE -> "UPDATE eds_trustees SET trust_level = 'READ' WHERE id = ?";
+            case OTHER_KEY_OF_TRUSTEE -> "UPDATE eds_trustees SET key_id = (SELECT MIN(id) FROM eds_keys) WHERE id = ?";
+            case RAISE_MEMBER -> "UPDATE eds_members SET member_role = 'ADMIN' WHERE id = ?";
+            case OTHER_KEYS_OF_MEMBER -> "UPDATE eds_members SET public_key = 'other keys' WHERE id = ?";
+            case COUNT_FAILED_LOGIN -> "UPDATE eds_members SET failed_logins = 1 WHERE id = ?";
             case DAMAGE_CHECKSUM -> "UPDATE eds_data SET checksum = 'damaged' WHERE id = ?";
             case SANITY_STATUS_OF_DATA -> "SELECT sanity_status FROM eds_data WHERE id = ?";
             // Nothing comes back for a row which another transaction holds: what a probe asks, without waiting and without keeping the row.
@@ -198,8 +212,8 @@ enum LockSql {
                     + "LEFT JOIN eds_keys k ON k.id = d.key_id AND k.circle_id = m.circle_id AND k.status = 'ACTIVE' WHERE m.circle_id = ? AND k.id IS NULL";
             case ADD_STORED_BYTES -> "UPDATE eds_circle_storage SET stored_bytes = stored_bytes + ? WHERE circle_id = ?";
             case COUNT_KEYS_OF_CIRCLE -> "SELECT COUNT(*) FROM eds_keys WHERE circle_id = ?";
-            // The lock a delete of the row takes, which a row naming it by a foreign key waits for on PostgreSQL; LOCK_MEMBER does not (FOR NO KEY UPDATE there).
-            case LOCK_MEMBER_AGAINST_ITS_SESSIONS -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
+            // The stone's lock of an account which is changed (CommonDao.lockMemberIfThere): a row naming it by a foreign key waits for it on PostgreSQL.
+            case LOCK_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR UPDATE";
             case OLDEST_SESSION_OF_MEMBER -> "SELECT s.id FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id "
                     + "WHERE m.external_id = ? ORDER BY s.expire, s.id FETCH FIRST 1 ROWS ONLY";
             case COUNT_SESSIONS_OF_MEMBER -> "SELECT COUNT(*) FROM eds_sessions s JOIN eds_members m ON m.id = s.member_id WHERE m.external_id = ?";

@@ -583,12 +583,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * Locks the account and reads it again, before anything of it is written.
-     * A save writes every column, so a change which was made from the account
-     * as it was read, and which waited behind another change of it, would
-     * write what the other changed back: the old salt and keys of a
-     * passphrase which was changed meanwhile, or the old role. The account
-     * is locked first, as the Member comes before the Circles in the order of
-     * the locks.
+     * A save writes the changed columns only, but the seal is made from the
+     * whole account, so a change which was made from the account as it was
+     * read, and which waited behind another change of it, would leave a seal
+     * which fails: it would be made with the old salt and keys of a passphrase
+     * which was changed meanwhile, or with the old role. The account is locked
+     * first, as the Member comes before the Circles in the order of the locks.
      *
      * @param account The account which is about to be changed
      * @return Whether it still has the keys its passphrase opens, as they were when it was read

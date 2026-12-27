@@ -168,7 +168,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         holdOwnAccount();
         dao.lockCircle(trustee.getCircle());
         stillAdministratorOf(request.getCircleId());
-        holdTarget(trustee);
+        lockTarget(trustee);
         if (request.getSecret() != null) {
             // Sealing needs the Circle Secret, which the Stone Administrator
             // doesn't have without being a Trustee.
@@ -213,9 +213,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         }
 
         final TrusteeEntity trustee = self ? own : findTrusteeForCircleAndMember(request);
-        if (!self) {
-            holdTarget(trustee);
-        }
+        lockTarget(trustee);
         trustee.setExternalKey(sealTrusteeSecret(unwrapCircleKey(own), own.getCircle(), trustee.getMember(), request.getSecret()));
         dao.save(trustee);
 
@@ -243,6 +241,9 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
             final TrusteeEntity trustee = dao.findTrusteeByCircleAndMember(request.getCircleId(), entry.getMemberId());
             if (trustee == null) {
                 throw new IdentificationException("The Member '" + entry.getMemberId() + "' is not a Trustee of the Circle; no secret was set.");
+            }
+            if (!dao.lockOneOfManyTrustees(trustee)) {
+                throw new IdentificationException(NO_SUCH_TRUSTEE);
             }
             found.add(trustee);
         }
@@ -348,7 +349,7 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         if (!leaving) {
             stillAdministratorOf(request.getCircleId());
         }
-        holdTarget(trustee);
+        lockTarget(trustee);
         if (dao.findTrusteesByCircle(trustee.getCircle().getExternalId()).size() <= 1) {
             throw new IllegalActionException("The last Member of the Circle '" + trustee.getCircle().getName() + "' can't leave it, as nobody could read its data again. Delete the Circle instead.");
         }
@@ -422,9 +423,9 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         return own;
     }
 
-    /** Under the lock of the Circle: the Trustee which is changed or removed, read anew, if it is still there. */
-    private void holdTarget(final TrusteeEntity trustee) {
-        if (!dao.holdTrusteeIfThere(trustee)) {
+    /** Under the lock of the Circle: the Trustee which is changed or removed, locked and read anew, if it is still there. */
+    private void lockTarget(final TrusteeEntity trustee) {
+        if (!dao.lockTrusteeIfThere(trustee)) {
             throw new IdentificationException(NO_SUCH_TRUSTEE);
         }
     }

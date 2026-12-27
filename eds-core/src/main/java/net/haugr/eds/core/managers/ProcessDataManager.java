@@ -38,6 +38,7 @@ import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.stream.ContentCopier;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.EncryptedDataStore;
@@ -71,9 +72,8 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     /** The answer for a Circle which is gone, when something is made in it. */
     private static final String NO_CIRCLE = "The Circle was deleted meanwhile.";
 
-    /** The foreign keys of the metadata table, in lower case: the text of the database's failure is lower cased before it is searched. */
+    /** The foreign key of the metadata table to the Data Type, in lower case: the text of the database's failure is lower cased before it is searched. */
     private static final String DATATYPE_KEY = "metadata_datatype_fk";
-    private static final String CIRCLE_KEY = "metadata_circle_fk";
 
     /** The answer for the root folder of a Circle, which can't be renamed or deleted. */
     private static final String ROOT_FIXED = "The root folder of a Circle can't be renamed or deleted.";
@@ -199,7 +199,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         if (folder) {
             response = createFolder(trustee, request, name);
         } else {
-            final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), parent.getId(), type, request.getMediaType());
+            final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), parent, type, request.getMediaType());
             encryptAndSaveData(trustee, metadataEntity, bytes);
             response = buildProcessDataResponse(metadataEntity.getExternalId(), theDataObject(metadataEntity) + " was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         }
@@ -228,7 +228,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             dao.findContentInfoForWrite(entity);
         }
 
-        // Lock, then read anew: the row is written whole, so what was committed to it while this request
+        // Lock, then read anew: the seal is made from the whole row, so what was committed to it while this request
         // waited (a rename, a move, a media type) is read here, and the checks below see the row as it is.
         dao.lockObject(entity);
         dao.refresh(entity);
@@ -394,14 +394,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // the rows of the Data Objects and folders, which this adds to and holds a key share of. With the content held, the row
         // of the Data Object is read anew: the name and the media type below are those committed with the content which is copied.
         final SourceContent locked = lockSourceAndReadAnew(oldMetadataEntity);
-        // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
-        final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
+        final String name = nameInTarget(request, oldMetadataEntity);
         // A name which is taken in the target folder is refused as ADD refuses it.
         checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
         // meaningless in the target Circle; only the request can give one.
         checkNameKey(null, request.getNameKey(), folder.getId());
-        final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder.getId(), oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
+        final MetadataEntity metadataEntity = createMetadata(trustee, name, request.getNameKey(), folder, oldMetadataEntity.getType(), oldMetadataEntity.getMediaType());
         copied = metadataEntity;
         if (locked != null) {
             final long sourceId = locked.id();
@@ -433,14 +432,17 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final DataFormat.Context targetContext = dataContext(target);
             final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
             final HashAlgorithm algorithm = settings.getHashAlgorithm();
-            if (sourceLength > settings.getDataMaxInlineSize()) {
+            final boolean large = sourceLength > settings.getDataMaxInlineSize();
+            if (large) {
                 takeTheSecondConnection();
             }
             dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
                 dao.detach(target);
                 try {
-                    return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
+                    final String checksum = ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
                             settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize());
+                    // Large content may have taken minutes, as an upload may.
+                    return large ? LockTimeout.waitLongerAtTheEnd(connection, checksum) : checksum;
                 } catch (EDSException e) {
                     if (ContentCopier.isDamage(e)) {
                         damagedSource = new DamagedSource(lockedId, oldMetadataEntity.getExternalId(), sourceChecksum);
@@ -451,6 +453,11 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         }
 
         return metadataEntity.getExternalId();
+    }
+
+    /** The name the Data Object has, unless the request gives it another: the way out of a name which is taken in the target. */
+    private static String nameInTarget(final ProcessDataRequest request, final MetadataEntity source) {
+        return (request.getDataName() != null) ? trimmedName(request.getDataName()) : source.getName();
     }
 
     /** The content row of a Data Object, held, and the key row of the secret it is on. */
@@ -616,6 +623,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                     ReturnCode.ILLEGAL_ACTION, "The folder belongs to another Circle.");
         } else {
             entity = dao.findRootByMemberCircle(member.getId(), circleId);
+            // The root is only found for a Trustee: a Member who was removed from the Circle since the request was authorized
+            // finds none, and that says nothing about the Circle.
+            if (entity == null) {
+                throwConditionalNullException(dao.findTrusteeByCircleAndMember(circleId, member.getExternalId()),
+                        ReturnCode.AUTHORIZATION_WARNING, NO_LONGER_PERMITTED);
+            }
             // BugReport #57 states that an NPE was thrown. However, it
             // seems that the database might have entered into a strange
             // inconsistency, hence this Exception.
@@ -631,7 +644,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
     private ProcessDataResponse createFolder(final TrusteeEntity trustee, final ProcessDataRequest request, final String name) {
         final MetadataEntity parent = findParent(request.getCircleId(), request.getFolderId());
         final DataTypeEntity folderType = dao.findDataTypeByName(Constants.FOLDER_TYPENAME);
-        final MetadataEntity folder = createMetadata(trustee, name, request.getNameKey(), parent.getId(), folderType, null);
+        final MetadataEntity folder = createMetadata(trustee, name, request.getNameKey(), parent, folderType, null);
 
         final ProcessDataResponse response = new ProcessDataResponse("The Folder '" + name + "' was successfully added to the Circle '" + trustee.getCircle().getName() + "'.");
         response.setDataId(folder.getExternalId());
@@ -639,13 +652,13 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         return response;
     }
 
-    private MetadataEntity createMetadata(final TrusteeEntity trustee, final String name, final String nameKey, final Long parentId, final DataTypeEntity dataType, final String mediaType) {
+    private MetadataEntity createMetadata(final TrusteeEntity trustee, final String name, final String nameKey, final MetadataEntity parent, final DataTypeEntity dataType, final String mediaType) {
         final MetadataEntity entity = new MetadataEntity();
         entity.setMediaType(mediaType);
         entity.setCircle(trustee.getCircle());
         entity.setName(name);
         entity.setNameKey(nameKey);
-        entity.setParentId(parentId);
+        entity.setParentId(parent.getId());
         entity.setType(dataType);
         // Written at once, so a name which another request took at the same
         // moment, or a folder, a Data Type or a Circle which was deleted
@@ -654,24 +667,27 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // before answer them, the Data Type and the Circle with the same code
         // and a text of their own.
         dao.saveCheckedByConstraint(entity, () -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, NAME_TAKEN),
-                violated -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, gone(violated)));
+                violated -> new EDSException(ReturnCode.IDENTIFICATION_WARNING, gone(violated, parent.isRoot())));
 
         return entity;
     }
 
     /**
      * What is gone, by the foreign key which the database says was violated.
-     * The row has no other key than these three, so what names neither the
-     * Data Type nor the Circle is the folder.
+     * The row has three: the Data Type, the Circle and the folder. A Circle
+     * which is deleted takes its folders with it, and the database names one of the two
+     * keys, PostgreSQL by the text of the internal numbers of its triggers. So the
+     * folder decides and not the key: the root folder goes only with its Circle.
      *
      * @param violated The lower case text of the database's failure
+     * @param inRoot   Whether the row was to be made in the root folder of the Circle
      * @return The answer
      */
-    static String gone(final String violated) {
+    static String gone(final String violated, final boolean inRoot) {
         final String text;
         if (violated.contains(DATATYPE_KEY)) {
             text = NO_TYPE;
-        } else if (violated.contains(CIRCLE_KEY)) {
+        } else if (inRoot) {
             text = NO_CIRCLE;
         } else {
             text = NO_FOLDER;

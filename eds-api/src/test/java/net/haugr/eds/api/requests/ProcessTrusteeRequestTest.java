@@ -223,6 +223,22 @@ final class ProcessTrusteeRequestTest {
         assertEquals("The secret of a Member may be given once only.", request.validate().get(Constants.FIELD_SECRETS));
     }
 
+    /** The secrets and the shared value are stored as given, so the spaces around them count. */
+    @Test
+    void testTheSpacesAroundAStoredValueCount() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final String memberId = UUID.randomUUID().toString();
+        request.setSecrets(java.util.List.of(new TrusteeSecret(memberId, " " + "s".repeat(Constants.MAX_SECRET_LENGTH - 1))));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH - 1) + " ");
+        assertEquals(Map.of(), request.validate());
+
+        request.setSecrets(java.util.List.of(new TrusteeSecret(memberId, " " + "s".repeat(Constants.MAX_SECRET_LENGTH))));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH) + " ");
+        final Map<String, String> errors = request.validate();
+        assertEquals("A secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.", errors.get(Constants.FIELD_SECRETS));
+        assertEquals("The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.", errors.get(Constants.FIELD_CIRCLE_KEY));
+    }
+
     /** An entry without a Member, and one which is missing, are told as such. */
     @Test
     void testSecretsRefuseAnEntryWithoutAMember() {

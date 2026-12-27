@@ -42,6 +42,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -51,6 +52,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -142,6 +144,33 @@ final class MasterKeyRotationIT {
             + " + (SELECT COUNT(*) FROM eds_members WHERE private_key <> 'INVITATION' AND private_key NOT LIKE 'AQAC%')";
     private static final String TAMPER = "UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
     private static final String RESTORE = "UPDATE eds_trustees SET trust_level = 'WRITE' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
+
+    // A name of the most equal letters an account may have: PostgreSQL stores it compressed once the row is long, and takes it for changed when it is written again.
+    private static final String CLARA = "c".repeat(75);
+
+    /** The rows which are held during the replacement: the account by its name, the folder by its ID. */
+    private enum Held {
+        MEMBER, FOLDER;
+
+        private String countCompressed() {
+            return (this == MEMBER) ? "SELECT COUNT(*) FROM eds_members WHERE name_lower = ? AND pg_column_compression(name_lower) IS NOT NULL"
+                    : "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ? AND pg_column_compression(name_lower) IS NOT NULL";
+        }
+
+        private String hold() {
+            return (this == MEMBER) ? "SELECT id FROM eds_members WHERE name_lower = ? FOR KEY SHARE" : "SELECT id FROM eds_metadata WHERE external_id = ? FOR KEY SHARE";
+        }
+
+        private String countFree() {
+            return (this == MEMBER) ? "SELECT COUNT(*) FROM (SELECT id FROM eds_members WHERE name_lower = ? FOR UPDATE SKIP LOCKED) free"
+                    : "SELECT COUNT(*) FROM (SELECT id FROM eds_metadata WHERE external_id = ? FOR UPDATE SKIP LOCKED) free";
+        }
+
+        private String countSealedAnew() {
+            return (this == MEMBER) ? "SELECT COUNT(*) FROM eds_members WHERE name_lower = ? AND row_mac LIKE '1.2.%'"
+                    : "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ? AND row_mac LIKE '1.2.%'";
+        }
+    }
 
     private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
     private final List<TestStone> stones = new ArrayList<>();
@@ -531,7 +560,7 @@ final class MasterKeyRotationIT {
         joined(onB);
         took("Populated: members, a Circle with data, an entry feature, an invitation, logins and sockets on both stones");
 
-        rotateUnderLoad(workers);
+        rotateBesideHolds(workers);
         took("The replacement is done and the old MasterKey is retired");
 
         verifyTheTakeOver(workers, aliceOld, bobOld, invitation, new Wire[] { onA, onB }, new TestStone[] { one, two });
@@ -603,6 +632,48 @@ final class MasterKeyRotationIT {
         final String token = json(expect(request(a, null, POST, "/members/inviteMember", body), "invite")).path("invitation").asText();
         assertFalse(token.isEmpty(), "the invitation has a token");
         return token;
+    }
+
+    /**
+     * The replacement while a Member and a folder are held as whoever refers to them with a foreign key holds them (an open
+     * login, a copy into the folder): nobody else works on the two rows, whose names are stored compressed, and the job passes the holds.
+     */
+    private void rotateBesideHolds(final List<Worker> workers) throws Exception {
+        createMember(a, CLARA);
+        final StringBuilder vault = new StringBuilder();
+        RANDOM.ints(1950, 'a', 'z' + 1).forEach(letter -> vault.append((char) letter));
+        expect(request(a, null, POST, "/members/updateMember", withPassphrase(CLARA).put("vault", vault.toString())), "store the vault");
+        final StringBuilder name = new StringBuilder("\u9999".repeat(200));
+        for (int i = 0; i < 312; i++) {
+            name.append((char) ('\u4E00' + (i * 7)));
+        }
+        final String clara = login(a, CLARA, PASSPHRASE);
+        final String ownCircle = post(a, clara, "/circles", object().put("circleName", "Held"), CIRCLE_ID);
+        final String folderId = post(a, clara, "/data", object().put(CIRCLE_ID, ownCircle).put("dataName", name.toString()).put("typeName", "folder"), "dataId");
+        final Map<Held, String> rows = Map.of(Held.MEMBER, CLARA, Held.FOLDER, folderId);
+        for (final Map.Entry<Held, String> row : rows.entrySet()) {
+            assertEquals(1L, count(row.getKey().countCompressed(), row.getValue()), "the name is stored compressed: " + row.getKey());
+        }
+
+        try (Connection holder = database()) {
+            holder.setAutoCommit(false);
+            for (final Map.Entry<Held, String> row : rows.entrySet()) {
+                try (PreparedStatement hold = holder.prepareStatement(row.getKey().hold())) {
+                    hold.setString(1, row.getValue());
+                    hold.execute();
+                }
+            }
+            rotateUnderLoad(workers);
+            for (final Map.Entry<Held, String> row : rows.entrySet()) {
+                assertEquals(0L, count(row.getKey().countFree(), row.getValue()), "the row is held to the end: " + row.getKey());
+                assertEquals(1L, count(row.getKey().countSealedAnew(), row.getValue()), "it is sealed anew: " + row.getKey());
+            }
+            holder.rollback();
+        }
+        // The stone loads both rows, which checks their seals.
+        final String again = login(b, CLARA, PASSPHRASE);
+        expect(request(b, again, GET, CIRCLES_PATH + ownCircle, null), "the Circle of the held folder");
+        expect(request(b, again, GET, DATA_PATH + folderId, null), "the held folder");
     }
 
     /**
@@ -873,6 +944,18 @@ final class MasterKeyRotationIT {
                 fail("No row for " + query);
             }
             return rows.getLong(1);
+        }
+    }
+
+    private long count(final String query, final String key) throws SQLException {
+        try (Connection connection = database(); PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, key);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    fail("No row for " + query);
+                }
+                return rows.getLong(1);
+            }
         }
     }
 

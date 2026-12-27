@@ -24,6 +24,7 @@
 #   EDS_CONTAINER_STORE  where Podman keeps its storage (<project>/.containers, see
 #                        accessories/podman/container-store.sh; "default" = Podman's own)
 #   EDS_IT_PG_SKIP=true  do nothing: use a PostgreSQL you started yourself
+#                        (its user must be allowed to create the extension pgrowlocks)
 # ==============================================================================
 set -euo pipefail
 

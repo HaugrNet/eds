@@ -289,7 +289,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Without a Circle, the role ADMIN allowed it: held, and read anew, before the row of the name.
             confirmAdministratorRole();
         }
-        final MemberEntity held = holdAccountNamed(memberName, inviter != null);
+        final MemberEntity held = holdAccountNamed(memberName, inviter != null, administrator);
         lockTheChain(administrator);
         if (inviter != null) {
             // The lock of the Circle is the one a rotation takes to start, so whether a rotation is under
@@ -415,7 +415,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * root which is gone (the account was deleted) leaves the requester's own row to take.
      */
     private void lockTheChain(final boolean administrator) {
-        if (limited(administrator) && !dao.lockMemberIfThere(chainRoot()) && !dao.lockMemberIfThere(member.getId())) {
+        if (limited(administrator) && !dao.lockChainRootIfThere(chainRoot()) && !dao.lockChainRootIfThere(member.getId())) {
             throw new AuthorizationException(NO_LONGER_PERMITTED);
         }
     }
@@ -491,11 +491,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * and the Circle; one which expires later is not locked, and is asked
      * again in {@link #inviteLocked}.
      *
-     * @param memberName The name invited
-     * @param intoCircle Whether the invitation is into a Circle
+     * @param memberName    The name invited
+     * @param intoCircle    Whether the invitation is into a Circle
+     * @param administrator Whether the inviter is an administrator
      * @return The account of the name, held, or null if the name had none
      */
-    private MemberEntity holdAccountNamed(final String memberName, final boolean intoCircle) {
+    private MemberEntity holdAccountNamed(final String memberName, final boolean intoCircle, final boolean administrator) {
         final MemberEntity exact = dao.findMemberByName(memberName);
         final MemberEntity named = (exact != null) ? exact : dao.findMemberBySkeleton(memberName);
         if (named == null) {
@@ -511,12 +512,29 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
             return null;
         }
-        if (intoCircle && (exact != null) && dao.holdMemberIfThere(named)) {
+        if (intoCircle && (exact != null) && holdBesideTheChain(named, administrator)) {
             return named;
         }
         dao.detach(named);
 
         return null;
+    }
+
+    /**
+     * Holds the account named. The row of the chain is taken before it if its ID is the lower one, so two invitations
+     * which name the root of each other's chain wait in one direction; and also if it is the same row, as two
+     * requests which both hold a row and then want it alone wait for each other.
+     */
+    private boolean holdBesideTheChain(final MemberEntity named, final boolean administrator) {
+        if (limited(administrator)) {
+            final long root = chainRoot();
+            final long chain = (dao.find(MemberEntity.class, root) != null) ? root : member.getId();
+            if (chain <= named.getId()) {
+                lockTheChain(false);
+            }
+        }
+
+        return dao.holdMemberIfThere(named);
     }
 
     private static boolean hasExpiredInvitation(final MemberEntity account) {
@@ -788,7 +806,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // Locked and read again before it is changed: a change of the
         // passphrase which came first has given the account new keys, which
         // the passphrase of this request doesn't open, and a small change
-        // (an avatar) mustn't write the old keys back.
+        // (an avatar) mustn't be sealed with the old keys.
         if (!lockAndRereadMember(member) && (request.getCredentialType() == CredentialType.PASSPHRASE)) {
             throw new AuthenticationException(WRONG_CREDENTIALS);
         }
@@ -983,14 +1001,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * Holds the Trustee rows which are still there, read anew, in the order
+     * Locks the Trustee rows which are still there, read anew, in the order
      * of their IDs. A row removed while the request waited for the lock of its
      * Circle needs nothing wrapped, and is left out.
      */
     private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
         final List<TrusteeEntity> there = new ArrayList<>();
         for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
-            if (dao.holdTrusteeIfThere(trustee)) {
+            if (dao.lockOneOfManyTrustees(trustee)) {
                 there.add(trustee);
             }
         }
@@ -1062,8 +1080,8 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         // Circle.
         final List<TrusteeEntity> trustees = lockAndMarkCircles(member);
         trustees.forEach(dao::delete);
-        // The account is locked by now, and read again, so that what another
-        // change of it committed while this waited is not written back.
+        // The account is locked by now, and read again, so that its seal is
+        // made with what another change of it committed while this waited.
         dao.refresh(member);
 
         // The credential of the request has already been overwritten with

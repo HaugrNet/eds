@@ -2184,7 +2184,10 @@ Connections are held for as short a time as the work allows:
   transaction of its own (`AuthAttempts.findAccount`, `REQUIRES_NEW` in `AuthLimitBean`)
   and the passphrase checked before the request's transaction reads anything; then the
   account is read again and the passphrase checked again only if its keys changed
-  meanwhile (`sameKeys`). An unknown name costs the same work and gets the same answer
+  meanwhile (`sameKeys`); a write asks the same once it has locked the account (`lockAndRereadMember`), and refuses.
+  The salt is compared as it is, not as the MasterKey seals it, and so is what a recovery code opened: the replacement of the
+  MasterKey seals both anew at any moment, and a right passphrase or code stays right
+  (`AbstractAuthorizationRaceTest`). An unknown name costs the same work and gets the same answer
   as a wrong passphrase. A stone's first account is still claimed in the request's
   transaction.
 - **The JSON provider** is made once (`JsonFactories`: one `JsonBuilderFactory` and one
@@ -3653,8 +3656,9 @@ lost). The rules:
   commits between the moment the request opened the Member's private keys from its Session and the moment it read its
   Trustee row, which is wrapped to the new keys) can't open the Circle Secret with the keys it holds. It is answered
   SERVICE_BUSY (503, "The keys of the account were replaced while the request ran; try again."), not `CRYPTO_ERROR`:
-  `unwrap` reads the Member's committed public key when it fails, and a key which differs from the one the request holds
-  is that replacement. Any other failure to unwrap stays `CRYPTO_ERROR`. The Session ended with the keys, so the retry logs in.
+  `unwrap` reads the Member's committed public key when it fails, and a key which differs from the one the request opened
+  (not the one of its Member, which may have been read anew under a lock since) is that replacement. Any other failure to unwrap stays `CRYPTO_ERROR`, and so does every one while the request itself
+  makes new keys, as it has locked the account (`AbstractAuthorizationRaceTest`). The Session ended with the keys, so the retry logs in.
 - **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
   requesting Member's Trustee row anew under the lock and checks its level again
   (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the
@@ -3953,12 +3957,13 @@ Every operation which locks, and what it checks again once it holds the lock:
   and of the setup (`pg_advisory_xact_lock`) are taken first in their transaction, and a
   claim (`pg_try_advisory_lock`, on the one `bigint` key of the claim) is held on a connection
   of its own and never waited for, so none of them can be part of a cycle.
-- *The job which replaces the MasterKey* takes the rows of a batch with `FOR UPDATE SKIP
-  LOCKED`, so it neither makes a request wait nor deadlocks with it.
+- *The job which replaces the MasterKey* takes the rows of a batch with `FOR NO KEY UPDATE SKIP LOCKED` on PostgreSQL
+  (`FOR UPDATE SKIP LOCKED` on H2), so it waits for no row which a request holds, and can't deadlock with it. A request
+  which locks, holds or writes a row of the batch waits until the batch commits.
 
 **H2.** H2 is for tests and trials, with one stone. It has no `FOR SHARE`, no advisory locks
-(`lockSetup` locks nothing, every claim is given), and it waits where PostgreSQL skips locked
-rows; it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
+(`lockSetup` locks nothing, every claim is given); locked rows are skipped as on PostgreSQL
+(`SKIP LOCKED`); it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
 timeout for an upload which streams, and is answered busy if the upload takes longer.
 Its Trustee hold is exclusive, so two requests of one Member which hold two Trustee rows or a Trustee row
 and the Member's keys (a copy or move between two Circles against `rotateKeys`, class 5 of the order above) can
@@ -4341,8 +4346,8 @@ would hold every row of the database).
 3. Rounds, at most 10 for one run: for each table in order `eds_members`, `eds_trustees`,
    `eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
    `eds_settings`, batches of 100 rows, each batch in a transaction of its own. Each row of a batch is
-   locked, and one which a request holds is left to the next pass (`SKIP LOCKED`, which Hibernate
-   gives on PostgreSQL; H2 waits instead, which a stone alone can afford). In a row it seals anew
+   locked, and one which a request holds is left to the next pass (`SKIP LOCKED`,
+   on PostgreSQL and on H2). In a row it seals anew
    with the new version each value which is sealed under the MasterKey and the seal of the row
    (`row_mac`, whose text names the version):
 

@@ -31,8 +31,9 @@ their JSON body:
 - `credential`: the credential as Base64 of its bytes (the passphrase in UTF-8, or the
   session key).
 - `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY`. With `SESSION`, the
-  `accountName` is omitted and the `credential` holds the session key. `INVITATION` and `RECOVERY` are for
-  `POST /members/updateMember` only, which accepts an invitation or recovers an account with them. Every other operation
+  `accountName` is omitted and the `credential` holds the session key. `INVITATION` is for
+  `POST /members/updateMember` only, which accepts an invitation with it. `RECOVERY` is for `POST /members/updateMember`,
+  which recovers an account with it, and for `POST /masterKey`, where the Stone Administrator may use it. Every other operation
   refuses `RECOVERY`; `INVITATION` is refused by the other operations which change Members and by the acts which need
   the passphrase, and taken as `PASSPHRASE` by the rest: an invitation token opens nothing there.
 

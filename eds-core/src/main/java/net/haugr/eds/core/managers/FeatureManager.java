@@ -199,7 +199,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The least milliseconds between two signals of a connection
      */
     public long signal(final byte[] token, final String circleId, final String feature) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
         final FeatureDeclaration declaration = declaration(circleFeature);
@@ -333,7 +333,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The features of the Circle
      */
     public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
 
         final CircleFeatureResponse response = new CircleFeatureResponse();
@@ -356,7 +356,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The feature of the Circle
      */
     public CircleFeatureResponse setCircleFeature(final byte[] token, final String circleId, final String name, final FeatureState state) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         throwConditionalNullException(state,
@@ -400,7 +400,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The outcome
      */
     public CircleFeatureResponse removeCircleFeature(final byte[] token, final String circleId, final String name) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         final CircleEntity circle = trustee.getCircle();
@@ -439,7 +439,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse addEntry(final byte[] token, final String circleId, final String feature, final EntryRequest body) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -522,7 +522,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse changeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final EntryRequest body) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -575,7 +575,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries which were removed, without their content
      */
     public EntryResponse removeEntry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -611,7 +611,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse closeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final Boolean closed) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -652,7 +652,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         // The secret first, as for a page: a rotation which ends before the entry is opened takes the retiring one from the Trustee.
@@ -678,7 +678,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries
      */
     public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         if (query.namePrefix() != null) {
@@ -719,7 +719,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The number of entries
      */
     public EntryResponse count(final byte[] token, final String circleId, final String feature, final String kind, final Long after) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
 

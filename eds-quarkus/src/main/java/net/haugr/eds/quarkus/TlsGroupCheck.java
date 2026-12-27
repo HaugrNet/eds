@@ -173,7 +173,7 @@ public class TlsGroupCheck {
     private static PqcEnforcementPolicy policyOf(final String policy) {
         PqcEnforcementPolicy found = PqcEnforcementPolicy.RELAXED;
         for (final PqcEnforcementPolicy known : PqcEnforcementPolicy.values()) {
-            if (known.name().replace("_", "").equalsIgnoreCase(policy.replaceAll("[-_]", ""))) {
+            if (known.name().replace("_", "").equalsIgnoreCase(policy.replace("-", "").replace("_", ""))) {
                 found = known;
             }
         }

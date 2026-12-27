@@ -51,6 +51,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import javax.net.SocketFactory;
 import net.haugr.eds.api.common.Constants;
@@ -65,7 +66,7 @@ import org.junit.jupiter.api.Test;
  * connection of a Member is refused, and a Member whose connections do not read can not make the stone hold more
  * than its share of the budget of unsent frames, which the stone answers throughout. The numbers which the design
  * asks for are measured here and printed: the largest honest page, and how long a page which the peer does not
- * read is counted after the connection was closed, which is as long as the channel holds it.</p>
+ * read is counted after the connection was closed, which is as long as the channel holds a part of it.</p>
  *
  * <p>The flood is sized to the heap of the stone, so with the usual heap of a test it proves less than with
  * {@code JAVA_TOOL_OPTIONS=-Xmx512m} in the environment ({@code -DargLine} replaces what the tests of Quarkus need).</p>
@@ -83,6 +84,10 @@ final class EdsSocketLimitTest {
     private static final int PAGE = 68;
     /** The content of the entries of the largest page which a listing lets through, a little over 22 million characters. */
     private static final int LARGE_CONTENT = 245_000;
+    /** A large page is sent in parts of so many characters, each when the one before is written. */
+    private static final long A_PART = 32L * 1024;
+    /** A part, and what is sent beside it: a ping, a pong, the Close frame. */
+    private static final long MOST_IN_THE_CHANNEL = 2 * A_PART;
     private static final String DECLARATION = """
             {"feature":"floods","version":1,"signals":0,"kinds":{\
             "big":{"add":"WRITE","size":250000}}}""";
@@ -231,7 +236,7 @@ final class EdsSocketLimitTest {
         void of(RawPeer raw) throws IOException;
     }
 
-    /** The page stays counted as long as the channel holds it, which is until the forced close, and is then given back. */
+    /** The page stays counted, all of it, as long as the channel holds a part of it, which is until the forced close, and is then given back. */
     private void assertCountedWhileTheChannelHoldsIt(final String way, final String session, final String circleId,
                                                      final long page, final Close close) throws Exception {
         final long before = UnsentProbe.held(hub);
@@ -245,7 +250,10 @@ final class EdsSocketLimitTest {
             assertEquals(1, channels.size());
             final Channel channel = channels.getFirst();
             raw.frame(0x81, list(circleId, PAGE));
-            awaitTrue(() -> PongProbe.pending(channel) > (16L * 1024 * 1024));
+            // More than the buffers of the system take: a part waits in the channel, and the rest is not there but counted. While
+            // the buffers fill, a part waits for a moment only; the page stands still when one is there at 50 looks in a row.
+            final AtomicInteger looks = new AtomicInteger();
+            awaitTrue(() -> ((PongProbe.pending(channel) > 0) ? looks.incrementAndGet() : looks.getAndSet(0)) >= 50);
 
             final long closeAt = System.nanoTime();
             close.of(raw);
@@ -253,7 +261,8 @@ final class EdsSocketLimitTest {
                 // The count first: what the channel still holds after that was held as the count was read.
                 final long held = UnsentProbe.held(hub) - before;
                 final long pending = PongProbe.pending(channel);
-                assertTrue((held >= page) || (pending < page), way + ": " + held + " characters are counted, the channel holds "
+                assertTrue(pending < MOST_IN_THE_CHANNEL, way + ": the channel holds " + pending + " bytes");
+                assertTrue((held >= page) || (pending < A_PART), way + ": " + held + " characters are counted, the channel holds "
                         + pending + " bytes");
                 return held <= 0;
             });

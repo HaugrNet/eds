@@ -80,13 +80,13 @@ export class StoneBusy extends Error {}
 const READING = ['LIST', 'GET'];
 
 /** Sends a frame of the socket, and one which only reads again while the stone answers busy, as often and with the pauses as a request. */
-export async function repeatingFrame<T>(type: string, send: () => Promise<T>, pause: Pause = realPause, random: () => number = Math.random): Promise<T> {
+export async function repeatingFrame<T>(type: string | undefined, send: () => Promise<T>, pause: Pause = realPause, random: () => number = Math.random): Promise<T> {
   let repeat = 0;
   for (;;) {
     try {
       return await send();
     } catch (error) {
-      if (!(error instanceof StoneBusy) || !READING.includes(type) || repeat === table.repeats) {
+      if (!(error instanceof StoneBusy) || !READING.includes(type ?? '') || repeat === table.repeats) {
         throw error;
       }
     }

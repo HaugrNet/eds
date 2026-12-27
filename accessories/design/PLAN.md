@@ -1823,7 +1823,10 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   Member was taken out of, since the request found it is answered as not found
   (`IDENTIFICATION_WARNING`, "No information could be found for the given Id."). The row the request
   holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
-  changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
+  changed, a fetch by ID reads it anew, which checks its seal, and looks for the Data Object again. A fetch by
+  name looks the name up again, by the same rules as at first (the Circle, what is hidden, more than one match), so it never
+  answers what lost the name meanwhile; if something else has the name now, it is read from the start (a folder is
+  listed), and the place of the first one is given back; if nothing has, the answer is that of a name which isn't there. Content
   in smaller chunks, which is longer as stored but within the limit, is looked for again with the
   length it has. After six looks the fetch is answered `SERVICE_BUSY` ("The Data Object
   was changed while it was read; try again."). A Data Object without content is answered without `data`.

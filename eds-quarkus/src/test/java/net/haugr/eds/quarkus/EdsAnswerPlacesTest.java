@@ -295,6 +295,53 @@ final class EdsAnswerPlacesTest {
         }
     }
 
+    /**
+     * Another request takes the name from the entry with large content which a fetch by name has found, and gives it to another
+     * entry: the place of the first one is given back at once, a place is taken again only if the other one needs it, and nothing
+     * is left when the answer is out.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = { 100, 300_000 })
+    void testAFetchByNameGivesThePlaceBackWhenAnotherOneHasTheName(final int size) {
+        final List<Integer> running = new ArrayList<>();
+        try (EntryRoom room = new EntryRoom("places-names", "placesn")) {
+            final String content = EntryRoom.content(size);
+            final String draft = "{\"kind\": \"note\", \"name\": \"draft\", \"content\": \"";
+            final ValidatableResponse first = room.request().body(draft + EntryRoom.content(LARGE) + "\"}").when().post(room.entries()).then().statusCode(200);
+            final String id = first.extract().path("entries[0].entryId");
+            final String circleId = first.extract().path("entries[0].circleId");
+            LargeContent.install(() -> new NotingGate(AnswerPlaces.contentGate(), running, () -> {
+                room.change(id, "", "{\"name\": \"final\"}");
+                room.request().body(draft + content + "\"}").when().post(room.entries()).then().statusCode(200);
+            }));
+
+            fetchData(room, "\"circleId\": \"" + circleId + "\", \"dataName\": \"draft\"").body("returnCode", equalTo(200))
+                    .body("metadata[0].dataName", equalTo("draft")).body("data", equalTo(content));
+
+            assertEquals((size < 1000) ? List.of(1, 0) : List.of(1, 0, 1), running);
+            assertNoPlaceIsTaken();
+        }
+    }
+
+    /** Notes the places which are taken after each thing the gate is told, and takes a step after the first. */
+    private record NotingGate(ContentGate gate, List<Integer> running, Runnable afterTheFirst) implements ContentGate {
+
+        @Override
+        public void loading(final long memberId, final long storedBytes) {
+            gate.loading(memberId, storedBytes);
+            running.add(StreamLimit.CONTENT.running());
+            if (running.size() == 1) {
+                afterTheFirst.run();
+            }
+        }
+
+        @Override
+        public void giveBack() {
+            gate.giveBack();
+            running.add(StreamLimit.CONTENT.running());
+        }
+    }
+
     @Test
     void testAnAnswerWhichHasEndedHasGivenItsPlaceBackHoweverItEnded() {
         places.places(1, 1);
@@ -484,6 +531,12 @@ final class EdsAnswerPlacesTest {
 
     private static String note(final EntryRoom room, final String content) {
         return room.note(content).extract().path("entries[0].entryId");
+    }
+
+    /** Fetches a Data Object, asked for by the given fields, with its content in the answer. */
+    private static ValidatableResponse fetchData(final EntryRoom room, final String asked) {
+        final String login = room.loginBody();
+        return given().contentType(ContentType.JSON).body(login.substring(0, login.length() - 1) + ", " + asked + '}').when().post("/data/fetchData").then().statusCode(200);
     }
 
     /** A list of the room which is made as large as the number of bytes. */

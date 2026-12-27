@@ -50,19 +50,19 @@ public enum Turnstile {
 
     /** Passes the queue of the row, beside the others who pass. */
     void pass(final EntityManager entityManager, final long id) {
-        queue(entityManager, "SELECT pg_advisory_xact_lock_shared(?, ?)", id);
+        queue(entityManager, false, id);
     }
 
     /** Takes the queue of the row alone, in a transaction which has no lock yet. */
     public void take(final EntityManager entityManager, final long id) {
-        queue(entityManager, "SELECT pg_advisory_xact_lock(?, ?)", id);
+        queue(entityManager, true, id);
     }
 
     /** Not a query, so nothing is flushed. Two IDs with the same lower half share a queue, which only costs time. */
-    private void queue(final EntityManager entityManager, final String lock, final long id) {
+    private void queue(final EntityManager entityManager, final boolean alone, final long id) {
         entityManager.unwrap(Session.class).doWork(connection -> {
             if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
-                try (PreparedStatement statement = connection.prepareStatement(lock)) {
+                try (PreparedStatement statement = connection.prepareStatement(alone ? "SELECT pg_advisory_xact_lock(?, ?)" : "SELECT pg_advisory_xact_lock_shared(?, ?)")) {
                     statement.setInt(1, table);
                     statement.setInt(2, (int) id);
                     statement.execute();

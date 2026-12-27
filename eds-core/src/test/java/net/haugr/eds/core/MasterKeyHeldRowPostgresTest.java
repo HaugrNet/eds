@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -284,7 +285,9 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
 
     private static void holdTheInvitations(final Connection holder) {
         try (PreparedStatement hold = holder.prepareStatement("SELECT id FROM eds_members WHERE private_key = 'INVITATION' FOR SHARE"); ResultSet rows = hold.executeQuery()) {
-            assertTrue(rows.next());
+            if (!rows.next()) {
+                fail("No invitation is pending.");
+            }
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

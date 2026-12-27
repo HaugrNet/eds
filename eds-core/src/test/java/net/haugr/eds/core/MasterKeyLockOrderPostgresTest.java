@@ -18,6 +18,7 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -27,6 +28,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -311,7 +313,11 @@ final class MasterKeyLockOrderPostgresTest extends AbstractCommittedRequestsTest
         connection.setAutoCommit(false);
         try (PreparedStatement select = connection.prepareStatement(statement)) {
             select.setLong(1, id);
-            assertTrue(select.executeQuery().next());
+            try (ResultSet row = select.executeQuery()) {
+                if (!row.next()) {
+                    fail("The row to lock is gone.");
+                }
+            }
         }
     }
 }

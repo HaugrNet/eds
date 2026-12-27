@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -35,7 +36,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -81,6 +81,7 @@ import org.junit.jupiter.api.Test;
  */
 final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
 
+    private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SECONDS = 15;
     private static final int REQUESTS = 6;
     private static final int HOLDERS = 4;
@@ -175,11 +176,11 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
     }
 
     private static <T> T any(final List<T> list) {
-        return list.get(ThreadLocalRandom.current().nextInt(list.size()));
+        return list.get(RANDOM.nextInt(list.size()));
     }
 
     private static void pause(final int upToMillis) {
-        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(ThreadLocalRandom.current().nextInt(upToMillis)));
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(RANDOM.nextInt(upToMillis)));
     }
 
     /** Does the step; null if it conflicted with another, which is no failure but for a deadlock. */
@@ -222,7 +223,7 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
         final String other = any(IDS);
         final Place place = any(places);
         final String circleId = place.circleId();
-        switch (ThreadLocalRandom.current().nextInt(9)) {
+        switch (RANDOM.nextInt(9)) {
             case 0 -> send("level", em -> send(em, trustee(name, Action.ALTER, circleId, other, any(LEVELS))));
             case 1 -> send("add", em -> send(em, trustee(name, Action.ADD, circleId, other, TrustLevel.ADMIN)));
             case 2 -> send("remove", em -> send(em, trustee(name, Action.REMOVE, circleId, other, null)));
@@ -315,7 +316,7 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
 
     /** Holds a row as a request does, and compares what a holder relies on with what is committed just before it lets go. */
     private void holdAndCompare() {
-        orBusy("hold", () -> inTransaction(em -> ThreadLocalRandom.current().nextBoolean() ? holdATrustee(em) : holdAMember(em)));
+        orBusy("hold", () -> inTransaction(em -> RANDOM.nextBoolean() ? holdATrustee(em) : holdAMember(em)));
         pause(15);
     }
 
@@ -348,7 +349,10 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
         try (Connection connection = database().dataSource().getConnection(); PreparedStatement select = connection.prepareStatement(statement)) {
             select.setLong(1, id);
             try (ResultSet row = select.executeQuery()) {
-                final String committed = row.next() ? row.getString(1) : "gone";
+                String committed = "gone";
+                if (row.next()) {
+                    committed = row.getString(1);
+                }
                 if (!Objects.equals(held, committed)) {
                     failures.add("held " + held + ", committed " + committed + " (row " + id + ')');
                 }

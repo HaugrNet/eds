@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Table;
+import jakarta.persistence.metamodel.EntityType;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -114,14 +115,8 @@ final class KeyColumnUpdateGuardTest extends DatabaseSetup {
 
     /** The entity of the table, or null for a table which has none. */
     private Class<?> entityOf(final String table) {
-        Class<?> found = null;
-        for (final var type : entityManager.getMetamodel().getEntities()) {
-            if (table.equals(type.getJavaType().getAnnotation(Table.class).name())) {
-                found = type.getJavaType();
-            }
-        }
-
-        return found;
+        return entityManager.getMetamodel().getEntities().stream().<Class<?>>map(EntityType::getJavaType)
+                .filter(type -> table.equals(type.getAnnotation(Table.class).name())).findFirst().orElse(null);
     }
 
     /** The fields of type String of the columns which are in a unique constraint; the names of an enum are too short to be compressed. */

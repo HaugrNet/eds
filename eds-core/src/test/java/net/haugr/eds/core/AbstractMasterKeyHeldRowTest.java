@@ -16,7 +16,7 @@
  */
 package net.haugr.eds.core;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -122,7 +122,9 @@ abstract class AbstractMasterKeyHeldRowTest extends AbstractCommittedRequestsTes
         try (PreparedStatement select = connection.prepareStatement(statement)) {
             select.setLong(1, object);
             try (ResultSet row = select.executeQuery()) {
-                assertTrue(row.next(), "The object is there.");
+                if (!row.next()) {
+                    fail("The object is gone.");
+                }
                 return row.getString(1);
             }
         }

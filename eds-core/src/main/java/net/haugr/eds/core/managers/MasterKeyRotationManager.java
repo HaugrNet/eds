@@ -82,6 +82,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     // org.hibernate.LockOptions.SKIP_LOCKED
     private static final int SKIP_LOCKED = -2;
     private static final String ID = "id";
+    private static final String CIRCLE = "e.circle";
     /** How many of the rows which are left are named, for the job to wait for them one by one. */
     private static final int NAMED_ROWS = 100;
     /** How long the job waits for a row, in milliseconds, unless {@link #heldWait()} has a reason for another time. */
@@ -90,13 +91,13 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     /** The tables which hold values or seals under the MasterKey, in the order the job takes them. */
     public enum Table {
         MEMBERS("MemberEntity"),
-        TRUSTEES("TrusteeEntity", "e.member", "e.circle", "e.key", "e.previousKey"),
-        INVITATIONS("InvitationEntity", "e.member", "e.circle", "e.key"),
+        TRUSTEES("TrusteeEntity", "e.member", CIRCLE, "e.key", "e.previousKey"),
+        INVITATIONS("InvitationEntity", "e.member", CIRCLE, "e.key"),
         CIRCLES("CircleEntity"),
         KEYS("KeyEntity"),
         FEATURES("FeatureEntity"),
-        CIRCLE_FEATURES("CircleFeatureEntity", "e.circle", "e.feature"),
-        METADATA("MetadataEntity", "e.circle", "e.type"),
+        CIRCLE_FEATURES("CircleFeatureEntity", CIRCLE, "e.feature"),
+        METADATA("MetadataEntity", CIRCLE, "e.type"),
         ENTRIES("EntryEntity", "e.metadata m", "m.circle", "m.type", "e.circleFeature f", "f.circle", "f.feature"),
         SETTINGS("SettingEntity");
 
@@ -111,17 +112,21 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         // No join fetch of the keys of a Trustee here: the step locks the rows (PESSIMISTIC_WRITE), and
         // PostgreSQL refuses FOR UPDATE on the nullable side of the outer join. The rows are read under withoutCheck.
         private String query() {
-            return "select e from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";
+            return batch("e", "");
         }
 
         // For a read without a lock: the rows with all they refer to, in one statement. A rotation of a Circle or a deletion which
         // commits between two statements would take away what the rows of the first refer to. An outer join leaves out no row.
         private String queryWhole() {
-            return "select e from " + entity + " e" + references + " where e.id > :" + AFTER + " order by e.id asc";
+            return batch("e", references);
         }
 
         private String queryId() {
-            return "select e.id from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";
+            return batch("e.id", "");
+        }
+
+        private String batch(final String what, final String joins) {
+            return "select " + what + " from " + entity + " e" + joins + " where e.id > :" + AFTER + " order by e.id asc";
         }
 
         // One row, on the entity alone, for the same reason as the first; find() would read first and lock with a second statement.
@@ -551,28 +556,34 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         final MasterKeyEntity taking = dao.findNextMasterKey();
 
         final int[] ended = new int[1];
-        withinHeldWait(() -> masterKey.sealingWith(target, () -> {
-            final LocalDateTime now = Utilities.newDate();
-            for (final MemberEntity pending : dao.findPendingInvitations()) {
-                // The list was read without a lock: an acceptance which holds the row (after the setup lock, as Member rows come second) is waited for,
-                // and a row which it made an account of is left as it is.
-                if (dao.lockOneOfManyMembers(pending.getId())) {
-                    dao.refresh(pending);
-                    if (stillPending(pending, now)) {
-                        pending.setInvitationExpire(now);
-                        pending.reseal();
-                        ended[0]++;
-                    }
-                }
-            }
-            entityManager.flush();
-        }));
+        withinHeldWait(() -> masterKey.sealingWith(target, () -> ended[0] = endInvitations()));
         dao.removeAllSessions();
         taking.setState(MasterKeyState.ACTIVE);
         entityManager.flush();
         LOGGER.info("The MasterKey version {} is the current one: all Sessions ended, {} invitations which were not accepted ended.", target, ended[0]);
 
         return Outcome.FLIPPED;
+    }
+
+    /** Ends the invitations which were not accepted, and answers how many. */
+    private int endInvitations() {
+        int ended = 0;
+        final LocalDateTime now = Utilities.newDate();
+        for (final MemberEntity pending : dao.findPendingInvitations()) {
+            // The list was read without a lock: an acceptance which holds the row (after the setup lock, as Member rows come second) is waited for,
+            // and a row which it made an account of is left as it is.
+            if (dao.lockOneOfManyMembers(pending.getId())) {
+                dao.refresh(pending);
+                if (stillPending(pending, now)) {
+                    pending.setInvitationExpire(now);
+                    pending.reseal();
+                    ended++;
+                }
+            }
+        }
+        entityManager.flush();
+
+        return ended;
     }
 
     private static boolean stillPending(final MemberEntity member, final LocalDateTime now) {

@@ -382,7 +382,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
     private static final Map<String, String> LOCKING_MANY = Map.of(
             "ProcessMemberManager.rowsWhichAreStillThere", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
             "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
-            "MasterKeyRotationManager.flip", "the pending invitations, which nobody holds");
+            "MasterKeyRotationManager.endInvitations", "the pending invitations, which nobody holds");
 
     /**
      * Whoever holds or locks the row of a Member or a Trustee passes its queue first ({@link Turnstile}), before anything is

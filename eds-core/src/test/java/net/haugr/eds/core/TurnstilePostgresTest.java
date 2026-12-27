@@ -215,7 +215,7 @@ final class TurnstilePostgresTest extends AbstractCommittedRequestsTest {
 
     /** The setup, the schema and the claims lock one number, which is never that of a queue, even when it has the same bits. */
     @Test
-    void testTheQueueIsNotInTheWayOfTheOtherAdvisoryLocks() throws SQLException {
+    void testTheQueueIsNotInTheWayOfTheOtherAdvisoryLocks() {
         final long id = idOf(MemberEntity.class, MEMBER_5_ID);
         final boolean free = inTransaction(em -> {
             Turnstile.MEMBERS.take(em, id);

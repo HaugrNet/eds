@@ -84,6 +84,7 @@ import org.junit.jupiter.api.Test;
 final class FeaturesTest extends DatabaseSetup {
 
     private static final String BOARD = "board";
+    private static final String REPLACED = "The feature 'board' was successfully replaced.";
     private static final String PHOTO = "photo";
     private static final String THREAD = "thread";
     private static final String TURNS = "turns";
@@ -144,7 +145,7 @@ final class FeaturesTest extends DatabaseSetup {
 
         // A declaration is replaced, and counts from then on.
         final FeatureResponse replaced = features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, DECLARATION.replace("\"version\": 1", "\"version\": 2"));
-        assertEquals("The feature 'board' was successfully replaced.", replaced.getReturnMessage());
+        assertEquals(REPLACED, replaced.getReturnMessage());
         assertEquals(2, features.features(session(MEMBER_3)).getFeatures().getFirst().getVersion());
     }
 
@@ -177,7 +178,7 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureResponse replaced = features.declareFeature(byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS));
 
         assertTrue(replaced.isOk(), replaced.getReturnMessage());
-        assertEquals("The feature 'board' was successfully replaced.", replaced.getReturnMessage());
+        assertEquals(REPLACED, replaced.getReturnMessage());
         assertEquals(KEEPS_LESS, replaced.getFeatures().getFirst().getDeclaration());
         assertEquals(KEEPS_LESS, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
     }
@@ -198,6 +199,18 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureResponse locked = features.declareFeature(byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), locked.getReturnCode(), locked.getReturnMessage());
         assertEquals(DECLARATION, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
+    }
+
+    @Test
+    void testTheCredentialOfADeclarationIsClearedWhateverTheAnswer() {
+        final FeatureBean features = asking();
+        offer(features);
+        final DeclareFeatureRequest wrong = byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS);
+        wrong.setCredential(credentialOf("a wrong passphrase"));
+
+        assertClearsTheCredential(features, byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS), ReturnCode.SUCCESS);
+        assertClearsTheCredential(features, bySession(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS), ReturnCode.VERIFICATION_WARNING);
+        assertClearsTheCredential(features, wrong, ReturnCode.AUTHENTICATION_WARNING);
     }
 
     @Test
@@ -229,10 +242,10 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         offer(features);
 
-        assertEquals("The feature 'board' was successfully replaced.", features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, KEEPS_LESS).getReturnMessage());
+        assertEquals(REPLACED, features.putFeature(session(Constants.ADMIN_ACCOUNT), BOARD, KEEPS_LESS).getReturnMessage());
         for (final DeclareFeatureRequest request : List.of(bySession(Constants.ADMIN_ACCOUNT, BOARD, DECLARATION), byPassphrase(Constants.ADMIN_ACCOUNT, BOARD, KEEPS_LESS))) {
             final String declaration = request.getDeclaration();
-            assertEquals("The feature 'board' was successfully replaced.", features.declareFeature(request).getReturnMessage());
+            assertEquals(REPLACED, features.declareFeature(request).getReturnMessage());
             assertEquals(declaration, features.features(session(MEMBER_3)).getFeatures().getFirst().getDeclaration());
         }
     }
@@ -2066,6 +2079,16 @@ final class FeaturesTest extends DatabaseSetup {
         request.setFeature(name);
         request.setDeclaration(declaration);
         return request;
+    }
+
+    private static void assertClearsTheCredential(final FeatureBean features, final DeclareFeatureRequest request, final ReturnCode expected) {
+        final byte[] held = request.getCredential();
+        assertFalse(Arrays.equals(new byte[held.length], held), "The request holds the credential before");
+
+        final FeatureResponse response = features.declareFeature(request);
+
+        assertEquals(expected.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertArrayEquals(new byte[held.length], held, "The credential is cleared, answered " + response.getReturnCode());
     }
 
     private static void assertAsksForThePassphrase(final FeatureResponse response) {

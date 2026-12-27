@@ -55,6 +55,8 @@ final class EdsResourceApiTest {
     private static final String MESSAGE = "returnMessage";
     private static final String NEEDS_PASSPHRASE = "authenticating with Passphrase";
     private static final String GUARDED = "guarded";
+    private static final String FEATURE_PATH = "/features/{feature}";
+    private static final String DECLARE_PATH = "/features/declareFeature";
     private static final String UNKNOWN_ID = "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f";
 
     @BeforeEach
@@ -115,8 +117,8 @@ final class EdsResourceApiTest {
             passphraseForActs("true");
 
             // A new feature is offered with the Session; replacing it is refused, by both forms.
-            as(admin).body(declaration(1)).when().put("/features/{feature}", GUARDED).then().statusCode(200);
-            as(admin).body(declaration(2)).when().put("/features/{feature}", GUARDED)
+            as(admin).body(declaration(1)).when().put(FEATURE_PATH, GUARDED).then().statusCode(200);
+            as(admin).body(declaration(2)).when().put(FEATURE_PATH, GUARDED)
                     .then().statusCode(asksForThePassphrase).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
             declareFeature("\"credentialType\": \"SESSION\", \"credential\": \"%s\"".formatted(admin), 2)
                     .body("returnCode", equalTo(asksForThePassphrase)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
@@ -129,7 +131,7 @@ final class EdsResourceApiTest {
             // The resource form takes no credentials from the body.
             given().contentType(ContentType.JSON).body("""
                             {"accountName": "admin", "credential": "%s", "declaration": "{}"}
-                            """.formatted(ADMIN_CREDENTIAL)).when().put("/features/{feature}", GUARDED)
+                            """.formatted(ADMIN_CREDENTIAL)).when().put(FEATURE_PATH, GUARDED)
                     .then().statusCode(ReturnCode.AUTHENTICATION_WARNING.getHttpCode());
 
             // The passphrase replaces it.
@@ -140,12 +142,12 @@ final class EdsResourceApiTest {
             // Without the name it is refused as an invalid request, without a body as every JSON operation is.
             given().contentType(ContentType.JSON).body("""
                             {"accountName": "admin", "credential": "%s"}
-                            """.formatted(ADMIN_CREDENTIAL)).when().post("/features/declareFeature")
+                            """.formatted(ADMIN_CREDENTIAL)).when().post(DECLARE_PATH)
                     .then().statusCode(200).body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()));
-            given().contentType(ContentType.JSON).when().post("/features/declareFeature").then().statusCode(400);
+            given().contentType(ContentType.JSON).when().post(DECLARE_PATH).then().statusCode(400);
         } finally {
             passphraseForActs("false");
-            as(admin).when().delete("/features/{feature}", GUARDED);
+            as(admin).when().delete(FEATURE_PATH, GUARDED);
         }
     }
 
@@ -159,7 +161,7 @@ final class EdsResourceApiTest {
     private static ValidatableResponse declareFeature(final String credentials, final int version) {
         return given().contentType(ContentType.JSON)
                 .body("{" + credentials + ", \"feature\": \"" + GUARDED + "\", " + declaration(version).substring(1))
-                .when().post("/features/declareFeature")
+                .when().post(DECLARE_PATH)
                 .then().statusCode(200);
     }
 
@@ -326,7 +328,7 @@ final class EdsResourceApiTest {
         as(other).when().delete("/circles/{circleId}/trustees/{memberId}", circleId, ownerId).then().statusCode(refused);
         as(other).body("""
                         {"declaration": "{}"}
-                        """).when().put("/features/{feature}", "notes").then().statusCode(refused);
+                        """).when().put(FEATURE_PATH, "notes").then().statusCode(refused);
         as(other).body("""
                         {"type": "Resource test type"}
                         """).when().put("/dataTypes/{typeName}", "second-admin-type").then().statusCode(refused);

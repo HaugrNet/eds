@@ -270,7 +270,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * As {@link #putFeature}, with the credentials, the name and the
-     * declaration of one request.
+     * declaration of one request, whose credential is cleared once it was
+     * checked, whatever the answer.
      *
      * @param request The request of the Stone Administrator
      * @return The feature
@@ -278,7 +279,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     public FeatureResponse declareFeature(final DeclareFeatureRequest request) {
         // A request without a body has no name to go on with.
         verify(request);
-        return putFeature(request, request.getFeature(), request.getDeclaration());
+        final FeatureResponse response;
+        try {
+            response = putFeature(request, request.getFeature(), request.getDeclaration());
+        } finally {
+            Arrays.fill(request.getCredential(), (byte) 0);
+        }
+
+        return response;
     }
 
     /**

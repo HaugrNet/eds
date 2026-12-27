@@ -24,12 +24,10 @@ import io.quarkus.runtime.ExecutorRecorder;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.vertx.core.Vertx;
+import io.vertx.core.net.NetClient;
+import io.vertx.core.net.NetSocket;
 import jakarta.inject.Inject;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.Socket;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -71,17 +69,20 @@ final class EdsLeftBodyTest {
 
     private BodyGate before;
     private BodyGate gate;
+    private NetClient client;
 
     @BeforeEach
     void smallGate() {
         before = receiver.gate();
         gate = BodyGate.forHeap(512L * 1024 * 1024, BodyClass.LARGE.limit(Settings.getInstance()));
         receiver.gate(gate);
+        client = vertx.createNetClient();
     }
 
     @AfterEach
     void theGateOfTheStone() {
         BusyWorkerFilter.goOn();
+        client.close();
         receiver.gate(before);
     }
 
@@ -89,7 +90,7 @@ final class EdsLeftBodyTest {
     void testABodyIsCountedWhileAThreadWorksOnTheRequestOfAClientWhichLeft() throws Exception {
         // Two of the largest bodies are the share of a source.
         final int length = Math.toIntExact(BodyClass.LARGE.limit(Settings.getInstance()) - 1);
-        final List<Socket> clients = new ArrayList<>();
+        final List<NetSocket> clients = new ArrayList<>();
         final List<HeldRequests.Held> begun = new ArrayList<>();
         BusyWorkerFilter.expect(2);
         for (int i = 0; i < 2; i++) {
@@ -121,10 +122,10 @@ final class EdsLeftBodyTest {
                 });
             }
             assertTrue(taken.await(BodyTestSupport.WAIT_SECONDS, TimeUnit.SECONDS), "All threads are taken.");
-            final Socket client = sent(BODY, "");
+            final NetSocket left = sent(BODY, "");
             final HeldRequests.Held request = begun();
             BodyTestSupport.waitFor(() -> gate.heldBy(SOURCE) == BODY);
-            leave(client, request);
+            leave(left, request);
 
             assertEquals(BODY, gate.heldBy(SOURCE), "The request still waits, with its body.");
         } finally {
@@ -149,28 +150,20 @@ final class EdsLeftBodyTest {
 
     // A method of its own, as the test must not hold the request, and with it the body, itself.
     private void leaveABusyWorkerWhichBreaks() throws Exception {
-        final Socket client = sent(BODY, BusyWorkerFilter.HEADER + ": " + BusyWorkerFilter.BREAK + "\r\n");
+        final NetSocket left = sent(BODY, BusyWorkerFilter.HEADER + ": " + BusyWorkerFilter.BREAK + "\r\n");
         final HeldRequests.Held request = begun();
         assertTrue(BusyWorkerFilter.busy(), "It has a thread.");
-        leave(client, request);
+        leave(left, request);
     }
 
-    // Sends a whole request, whose body is one long text; beside the test, as the stone takes the body only when the request goes on.
-    @SuppressWarnings("findsecbugs:UNENCRYPTED_SOCKET")
-    private Socket sent(final int length, final String header) throws IOException {
+    // Sends a whole request, whose body is one long text; it does not wait, as the stone takes the body only when the request goes on.
+    private NetSocket sent(final int length, final String header) throws Exception {
         final String start = "{\"dataName\":\"";
         final String end = "\"}";
-        final Socket socket = new Socket(root.getHost(), root.getPort());
-        socket.getOutputStream().write(("POST " + ADD_DATA + " HTTP/1.1\r\nHost: " + root.getHost() + "\r\nContent-Type: application/json\r\nContent-Length: "
-                + length + "\r\n" + HeldRequests.HELD + header + "\r\n").getBytes(StandardCharsets.US_ASCII));
-        final byte[] body = (start + "x".repeat(length - start.length() - end.length()) + end).getBytes(StandardCharsets.US_ASCII);
-        Thread.ofVirtual().start(() -> {
-            try {
-                socket.getOutputStream().write(body);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
+        final NetSocket socket = client.connect(root.getPort(), root.getHost()).toCompletionStage().toCompletableFuture()
+                .get(BodyTestSupport.WAIT_SECONDS, TimeUnit.SECONDS);
+        socket.write("POST " + ADD_DATA + " HTTP/1.1\r\nHost: " + root.getHost() + "\r\nContent-Type: application/json\r\nContent-Length: "
+                + length + "\r\n" + HeldRequests.HELD + header + "\r\n" + start + "x".repeat(length - start.length() - end.length()) + end);
         return socket;
     }
 
@@ -182,8 +175,8 @@ final class EdsLeftBodyTest {
     }
 
     // The client goes, and the stone has noticed it, with all that comes of it.
-    private static void leave(final Socket client, final HeldRequests.Held request) throws Exception {
-        client.close();
+    private static void leave(final NetSocket left, final HeldRequests.Held request) throws Exception {
+        left.close();
         BodyTestSupport.waitFor(request.request().response()::closed);
         request.settle();
     }

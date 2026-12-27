@@ -222,9 +222,10 @@ mistyped rule is never silently no rule.
 - **The bytes of a page**: a listing page with the content is bounded by the bytes of it too. The content of the entries
   of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
   (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
-  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone measures the page and loads its
-  content with one statement, so the page which is measured is the page which is loaded, whatever is written meanwhile
-  (one snapshot at READ COMMITTED). Above the bound the statement loads none of the content, and the stone refuses
+  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone chooses the entries of the page,
+  measures their content and loads both with one statement, so the page which is measured is the page which is loaded,
+  whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name and the content it
+  had at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
   the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
   stored; ask for fewer entries, or without the content."), over REST and on the socket alike, before any of its
   content is decrypted or encoded. The socket's own count of a page it was given, against what one connection may hold,
@@ -281,6 +282,7 @@ mistyped rule is never silently no rule.
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
 | an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
+| an add whose own prune (`age`, `count`) would take the new entry too, as that is about an older one of its kind, through others; only entries stored under an earlier declaration can be so. Nothing is pruned then, and nothing announced | `ILLEGAL_ACTION` (405), "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: remove the older one first, or add the entry about another." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |

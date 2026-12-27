@@ -31,10 +31,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.TrustLevel;
@@ -53,7 +56,9 @@ import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.FeatureManager;
+import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -100,13 +105,15 @@ final class FeaturesTest extends DatabaseSetup {
             }}""";
 
     private static final String ALBUM = "album";
+    private static final int MIB = 1024 * 1024;
     /** The content of a photo: thirteen of them are 26 MiB, more than the content of a page may be. */
-    private static final int PHOTO_BYTES = 2 * 1024 * 1024;
+    private static final int PHOTO_BYTES = 2 * MIB;
     private static final int PHOTOS = 13;
     private static final String ALBUM_DECLARATION = """
             {"feature": "album", "version": 1, "kinds": {
               "photo":   {"add": "WRITE", "size": 2097152},
-              "caption": {"add": "WRITE", "size": 100}
+              "caption": {"add": "WRITE", "size": 100},
+              "cover":   {"add": "WRITE", "change": ["author"], "keep": "member", "size": 100}
             }}""";
 
     // =========================================================================
@@ -949,6 +956,26 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheClosedEntryOfAMemberIsNotReplaced() {
+        final FeatureBean features = features();
+        declare(features, kind("spot", ", \"keep\": \"member\""));
+        final String spot = turn(features, "spot", null);
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, true).isOk());
+
+        final EntryResponse refused = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("spot", null, "moved", "moved"));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The entry is closed.", refused.getReturnMessage());
+        final Entry kept = turnOf(features, spot);
+        assertEquals("spot", text(kept));
+        assertEquals(1L, kept.getPosition());
+        // Opened again, it is.
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, false).isOk());
+        assertEquals(spot, turn(features, "spot", null));
+        assertEquals(2L, turnOf(features, spot).getPosition());
+    }
+
+    @Test
     void testAnEntryOpenedAgainWorksAsBefore() {
         final FeatureBean features = features();
         on(features);
@@ -1282,6 +1309,168 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals(List.of(14L, 15L), positions(captions));
         assertEquals("first caption", text(captions.getEntries().getFirst()));
         assertEquals("second caption", text(captions.getEntries().getLast()));
+    }
+
+    @Test
+    void testAPageGivesTheSameEntriesWithTheirContentAsWithout() {
+        final FeatureBean features = features();
+        on(features);
+        final byte[] reader = session(MEMBER_3);
+        final Entry note = add(features, MEMBER_2, "note", null, "a%1", "a%1").getEntries().getFirst();
+        for (final String name : List.of("a_1", "a!1", "ab", "a%2")) {
+            assertTrue(add(features, MEMBER_2, "note", null, name, name).isOk());
+        }
+        assertTrue(add(features, MEMBER_3, "vote", note.getEntryId(), "a%vote", "a%vote").isOk());
+        assertTrue(add(features, MEMBER_2, "tick", null, "a%old", "a%old").isOk());
+        entityManager.flush();
+        entityManager.createNativeQuery("update eds_entries set added = dateadd('HOUR', -2, added) where kind = 'tick'").executeUpdate();
+        entityManager.clear();
+        assertTrue(add(features, MEMBER_2, "note", null, "a%last", "a%last").isOk());
+        // Read-only, so the expired tick at position 7 is hidden by the statement and not deleted before it.
+        assertTrue(features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, BOARD, FeatureState.READONLY).isOk());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertPage(features, reader, List.of(8L, 6L, 5L, 4L, 3L, 2L, 1L), EntryQuery::all);
+        assertPage(features, reader, List.of(1L, 2L, 3L, 4L, 5L, 6L, 8L), () -> EntryQuery.all().oldestFirst(true));
+        assertPage(features, reader, List.of(8L, 5L, 4L), () -> EntryQuery.all().kind("note").limit(3));
+        assertPage(features, reader, List.of(6L), () -> EntryQuery.all().about(note.getEntryId()));
+        assertPage(features, reader, List.of(8L, 6L, 5L, 1L), () -> EntryQuery.all().namePrefix("a%"));
+        assertPage(features, reader, List.of(2L), () -> EntryQuery.all().namePrefix("a_"));
+        assertPage(features, reader, List.of(3L), () -> EntryQuery.all().namePrefix("a!"));
+        assertPage(features, reader, List.of(3L, 4L), () -> EntryQuery.all().after(2L).before(6L).oldestFirst(true).limit(2));
+        assertPage(features, reader, List.of(5L), () -> EntryQuery.all().kind("note").namePrefix("a%").after(1L).before(8L));
+        assertPage(features, reader, List.of(6L), () -> EntryQuery.all().kind("vote").about(note.getEntryId()).namePrefix("a%").after(5L).before(7L).oldestFirst(true));
+        assertPage(features, reader, List.of(), () -> EntryQuery.all().kind("tick"));
+        assertPage(features, reader, List.of(), () -> EntryQuery.all().after(8L));
+    }
+
+    /** Each entry has its name as its content, so a content with a wrong entry shows. */
+    private static void assertPage(final FeatureBean features, final byte[] reader, final List<Long> positions, final Supplier<EntryQuery> query) {
+        final EntryResponse with = features.entries(reader, CIRCLE_1_ID, BOARD, query.get());
+        assertEquals(positions, positions(with));
+        assertEquals(positions, positions(features.entries(reader, CIRCLE_1_ID, BOARD, query.get().content(false))), "the page without the content");
+        with.getEntries().forEach(entry -> assertEquals(entry.getName(), text(entry), "the content of the entry at " + entry.getPosition()));
+    }
+
+    @Test
+    void testAContentOfSeveralPartsIsOneEntryOfThePage() {
+        final FeatureBean features = features();
+        declare(features, kindOf("scan", 5 * MIB));
+        // As they are stored: a content of nothing and a small one in one part, then two and three parts.
+        final List<byte[]> contents = List.of(filled(0, 0), filled(5 * MIB, 1), filled(100, 2), filled(5000, 3));
+        for (final byte[] content : contents) {
+            assertTrue(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, scan(content)).isOk());
+        }
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(List.of(1, 3, 1, 2), entityManager.createQuery(
+                "select size(d.parts) from DataEntity d join EntryEntity e on e.metadata = d.metadata order by e.position", Integer.class).getResultList());
+
+        final EntryResponse page = features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all().oldestFirst(true));
+
+        assertEquals(List.of(1L, 2L, 3L, 4L), positions(page));
+        for (int i = 0; i < contents.size(); i++) {
+            assertArrayEquals(contents.get(i), Base64.getDecoder().decode(page.getEntries().get(i).getContent()), "the content of the entry at " + (i + 1));
+        }
+        assertEquals(List.of(4L, 3L, 2L), positions(features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all().limit(3))), "the newest three entries");
+        assertArrayEquals(contents.get(1), Base64.getDecoder().decode(turnOf(features, page.getEntries().get(1).getEntryId()).getContent()), "the entry of three parts by itself");
+        assertEquals("", turnOf(features, page.getEntries().getFirst().getEntryId()).getContent(), "the entry without a byte by itself");
+    }
+
+    @Test
+    void testAnEntryWhichIsMoreThanAPageMayHoldIsReadByItself() {
+        final Settings larger = Settings.independent();
+        larger.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), String.valueOf(20 * MIB));
+        final FeatureBean features = new FeatureBean(entityManager, larger);
+        declare(features, kindOf("scan", 17 * MIB));
+        final byte[] content = filled(17 * MIB, 7);
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, scan(content));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertArrayEquals(content, Base64.getDecoder().decode(turnOf(features, added.getEntries().getFirst().getEntryId()).getContent()));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), features.entries(session(MEMBER_3), CIRCLE_1_ID, TURNS, EntryQuery.all()).getReturnCode());
+    }
+
+    /** Entries are read only when they are read with their content: what is written after a read, in the same persistence context, is stored all the same. */
+    @Test
+    void testWhatIsWrittenAfterARead() {
+        final FeatureBean features = features();
+        declare(features, kind("spot", ", \"change\": [\"author\"], \"keep\": \"member\""));
+        final String spot = turn(features, "spot", null);
+        entityManager.flush();
+        entityManager.clear();
+        final byte[] reader = session(MEMBER_3);
+
+        assertWritten(features, TURNS, "spot", spot, () -> features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all()));
+        assertWritten(features, TURNS, "spot", spot, () -> features.entry(reader, CIRCLE_1_ID, TURNS, spot));
+        assertWritten(features, TURNS, "spot", spot, () -> features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all().content(false)));
+
+        // The content which was just written is still at hand: a page without the content leaves its entry there too.
+        turn(features, "spot", null);
+        assertTrue(features.entries(reader, CIRCLE_1_ID, TURNS, EntryQuery.all().content(false)).isOk());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals("spot", text(turnOf(features, spot)));
+    }
+
+    @Test
+    void testWhatIsWrittenAfterAPageWasRefused() {
+        final FeatureBean features = features();
+        album(features);
+        final byte[] reader = session(MEMBER_3);
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, ALBUM, body("cover", null, null, "cover"));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertWritten(features, ALBUM, "cover", added.getEntries().getFirst().getEntryId(), () -> assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(),
+                features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all()).getReturnCode()));
+    }
+
+    /** The one entry which member2 has of the kind is changed after a read, and replaced after another; each is stored. */
+    private void assertWritten(final FeatureBean features, final String feature, final String kind, final String entryId, final Runnable read) {
+        read.run();
+        final EntryResponse changed = features.changeEntry(session(MEMBER_2), CIRCLE_1_ID, feature, entryId, body(null, null, "changed", "changed"));
+        assertTrue(changed.isOk(), changed.getReturnMessage());
+        assertStored(features, feature, entryId, changed.getEntries().getFirst(), "changed");
+
+        read.run();
+        final EntryResponse replaced = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, feature, body(kind, null, "replaced", "replaced"));
+        assertTrue(replaced.isOk(), replaced.getReturnMessage());
+        assertStored(features, feature, entryId, replaced.getEntries().getFirst(), "replaced");
+    }
+
+    private void assertStored(final FeatureBean features, final String feature, final String entryId, final Entry answered, final String text) {
+        entityManager.flush();
+        entityManager.clear();
+        final Entry stored = features.entry(session(MEMBER_3), CIRCLE_1_ID, feature, entryId).getEntries().getFirst();
+        entityManager.clear();
+        assertEquals(text, stored.getName());
+        assertEquals(text, text(stored));
+        assertEquals(answered.getPosition(), stored.getPosition());
+        // The database keeps microseconds.
+        assertTrue(Duration.between(answered.getChanged(), stored.getChanged()).abs().toMillis() < 1, "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
+    }
+
+    private static String kindOf(final String name, final int size) {
+        return '"' + name + "\": {\"add\": \"WRITE\", \"size\": " + size + '}';
+    }
+
+    private static byte[] filled(final int size, final int with) {
+        final byte[] content = new byte[size];
+        Arrays.fill(content, (byte) with);
+
+        return content;
+    }
+
+    private static EntryRequest scan(final byte[] content) {
+        final EntryRequest scan = body("scan", null, null, null);
+        scan.setContent(Base64.getEncoder().encodeToString(content));
+
+        return scan;
     }
 
     @Test

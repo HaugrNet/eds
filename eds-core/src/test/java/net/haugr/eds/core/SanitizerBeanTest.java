@@ -56,6 +56,8 @@ import org.junit.jupiter.api.Test;
  */
 final class SanitizerBeanTest extends DatabaseSetup {
 
+    private static final String STORES_THE_VERDICT = "SELECT id FROM eds_data WHERE id = ? AND checksum";
+
     @Test
     void testEmptyConstructor() {
         final SanitizerBean bean = new SanitizerBean();
@@ -220,9 +222,9 @@ final class SanitizerBeanTest extends DatabaseSetup {
         assertEquals(SanityStatus.OK, new SanityManager(settings, entityManager).processEntity(id).status());
     }
 
-    /** A check which the database failed marks its transaction rollback-only and answers BLOCKED; the run goes on with the next object. */
+    /** A check which the database failed is rolled back; the run goes on with the next object. */
     @Test
-    void testASanityCheckBlockedByAMarkedTransactionDoesNotEndTheRun() {
+    void testACheckWhichTheDatabaseFailedDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.findChecksum", false, () -> {
@@ -243,7 +245,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testAVerdictWhoseTransactionIsMarkedRollbackOnlyAfterwardsDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
@@ -260,7 +262,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testATransactionTheReaperRolledBackAfterAGoodVerdictDoesNotEndTheRun() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
@@ -274,7 +276,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings,
-                acting("data.updateSanityStatusIfChecksum", false, () -> transaction.failingNextCommit(new IllegalStateException("No transaction.")))),
+                acting(STORES_THE_VERDICT, false, () -> transaction.failingNextCommit(new IllegalStateException("No transaction.")))),
                 settings, transaction);
 
         assertDoesNotThrow(bean::sanitize);
@@ -287,7 +289,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testAnObjectWhoseTransactionFailedIsLoggedOnceWithoutStackAtError() {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
-        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting("data.updateSanityStatusIfChecksum", false, transaction::setRollbackOnly)),
+        final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, acting(STORES_THE_VERDICT, false, transaction::setRollbackOnly)),
                 settings, transaction);
 
         try (var capture = LogCapture.ofDebug(SanitizerBean.class)) {
@@ -307,7 +309,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
         final FakeUserTransaction transaction = new FakeUserTransaction();
         final SanitizerBean bean = new SanitizerBean(new SanityManager(settings,
-                acting("data.updateSanityStatusIfChecksum", false, () -> transaction.failingNextCommit(new NullPointerException("a bug")))),
+                acting(STORES_THE_VERDICT, false, () -> transaction.failingNextCommit(new NullPointerException("a bug")))),
                 settings, transaction);
 
         assertThrows(NullPointerException.class, bean::sanitize);

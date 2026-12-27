@@ -21,8 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
-import jakarta.transaction.Status;
-import jakarta.transaction.UserTransaction;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -49,7 +47,7 @@ final class SanityCleaningTest {
             execute(holder, "INSERT INTO eds_sessions (member_id, checksum, crypto, expire) SELECT id, 'gone', 'x', TIMESTAMP '2001-01-01 00:00:00' FROM eds_members WHERE name = 'member1'");
             execute(holder, "INSERT INTO eds_sessions (member_id, checksum, crypto, expire) SELECT id, 'kept', 'x', TIMESTAMP '2901-01-01 00:00:00' FROM eds_members WHERE name = 'member1'");
             final Settings settings = Settings.independent();
-            final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, entityManager), settings, new Transactions(entityManager));
+            final SanitizerBean bean = new SanitizerBean(new SanityManager(settings, entityManager), settings, new EntityManagerTransactions(entityManager, "SET LOCK_TIMEOUT 200"));
 
             holder.setAutoCommit(false);
             execute(holder, "SELECT id FROM eds_members WHERE name = 'member5' FOR UPDATE");
@@ -75,47 +73,6 @@ final class SanityCleaningTest {
         try (PreparedStatement statement = connection.prepareStatement(sql); ResultSet result = statement.executeQuery()) {
             result.next();
             return result.getLong(1);
-        }
-    }
-
-    /** The transactions of the container, which are those of the entity manager here; each gives up soon on a row which is held. */
-    private static final class Transactions implements UserTransaction {
-
-        private final EntityManager entityManager;
-
-        private Transactions(final EntityManager entityManager) {
-            this.entityManager = entityManager;
-        }
-
-        @Override
-        public void begin() {
-            entityManager.getTransaction().begin();
-            entityManager.createNativeQuery("SET LOCK_TIMEOUT 200").executeUpdate();
-        }
-
-        @Override
-        public void commit() {
-            entityManager.getTransaction().commit();
-        }
-
-        @Override
-        public void rollback() {
-            entityManager.getTransaction().rollback();
-        }
-
-        @Override
-        public void setRollbackOnly() {
-            entityManager.getTransaction().setRollbackOnly();
-        }
-
-        @Override
-        public int getStatus() {
-            return entityManager.getTransaction().isActive() ? Status.STATUS_ACTIVE : Status.STATUS_NO_TRANSACTION;
-        }
-
-        @Override
-        public void setTransactionTimeout(final int seconds) {
-            // The transactions of this test have no timeout.
         }
     }
 }

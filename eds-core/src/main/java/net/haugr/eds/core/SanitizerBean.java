@@ -22,8 +22,10 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -33,6 +35,7 @@ import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 
 /**
  * <p>Generally, the database is always trustworthy, it is a system designed
@@ -63,8 +66,15 @@ public class SanitizerBean {
     private static final int DEFAULT_BATCH_SIZE = 1000;
     /** How many Data Objects which can't be checked are remembered. */
     private static final int DEFAULT_ROOM = 1000;
-    /** A part of a run stops after this many transactions in a row failed, as each may have waited up to the transaction timeout. */
+    /** A part of a run stops after this many checks in a row failed, as each may have waited up to the transaction timeout. */
     static final int MAX_TRANSACTION_FAILURES_IN_A_ROW = 5;
+    /** So many Data Objects which the database can't read are named in the log by a run: a broken disk can fail for all of them. */
+    static final int MAX_UNREADABLE_LOGGED = 100;
+    /** The SQL states of PostgreSQL for damaged data, a damaged index and any other internal error begin with this. */
+    private static final String INTERNAL_ERROR = "XX";
+    /** An error of the disk (io_error), and a file which is gone (undefined_file). */
+    private static final Set<String> FILE_ERRORS = Set.of("58030", "58P01");
+    private static final int MAX_CAUSES = 20;
     /** The timeout of a count without a check: not from the settings, which are not checked yet then, and short, as the start waits for it. */
     private static final int RECOUNT_SECONDS = 60;
 
@@ -120,8 +130,9 @@ public class SanitizerBean {
      * as soon as it has committed, so it is counted also if the run is broken
      * off, and the rest when the run has ended. A transaction which fails
      * for an object (its timeout, a failure at the commit) leaves that object
-     * unresolved, as a failed check does, and the run goes on; one which fails
-     * again in a later run raises the alarm. A run which
+     * unresolved, and the run goes on; one which fails
+     * again in a later run raises the alarm, and one whose content the
+     * database can't read raises it at once, without a mark. A run which
      * ends by an exception is told in the report too.</p>
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
@@ -242,6 +253,10 @@ public class SanitizerBean {
             }
         }
         second.tellFailures();
+        if (counts.unreadable > 0) {
+            LOGGER.error("The database could not read the content of {} Data Objects in this run, the first {} of which are named above. They are not marked as failed. Check the disk and the database.",
+                    counts.unreadable, Math.min(counts.unreadable, MAX_UNREADABLE_LOGGED));
+        }
         if (counts.switchedOff) {
             LOGGER.info("The sanity check was switched off while it ran, so the run ended; the Data Objects not yet tried are left.");
         } else {
@@ -283,8 +298,8 @@ public class SanitizerBean {
     /**
      * Checks one Data Object, and remembers it if that did not come to its
      * end. The alarm is raised for one which fails again, and at once for one
-     * whose check ends by what is not expected here; that is not caught, so it
-     * ends the run.
+     * which the database can't read, and for one whose check ends by what is
+     * not expected here; that is not caught, so it ends the run.
      */
     private void tryOne(final Long id, final int timeout, final Part part) {
         final boolean again = uncheckable.forget(id);
@@ -294,25 +309,25 @@ public class SanitizerBean {
             attempt = check(id, timeout, part);
         } finally {
             if (attempt != Attempt.DONE) {
-                uncheckable.remember(id, again || (attempt == Attempt.UNEXPECTED));
+                uncheckable.remember(id, again || (attempt != Attempt.UNRESOLVED));
             }
             SanityReport.uncheckable(uncheckable.alarms(), uncheckable.hasMore());
         }
     }
 
     /**
-     * Checks one Data Object in its own transaction. A transaction which
-     * fails for it (it could not be started, the timeout rolled it back, the
-     * commit failed) leaves it unresolved: not checked and not damaged, as
-     * it was not confirmed that a verdict was stored. Other failures, those
-     * of the strict calls of a run and any programming error, are not caught
-     * here ({@code processEntity} itself answers BLOCKED for any
-     * {@code RuntimeException} of the check, and logs it).
+     * Checks one Data Object in its own transaction. A read or a transaction
+     * which fails for it (it could not be started, the timeout rolled it
+     * back, the commit failed) leaves it unresolved: not checked and not
+     * damaged, as it was not confirmed that a verdict was stored. If the
+     * database says that it can't read its files, the content may be sound
+     * behind a damaged index, so it is not marked either. Other failures,
+     * such as a programming error, are not caught here.
      */
     private Attempt check(final Long id, final int timeout, final Part part) {
         Attempt attempt;
         try {
-            // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
+            // Without a verdict there is nothing to lose, so a transaction which is marked rollback-only is no failure then.
             final SanityManager.Outcome outcome = StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id),
                     answer -> answer.status() == SanityStatus.BLOCKED);
             part.add(outcome);
@@ -320,16 +335,40 @@ public class SanitizerBean {
                 // The mark has committed: it is told now, as a later step of the run may fail.
                 SanityReport.contentFailed();
             }
-            attempt = outcome.ended() ? Attempt.DONE : Attempt.UNRESOLVED;
-        } catch (EDSException | IllegalStateException e) {
-            LOGGER.error("The sanity check of the Data Object with the internal Id {} could not be completed, its transaction failed, and a verdict was not confirmed stored: {}{}",
-                    id, e.getMessage(), (e.getCause() == null) ? "" : (" (" + e.getCause().getMessage() + ")"));
-            LOGGER.atDebug().setCause(e).addArgument(id).log("The failure of the transaction of the sanity check of the Data Object with the internal Id {}.");
-            part.addTransactionFailure();
-            attempt = Attempt.UNRESOLVED;
+            attempt = Attempt.DONE;
+        } catch (EDSException | PersistenceException | IllegalStateException e) {
+            final SQLException unreadable = findUnreadable(e);
+            if (unreadable != null) {
+                part.addUnreadable();
+                final Level level = (part.counts.unreadable <= MAX_UNREADABLE_LOGGED) ? Level.ERROR : Level.DEBUG;
+                LOGGER.atLevel(level).log("The database could not read the content of the Data Object with the internal Id {}, which is not marked as failed: {} (SQL state {})",
+                        id, unreadable.getMessage(), unreadable.getSQLState());
+                attempt = Attempt.UNREADABLE;
+            } else {
+                part.addTransactionFailure();
+                LOGGER.error("The sanity check of the Data Object with the internal Id {} could not be completed, and a verdict was not confirmed stored: {}{}",
+                        id, e.getMessage(), (e.getCause() == null) ? "" : (" (" + e.getCause().getMessage() + ")"));
+                attempt = Attempt.UNRESOLVED;
+            }
+            LOGGER.atDebug().setCause(e).addArgument(id).log("The failure of the sanity check of the Data Object with the internal Id {}.");
         }
 
         return attempt;
+    }
+
+    /** The error by which the database says that it can't read its own files, or null if the failure has none in its causes. */
+    private static SQLException findUnreadable(final Throwable failure) {
+        SQLException found = null;
+        Throwable cause = failure;
+        for (int depth = 0; (found == null) && (cause != null) && (depth < MAX_CAUSES); depth++) {
+            if ((cause instanceof SQLException sql) && (sql.getSQLState() != null)
+                    && (sql.getSQLState().startsWith(INTERNAL_ERROR) || FILE_ERRORS.contains(sql.getSQLState()))) {
+                found = sql;
+            }
+            cause = cause.getCause();
+        }
+
+        return found;
     }
 
     private List<DueObject> nextBatch(final int timeout, final LocalDateTime dueDate, final DueObject after) {
@@ -338,7 +377,7 @@ public class SanitizerBean {
 
     /** How the check of one Data Object ended. */
     private enum Attempt {
-        DONE, UNRESOLVED, UNEXPECTED
+        DONE, UNRESOLVED, UNREADABLE, UNEXPECTED
     }
 
     /** What a run has done so far. */
@@ -346,6 +385,8 @@ public class SanitizerBean {
         private long checked = 0;
         private long flawed = 0;
         private long unresolved = 0;
+        /** Those of the unresolved ones which the database can't read. */
+        private long unreadable = 0;
         /** Counted as the storage capacity is: the stored length and an amount for each Data Object. */
         private long bytes = 0;
         private boolean switchedOff = false;
@@ -369,10 +410,20 @@ public class SanitizerBean {
         }
 
         private void addTransactionFailure() {
+            addFailure();
+            failuresInARow++;
+        }
+
+        /** The database has answered, so it says nothing about the failures in a row: neither one more, nor the end of them. */
+        private void addUnreadable() {
+            addFailure();
+            counts.unreadable++;
+        }
+
+        private void addFailure() {
             begun = true;
             counts.unresolved++;
             counts.bytes += SchemaManager.OBJECT_BYTES;
-            failuresInARow++;
         }
 
         private void add(final SanityManager.Outcome outcome) {

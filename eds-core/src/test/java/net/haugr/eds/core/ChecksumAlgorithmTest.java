@@ -61,6 +61,8 @@ import org.junit.jupiter.params.provider.EnumSource;
  */
 final class ChecksumAlgorithmTest extends DatabaseSetup {
 
+    private static final String STORES_THE_VERDICT = "SELECT id FROM eds_data WHERE id = ? AND checksum";
+
     /** Settings of this test's own, as the algorithm is changed in them. */
     private final Settings mine = newSettings();
 
@@ -340,7 +342,10 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         final Object checked = checkedOf(internalId);
         final SanityManager manager = new SanityManager(mine, acting("data.findChecksum", true, () -> replace(internalId)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "nothing is decided, the check is done again later");
+        try (LogCapture log = LogCapture.of(SanityManager.class)) {
+            assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "nothing is decided, the check is done again later");
+            assertEquals(List.of(), log.errors(), "it is not called damaged");
+        }
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
         assertEquals(checked, checkedOf(internalId), "the check date is not set");
@@ -350,9 +355,12 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
     void testDamageAndALaterReplacementDoNotFailTheHealthyRow() {
         final long internalId = dataIdOf(add("damaged, then replaced", generateData(3000)));
         damage(internalId);
-        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> replace(internalId)));
+        final SanityManager manager = new SanityManager(mine, acting(STORES_THE_VERDICT, false, () -> replace(internalId)));
 
-        assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status());
+        try (LogCapture log = LogCapture.of(SanityManager.class)) {
+            assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status());
+            assertEquals(List.of(), log.errors(), "it is not called damaged");
+        }
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
     }
@@ -361,7 +369,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
     void testAnOkResultIsNotWrittenForReplacedContent() {
         final long internalId = dataIdOf(add("replaced before the result", generateData(3000)));
         final LocalDateTime dateOfTheReplacement = LocalDateTime.of(2020, 1, 1, 0, 0);
-        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> {
+        final SanityManager manager = new SanityManager(mine, acting(STORES_THE_VERDICT, false, () -> {
             replace(internalId);
             entityManager.createQuery("update DataEntity d set d.sanityChecked = :checked where d.id = :id")
                     .setParameter("checked", dateOfTheReplacement).setParameter("id", internalId).executeUpdate();
@@ -377,7 +385,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         final long internalId = dataIdOf(add("marked while checked", generateData(3000)));
         final String checksum = entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id", String.class)
                 .setParameter("id", internalId).getSingleResult();
-        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
+        final SanityManager manager = new SanityManager(mine, acting(STORES_THE_VERDICT, false, () -> set(internalId, checksum, SanityStatus.FAILED)));
 
         assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "a mark which came meanwhile is not taken back");
         assertEquals(SanityStatus.FAILED, statusOfRow(internalId));
@@ -389,7 +397,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         damage(internalId);
         final String checksum = entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id", String.class)
                 .setParameter("id", internalId).getSingleResult();
-        final SanityManager manager = new SanityManager(mine, acting("data.updateSanityStatus", false, () -> set(internalId, checksum, SanityStatus.FAILED)));
+        final SanityManager manager = new SanityManager(mine, acting(STORES_THE_VERDICT, false, () -> set(internalId, checksum, SanityStatus.FAILED)));
 
         assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "the mark is there, the job does not write it again");
         assertEquals(SanityStatus.FAILED, statusOfRow(internalId));

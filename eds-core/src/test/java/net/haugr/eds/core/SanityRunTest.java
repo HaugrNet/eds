@@ -26,12 +26,14 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,6 +58,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
@@ -80,6 +83,8 @@ final class SanityRunTest extends DatabaseSetup {
     private final Set<Long> failing = new HashSet<>();
     /** The check of these ends by what nobody expects. */
     private final Set<Long> broken = new HashSet<>();
+    /** The read of these fails with an SQL state, or with none. */
+    private final Map<Long, String> states = new HashMap<>();
     /** What happens while these are read. */
     private final Map<Long, Runnable> meanwhile = new HashMap<>();
     private final List<Long> tried = new ArrayList<>();
@@ -321,11 +326,9 @@ final class SanityRunTest extends DatabaseSetup {
 
     /** The transaction of these ends well, as with a lock which another one holds. */
     @Test
-    void testAReadWhichFailsWithoutItsTransactionCountsToTheLimit() {
+    void testOneWhichIsMarkedWhileItIsReadCountsToTheLimit() {
         final List<Long> ids = add(1, 4);
-        ids.forEach(id -> meanwhile.put(id, () -> {
-            throw new IllegalStateException("Another one holds the row.");
-        }));
+        ids.forEach(id -> meanwhile.put(id, () -> setStatus(id, SanityStatus.FAILED)));
         limitTo(2);
 
         bean(10).sanitize();
@@ -608,6 +611,155 @@ final class SanityRunTest extends DatabaseSetup {
         assertAlarm(1, true);
     }
 
+    /** A bug which an object sets off ends the run, and the next one checks what is behind that object before it meets it again. */
+    @Test
+    void testABugDoesNotKeepTheObjectsBehindItFromTheirCheck() {
+        final List<Long> ids = add(1, 5);
+        meanwhile.put(ids.get(1), () -> {
+            throw new NullPointerException("A bug.");
+        });
+        final SanitizerBean bean = bean(100);
+
+        assertThrows(NullPointerException.class, bean::sanitize);
+        assertEquals(ids.subList(0, 2), tried);
+        assertAlarm(1, false);
+
+        assertThrows(NullPointerException.class, bean::sanitize);
+        assertEquals(List.of(ids.get(0), ids.get(1), ids.get(2), ids.get(3), ids.get(4), ids.get(1)), tried);
+        assertEquals(1, manager().countDue(manager().findDueDate()), "the others are checked");
+        assertTrue(SanityReport.current().checkFailed());
+    }
+
+    /** The content may be sound behind a damaged index, so the alarm is all there is. */
+    @ParameterizedTest
+    @ValueSource(strings = {"XX000", "XX001", "XX002", "58030", "58P01"})
+    void testOneWhichTheDatabaseCannotReadRaisesTheAlarmAtOnceAndIsNotMarked(final String state) {
+        final List<Long> ids = add(1, 2);
+        final LocalDateTime checked = checkedOf(ids.getFirst());
+        states.put(ids.getFirst(), state);
+        final SanitizerBean bean = bean(100);
+
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            bean.sanitize();
+            assertEquals(2, log.errors().size());
+            assertTrue(log.errors().getFirst().contains("internal Id " + ids.getFirst() + ",") && log.errors().getFirst().contains("It said no. (SQL state " + state + ")"), log.errors().getFirst());
+            assertTrue(log.errors().getLast().contains("the content of 1 Data Objects"), log.errors().getLast());
+        }
+
+        assertAlarm(1, false);
+        assertFalse(SanityReport.current().checkFailed());
+        assertEquals(1, SanityReport.current().run().checked());
+        assertEquals(1, SanityReport.current().run().unresolved());
+        assertEquals(0, SanityReport.current().failedTotal());
+        assertEquals(checked, checkedOf(ids.getFirst()));
+        assertEquals(1, manager().countDue(manager().findDueDate()), "it is not marked as failed, so it is still due");
+
+        states.clear();
+        bean.sanitize();
+        assertAlarm(0, false);
+    }
+
+    /** A timeout, a lock, a lost connection or a full table of connections says nothing about the files of the database. */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"57014", "08006", "55P03", "40P01", "40001", "53200", "53300", "58000"})
+    void testOneWhichTheDatabaseFailedRaisesTheAlarmTheSecondTime(final String state) {
+        final long id = add(1, 1).getFirst();
+        final LocalDateTime checked = checkedOf(id);
+        states.put(id, state);
+        final SanitizerBean bean = bean(100);
+
+        bean.sanitize();
+        assertAlarm(0, false);
+        bean.sanitize();
+        assertAlarm(1, false);
+        assertEquals(0, SanityReport.current().failedTotal());
+        assertEquals(checked, checkedOf(id));
+        assertEquals(1, manager().countDue(manager().findDueDate()));
+    }
+
+    /** With a broken disk that can be all of them, so not each has a line of its own. */
+    @Test
+    void testARunNamesTheFirstHundredWhichTheDatabaseCannotRead() {
+        final List<Long> ids = add(1, 150);
+        ids.forEach(id -> states.put(id, "XX001"));
+
+        try (LogCapture log = LogCapture.ofDebug(SanitizerBean.class)) {
+            bean(1000).sanitize();
+
+            final List<String> errors = log.errors();
+            assertEquals(101, errors.size());
+            assertEquals(ids.subList(0, 100), errors.subList(0, 100).stream().map(SanityRunTest::idIn).toList());
+            assertTrue(errors.getLast().contains("the content of 150 Data Objects") && errors.getLast().contains("the first 100 "), errors.getLast());
+            assertEquals(ids.subList(100, 150), log.debugs().stream().filter(line -> line.startsWith("The database could not read")).map(SanityRunTest::idIn).toList());
+        }
+        assertEquals(ids, tried, "they don't stop the run");
+        assertAlarm(150, false);
+    }
+
+    /** The database answers for those which it can't read, so they are not taken for the failures which stop a run, nor for their end. */
+    @Test
+    void testOneWhichTheDatabaseCannotReadLeavesTheFailuresInARow() {
+        final List<Long> ids = add(1, 8);
+        failing.addAll(ids);
+        failing.remove(ids.get(3));
+        states.put(ids.get(3), "XX001");
+
+        bean(100).sanitize();
+
+        assertEquals(ids.subList(0, 6), tried);
+        assertAlarm(1, false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 3, 5})
+    void testOneWhichTheDatabaseCannotReadIsToldBesidesOthersWhichFail(final int place) {
+        final List<Long> ids = add(1, 6);
+        failing.addAll(ids);
+        failing.remove(ids.get(place));
+        states.put(ids.get(place), "XX001");
+        final SanitizerBean bean = bean(100);
+        for (int run = 0; run < 3; run++) {
+            bean.sanitize();
+            // The last one is behind five failures, which end the first run.
+            assertEquals((run == 0) && (place == 5), SanityReport.current().uncheckable() == 0, "run " + run);
+        }
+        assertAlarm(6, false);
+
+        states.clear();
+        bean.sanitize();
+        bean.sanitize();
+        assertAlarm(5, false);
+    }
+
+    /** With a large one in front, which uses up what the run may read, and without. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testOneWhichTheDatabaseCannotReadIsToldWhateverItsAge(final boolean large) {
+        final long id = add(1, 1).getFirst();
+        states.put(id, "XX001");
+        limitTo(2);
+        final SanitizerBean bean = bean(100);
+        bean.sanitize();
+        assertAlarm(1, false);
+
+        setChecked(id, Utilities.newDate().minusDays(300));
+        mine.set(StandardSetting.SANITY_INTERVAL, "1000");
+        if (large) {
+            addLarge();
+        }
+        bean.sanitize();
+        assertAlarm(1, false);
+
+        states.clear();
+        if (large) {
+            addLarge();
+        }
+        bean.sanitize();
+        assertAlarm(0, false);
+        assertEquals(id, tried.getLast());
+    }
+
     @Test
     void testTheOldestCheckIsNoneWithoutContent() {
         entityManager.createQuery("delete from DataEntity").executeUpdate();
@@ -665,6 +817,15 @@ final class SanityRunTest extends DatabaseSetup {
         return id;
     }
 
+    /** The internal Id which a line of the log names. */
+    private static Long idIn(final String line) {
+        return Long.valueOf(line.replaceFirst("(?s).*?internal Id (\\d+),.*", "$1"));
+    }
+
+    private LocalDateTime checkedOf(final long id) {
+        return entityManager.createQuery("select d.sanityChecked from DataEntity d where d.id = :id", LocalDateTime.class).setParameter("id", id).getSingleResult();
+    }
+
     private void setChecked(final long id, final LocalDateTime checked) {
         assertEquals(1, entityManager.createQuery("update DataEntity d set d.sanityStatus = :status, d.sanityChecked = :checked where d.id = :id")
                 .setParameter("status", SanityStatus.OK).setParameter("checked", checked).setParameter("id", id).executeUpdate());
@@ -703,12 +864,15 @@ final class SanityRunTest extends DatabaseSetup {
 
     private void read(final Long id) {
         // A run which goes round and round must fail the test, and not run on.
-        assertTrue(tried.size() < 100, "the run doesn't end");
+        assertTrue(tried.size() < 500, "the run doesn't end");
         tried.add(id);
         meanwhile.getOrDefault(id, () -> { }).run();
         if (failing.contains(id)) {
             transaction.setRollbackOnly();
             throw new IllegalStateException("The read ran into the timeout.");
+        }
+        if (states.containsKey(id)) {
+            throw new PersistenceException("The database failed.", new SQLException("It said no.", states.get(id)));
         }
         if (broken.contains(id)) {
             throw new LinkageError("A bug.");

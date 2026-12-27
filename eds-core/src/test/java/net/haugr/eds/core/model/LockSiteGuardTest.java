@@ -172,7 +172,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
             Map.entry("beginAttempt", "called by the count of attempts at a passphrase, which has its own limit on the wait"),
             Map.entry("clearFailedLogins", "called by the count of attempts (own limit on the wait) and by the counted change of a passphrase"),
             Map.entry("updateContentKey", "called by the upload after it took the content row (guarded), and it is timed"),
-            Map.entry("updateSanityStatus", "called after updateSanityStatusIfFree took the row"));
+            Map.entry("updateSanityStatus", "called after updateSanityStatusIfFree or updateSanityStatusIfFreeAndNotFailed took the row"));
     /** The classes of the model which lock for the work outside the writes of requests: the schema, the rotation and the stream of content. */
     private static final Set<String> NO_COUNT_FILES = Set.of("SchemaManager.java", "RotationDao.java", "EncryptedDataStore.java");
     /** The managers which write with no count, and why: the Stone Administrator's own work and the background work, one at a time. */
@@ -312,7 +312,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         assertEquals(List.of(), holes, "A method locks without asking for the count with its own name");
         // The scan must see the helpers it is about.
         assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "lockChainRootIfThere", "lockOneOfManyMembers", "holdMemberIfThere",
-                "holdTrusteeIfThere", "lockOneOfManyTrustees", "deleteContentOfCircle", "updateSanityStatusIfFree")), seen.toString());
+                "holdTrusteeIfThere", "lockOneOfManyTrustees", "deleteContentOfCircle", "updateSanityStatusIfFree", "updateSanityStatusIfFreeAndNotFailed")), seen.toString());
         assertTrue(seen.stream().noneMatch(name -> name.equals(name.toUpperCase(Locale.ROOT))), "A constant is read as a method: " + seen);
     }
 

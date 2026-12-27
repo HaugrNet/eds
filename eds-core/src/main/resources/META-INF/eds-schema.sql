@@ -559,7 +559,9 @@ CREATE TABLE eds_metadata (
   CONSTRAINT metadata_pk                    PRIMARY KEY (id),
   -- The Circle's foreign key comes before the parent's: PostgreSQL checks them in
   -- this order, so an insert takes the lock of the Circle's row before that of the
-  -- parent's, the order in which the delete of a Circle takes them.
+  -- parent's, the order in which the delete of a Circle takes them. (It is the order
+  -- of the names of its triggers, which end with an internal number, as text: where
+  -- that number gets a digit more between the two, 99999 to 100000, they change places.)
   CONSTRAINT metadata_circle_fk             FOREIGN KEY (circle_id) REFERENCES eds_circles (id) ON DELETE CASCADE,
   CONSTRAINT metadata_parent_fk             FOREIGN KEY (parent_id) REFERENCES eds_metadata (id),
   CONSTRAINT metadata_datatype_fk           FOREIGN KEY (datatype_id) REFERENCES eds_datatypes (id),

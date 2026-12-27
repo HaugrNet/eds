@@ -2038,11 +2038,13 @@ stone would fail. The stone limits them instead of reading differently:
    nobody waits for a place. The Member is told by the core (`RequestFacts`) when the credential was right;
    a status key is of nobody. The shares are those of point 2; as nothing is told of the bytes, the oldest
    place goes. The worker can't see that its place went, so the place has an action which closes the connection from the front
-   of the pipeline, on its event loop, if this answer has not ended: that wakes the worker, and a request which
+   of the pipeline, on its event loop, if this answer is not out yet: that wakes the worker, and a request which
    waits on the connection (`OneAtATime`) never begins. The action runs under the lock of `StreamLimit`,
    so it only hands over and takes no lock. **The place is given back when Quarkus REST is done with the request**
-   (its completion callback, on the thread which wrote the answer), also after a failure or when the
-   client has left; not at the end of the request as Vert.x tells it, which comes at the close of the
+   (its completion callback, on the thread which wrote the answer) and all of the answer has left the stone or the
+   connection is closed (an empty buffer is written behind it, whose listener tells that), also after a failure or when the
+   client has left. The worker alone is not enough: the HTTP layer counts what a worker writes only when the thread of the connection takes it, so with a slow
+   one the worker is done while most of the answer lies in the heap. And not at the end of the request as Vert.x tells it, which comes at the close of the
    connection too, while the worker still holds the answer. If an error (no memory) ends the work without the
    callback, it is given back when the garbage collection finds the request, as the bytes of a body are (`BodyReceiver.CLEANER`);
    so the action of the place holds the request weakly. After a day a place ends in any case.

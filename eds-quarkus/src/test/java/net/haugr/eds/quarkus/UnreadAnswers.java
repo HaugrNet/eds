@@ -16,10 +16,12 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -48,16 +50,20 @@ final class UnreadAnswers implements AutoCloseable {
     private final URL stone;
     private final List<Socket> connections = new ArrayList<>();
     private final List<Socket> sockets = new ArrayList<>();
+    private final List<InputStream> inputs = new ArrayList<>();
 
     UnreadAnswers(final URL stone) {
         this.stone = stone;
     }
 
-    /** Sends a request on a connection of its own and waits until its answer begins to come, which leaves it unread. */
+    /** Sends a request on a connection of its own and waits until its answer begins to come; the rest of it stays unread. */
     void send(final String request) throws IOException, GeneralSecurityException {
         connect();
         write(sockets.size() - 1, request);
-        BodyTestSupport.waitFor(this::isLastAnswered);
+        final InputStream answer = inputs.getLast();
+        answer.mark(1);
+        assertNotEquals(-1, answer.read(), "The connection was closed without an answer.");
+        answer.reset();
     }
 
     /** Sends a request on a connection of its own, and waits for nothing. */
@@ -78,6 +84,7 @@ final class UnreadAnswers implements AutoCloseable {
         } else {
             sockets.add(connection);
         }
+        inputs.add(new BufferedInputStream(sockets.getLast().getInputStream(), RECEIVE_BUFFER));
     }
 
     /** Sends more on a connection, whose answer is not read yet. */
@@ -85,24 +92,15 @@ final class UnreadAnswers implements AutoCloseable {
         sockets.get(index).getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
     }
 
-    // Asks the connection below TLS, which has the bytes before anybody reads them.
-    private boolean isLastAnswered() {
-        try {
-            return (connections.getLast() == sockets.getLast()) ? (connections.getLast().getInputStream().available() > 0) : (waitingWorkers() == sockets.size());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     /** The first line of an answer up to its status; the rest stays unread. */
     String status(final int index) throws IOException {
-        return new String(sockets.get(index).getInputStream().readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
+        return new String(inputs.get(index).readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
     }
 
     /** What comes on a connection until the stone closes it. */
     String untilClosed(final int index) throws IOException {
         final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final InputStream input = sockets.get(index).getInputStream();
+        final InputStream input = inputs.get(index);
         final byte[] buffer = new byte[RECEIVE_BUFFER];
         boolean open = true;
         while (open) {

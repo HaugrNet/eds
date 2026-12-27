@@ -40,6 +40,7 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -115,8 +116,8 @@ final class EdsAnswerPlacesTest {
                 unread.send(list(plain, room, LARGE, ""));
             }
 
-            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 3);
             assertEquals(3, StreamLimit.ANSWERS.running());
+            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() <= 3);
             // Whoever is refused is told so, with the status of the code, and is asked to try again.
             sized(room, LARGE).then().statusCode(503)
                     .body("returnCode", equalTo(ReturnCode.SERVICE_BUSY.getCode()))
@@ -147,12 +148,49 @@ final class EdsAnswerPlacesTest {
             final String id = note(room, EntryRoom.content(10));
             unread.send(list(stone, room, LARGE, ""));
             unread.send(list(stone, room, LARGE, ""));
-            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 2);
+            assertEquals(2, StreamLimit.ANSWERS.running());
             unread.write(0, rename(stone, room, id));
 
             assertEquals(LARGE, sized(other, LARGE).then().statusCode(200).extract().asByteArray().length);
 
             assertCut(unread, room, StreamLimit.ANSWERS);
+        }
+    }
+
+    /**
+     * A worker is done with an answer nobody reads if the thread of the connection is slower than it: the answer then lies in the
+     * memory of the stone. It keeps its place, also over a garbage collection, and its connection is closed when the place goes.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testAnAnswerWhoseWorkerIsDoneKeepsItsPlaceUntilItIsSent(final boolean tls) throws IOException, GeneralSecurityException {
+        places.places(2, 2);
+        final URL stone = tls ? secure : plain;
+        final String slow = HoldingResponseFilter.HOLD_CONNECTION + ": yes\r\n";
+        try (EntryRoom room = new EntryRoom("places-sleeper", "placesn");
+             EntryRoom other = new EntryRoom("places-waker", "placeso");
+             UnreadAnswers unread = new UnreadAnswers(stone)) {
+            note(room, EntryRoom.content(10));
+            for (int i = 1; i <= 2; i++) {
+                unread.sendOnly(list(stone, room, LARGE, slow));
+                BodyTestSupport.waitFor(HoldingResponseFilter::isDone);
+                HoldingResponseFilter.letGo();
+                assertEquals(0, UnreadAnswers.waitingWorkers());
+                assertEquals(i, StreamLimit.ANSWERS.running());
+            }
+            final AtomicBoolean collected = new AtomicBoolean();
+            BodyReceiver.CLEANER.register(new Object(), () -> collected.set(true));
+            BodyTestSupport.waitFor(() -> {
+                System.gc();
+                return collected.get();
+            });
+            assertEquals(2, StreamLimit.ANSWERS.running());
+
+            assertEquals(LARGE, sized(other, LARGE).then().statusCode(200).extract().asByteArray().length);
+
+            assertCut(unread, room, StreamLimit.ANSWERS);
+        } finally {
+            HoldingResponseFilter.letGo();
         }
     }
 
@@ -171,7 +209,6 @@ final class EdsAnswerPlacesTest {
             others.removeFirst().release();
             unread.send(read(plain, room, id, ""));
             unread.send(read(plain, room, id, ""));
-            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 2);
             assertEquals(others.size() + 2, StreamLimit.CONTENT.running());
             unread.write(0, rename(plain, room, id));
 
@@ -214,7 +251,6 @@ final class EdsAnswerPlacesTest {
         try (UnreadAnswers unread = new UnreadAnswers(plain)) {
             others.removeFirst().release();
             unread.send(read(plain, room, held, ""));
-            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 1);
             status = other.request().when().get(asked).statusCode();
         } finally {
             others.forEach(StreamLimit.Place::release);
@@ -401,8 +437,8 @@ final class EdsAnswerPlacesTest {
 
     /** The first of two unread answers has ended, with its worker, and the write which waited behind it was never done. */
     private static void assertCut(final UnreadAnswers unread, final EntryRoom room, final StreamLimit limit) throws IOException {
-        BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 1);
-        BodyTestSupport.waitFor(() -> limit.running() == 1);
+        // The other answer may be out of the hands of its worker, if the connection was slower than it.
+        BodyTestSupport.waitFor(() -> (UnreadAnswers.waitingWorkers() <= 1) && (limit.running() == 1));
         final String cut = unread.untilClosed(0);
         assertTrue(cut.startsWith(OK), cut.substring(0, Math.min(100, cut.length())));
         assertTrue(cut.length() < LARGE, "The answer was cut after " + cut.length());

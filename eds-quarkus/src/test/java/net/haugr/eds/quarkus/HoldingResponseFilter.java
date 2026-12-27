@@ -17,15 +17,18 @@
 package net.haugr.eds.quarkus;
 
 import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.core.source.RequestFacts;
 import org.jboss.resteasy.reactive.server.ServerResponseFilter;
 import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
+import org.jboss.resteasy.reactive.server.core.ResteasyReactiveRequestContext;
 
 /**
  * Holds the worker of a request which asks for it, after its answer is ready and before it is written, and tells in a header of
@@ -41,8 +44,12 @@ public class HoldingResponseFilter {
     /** The header which asks for the Member, and which has its ID in the answer. */
     static final String MEMBER = "X-Eds-Test-Member";
 
+    /** The header which holds the thread of the connection instead, until {@link #letGo()}, so that the worker is done before it. */
+    static final String HOLD_CONNECTION = "X-Eds-Test-Hold-Connection";
+
     private static final AtomicReference<CountDownLatch> GATE = new AtomicReference<>(new CountDownLatch(1));
     private static final AtomicReference<HttpServerResponse> HELD = new AtomicReference<>();
+    private static final AtomicBoolean DONE = new AtomicBoolean();
 
     /**
      * Holds the worker, or tells the Member.
@@ -59,6 +66,19 @@ public class HoldingResponseFilter {
         if (request.getHeaderString(HOLD) != null) {
             holdHere();
         }
+        if (request.getHeaderString(HOLD_CONNECTION) != null) {
+            final ResteasyReactiveRequestContext handled = CurrentRequestManager.get();
+            final CountDownLatch gate = GATE.get();
+            // After the callbacks of the stone, which were registered before.
+            handled.registerCompletionCallback(_ -> DONE.set(true));
+            ((ConnectionBase) handled.serverRequest().unwrap(RoutingContext.class).request().connection()).channel().eventLoop()
+                    .submit(() -> gate.await(BodyTestSupport.WAIT_SECONDS, TimeUnit.SECONDS));
+        }
+    }
+
+    /** Whether the worker of an answer whose connection is held is done. */
+    static boolean isDone() {
+        return DONE.get();
     }
 
     /** Holds the worker which calls it, until {@link #letGo()}. */
@@ -82,6 +102,7 @@ public class HoldingResponseFilter {
     /** Lets the worker go on, and holds the next one again. */
     static void letGo() {
         HELD.set(null);
+        DONE.set(false);
         GATE.getAndSet(new CountDownLatch(1)).countDown();
     }
 }

@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.EventLoop;
@@ -29,6 +30,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
+import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -60,10 +62,10 @@ import org.slf4j.LoggerFactory;
  * however large: the write is done, and a client which is told busy would repeat it. The answers to the writes of entries are kept
  * small by {@link AnswerFilter}; what is left are changes of the settings and of the status keys.</p>
  *
- * <p>Either place is given back when RESTEasy is done with the request, on the thread which loaded and wrote the answer, however
- * that ended. Not when the request has ended: that is told at the close of the connection too, while the worker still holds the
- * answer and its thread. If an error (no memory) ends the work without a word, the place is given back when the request is
- * garbage, and with it the answer.</p>
+ * <p>Either place is given back when RESTEasy is done with the request, however that ended, and the last of the answer has left the
+ * stone or its connection is closed: a worker can be done with an answer nobody reads, if the connection is slower than it. Not when
+ * the request has ended: that is told at the close of the connection too, while the worker still holds the answer. If an error
+ * (no memory) ends the work without a word, the place is given back when the request is garbage, and with it the answer.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -190,10 +192,19 @@ public class AnswerPlaces {
         }
     }
 
-    // The one way for both kinds of places.
+    // The one way for both kinds of places. Nothing is written with the empty buffer, whose turn comes after all of the answer. The
+    // listener holds the context, else the answer would be garbage, and its place given back, while its bytes wait in the connection.
     private static void releaseWith(final ResteasyReactiveRequestContext handled, final StreamLimit.Place place) {
-        handled.registerCompletionCallback(_ -> place.release());
-        BodyReceiver.CLEANER.register(handled, place::release);
+        final RoutingContext context = handled.serverRequest().unwrap(RoutingContext.class);
+        handled.registerCompletionCallback(_ -> channel(context).writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(_ -> {
+            place.release();
+            Reference.reachabilityFence(context);
+        }));
+        BodyReceiver.CLEANER.register(context, place::release);
+    }
+
+    private static Channel channel(final RoutingContext context) {
+        return ((ConnectionBase) context.request().connection()).channel();
     }
 
     /**
@@ -219,19 +230,19 @@ public class AnswerPlaces {
     /**
      * What ends an answer whose place is taken away: it closes the connection, which wakes the worker. It only hands that to the
      * thread of the connection, as it is called with the lock of the limit held, and the end of an answer holds the lock of the
-     * connection when its place is given back. There it looks whether this answer has ended: the connection may have the next.
+     * connection when its place is given back. There it looks whether this answer is out: the connection may have the next.
      * It holds the request weakly, as the limit holds the place, and with it this: else no request whose end nobody told is garbage.
      */
     static Runnable closer(final RoutingContext context) {
         final WeakReference<RoutingContext> request = new WeakReference<>(context);
-        final EventLoop connection = ((ConnectionBase) context.request().connection()).channel().eventLoop();
+        final EventLoop connection = channel(context).eventLoop();
 
         return () -> {
             try {
                 connection.execute(() -> {
                     final RoutingContext unread = request.get();
-                    if ((unread != null) && !unread.response().ended()) {
-                        closeFromTheFront(((ConnectionBase) unread.request().connection()).channel());
+                    if ((unread != null) && (!unread.response().ended() || !channel(unread).isWritable())) {
+                        closeFromTheFront(channel(unread));
                     }
                 });
             } catch (RejectedExecutionException e) {

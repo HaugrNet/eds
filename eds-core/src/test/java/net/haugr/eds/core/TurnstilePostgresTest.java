@@ -283,6 +283,29 @@ final class TurnstilePostgresTest extends AbstractCommittedRequestsTest {
         }));
     }
 
+    /** PostgreSQL has one number for all who hold a row together, which says nothing about the one who asks. */
+    @Test
+    void testTheGuardTellsTheHoldersOfARowApart() {
+        final long member = idOf(MemberEntity.class, MEMBER_3_ID);
+        inTransaction(first -> inTransaction(second -> {
+            assertTrue(new CommonDao(first).holdMemberIfThere(first.find(MemberEntity.class, member)));
+            assertTrue(new CommonDao(second).holdMemberIfThere(second.find(MemberEntity.class, member)));
+
+            // A third has a transaction number, and holds nothing.
+            final boolean held = inTransaction(em -> {
+                em.createNativeQuery(LockSql.WRITE_MEMBER.text(LockSql.Dialect.POSTGRESQL)).setParameter(1, idOf(MemberEntity.class, MEMBER_4_ID)).executeUpdate();
+                return new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, member));
+            });
+            assertTrue(held);
+            // Another holds the row beside the two, without the queue.
+            assertStopped(() -> inTransaction(em -> {
+                em.createNativeQuery(LockSql.SHARE_MEMBER.text(LockSql.Dialect.POSTGRESQL)).setParameter(1, member).getSingleResult();
+                return new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, member));
+            }));
+            return null;
+        }));
+    }
+
     private static void assertStopped(final Executable request) {
         final PersistenceException stopped = assertThrows(PersistenceException.class, request);
         assertTrue(stopped.getMessage().contains("was written or locked before its queue was passed"), stopped.getMessage());

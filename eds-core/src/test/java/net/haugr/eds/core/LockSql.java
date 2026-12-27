@@ -28,7 +28,7 @@ package net.haugr.eds.core;
  */
 enum LockSql {
     DUE_YESTERDAY, LOCK_CIRCLE, LOCK_DATA_KEY,
-    COUNT_OWN_QUEUES, TRY_ONE_NUMBER, WRITE_MEMBER,
+    COUNT_OWN_QUEUES, TRY_ONE_NUMBER, WRITE_MEMBER, SHARE_MEMBER,
     LOCK_MEMBER, LOCK_DATA, PROBE_DATA,
     GIVE_UP_AFTER_3S, GIVE_UP_AFTER_10S, RESTART_CIRCLE_IDS_NAME_RACE,
     RESTART_CIRCLE_IDS_ROTATION, RESTART_CIRCLE_IDS_KEY_SEAL, RESTART_CIRCLE_IDS_CLAIM, RESTART_CIRCLE_IDS_FEATURE_RACE, RESTART_CIRCLE_IDS_CHAMBER_CONTENT,
@@ -132,6 +132,7 @@ enum LockSql {
             case RESTART_CIRCLE_IDS_FEATURE_RACE -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4300967297";
             case RESTART_CIRCLE_IDS_CHAMBER_CONTENT -> "ALTER TABLE eds_circles ALTER COLUMN id RESTART WITH 4304967297";
             case WRITE_MEMBER -> "UPDATE eds_members SET altered = altered WHERE id = ?";
+            case SHARE_MEMBER -> "SELECT id FROM eds_members WHERE id = ? FOR SHARE";
             case DAMAGE_CHECKSUM -> "UPDATE eds_data SET checksum = 'damaged' WHERE id = ?";
             case SANITY_STATUS_OF_DATA -> "SELECT sanity_status FROM eds_data WHERE id = ?";
             // Nothing comes back for a row which another transaction holds: what a probe asks, without waiting and without keeping the row.

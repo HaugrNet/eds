@@ -335,7 +335,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * <p>Nothing is done, and the answer says so, in four cases, which are
      * read under the lock of the Circle: the rotation under way has not ended
      * (a RETIRING secret exists; the answer has the objects left and those
-     * which failed their check), a rotation has started while the
+     * which failed their check, when the request came), a rotation has started while the
      * request waited (without counts), the Circle is due already, or its Circle
      * Secret was made less than 10 minutes ago ({@code ROTATION_COOLDOWN}). Then the due
      * date is not touched and no secret is handed over: a rotation which is
@@ -401,7 +401,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
     private static String rotationNotEnded(final CircleEntity entity, final long left, final long failed) {
         return CIRCLE_SECRET_OF + theCircle(entity).substring(4) + " is not rotated again yet: the rotation under way has not ended, "
                 + "and a new one starts only after it has. Data Objects left on the previous secret: " + left
-                + ", of which " + failed + " failed their check. Objects which failed their check stay there until "
+                + ", of which " + failed + " failed their check, counted when the request came. Objects which failed their check stay there until "
                 + "they are deleted, replaced or read sound again. Nothing was done. "
                 + "A rotation which is stuck is tried again at most once an hour.";
     }

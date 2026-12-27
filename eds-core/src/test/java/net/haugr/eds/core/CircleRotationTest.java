@@ -745,7 +745,7 @@ final class CircleRotationTest extends DatabaseSetup {
             assertEquals(ReturnCode.SUCCESS.getCode(), asked.getReturnCode());
             assertFalse(asked.getReturnMessage().contains("is being rotated"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("has not ended"), asked.getReturnMessage());
-            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check"), asked.getReturnMessage());
+            assertTrue(asked.getReturnMessage().contains("left on the previous secret: 1, of which 1 failed their check, counted when the request came"), asked.getReturnMessage());
             assertTrue(asked.getReturnMessage().contains("Nothing was done"), asked.getReturnMessage());
             assertEquals(2, keyIds(room).size());
 

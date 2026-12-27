@@ -77,7 +77,8 @@ sealed with the old secret. The rotation is also due by itself: when a Trustee l
 or is removed, and `eds.circle.secret.rotation.days` after the last one.
 The request does nothing, and the answer (return code `SUCCESS`) says so, in four cases:
 the rotation of the Circle is under way and has not ended (the answer tells the number of
-Data Objects left on the previous secret and of those which failed their check; an object which failed its check stays there until it is deleted, replaced or read sound again,
+Data Objects left on the previous secret and of those which failed their check, both counted when the
+request came; an object which failed its check stays there until it is deleted, replaced or read sound again,
 and keeps the rotation from ending), a rotation has started while the request waited, the Circle is due already, or its Circle Secret was made less than 10 minutes
 ago (`secretRotated`). The Stone Administrator is no exception. Nothing is kept for later and
 no secret is handed over: a rotation which is due, or one stopped under way, goes on at the

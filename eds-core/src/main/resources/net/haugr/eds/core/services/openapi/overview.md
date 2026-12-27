@@ -71,8 +71,8 @@ complete list of return codes is in the `EDSResponse` schema (`x-eds-return-code
 and each operation lists the codes it can return (`x-eds-return-codes` on the
 operation) and the trust level it requires (`x-eds-trust-level`).
 
-Only requests that don't reach EDS get another HTTP status: malformed JSON or invalid
-field values (400), a missing request body (400, with a constraint-violation body),
+Only requests that don't reach EDS get another HTTP status: malformed JSON (or anything but
+white space after the JSON of the body) or invalid field values (400), a missing request body (400, with a constraint-violation body),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415).
 So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
 limit by the kind of request: 64 KiB for `login`, `logout`, `authenticated`, `version` and

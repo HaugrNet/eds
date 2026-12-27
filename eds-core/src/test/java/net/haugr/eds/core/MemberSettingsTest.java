@@ -88,6 +88,12 @@ final class MemberSettingsTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), tooDeep.getReturnCode());
         assertEquals("The settings must be a JSON object.", tooDeep.getReturnMessage());
 
+        for (final String text : JsonFactoriesTest.numbersOutOfRange()) {
+            final ProcessMemberResponse outOfRange = update(bean, MEMBER_1, text);
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), outOfRange.getReturnCode());
+            assertEquals("The settings must be a JSON object.", outOfRange.getReturnMessage());
+        }
+
         final ProcessMemberResponse tooLong = update(bean, MEMBER_1, "{\"a\":\"" + "x".repeat(4096) + "\"}");
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), tooLong.getReturnCode());
         assertTrue(tooLong.getReturnMessage().contains("settings"));

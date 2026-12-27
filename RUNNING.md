@@ -1912,8 +1912,8 @@ The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseli
 This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
 post-quantum groups are offered and the stone falls back to P-384 for a client without one (never `strict`, which leaves only the post-quantum groups and refuses P-384).
 Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.2.1 (read in the source, and verified by starting the stone:
-a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override, and a list
-without `secp384r1` then refuses classical clients); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
+a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override; a list
+without `secp384r1` refuses the clients which offer that group alone: with the list `x25519` a client of X25519 is served); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
 settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and
 the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (a server of TLS 1.2 only is refused) and leaves the groups to the JDK.
 
@@ -1928,7 +1928,8 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   ends within 30 days; nothing watches it later and there is no item of the health checks for it. What signs the certificate is the authority's choice and is not looked at.
   Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
 - **The start-up line and the failure:** the stone logs once at the start (`TlsGroupCheck`) `TLS key exchange groups offered: ...; post-quantum: ... (pqc-enforcement-policy ...)`, as a warning if no
-  post-quantum group is offered or a configured group is not (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). Quarkus has a failure of its own, in the
+  post-quantum group is offered or the JDK lacks a configured one (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). The line names the groups which are really set. If these
+  are other groups than the configured ones, for the policy (`client-negotiated` puts the hybrids in front of a list without one, `strict` leaves only the hybrids), it says so and names the configured ones; that alone is no warning. Quarkus has a failure of its own, in the
   HTTP server start: with `client-negotiated` or `strict` it checks that the JDK's default named groups hold at least one of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, else the OpenSSL engine
   (netty-tcnative; the stone's JAR carries no native library of it, so there is none), else **the stone does not start**: `PQC enforcement policy CLIENT_NEGOTIATED requires X25519MLKEM768 but neither JDK nor OpenSSL support it`
   (Vert.x 4.5.38 `SSLHelper.resolveEngineOptions`, `JdkSSLEngineOptions.isPqcAvailable`). The container needs no OpenSSL 3.5 for this: there is no engine to fall back to. A JDK 25 which has the groups in the default list
@@ -2399,6 +2400,27 @@ Whichever proxy it is:
   1100 MiB for the content upload (`quarkus.http.limits.max-body-size`), as in step 8.
 - **Never pass on port 9000** (health).
 
+### The name in the `Host` header
+
+A stone started with `java -jar` which listens on the loopback only (`QUARKUS_HTTP_HOST=127.0.0.1`, `localhost` or
+`[::1]`) takes only requests whose `Host` is one of these three names. Any other, also the public name which a proxy
+passes on, is answered with a bare 400, a WebSocket too. So name the public host, without a port, and those which are
+used on the host itself:
+
+```
+QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS=stone.example.com,localhost,127.0.0.1
+```
+
+Add `[::1]` if something calls the stone by it: with the setting only the listed names are taken. The case and the port of
+the header do not matter. Do not switch the check off instead: it keeps out web pages which reach
+the stone through a browser on the same computer, under a name of their own (`SECURITY.md`, "The name of the stone").
+
+A stone which listens on every address (the default of `java -jar`) checks no name; with the setting it checks there
+too, which is worth having. Do not set `quarkus.http.host-validation.require-localhost=true` beside it: the stone then
+does not start. The management port is not touched: it has a setting of its own (`quarkus.management.host-validation.allowed-hosts`),
+and takes the three names of the loopback as it comes. Tried with `java -jar` on `127.0.0.1` and on every address, not in
+the container; `eds.sh` passes the setting on only from its configuration file, not from the environment.
+
 ### What the limits mean with and without trust
 
 | Limit | Proxy not listed: every client is one source | Proxy listed: each client is a source |
@@ -2471,7 +2493,8 @@ List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described 
    List it in `EDS_TRUSTED_PROXIES`, and restart the stone. Do not list a range wider than the proxies.
 2. Does the proxy write the client address at the end of `X-Forwarded-For`? Send a request
    from a known address and check in the proxy's own log what it sent.
-3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came.
+3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came (a stone on the
+   loopback must know the name: [the `Host` header](#the-name-in-the-host-header)).
 4. Idle timeouts above 5 minutes, or reconnects accepted; request time long enough for the largest file.
 5. Headers received completely, with a deadline; bodies received whole, with a `Content-Length`,
    except `PUT .../content`, which streams.

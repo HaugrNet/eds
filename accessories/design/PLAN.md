@@ -446,7 +446,7 @@ keeps its own response.
 
 **Errors before EDS.** What the HTTP layer answers before a request reaches an operation
 keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
-page"): malformed JSON, an invalid enum value or invalid Base64, and a missing body (400,
+page"): malformed JSON (text after the JSON value too), an invalid enum value or invalid Base64, and a missing body (400,
 `VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
 (405) and the wrong content type (415), `WARNING`. These are documented once as the shared
 responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
@@ -594,6 +594,7 @@ replaces it, an integer).
 
 - JSON is produced and read by Jackson (`quarkus-rest-jackson`), not JSON-B: the schemas describe
   the Jackson output. Responses include `ok` and null fields; unknown request fields are ignored.
+  Text after the JSON value of a request body is refused, white space aside (`TextLimitCustomizer`).
 - IDs are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`), written in lower case. An id sent in upper or
   mixed case is accepted and is the same id (*Names, ids and values*).
 - `byte[]` is Base64 (`format: byte`); credentials, keys and data too.
@@ -1985,7 +1986,9 @@ stone would fail. The stone limits them instead of reading differently:
    source the same holds between its Members. The place is revoked: the stream which
    holds it fails at its next read or write, or at once if it waits in one, with
    "The stream was ended: the stone streamed all it allows, and its place went to
-   somebody who held fewer." Only when the shares are even is the request refused.
+   somebody who held fewer." An upload, and a download of which no byte was sent yet, are
+   answered `503` `SERVICE_BUSY` with that text; a download under way is cut short.
+   Only when the shares are even is the request refused.
 3. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of the
    response which the client doesn't take in that time is ended (`WriteDeadline`
    interrupts the writing thread, which Quarkus REST turns into an `IOException`; it is
@@ -2472,8 +2475,8 @@ final release, never a release candidate; one with breaking changes gets an upgr
   groups (`stonetls`, on a clone of the default transport, so the proxy of the environment and HTTP/2
   stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. With
   `client-negotiated` the stone does not start on a JDK which has no post-quantum group at all;
-  `TlsGroupCheck` (with `JdkGroups`) logs which of the configured groups the JDK really offers and warns
-  when one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
+  `TlsGroupCheck` (with `JdkGroups`) logs which groups the JDK really offers, of those the HTTP layer sets
+  (the configured ones, and all three hybrids in front of a list without one), and warns when a configured one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
   not the socket upgrade; `PlainPath`, in front of it, sets them on its own 400), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:
@@ -2856,8 +2859,10 @@ entries as `Entry`. The stone knows nothing of what a feature is for.
 message sent as several frames is at most 256 Ki characters in all, 64 Ki before AUTH, counted
 by the endpoint, and over it the connection is closed with **1009**); fields
 which don't apply are omitted; `ref`, chosen by the client (at most 256 characters), is returned
-in the answer to the frame. A frame which isn't a JSON object or has no known `type` is answered
-`VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). The
+in the answer to the frame. A frame which isn't a JSON object, or holds a number the parser can't
+take (more than 1100 characters, or a huge exponent), or has no known `type` is answered
+`VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). What follows
+the JSON object of a frame is ignored, as in a feature declaration and the settings of a Member; only a request body is refused for it. The
 Origin isn't checked: a cross-site page can't use a browser's connection without the token.
 
 **Connecting and AUTH.**
@@ -3547,7 +3552,9 @@ the stone is locked).
 - **No raw error page.** A failure which no endpoint caught is answered with the EDS answer
   by `FailureMapper` (a JAX-RS `ExceptionMapper<Throwable>`): a conflict as `SERVICE_BUSY`,
   a failure of EDS with its Return Code, anything else as `ERROR` (500) with a reference
-  which the log has with the details; the HTTP status is that of the Return Code. The
+  which the log has with the details; the HTTP status is that of the Return Code. A client
+  which closed its connection with an answer unread, or left a download, is no failure of the
+  stone, and any client can do it as often as it likes: it is logged at DEBUG only. The
   answers of the HTTP layer itself (an unknown path, a body which is not JSON or does not
   fit the request, a body which is missing, a query value which is not a number, a method
   or a media type which is not taken) keep their status and headers and are given the EDS

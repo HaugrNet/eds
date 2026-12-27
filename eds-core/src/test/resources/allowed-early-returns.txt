@@ -276,7 +276,6 @@
 3	eds-core/src/main/java/net/haugr/eds/core/rotation/MasterKeyRotationJob.java#sealWith
 1	eds-core/src/main/java/net/haugr/eds/core/rotation/MasterKeyRotations.java#start
 2	eds-core/src/main/java/net/haugr/eds/core/services/BodyCounter.java#aroundReadFrom
-1	eds-core/src/main/java/net/haugr/eds/core/services/CommonService.java#isClientGone
 1	eds-core/src/main/java/net/haugr/eds/core/services/CommonService.java#runResourceRequest
 1	eds-core/src/main/java/net/haugr/eds/core/services/ConflictFailures.java#busyMessage
 2	eds-core/src/main/java/net/haugr/eds/core/services/ConflictFailures.java#isConflict

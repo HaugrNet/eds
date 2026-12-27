@@ -17,6 +17,7 @@
 package net.haugr.eds.quarkus;
 
 import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.jackson.ObjectMapperCustomizer;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -27,6 +28,9 @@ import net.haugr.eds.api.common.Constants;
  * JSON data field is Base64: with {@code eds.data.max.inline.size} above about 15 MiB its text is longer
  * than the 20,000,000 characters which Jackson takes by default, and the whole body would be refused with
  * a bare 400. The body gate bounds the text already: no text is longer than its body.</p>
+ *
+ * <p>And lets it refuse a body which goes on after its JSON (white space aside), as it refuses one which is
+ * no JSON, with 400: by default Jackson reads the first value and says nothing of the rest.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -59,5 +63,6 @@ public final class TextLimitCustomizer implements ObjectMapperCustomizer {
     public void customize(final ObjectMapper objectMapper) {
         objectMapper.getFactory().setStreamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE)
                 .maxTokenCount(MAX_TOKENS).maxNameLength(MAX_NAME_BYTES).build());
+        objectMapper.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 }

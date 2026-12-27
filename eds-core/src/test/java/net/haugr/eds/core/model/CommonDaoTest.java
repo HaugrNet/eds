@@ -18,7 +18,6 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,9 +28,7 @@ import net.haugr.eds.core.setup.fakes.FakeEntityManager;
 import net.haugr.eds.core.setup.fakes.FakeQuery;
 import org.junit.jupiter.api.Test;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
-import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.services.ConflictFailures;
@@ -39,7 +36,6 @@ import net.haugr.eds.core.enums.MasterKeyState;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
-import net.haugr.eds.core.model.entities.MemberEntity;
 import jakarta.persistence.Query;
 import java.lang.reflect.Proxy;
 import java.sql.SQLException;
@@ -245,14 +241,5 @@ final class CommonDaoTest extends DatabaseSetup {
         assertSame(stale, CommonDao.refusalByConstraint(stale, taken, echo));
         assertSame(fromPostgres, CommonDao.refusalByConstraint(fromPostgres, taken, null));
         assertSame(unique, CommonDao.refusalByConstraint(unique, null, echo));
-    }
-
-    @Test
-    void testARowIsFoundWithALockOrNot() {
-        final MemberEntity member = dao.findMemberByName(Constants.ADMIN_ACCOUNT);
-
-        assertNotNull(dao.find(MemberEntity.class, member.getId()));
-        assertEquals(member.getId(), dao.find(MemberEntity.class, member.getId(), LockModeType.PESSIMISTIC_WRITE).getId());
-        assertNull(dao.find(MemberEntity.class, -1L, LockModeType.PESSIMISTIC_WRITE));
     }
 }

@@ -71,6 +71,7 @@ import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -709,6 +710,9 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             final List<String> fresh = new ArrayList<>();
 
             final EntryResponse page = rotated(ruled.circleId(), handoff -> pageAfter(em -> {
+                // The two are transactions of their own in the stone; here the add holds the Trustee whose keys the rotation wrote.
+                final CommonDao dao = new CommonDao(em);
+                assertTrue(dao.holdTrusteeIfThere(dao.findTrusteeByCircleAndMember(ruled.circleId(), MEMBER_1_ID)));
                 new RotationManager(settings, em, null).begin(handoff);
                 fresh.addAll(idsOf(new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "fresh"))));
             }, ruled, EntryQuery.all()));

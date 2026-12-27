@@ -36,23 +36,19 @@ import net.haugr.eds.core.model.entities.RowSealListener;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The lock which a change of an account takes on its row, against the
- * foreign key check of a Trustee row which names the account. A request which
- * adds the account to a Circle holds the Circle's lock and inserts the Trustee
- * row, and PostgreSQL then takes a {@code FOR KEY SHARE} lock on the account's
- * row. A change of the account holds the account's lock and then locks its
- * Circles (the order of PLAN.md, Crypto C6). If the two locks conflicted, the
- * two requests could wait for each other for good.</p>
+ * <p>The locks of the row of an account, against the foreign key check of a
+ * Trustee row which names the account: PostgreSQL takes a {@code FOR KEY SHARE}
+ * lock on the account's row for the insert.</p>
  *
- * <p>They don't conflict. The test takes the lock as the stone does
- * ({@link CommonDao#lockMemberIfThere}, through Hibernate, on PostgreSQL) and
- * adds the Trustee row meanwhile: it goes through at once. It also shows that a
- * plain {@code FOR UPDATE} would make the insert wait, so a change of the lock
- * fails here and not in production. (The text of the dialect's
- * {@code getWriteLockString} says {@code for update}, but it isn't the clause
- * which the query takes: the behaviour is what counts, so that is what is
- * tested.) It runs only with a PostgreSQL test database
- * ({@link StoreTestDatabases}).</p>
+ * <p>The insert waits for a change of the account
+ * ({@link CommonDao#lockMemberIfThere}). It can: a request which adds the
+ * account to a Circle holds the account before it locks the Circle, so it has
+ * waited there already, with no lock which the change needs, and a change of
+ * the account holds the account and then locks its Circles (PLAN.md, The order
+ * of the locks). The insert does not wait for the lock of the root of a chain
+ * of invitations ({@link CommonDao#lockChainRootIfThere}), which changes
+ * nothing. The behaviour is what is tested, not the text of the clause. It runs
+ * only with a PostgreSQL test database ({@link StoreTestDatabases}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -62,15 +58,14 @@ final class PostgresLockModeTest {
     private static final String LOCK_TIMEOUT = "55P03";
 
     @Test
-    void testATrusteeIsAddedWhileTheAccountIsLockedByAChangeButWaitsForAPlainForUpdate() throws SQLException {
+    void testATrusteeWaitsForAChangeOfItsAccountButNotForTheLockOfTheRootOfAChain() throws SQLException {
         final String url = StoreTestDatabases.postgresqlUrl("eds_lock_modes");
         assumeTrue(url != null, "No PostgreSQL test database configured");
         final DataSource database = StoreTestDatabases.postgresql(url);
         StoreTestDatabases.freshSchema(database);
         final long[] rows = createRows(database);
 
-        try (Connection change = database.getConnection(); Connection add = database.getConnection()) {
-            change.setAutoCommit(false);
+        try (Connection add = database.getConnection()) {
             add.setAutoCommit(false);
             try (PreparedStatement statement = add.prepareStatement("SET lock_timeout = '2s'")) {
                 statement.execute();
@@ -78,8 +73,7 @@ final class PostgresLockModeTest {
             // A SET is part of the transaction: without the commit, the first rollback would undo it.
             add.commit();
 
-            // The lock of a change of an account, as the stone takes it, through Hibernate on
-            // PostgreSQL: the Trustee row is added at once.
+            // The locks as the stone takes them, through Hibernate on PostgreSQL.
             final Properties login = Objects.requireNonNull(org.postgresql.Driver.parseURL(url, null), "The URL of the PostgreSQL test database can't be parsed.");
             try (EntityManagerFactory factory = Persistence.createEntityManagerFactory("net.haugr.jpa", Map.of(
                     "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
@@ -90,31 +84,20 @@ final class PostgresLockModeTest {
                 em.getTransaction().begin();
                 // The account was inserted with SQL, with no seal: this test is about the lock, not the seal of the row.
                 final boolean[] locked = new boolean[1];
-                RowSealListener.withoutCheck(() -> locked[0] = new CommonDao(em).lockMemberIfThere(rows[0]));
+                RowSealListener.withoutCheck(() -> locked[0] = new CommonDao(em).lockChainRootIfThere(rows[0]));
                 assertTrue(locked[0]);
                 insertTrustee(add, rows);
                 add.rollback();
                 em.getTransaction().rollback();
-            }
 
-            // A plain FOR UPDATE, which the stone doesn't take: the insert waits, and gives up.
-            lockAccount(change, rows[0]);
-            try {
-                final SQLException e = assertThrows(SQLException.class, () -> insertTrustee(add, rows), "The insert of the Trustee row should wait for FOR UPDATE.");
+                // The insert waits for the lock of a change, and gives up.
+                em.getTransaction().begin();
+                final boolean changed = new CommonDao(em).lockMemberIfThere(rows[0]);
+                assertTrue(changed);
+                final SQLException e = assertThrows(SQLException.class, () -> insertTrustee(add, rows), "The insert of the Trustee row should wait for a change of its account.");
                 assertEquals(LOCK_TIMEOUT, e.getSQLState(), e.getMessage());
-            } finally {
                 add.rollback();
-                change.rollback();
-            }
-        }
-    }
-
-    private static void lockAccount(final Connection connection, final long member) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT id FROM eds_members WHERE id = ? FOR UPDATE")) {
-            statement.setLong(1, member);
-            try (ResultSet result = statement.executeQuery()) {
-                final boolean found = result.next();
-                assertTrue(found);
+                em.getTransaction().rollback();
             }
         }
     }

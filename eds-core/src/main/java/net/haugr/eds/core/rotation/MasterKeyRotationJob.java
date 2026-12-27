@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core.rotation;
 
+import jakarta.persistence.PersistenceException;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -24,6 +25,7 @@ import java.util.function.LongConsumer;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.peers.Claims;
+import net.haugr.eds.core.services.ConflictFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +38,11 @@ import org.slf4j.LoggerFactory;
  * started again and goes on from there. When nothing is left, the new MasterKey
  * takes over; the job then seals what a writer which didn't know yet made, and
  * lets go of the old MasterKey when nothing is left of it.</p>
+ *
+ * <p>A batch passes over the rows which requests have locked. After each round
+ * but the last the job waits for those which are left, one at a time, each in a
+ * transaction which holds nothing else; so requests which lock a row one after
+ * the other delay the job but don't keep it from its end.</p>
  *
  * <p>One job runs at a time in the database: it holds the claim of the
  * MasterKey for as long as it runs.</p>
@@ -216,7 +223,8 @@ public final class MasterKeyRotationJob {
                 return lost(target);
             }
             final long failed = round(target);
-            final long left = steps.run(manager -> manager.stale(target));
+            final MasterKeyRotationManager.Left found = steps.run(manager -> manager.left(target));
+            final long left = found.count();
             MasterKeyRotations.remaining(left);
             if (failed > 0) {
                 // Another round can't seal what fails; the job is taken up again, and goes on once the rows are repaired.
@@ -229,11 +237,44 @@ public final class MasterKeyRotationJob {
             if (outcome != Result.MORE) {
                 return outcome;
             }
+            if (round < (MAX_ROUNDS - 1)) {
+                takeHeld(found.rows(), target);
+            }
         }
         LOGGER.warn("The MasterKey is not replaced yet: values are left which requests hold, or which are written as fast as they are sealed. "
                 + "The job is started again.");
 
         return Result.MORE;
+    }
+
+    /** Waits for the rows which are left, one after the other, and seals them anew; the first which doesn't come free ends it. */
+    private void takeHeld(final List<MasterKeyRotationManager.StaleRow> rows, final int target) {
+        int next = 0;
+        while ((next < rows.size()) && taken(rows.get(next), target)) {
+            next++;
+        }
+    }
+
+    /** Waits for the row in a step of its own; false if it didn't come free. */
+    private boolean taken(final MasterKeyRotationManager.StaleRow row, final int target) {
+        boolean free = true;
+        try {
+            steps.run(manager -> {
+                manager.rewrapHeld(row, target);
+                return row;
+            });
+        } catch (PersistenceException e) {
+            // Only a conflict with another transaction is waited out: any other failure ends the job.
+            if (!ConflictFailures.isConflict(e)) {
+                throw e;
+            }
+            LOGGER.warn("The MasterKey is not replaced yet: {} is kept busy by another transaction, most often a request. The job waits for it again; "
+                    + "if this line comes back for longer than a stream may take, see RUNNING.md, \"Replacing the MasterKey\".", row.name());
+            LOGGER.debug("Why the row did not come free.", e);
+            free = false;
+        }
+
+        return free;
     }
 
     /** Nothing is left of another version: the target takes over, if asked; MORE if values came meanwhile. */

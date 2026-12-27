@@ -228,7 +228,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             dao.findContentInfoForWrite(entity);
         }
 
-        // Lock, then read anew: the row is written whole, so what was committed to it while this request
+        // Lock, then read anew: the seal is made from the whole row, so what was committed to it while this request
         // waited (a rename, a move, a media type) is read here, and the checks below see the row as it is.
         dao.lockObject(entity);
         dao.refresh(entity);

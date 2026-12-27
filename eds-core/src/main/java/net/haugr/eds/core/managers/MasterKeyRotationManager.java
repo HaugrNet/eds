@@ -102,10 +102,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     /** The tables which hold values or seals under the MasterKey, in the order the job takes them. */
     public enum Table {
         MEMBERS("MemberEntity", MemberEntity.TABLE, EXTERNAL_ID, "", "e.privateKey", "e.salt", "e.recoveryKey"),
-        // Nothing of the key is read, and as an outer join it leaves out no row. It is only named so that the statement waits for a lock of
-        // the table of the keys, by which a test holds the count while a rotation or a deletion takes them away. Hibernate drops a join
-        // which nothing uses, so it has a condition.
-        TRUSTEES("TrusteeEntity", TrusteeEntity.TABLE, MEMBER_AND_CIRCLE, " left join e.key k with k.id > 0", CIRCLE_KEY, "e.previousCircleKey"),
+        TRUSTEES("TrusteeEntity", TrusteeEntity.TABLE, MEMBER_AND_CIRCLE, "", CIRCLE_KEY, "e.previousCircleKey"),
         INVITATIONS("InvitationEntity", InvitationEntity.TABLE, MEMBER_AND_CIRCLE, "", CIRCLE_KEY),
         CIRCLES("CircleEntity", CircleEntity.TABLE, EXTERNAL_ID, ""),
         KEYS("KeyEntity", KeyEntity.TABLE, "str(e.id)", ""),

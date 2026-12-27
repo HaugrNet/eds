@@ -385,10 +385,11 @@ public class BodyReceiver {
             final byte[] bytes = body.getBytes();
             body = null;
             final InputStream stream = new ByteArrayInputStream(bytes);
-            handedOn = true;
             CLEANER.register(stream, held::release);
             work.registerCompletionCallback(_ -> held.release());
             requestContext.setEntityStream(stream);
+            // Last: if one of these fails for want of memory, the close of the connection still gives the bytes back.
+            handedOn = true;
             outcome.complete(null);
         }
 

@@ -44,8 +44,11 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.SHOW_TRUSTEES, "If true, Members can see all Circles of another Member, not only the shared ones. "
                 + "As any Member can list all Members, every account then sees every Circle of the stone and who is in it, "
                 + "though not its data; for small groups where everybody knows everybody.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, a sanity check runs in the background after each start of EDS.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_INTERVAL, "Days between sanity checks of a Data Object, 0 to 3650; 0 switches the checks off.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, the sanity check also runs after each start of EDS, in the background.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_FREQUENCY, "When the regular sanity check runs: hourly, nightly (02:00 UTC), or a day of the week, "
+                + "monday to sunday, for once a week at 02:00 UTC on that day.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_INTERVAL, "Age in days, 0 to 3650, from which a Data Object is checked again, counted from its last check or write; "
+                + "0 switches all sanity checks off.");
         DESCRIPTIONS.put(StandardSetting.SESSION_TIMEOUT, "Lifetime of a session, in minutes, 5 to 10080 (a week).");
         DESCRIPTIONS.put(StandardSetting.SESSION_MAX_PER_MEMBER, "Sessions a Member may have at a time, 1 to 1000, one per login; a further login ends the one that expires first.");
         DESCRIPTIONS.put(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "Failed passphrase attempts allowed within the window before an account is locked, 0 to 1000; 0 disables the limit.");
@@ -94,8 +97,8 @@ final class SettingDescriptions {
                 + "a positive value sets it explicitly, at most 1 PiB. Writes beyond it fail with 507. "
                 + "It must not be smaller than eds.data.max.inline.size, which is not checked: content which would take the total beyond it is refused, "
                 + "except a replacement which doesn't raise the total, and setting the ceiling back lifts that.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_MAX_OBJECTS, "Most Data Objects checked by one sanity run (the hourly one and the one at startup), 0 to 10000000; 0 for no limit. "
-                + "A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a failed transaction); the next run tries them again.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_MAX_PERCENT, "The most one sanity run reads, in percent of the storage capacity (eds.data.max.total.size), 1 to 100; "
+                + "100 for no limit. A run always checks at least one Data Object; the next run goes on with the oldest which is left.");
         DESCRIPTIONS.put(StandardSetting.STREAM_READ_BATCH_SIZE, "Bytes of a part which content is stored in, and so written or read per query "
                 + "when streaming content; 1 to 16 MiB, kept within 64 KiB and 16 MiB, and used for content written after a change.");
         DESCRIPTIONS.put(StandardSetting.STREAM_MAX_DOWNLOADS, "Content downloads and uploads the stone streams at once, together, 0 to 1000; 0 for no limit. "

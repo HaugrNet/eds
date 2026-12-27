@@ -71,8 +71,9 @@ export function settingGroups(): SettingGroup[] {
     ] },
     { title: t('Integrity checks'), settings: [
       { key: 'eds.sanity.check.startup', label: t('Check at startup'), help: t('Checks the stored data when EDS starts.'), kind: 'switch' },
+      { key: 'eds.sanity.check.frequency', label: t('Check frequency'), help: t('How often the stored data is checked; nightly and the days of the week mean 02:00 UTC.'), kind: 'choice' },
       { key: 'eds.sanity.check.interval.days', label: t('Check interval'), help: t('How long until a file is checked again.'), kind: 'number', unit: t('days') },
-      { key: 'eds.sanity.check.max.objects', label: t('Files per run'), help: t('Most files checked by one hourly run; 0 for no limit.'), kind: 'number' },
+      { key: 'eds.sanity.check.max.percent', label: t('Most per run'), help: t('The most one run reads, in percent of the storage capacity, 1 to 100; 100 for no limit.'), kind: 'number', unit: t('percent') },
     ] },
     { title: t('System'), settings: [
       { key: 'eds.system.locale', label: t('Locale'), help: t('The language EDS uses for names, e.g. EN.'), kind: 'text' },

@@ -29,6 +29,7 @@ import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.enums.SanityFrequency;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.MasterKeyManager;
 import net.haugr.eds.core.model.Settings;
@@ -321,11 +322,13 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse response = bean.settings(prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT));
         assertTrue(response.isOk());
         final Map<String, java.util.List<String>> allowed = response.getAllowedValues();
-        assertEquals(4, allowed.size());
+        assertEquals(5, allowed.size());
         assertEquals(java.util.List.of("AES_GCM_256"), allowed.get("eds.crypto.symmetric.algorithm"));
         assertEquals(java.util.List.of("MLKEM1024_P384"), allowed.get("eds.crypto.asymmetric.algorithm"));
         assertEquals(java.util.List.of("PBE_GCM_256"), allowed.get("eds.crypto.pbe.algorithm"));
         assertEquals(java.util.List.of("SHA_384", "SHA_512"), allowed.get("eds.crypto.hash.algorithm"));
+        assertEquals(java.util.List.of("hourly", "nightly", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"),
+                allowed.get("eds.sanity.check.frequency"));
     }
 
     @Test
@@ -481,7 +484,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
 
         final Map<String, String> mySettings = asStored(response1.getSettings());
         mySettings.put(StandardSetting.SANITY_INTERVAL.getKey(), "7");
-        mySettings.put(StandardSetting.SANITY_STARTUP.getKey(), "nope");
+        mySettings.put(StandardSetting.SANITY_STARTUP.getKey(), "false");
 
         final SettingRequest request2 = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
         request2.setSettings(mySettings);
@@ -495,6 +498,20 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         final SettingResponse response3 = bean.settings(request3);
         assertEquals(ReturnCode.SETTING_WARNING.getCode(), response3.getReturnCode());
         assertEquals("Invalid Integer value for 'eds.sanity.check.interval.days'.", response3.getReturnMessage());
+
+        assertEquals("The value for 'eds.sanity.check.startup' must be true or false.", change(bean, "eds.sanity.check.startup", "nope").getReturnMessage());
+        assertEquals("The value for 'eds.sanity.check.frequency' must be hourly, nightly or a day of the week, monday to sunday.",
+                change(bean, "eds.sanity.check.frequency", "weekly").getReturnMessage());
+    }
+
+    /** Someone may have written it into the row of a locked stone, whose rows are not checked. */
+    @Test
+    void testAnUnknownFrequencyCountsAsNightly() {
+        final Settings mine = newSettings();
+        mine.set(StandardSetting.SANITY_FREQUENCY, "weekly");
+        assertEquals(SanityFrequency.NIGHTLY, mine.getSanityFrequency());
+        mine.set(StandardSetting.SANITY_FREQUENCY, "friday");
+        assertEquals(SanityFrequency.FRIDAY, mine.getSanityFrequency());
     }
 
     /** The database keeps no source of the MasterKey, so the name an older stone kept one under is no setting either. */
@@ -586,7 +603,7 @@ final class ManagementBeanSettingsTest extends DatabaseSetup {
         refused.put("eds.crypto.pbe.iterations", new String[] { "999", "1000", "99999", "5000001", "999999999" });
         refused.put("eds.session.max.per.member", new String[] { "0", "1001" });
         refused.put("eds.sanity.check.interval.days", new String[] { "3651", "99999999999" });
-        refused.put("eds.sanity.check.max.objects", new String[] { "10000001" });
+        refused.put("eds.sanity.check.max.percent", new String[] { "0", "101", "-1", "x" });
         refused.put("eds.stream.transaction.timeout.seconds", new String[] { "0", "86401" });
         refused.put("eds.stream.read.batch.size", new String[] { "0", "16777217" });
         refused.put("eds.stream.max.object.size", new String[] { "0", "1048576001", "999999999999999999999" });

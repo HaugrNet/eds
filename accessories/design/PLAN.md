@@ -209,8 +209,8 @@ Points that more than one chapter or plan depends on. Each is described in the c
   encrypts them. It is set out once, in *Clients API*, "Names, ids and values".
 - **A failed request leaves nothing**: every `EDSException` marks the JTA transaction
   rollback-only (see "How a request travels"). An expired session is not removed by the request
-  which finds it expired, as that removal would be rolled back with it; the hourly sanitizer
-  (`SanitizerBean`, `SanityManager.clearExpired`) removes expired sessions.
+  which finds it expired, as that removal would be rolled back with it; the hourly cleaning
+  (`SanitizerBean.clean`, `SanityManager.clearExpiredSessions`) removes expired sessions.
 - **Schema version**: 4, the version of EDS 2.0, the first release of this model
   (`SchemaMigrations.FIRST_VERSION`). A database of an older version is refused at startup, and so
   is a newer one. Each later change of the schema is a migration, see *The schema and its
@@ -766,7 +766,7 @@ made here are in the OpenAPI description (*OpenAPI*, "Rule for the later chapter
   what a leaked bearer credential opens in a copy of the database which still holds its row: the one object of a
   download token, the Circle of an invitation token, the Member's keys with a Session token or an account
   recovery code. The stone ends each credential by deleting its row or grant, not by the clock, so a copy made
-  before the deletion (an expired Session or invitation which the hourly sanity job has not yet deleted
+  before the deletion (an expired Session or invitation which the hourly cleaning has not yet deleted
   included) still holds it (`SECURITY.md`, "The claim").
 - What the database shows without the MasterKey (names, exact sizes, times) is in `SECURITY.md`.
 
@@ -1307,7 +1307,7 @@ does that work) and no fixed-IV MasterKey encryption.
 
 - A random 32-byte token (256 bits) is returned once to the inviter in `ProcessMemberResponse.invitation`;
   the database stores only `HMAC-SHA512(hmac key, "eds/invitation" | 0x00 | token)` in the invited
-  account's `salt`, plus `invitation_expire` (`eds.invitation.timeout.hours`, default 168). The sanity job
+  account's `salt`, plus `invitation_expire` (`eds.invitation.timeout.hours`, default 168). The hourly cleaning
   deletes expired invitations; an expired invitation doesn't hold its name and is replaced by a new one.
 - The invited account exists from the invitation on, without keys, with the role STANDARD (an invitation
   never makes an administrator). It is accepted with `credentialType` INVITATION: found by its account name,
@@ -1334,7 +1334,7 @@ does that work) and no fixed-IV MasterKey encryption.
   leaving sets the rotation due, whose start deletes them anyway; the delete at once closes the time until it
   starts. A replacement of the MasterKey sets the expiry of the
   pending invitations to its take-over. After the expiry (`eds.invitation.timeout.hours`) the stone refuses the
-  invitation, but the invited account and its grants stay until the hourly sanity job deletes them
+  invitation, but the invited account and its grants stay until the hourly cleaning deletes them
   (`member.removeExpiredInvitations`) or the name is invited again; a copy of the database which holds them
   opens with the token and the MasterKey (`SECURITY.md`, "The claim").
 - `inviteMember` takes the access as `trustLevel` (READ, WRITE as the default, or ADMIN). An inviter who
@@ -2305,13 +2305,16 @@ Connections are held for as short a time as the work allows:
   `Claims.SANITY`): `SanitizerSchedule` asks each minute, from 10 s after the scheduler began, whether a run
   is due, and then takes the claim. Nothing is due before the start is over (`DatabaseStartup.isStartOver`: the database
   is prepared, and the load of the MasterKey has ended, also by a failure; not `STARTED`, as that load
-  writes the rows of all Members in the start mode which seals them anew, and a run deletes expired invitations). The first
+  writes the rows of all Members in the start mode which seals them anew, and the cleaning deletes expired invitations). The first
   tick after that begins a run if `eds.sanity.check.startup` is true, so the start itself reads no content and waits for
-  no run; with false, that tick only sets the time from which the hour counts. The next run is due an hour after
-  the begin of the last one, which is set when the claim is given: a run which fails is not repeated each minute, a claim which
-  is refused is asked for again each minute. A locked stone runs it too. `SanityManager` first removes expired
-  sessions and invitations; then, in blocks of 100 object IDs not checked within
-  `eds.sanity.check.interval.days` (180; 0 switches the checks off) and not failed, it
+  no run; with false, the first run is due in the first night after that tick, also if the frequency is a day of the week (after an
+  hour if it is `hourly`). The next run is due by `eds.sanity.check.frequency` (`SanityFrequency`), counted from
+  the begin of the last one: an hour later, at the next 02:00 UTC, or at 02:00 UTC of the next such day of the week. The begin is set when the claim is
+  given: a run which fails is not repeated each minute, a claim which
+  is refused is asked for again each minute. A clock which was set back makes a run due. A text in an unchecked row of a locked stone which is no
+  frequency counts as `nightly`. A locked stone runs it too. In blocks of 1000 objects not checked within
+  `eds.sanity.check.interval.days` (180; 0 switches the checks off) and not failed, the oldest check first
+  (`order by sanity_checked, id`, each block after the last pair of the one before; no index), it
   computes the digest over the stored ciphertext while reading it part by part and
   compares it with `eds_data.checksum`. No key is needed; it finds silent corruption and
   isn't a security control (the GCM tags are). The digest uses the algorithm the
@@ -2319,17 +2322,26 @@ Connections are held for as short a time as the work allows:
   fails nothing stored before. A value which is no checksum of this stone (no tag, an unknown
   tag, malformed Base64, the wrong length) is `FAILED`, logged by the object's id only,
   never by the stored text, and is not checked again (only `OK` objects are picked). Every object
-  is checked in its own transaction with the stream timeout; a run checks at most
-  `eds.sanity.check.max.objects` (1000; 0: no limit) and never loops on an object it
-  can't check (status BLOCKED, tried again by a later run: each batch goes on after the last id
-  tried, and such an object does not count against the limit, but a run stops after as many
-  unresolved objects as that limit, so at most twice the limit are tried). A transaction which fails
+  is checked in its own transaction with the stream timeout.
+  - *Limit* (`SanityManager.findRunLimit`): `ceiling / 100 * eds.sanity.check.max.percent`, with the storage ceiling in force; none at 100
+    (the default), so a ceiling below what is stored cuts nothing off. A checked object counts its stored length and
+    `SchemaManager.OBJECT_BYTES`, one which could not be checked the latter only. It is looked at before each object, so a run checks at least
+    one. If `percent * runs < 100`, with the runs which the frequency makes within the age, each run logs a WARN with the percentage it takes.
+  - *Settings changed during a run:* what is due is decided by one date, taken when the run begins (`SanityManager.findDueDate`), so nothing a run has
+    checked is due again in it. The limit (percentage, ceiling) and the transaction timeout are taken once too; `eds.stream.read.batch.size` is read for each object.
+    The age is asked before each object: at 0 the run ends as one which has ended, not as a failed one, those it knew as not checkable stay remembered, and
+    `moreUncheckable` is not cleared by it. `dueObjects` is then counted with the date of the run, else with the age set at its end; `enabled` is as set at its end.
+  - *Objects which can't be checked* (`UncheckableObjects`) are remembered in memory, at most 1000, the one tried longest ago first. A run first goes through what is due and leaves
+    them out, and then tries those it knew at its begin, once each, whatever their age. While there are any, the first part ends at half
+    the limit; each part tries at least one object. One which fails again raises the alarm; one whose check ends by an exception nobody
+    expects raises it at once, and ends the run. An object leaves when its check comes to an end, also as its content is gone, replaced or marked.
+  - *No room:* `moreUncheckable` is set, and a run begins behind the object the one before it tried last (noted before its check), at
+    the front again after a run which came to the end. Only a run which began at the front, kept each failure and went through all that is due clears it.
+
+  A transaction which fails
   for one object (its timeout, a failure at the commit) leaves that object unresolved in the same
-  way, logged once with its id, and the run goes on; a run which meets five such failures in a row
-  stops, because each can have waited up to the transaction timeout while the run holds the claim.
-  An object which fails on every run is tried again, first, by every run, and as many of them as
-  the limit at the lowest ids keep the objects behind them from being checked: accepted for 2.0
-  (a cursor across runs and an unresolved count in the health data belong to the sanity concept). A gap in the stored
+  way, logged once with its id, and the run goes on; five such failures in a row end the part of the run in which they
+  happen, because each can have waited up to the transaction timeout while the run holds the claim. A gap in the stored
   parts (a part missing with parts after it) is damage like a changed byte: `FAILED`, if the
   content is still the one which was read; a failure of the database or a lock is no damage and marks nothing.
   The result is written only for the content which was read first
@@ -2338,32 +2350,34 @@ Connections are held for as short a time as the work allows:
   meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
   was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
-- **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total) and the health group
+- **Cleaning** (`SanitizerBean.clean`): a job of its own in `SanitizerSchedule`, once after the end of the start and then hourly, so an expired Session or
+  invitation, which holds a copy of keys, is gone after about an hour however long a check takes. Two transactions, the Sessions first, so an invitation whose row is held
+  doesn't keep an expired Session; the marked objects are counted again between them. It needs neither the MasterKey nor the claim; each stone of a database does it.
+- **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total, what can't be checked) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
-  DOWN while the total is above 0, is not known, or the last run failed (data: `enabled`, `lastRun`, `checkedLastRun`,
-  `failedLastRun`, `failedObjects`, `failedObjectsKnown`, `checkFailed`).
+  DOWN while the total is above 0, is not known, the last run failed, `uncheckableObjects` is above 0 or `moreUncheckable` is true (data: `enabled`, `lastRun`, `checkedLastRun`,
+  `failedLastRun`, `unresolvedLastRun`, `dueObjects`, `oldestCheck`, `failedObjects`, `failedObjectsKnown`, `checkFailed`, `uncheckableObjects`, `moreUncheckable`).
+  `unresolvedLastRun`, `dueObjects` and `oldestCheck` (the oldest date of an object marked OK) are as of the end of the last run, and no reason for DOWN.
   - *Counted at the start*, without reading content (`SanitizerBean.recount`, called by `StartupBean` once the settings are read, with
     a timeout of 60 s, which is not a setting): so the marks made before a restart are told at once. A count which fails is logged and
     doesn't stop the start.
-  - *Not known* (`failedObjectsKnown` false) until a count has succeeded, and after one which failed, at the start or at the end
-    of a run; the next one which succeeds sets it true. `failedObjects` stays a number.
+  - *Not known* (`failedObjectsKnown` false) until a count has succeeded, and after one which failed, at the start, at the end
+    of a run or in the cleaning; the next one which succeeds sets it true. `failedObjects` stays a number.
   - *A run which failed* (`checkFailed` true) ended by an exception, so the content behind it was not checked. Only
     the next run which ends sets it false, not a count, as a count says nothing about the content.
   - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
     or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
     request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
     or failed, or was rolled back, or the object is marked FAILED already, does not raise it.
-  - *Set anew* by a run which ends. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
+  - *Set anew* by a run which ends, and by the count of the hourly cleaning, in the same way. The run asks for the marks counted so far (`SanityReport.marks`) after its last check
     and before it counts, and adds to its count only those which were counted since: its own marks are in its count and are
     not added twice, and it never sets the total below what it counted. The last run, checked and failed in the run are
     those of the last run which ended, so during a run, or after one which was broken off, the total can be above 0 with an
     older last run.
   - *Too high*: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the total until the
-    next run which ends, also if the run under way made the mark, and a mark committed just before the count of a run can be
-    in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while
-    runs fail, or another stone or session holds the claim.
-  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as a limit of today, a mark made by another stone until
-    the own next run which ends.
+    next count, also if the run under way made the mark, and a mark committed just before a count can be
+    in the total twice until then. That is about an hour, unless the counts fail.
+  - *Too low*: a mark whose commit was not confirmed, or which another stone made, until the next count.
 
   The group isn't part of readiness, so damaged data doesn't
   take the stone out of service. There is no metric (the stack has no metrics library).
@@ -2715,9 +2729,10 @@ its settings until the next message, gap or start.
 | `eds.system.locale` | `EN` | not checked | Locale of log numbers |
 | `eds.show.all.circles` | `false` | not checked | Members see every Circle's name, not only their own |
 | `eds.show.trustees` | `false` | not checked | A Member sees every Circle of every Member, not only shared ones |
-| `eds.sanity.check.startup` | `true` | not checked | Run a sanity check after each start, in the background |
-| `eds.sanity.check.interval.days` | `180` | 0 to 3650; 0 off | Days before an object is checked again |
-| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and after a start) |
+| `eds.sanity.check.startup` | `true` | `true`, `false` | Run the sanity check after each start too, in the background |
+| `eds.sanity.check.frequency` | `nightly` | `hourly`, `nightly`, `monday` to `sunday` | When the regular sanity check runs; the night is 02:00 UTC |
+| `eds.sanity.check.interval.days` | `180` | 0 to 3650; 0 off | Age from which an object is checked again, since its last check or write |
+| `eds.sanity.check.max.percent` | `100` | 1 to 100; 100 none | The most a sanity run reads, in percent of the storage ceiling |
 | `eds.session.timeout.minutes` | `480` | 5 to 10080 | Session lifetime |
 | `eds.session.max.per.member` | `10` | 1 to 1000 | Sessions of a Member; a login ends the one expiring first |
 | `eds.auth.max.failed.attempts` | `0` | 0 to 1000; 0 off | Failed passphrases before an account is locked |
@@ -3200,10 +3215,10 @@ others' Session.
 |---|---|
 | Login | One is added. The Member's Sessions are ordered by expiry (then id); as many of the earliest are removed as needed so that at most `eds.session.max.per.member` (default 10, accepted range 1 to 1000) remain with the new one, unless logins of the account run at the same moment (a soft limit: k of them leave up to k-1 more, and the next login ends the surplus) |
 | Logout | The Session of the request is removed; the Member's others stay. A logout without a Session ends nothing |
-| A request with an expired Session | The row stays (a failed request leaves nothing, so the removal which the request makes is rolled back; the sanity job deletes it) and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
+| A request with an expired Session | The row stays (a failed request leaves nothing, so the removal which the request makes is rolled back; the hourly cleaning deletes it) and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
 | A new passphrase is set or the Member gets new keys (the Member's own change, recovery with a new passphrase, accepting an invitation, `rotateKeys`, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |
 | Deleting the account | The Sessions go with it (foreign key `ON DELETE CASCADE`) |
-| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`), on a locked stone too, and after the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
+| The hourly cleaning | Removes the Sessions whose `expire` has passed (`session.removeExpired`): after the start and then each hour (`SanitizerSchedule`), on a locked stone too; the settings of the sanity check do not change it |
 | Replacement of the MasterKey | All Sessions removed at the take-over; the stragglers at the retirement |
 
 A **download token** is bound to the Session it was made with (its AAD is
@@ -3218,7 +3233,7 @@ passphrase ends every Session.
 **What a copy of the database holds.** A Session token, the MasterKey and a copy of the database which holds
 the Session row open the Member's private keys, whatever the stone does afterwards. The stone ends a Session
 by deleting the row (the events above), not by the clock: an expired Session stays in the database, refused by
-the stone, until the sanity job deletes it, and a copy made in between still holds it (`SECURITY.md`, "The
+the stone, until the hourly cleaning deletes it, and a copy made in between still holds it (`SECURITY.md`, "The
 claim").
 
 ## Several stones on one database

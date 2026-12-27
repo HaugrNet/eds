@@ -90,7 +90,9 @@ final class ExpirySweepZoneTest extends DatabaseSetup {
     private void sweepInAZoneEastOfUtc() {
         // The database session is in the zone of the JVM, as that of a stone on a machine is: east of UTC.
         assertTrue(ZoneId.systemDefault().getRules().getOffset(Instant.now()).getTotalSeconds() > 0, "This test needs a JVM east of UTC: the second surefire execution of eds-core sets one.");
-        new SanityManager(settings, entityManager).clearExpired();
+        final SanityManager manager = new SanityManager(settings, entityManager);
+        manager.clearExpiredSessions();
+        manager.clearExpiredInvitations();
     }
 
     private void login(final ManagementBean bean) {

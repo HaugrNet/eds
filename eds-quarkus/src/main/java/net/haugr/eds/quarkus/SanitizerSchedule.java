@@ -19,21 +19,26 @@ package net.haugr.eds.quarkus;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.util.concurrent.TimeUnit;
-import java.util.function.LongSupplier;
+import java.time.LocalDateTime;
+import java.util.function.Supplier;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.SanitizerBean;
+import net.haugr.eds.core.enums.SanityFrequency;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.peers.Claims;
 
 /**
  * <p>Schedules the EDS Sanity checks, with the Quarkus Scheduler: one after
- * the start, if {@code eds.sanity.check.startup} is true, and then one an
- * hour. The checks themselves are made by the {@link SanitizerBean}, each in
- * a transaction of its own.</p>
+ * the start, if {@code eds.sanity.check.startup} is true, and then as often as
+ * {@code eds.sanity.check.frequency} says. The cleaning of what has expired is
+ * a job of its own, after the start and then each hour, so a check which reads
+ * for hours doesn't hold it up. Both are made by the {@link SanitizerBean},
+ * which has the transactions.</p>
  *
  * <p>This is the only part of the Sanity checks which is specific to Quarkus;
- * another runtime would schedule {@link SanitizerBean#sanitize()} with its own
- * means, e.g. Jakarta Concurrency.</p>
+ * another runtime would schedule {@link SanitizerBean#sanitize()} and
+ * {@link SanitizerBean#clean()} with its own means, e.g. Jakarta
+ * Concurrency.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -41,41 +46,39 @@ import net.haugr.eds.core.peers.Claims;
 @ApplicationScoped
 public class SanitizerSchedule {
 
-    /** The time from the begin of a run to the next one. */
-    static final long INTERVAL_NANOS = TimeUnit.HOURS.toNanos(1);
-
     private final SanitizerBean sanitizerBean;
     private final DatabaseStartup databaseStartup;
     private final Settings settings;
-    private final LongSupplier nanos;
-    // Volatile, as each tick may have another thread; no two ticks overlap.
-    private volatile boolean begun = false;
-    private volatile long lastBegan = 0;
+    private final Supplier<LocalDateTime> clock;
+    // All in UTC, null before the first; volatile, as each tick may have another thread. No two ticks of one job overlap.
+    private volatile LocalDateTime started = null;
+    private volatile LocalDateTime lastBegan = null;
+    private volatile LocalDateTime lastCleaned = null;
 
     /**
      * CDI Constructor.
      *
      * @param sanitizerBean   The EDS Sanitizer Bean
-     * @param databaseStartup The start of the stone, which the checks wait for
+     * @param databaseStartup The start of the stone, which both jobs wait for
      */
     @Inject
     public SanitizerSchedule(final SanitizerBean sanitizerBean, final DatabaseStartup databaseStartup) {
-        this(sanitizerBean, databaseStartup, Settings.getInstance(), System::nanoTime);
+        this(sanitizerBean, databaseStartup, Settings.getInstance(), Utilities::newDate);
     }
 
     /**
      * Constructor with all dependencies, for testing.
      *
      * @param sanitizerBean   The EDS Sanitizer Bean
-     * @param databaseStartup The start of the stone, which the checks wait for
+     * @param databaseStartup The start of the stone, which both jobs wait for
      * @param settings        The EDS Settings
-     * @param nanos           The clock, as {@link System#nanoTime()}
+     * @param clock           The time in UTC
      */
-    SanitizerSchedule(final SanitizerBean sanitizerBean, final DatabaseStartup databaseStartup, final Settings settings, final LongSupplier nanos) {
+    SanitizerSchedule(final SanitizerBean sanitizerBean, final DatabaseStartup databaseStartup, final Settings settings, final Supplier<LocalDateTime> clock) {
         this.sanitizerBean = sanitizerBean;
         this.databaseStartup = databaseStartup;
         this.settings = settings;
-        this.nanos = nanos;
+        this.clock = clock;
     }
 
     /**
@@ -85,38 +88,53 @@ public class SanitizerSchedule {
      *
      * <p>Nothing is done before the start is over
      * ({@link DatabaseStartup#isStartOver()}): on a new database the tables
-     * may not exist yet, and the load of the MasterKey may write rows which a
-     * run deletes. The checks need no key, so a locked stone runs them too.</p>
+     * may not exist yet, and the settings are not checked. The checks need no
+     * key, so a locked stone runs them too.</p>
      *
      * <p>A run which fails is not repeated before the next one is due. One
-     * which another stone has the claim of is asked for again each minute.</p>
+     * which another stone has the claim of is asked for again each minute. A
+     * run which is still going when the next one is due is not started
+     * twice.</p>
      */
     @Scheduled(identity = "eds-sanitizer", every = "1m", delayed = "10s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void runSanitizing() {
         if (databaseStartup.isStartOver()) {
-            if (!begun && !settings.hasSanityStartup()) {
-                // No check after the start: the first one is due an hour from now.
-                begin();
+            final LocalDateTime now = clock.get();
+            if (started == null) {
+                started = now;
             }
-            if (!begun || (nanos.getAsLong() - lastBegan >= INTERVAL_NANOS)) {
-                runWithClaim();
+            if (settings.getSanityFrequency().isDue(now, started, lastBegan, settings.hasSanityStartup())) {
+                runWithClaim(now);
             }
         }
     }
 
-    /** One stone of the database does it at a time; the others leave it to that one. */
-    private void runWithClaim() {
+    /**
+     * Asks each minute whether the cleaning is due: after the start, and an
+     * hour after the last one began. Not before the start is over, as the load
+     * of the MasterKey may write the rows of Members which are deleted here.
+     * Every stone of a database does it: what another one has deleted is gone.
+     */
+    @Scheduled(identity = "eds-cleaning", every = "1m", delayed = "10s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void runCleaning() {
+        if (databaseStartup.isStartOver()) {
+            final LocalDateTime now = clock.get();
+            if (SanityFrequency.HOURLY.isDue(now, now, lastCleaned, true)) {
+                // Before the cleaning, so one which fails is not repeated each minute.
+                lastCleaned = now;
+                sanitizerBean.clean();
+            }
+        }
+    }
+
+    /** One stone of the database checks at a time; the others leave it to that one. */
+    private void runWithClaim(final LocalDateTime now) {
         try (Claims.Claim claim = Claims.tryClaim(Claims.SANITY, 0)) {
             if (claim != null) {
                 // Before the run, so one which fails is not repeated each minute.
-                begin();
+                lastBegan = now;
                 sanitizerBean.sanitize();
             }
         }
-    }
-
-    private void begin() {
-        lastBegan = nanos.getAsLong();
-        begun = true;
     }
 }

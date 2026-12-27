@@ -3714,7 +3714,8 @@ lost). The rules:
 
 ### The order of the locks
 
-The order decides what may wait for what, so no two requests wait for each other. From the first to
+The order decides what may wait for what, so no two requests wait for each other, but for the few places named
+below, where the database ends one of the two. From the first to
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
@@ -3853,7 +3854,11 @@ found (404); a feature which became read-only is read, and nothing is deleted.
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
 Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
 rows first would deadlock with every upload of the Circle. So the delete waits until the uploads which hold its
-rows are committed, and uploads which come later wait for the delete without holding anything. A content is
+rows are committed, and uploads which come later wait for the delete without holding anything. An add of a Data
+Object or a folder, which locks no Circle, can still deadlock with the delete: the delete holds the Circle's row
+`FOR NO KEY UPDATE`, so the foreign key of the new row gets its key share of it, and the add then waits for the folder,
+which the delete holds, while the delete of the Circle's row waits for the key share. The database ends one of the two after about a second; it is
+answered busy (503), nothing is lost, and a retry works. A content is
 deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
 is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
 which the rotation holds while it replaces them. A second delete of a Circle which waited for the first is
@@ -3975,7 +3980,7 @@ one Circle cannot, as both take the Trustee row before the stored bytes.
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
 order above exists to keep that to the few places where two locks cannot be ordered (a copy
-or move between two Circles against the rotation of the Member's keys).
+or move between two Circles against the rotation of the Member's keys; an add to a Circle which is deleted).
 
 ## Authenticated rows
 

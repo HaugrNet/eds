@@ -442,7 +442,7 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         // Data Objects and folders) are locked before the Trustee rows are
         // deleted: a write holds them, then its Trustee row, and only then
         // the stored bytes (PLAN.md, The order of the locks), so the two
-        // never wait for each other.
+        // don't wait for each other; an add can, see lockRowsOfCircle.
         dao.lockRowsOfCircle(entity);
         // Before deleting the Circle, all associated Trustees must be deleted.
         // This is to avoid having orphaned Trustees.

@@ -35,7 +35,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
-import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
@@ -389,10 +388,9 @@ public class RotationBean {
         return Thread.currentThread().isInterrupted() || ContentCopier.isInterrupt(e);
     }
 
-    /** Whether the content itself failed, not the database, nor the stop. */
+    /** Whether the content itself failed, not the database, nor its reader, nor the stop. */
     private static boolean damaged(final RuntimeException e) {
-        return (e instanceof CryptoException)
-                || ((e instanceof EDSException failure) && (failure.getReturnCode() == ReturnCode.INTEGRITY_ERROR));
+        return (e instanceof CryptoException) || ((e instanceof EDSException failure) && ContentCopier.isDamage(failure));
     }
 
     private static void waitFor(final Future<?> future) {

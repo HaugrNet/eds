@@ -1387,6 +1387,31 @@ final class CircleRotationTest extends DatabaseSetup {
     }
 
     @Test
+    void testAReaderWhichStopsIsNotDamageAndTheObjectIsNotMarked() {
+        final String room = room("testAReaderWhichStopsIsNotDamageAndTheObjectIsNotMarked");
+        final Stored large = add(MEMBER_1, room, "large", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        final ConnectionSource readers = () -> {
+            throw new IllegalStateException("The reader stops, for the test.");
+        };
+
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            new RotationBean(entityManager, null, readers, mine, null).rotate(handoff);
+
+            // Told as for later, in each round, and as nothing worse: the content was not read, so nothing is known of it.
+            assertEquals(List.of(), log.errors());
+            assertTrue(log.infos().stream().anyMatch(info -> info.contains("is re-encrypted later")), log.infos().toString());
+            entityManager.flush();
+            entityManager.clear();
+            assertNotEquals(SanityStatus.FAILED, dataEntity(large.dataId()).getSanityStatus());
+            assertEquals(2, keyIds(room).size(), "The retiring secret stays for the object.");
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
+    @Test
     void testAnInterruptedRotationStopsAndFreesTheCircle() {
         final String room = room("testAnInterruptedRotationStopsAndFreesTheCircle");
         final FakeUserTransaction transaction = new FakeUserTransaction();
@@ -1781,6 +1806,15 @@ final class CircleRotationTest extends DatabaseSetup {
             throw new IllegalStateException("The offer is of another Circle under the same ID.");
         }
         return handoff != null;
+    }
+
+    /** Asks for a rotation of the Circle, whose secret is old enough, and returns the secrets handed over. */
+    private CircleRotations.Handoff asked(final String circleId) {
+        age(circleId, OLD);
+        assertTrue(bean().processCircle(rotateRequest(MEMBER_1, circleId)).isOk());
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
+        assertNotNull(handoff);
+        return handoff;
     }
 
     /**

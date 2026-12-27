@@ -37,8 +37,12 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import jakarta.persistence.TypedQuery;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
@@ -82,6 +86,7 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
@@ -113,6 +118,8 @@ final class MasterKeyRotationTest extends DatabaseSetup {
     private static final String LAST_NOTE = "written while the job runs";
     // Requests are made between the first batches; a stream which never ends would keep the job from ending, as it should.
     private static final int WRITES_UNTIL = 12;
+    private static final Pattern HEAD = Pattern.compile("substring\\(\\w+\\.(\\w+),1,\\d+\\)");
+    private static final Pattern COLUMN = Pattern.compile("\\w+\\.(\\w+)");
 
     /** The files of the MasterKey sources, gone after each test. */
     @TempDir
@@ -376,6 +383,29 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
+    }
+
+    /** The shared value of a Circle and the keys of a Member are large, and a Circle has thousands of rows: the count takes the columns below, and the head of a value. */
+    @Test
+    void testTheCountOfWhatIsLeftReadsNoLargeColumn() {
+        final List<String> statements = new ArrayList<>();
+        final UnaryOperator<String> inspector = sql -> {
+            statements.add(sql);
+            return sql;
+        };
+        try (Session session = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).withOptions().statementInspector(inspector).openSession()) {
+            new MasterKeyRotationManager(settings, session).left(2);
+        }
+
+        final Set<String> whole = new TreeSet<>();
+        final Set<String> heads = new TreeSet<>();
+        for (final String statement : statements) {
+            final String selected = statement.substring(0, statement.indexOf(" from "));
+            HEAD.matcher(selected).results().forEach(head -> heads.add(head.group(1)));
+            COLUMN.matcher(HEAD.matcher(selected).replaceAll("")).results().forEach(column -> whole.add(column.group(1)));
+        }
+        assertEquals(Set.of("circle_id", "external_id", "feature_id", "id", "member_id", "name", "row_mac"), whole);
+        assertEquals(Set.of("circle_key", "previous_circle_key", "private_key", "recovery_key", "salt", "setting"), heads);
     }
 
     /**

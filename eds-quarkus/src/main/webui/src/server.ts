@@ -70,9 +70,9 @@ export function settingGroups(): SettingGroup[] {
       { key: 'eds.stream.transaction.timeout.seconds', label: t('Transfer timeout'), help: t('How long an upload or download may take.'), kind: 'number', unit: t('seconds') },
     ] },
     { title: t('Integrity checks'), settings: [
-      { key: 'eds.sanity.check.startup', label: t('Check at startup'), help: t('Checks the stored data when EDS starts.'), kind: 'switch' },
+      { key: 'eds.sanity.check.startup', label: t('Check after a start'), help: t('Checks the stored data in the background after each start of EDS; the hourly runs do not depend on it.'), kind: 'switch' },
       { key: 'eds.sanity.check.interval.days', label: t('Check interval'), help: t('How long until a file is checked again.'), kind: 'number', unit: t('days') },
-      { key: 'eds.sanity.check.max.objects', label: t('Files per run'), help: t('Most files checked by one hourly run; 0 for no limit.'), kind: 'number' },
+      { key: 'eds.sanity.check.max.objects', label: t('Files per run'), help: t('Most files checked by one run, the hourly one or the one after a start; 0 for no limit.'), kind: 'number' },
     ] },
     { title: t('System'), settings: [
       { key: 'eds.system.locale', label: t('Locale'), help: t('The language EDS uses for names, e.g. EN.'), kind: 'text' },

@@ -19,18 +19,27 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
+import net.haugr.eds.api.dtos.Sanity;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.requests.SanityRequest;
 import net.haugr.eds.api.responses.FetchDataResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.api.responses.SanityResponse;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * @author Kim Jensen
@@ -68,6 +77,32 @@ final class ManagementBeanSanityTest extends DatabaseSetup {
         final SanityResponse response = bean.sanity(request);
         assertTrue(response.isOk());
         assertEquals(4, response.getSanities().size());
+    }
+
+    /** An Administrator of one Circle who may only write or read in another gets the failures of the first alone, as the contract says. */
+    @ParameterizedTest
+    @EnumSource(value = TrustLevel.class, names = { "WRITE", "READ" })
+    void testACircleAdministratorGetsNoFailuresOfACircleOfAnother(final TrustLevel level) {
+        final ManagementBean bean = prepareManagementBean();
+        final ProcessCircleRequest create = prepareRequest(ProcessCircleRequest.class, MEMBER_4);
+        create.setAction(Action.CREATE);
+        create.setCircleName("administered by another");
+        final String circleId = bean.processCircle(create).getCircleId();
+        final ProcessTrusteeRequest add = prepareRequest(ProcessTrusteeRequest.class, MEMBER_4);
+        add.setAction(Action.ADD);
+        add.setCircleId(circleId);
+        add.setMemberId(MEMBER_1_ID);
+        add.setTrustLevel(level);
+        final ProcessTrusteeResponse added = bean.processTrustee(add);
+        assertTrue(added.isOk(), added.getReturnMessage());
+        final String own = failed(MEMBER_1, CIRCLE_1_ID);
+        final String other = failed(MEMBER_4, circleId);
+
+        final SanityResponse ofTheOne = bean.sanity(prepareRequest(SanityRequest.class, MEMBER_1));
+        final SanityResponse ofTheOther = bean.sanity(prepareRequest(SanityRequest.class, MEMBER_4));
+
+        assertEquals(List.of(own), ofTheOne.getSanities().stream().map(Sanity::getDataId).toList(), ofTheOne.getReturnMessage());
+        assertEquals(List.of(other), ofTheOther.getSanities().stream().map(Sanity::getDataId).toList(), ofTheOther.getReturnMessage());
     }
 
     @Test
@@ -118,6 +153,14 @@ final class ManagementBeanSanityTest extends DatabaseSetup {
     // =========================================================================
     // Internal Helper Methods
     // =========================================================================
+
+    private String failed(final String member, final String circleId) {
+        final ProcessDataResponse added = prepareShareBean().processData(prepareAddDataRequest(member, circleId, "damaged", 100));
+        assertTrue(added.isOk(), added.getReturnMessage());
+        falsifyChecksum(added, Utilities.newDate(), SanityStatus.FAILED);
+
+        return added.getDataId();
+    }
 
     private void prepareInvalidData() {
         final ShareBean bean = prepareShareBean();

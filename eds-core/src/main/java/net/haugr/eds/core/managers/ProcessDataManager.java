@@ -38,6 +38,7 @@ import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.stream.ContentCopier;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.EncryptedDataStore;
@@ -433,14 +434,17 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
             final DataFormat.Context targetContext = dataContext(target);
             final SecretEDSKey targetSecret = unwrapCircleKey(trustee);
             final HashAlgorithm algorithm = settings.getHashAlgorithm();
-            if (sourceLength > settings.getDataMaxInlineSize()) {
+            final boolean large = sourceLength > settings.getDataMaxInlineSize();
+            if (large) {
                 takeTheSecondConnection();
             }
             dao.writeContent(trustee.getCircle().getId(), targetId, connection -> {
                 dao.detach(target);
                 try {
-                    return ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
+                    final String checksum = ContentCopier.copy(connection, readers, source, new ContentCopier.Target(targetId, targetSecret, targetContext),
                             settings.getStreamReadBatchSize(), algorithm, settings.getDataMaxInlineSize());
+                    // Large content may have taken minutes, as an upload may.
+                    return large ? LockTimeout.waitLongerAtTheEnd(connection, checksum) : checksum;
                 } catch (EDSException e) {
                     if (ContentCopier.isDamage(e)) {
                         damagedSource = new DamagedSource(lockedId, oldMetadataEntity.getExternalId(), sourceChecksum);
@@ -616,6 +620,12 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
                     ReturnCode.ILLEGAL_ACTION, "The folder belongs to another Circle.");
         } else {
             entity = dao.findRootByMemberCircle(member.getId(), circleId);
+            // The root is only found for a Trustee: a Member who was removed from the Circle since the request was authorized
+            // finds none, and that says nothing about the Circle.
+            if (entity == null) {
+                throwConditionalNullException(dao.findTrusteeByCircleAndMember(circleId, member.getExternalId()),
+                        ReturnCode.AUTHORIZATION_WARNING, NO_LONGER_PERMITTED);
+            }
             // BugReport #57 states that an NPE was thrown. However, it
             // seems that the database might have entered into a strange
             // inconsistency, hence this Exception.

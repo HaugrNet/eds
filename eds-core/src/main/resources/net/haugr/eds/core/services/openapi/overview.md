@@ -225,7 +225,9 @@ in the answer to the frame.
    once, and 32 KiB more each second; a signal over that is dropped too.
 6. `FILES` with a `circleId` and a `dataId` is sent to the connections which joined
    the Circle, after its files changed: a Data Object was added, uploaded, updated,
-   moved, copied or deleted, or got a thumbnail. Clients reload the files through the
+   moved, copied or deleted, or got a thumbnail. A move gives the Data Object a new ID: the
+   Circle it left is told the ID which is gone, the Circle it went to the new one. A copy is
+   told only to the Circle it was made in. Clients reload the files through the
    API, so they don't need to poll.
 7. A Member is present in a Circle while at least one of their connections has
    joined it. The others which joined are told with `PRESENT` when the first such

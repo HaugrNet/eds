@@ -119,7 +119,7 @@ final class SanityHealthCheckTest {
         assertHealth(Status.DOWN, 0, true, false);
         final Map<String, Object> data = check.call().getData().orElseThrow();
         assertEquals(1L, data.get("uncheckableObjects"));
-        assertEquals(false, data.get("moreUncheckable"));
+        assertEquals(Boolean.FALSE, data.get("moreUncheckable"));
         assertEquals(1L, data.get("unresolvedLastRun"));
     }
 
@@ -128,7 +128,7 @@ final class SanityHealthCheckTest {
         bean(0, "data.findChecksum", LongStream.rangeClosed(1, 1001).mapToObj(id -> new DueObject(id, OLDEST)).toList()).sanitize();
 
         assertHealth(Status.DOWN, 0, true, false);
-        assertEquals(true, check.call().getData().orElseThrow().get("moreUncheckable"));
+        assertEquals(Boolean.TRUE, check.call().getData().orElseThrow().get("moreUncheckable"));
     }
 
     private void assertHealth(final Status status, final long failed, final boolean known, final boolean checkFailed) {

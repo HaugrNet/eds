@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.temporal.TemporalAdjusters;
+import java.util.Arrays;
 import java.util.Locale;
 
 /**
@@ -54,14 +55,7 @@ public enum SanityFrequency {
      * @return The frequency, or null if there is none
      */
     public static SanityFrequency find(final String value) {
-        SanityFrequency found = null;
-        for (final SanityFrequency frequency : values()) {
-            if (frequency.value().equals(value)) {
-                found = frequency;
-            }
-        }
-
-        return found;
+        return Arrays.stream(values()).filter(frequency -> frequency.value().equals(value)).findFirst().orElse(null);
     }
 
     /**

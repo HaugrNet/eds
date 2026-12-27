@@ -275,7 +275,7 @@ final class SanityRunTest extends DatabaseSetup {
         meanwhile.put(ids.get(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW - 1), () -> mine.set(StandardSetting.SANITY_INTERVAL, "0"));
         tried.clear();
 
-        final Logger logger = (Logger) LoggerFactory.getLogger(SanitizerBean.class);
+        final Logger logger = (Logger) LoggerFactory.getLogger(SanitizerBean.class.getName());
         final AppenderBase<ILoggingEvent> switchingOn = new AppenderBase<>() {
             @Override
             protected void append(final ILoggingEvent event) {

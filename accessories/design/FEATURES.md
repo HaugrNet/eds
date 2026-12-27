@@ -111,17 +111,18 @@ mistyped rule is never silently no rule.
   Administrator opening an entry, which would give them the right to open what its author closed.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
-  up to 16 levels). That it is closed is noted by the stone, like author and time.
+  to its end, however long it is). That it is closed is noted by the stone, like author and time.
   **Entries which are about each other** in a cycle can only be from an older stone (see "Position"). The entry itself is not
   among those it is about, so one which is closed there is opened as any other, if its kind is declared and its `close` names
   the Member. An entry of a cycle leaves it when it is added again about another one (`keep: member`), or it is removed:
-  one removal takes 17 entries, the entry and 16 levels, so a longer cycle is broken by the first, and what is left is removed by a
-  further one. A cycle which nobody touches stays.
+  one removal takes the whole cycle, with all that is about its entries. A cycle which nobody touches stays.
   **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
-  while anything about it, as deep as the removal goes, is closed**, so a closed entry
-  does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
-  about the post (the removal then walks the same tree), under the lock of the Circle: a post with thousands of
-  comments is thousands of queries, which the 16 levels and the size of a Circle's entries bound. The removal of a feature from a Circle, and
+  while anything about it, directly or through others, is closed**, so a closed entry
+  does not go with its open parent; the check is before anything is removed. The removal takes everything about the entry,
+  to the last level, so none is left which is about an entry that is gone. What is about it is read once, level by level,
+  under the lock of the Circle: one query for each level (and for each 500 entries of it), not one for each entry. A
+  declaration allows 16 kinds in a chain, and a chain of entries grows beyond them only by as many as each further declaration
+  of the Stone Administrator adds, so the levels have no bound of their own. The removal of a feature from a Circle, and
   what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
   entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
   its parent back until the kind is declared again.

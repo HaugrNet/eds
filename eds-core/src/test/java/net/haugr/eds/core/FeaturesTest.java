@@ -1890,15 +1890,22 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnEntryIsAboutAClosedOneSixteenLevelsAboveIt() {
+    void testAnEntryIsAboutAClosedOneHoweverFarAboveItIs() {
         final FeatureBean features = features();
         final List<String> chain = chain(features);
-        entity(chain.get(chain.size() - 1 - FeatureDeclaration.MAX_ABOUT_DEPTH)).setClosed(Boolean.TRUE);
-        entityManager.flush();
-        entityManager.clear();
-
-        assertRefusedAsAboutAClosedOne(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast(), true));
-        assertRefusedAsAboutAClosedOne(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast()));
+        final String last = chain.getLast();
+        final String lastKind = turnOf(features, last).getKind();
+        declare(features, kind(lastKind, ""), kind("note", about(lastKind)));
+        final byte[] author = session(MEMBER_2);
+        // The closed one is one level above the last entry, then two, and so on, up to the first of the chain.
+        for (int above = chain.size() - 2; above >= 0; above--) {
+            close(chain.get(above), true);
+            assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, last, true));
+            assertRefusedAsAboutAClosedOne(features.removeEntry(author, CIRCLE_1_ID, TURNS, last));
+            assertRefusedAsAboutAClosedOne(features.addEntry(author, CIRCLE_1_ID, TURNS, body("note", last, null, "late")));
+            close(chain.get(above), false);
+        }
+        assertEquals(chain.size(), count(Sql.COUNT_ENTRIES));
     }
 
     @Test
@@ -1906,7 +1913,7 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         final List<String> chain = chain(features);
         final byte[] author = session(MEMBER_2);
-        for (int depth = 1; depth <= FeatureDeclaration.MAX_ABOUT_DEPTH; depth++) {
+        for (int depth = 1; depth < chain.size(); depth++) {
             close(chain.get(depth), true);
             final EntryResponse refused = features.removeEntry(author, CIRCLE_1_ID, TURNS, chain.getFirst());
             assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), "depth " + depth);
@@ -1915,11 +1922,9 @@ final class FeaturesTest extends DatabaseSetup {
             close(chain.get(depth), false);
         }
 
-        // The one below what a removal takes is not removed, so it holds nothing back.
-        close(chain.getLast(), true);
         final EntryResponse removed = features.removeEntry(author, CIRCLE_1_ID, TURNS, chain.getFirst());
         assertTrue(removed.isOk(), removed.getReturnMessage());
-        assertEquals(chain.subList(0, chain.size() - 1).reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
+        assertEquals(chain.reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
     }
 
     @Test
@@ -1981,21 +1986,14 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
-    void testAnOldCycleOfMoreThanARemovalTakesIsRemovedByTwo() {
+    void testAnOldCycleLongerThanADeclarationAllowsIsRemovedAsAWhole() {
         final FeatureBean features = features();
         final List<String> chain = chain(features);
         link(chain.getFirst(), chain.getLast());
 
         final EntryResponse removed = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getFirst());
         assertTrue(removed.isOk(), removed.getReturnMessage());
-        assertEquals(chain.subList(0, chain.size() - 1).reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
-        // The one which is left is about an entry which is gone, so nothing is about itself.
-        assertEquals(1L, count(Sql.COUNT_ENTRIES));
-        assertNull(turnOf(features, chain.getLast()).getAbout());
-        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
-
-        final EntryResponse rest = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast());
-        assertTrue(rest.isOk(), rest.getReturnMessage());
+        assertEquals(chain.reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
         assertEquals(0L, count(Sql.COUNT_ENTRIES));
         assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
     }

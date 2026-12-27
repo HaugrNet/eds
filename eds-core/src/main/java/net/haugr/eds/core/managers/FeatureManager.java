@@ -100,8 +100,6 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     private static final String NOT_SWITCHED_ON = " isn't switched on in the Circle.";
     private static final String MEDIA_TYPE = "application/octet-stream";
-    /** How far the stone follows what an entry is about: the most kinds a declaration lets a chain have, so every entry of a chain stored under one declaration is reached. */
-    private static final int MAX_DEPTH = FeatureDeclaration.MAX_ABOUT_DEPTH;
     /** The default number of entries in a listing. */
     public static final int DEFAULT_PAGE = 50;
     /** The most entries told as removed with one query for what they are about and one for their authors. */
@@ -908,7 +906,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Refuses if anything about the entry, as deep as the removal goes, is closed: the
+     * Refuses if anything about the entry, directly or through others, is closed: the
      * removal takes along what is about the entry, and a closed entry can't be removed.
      * Open it first. Only for the removal of an entry; what a kind no longer
      * keeps is pruned whatever its state.
@@ -928,12 +926,15 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Refuses if what the entry is about is closed, and so on upwards. The entry is not above itself: in a
-     * cycle, which an older stone let entries come into, the way up ends where it comes back to the entry.
+     * Refuses if what the entry is about is closed, and so on upwards to the end, however far it is: a chain
+     * stored under several declarations can be longer than one of them allows. The entry is not above itself: in a
+     * cycle, which an older stone let entries come into, the way up ends where it comes to an entry again.
      */
     private void refuseClosedAbove(final EntryEntity entry) {
+        final Set<Long> met = new HashSet<>();
+        met.add(entry.getId());
         EntryEntity current = dao.findEntryById(entry.getAboutId());
-        for (int depth = 0; (current != null) && !current.getId().equals(entry.getId()) && (depth < MAX_DEPTH); depth++) {
+        while ((current != null) && met.add(current.getId())) {
             throwConditionalException(Boolean.TRUE.equals(current.getClosed()),
                     ReturnCode.ILLEGAL_ACTION, "The entry is about a closed one.");
             current = dao.findEntryById(current.getAboutId());
@@ -1112,8 +1113,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     /**
-     * Removes the entries with what is about them, {@link #MAX_DEPTH} levels deep, in a few statements for all of
-     * them. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
+     * Removes the entries with all that is about them, directly or through others, in a few statements for each
+     * level. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
      * about; of several, as a prune has them, one root can be about an entry below another, and is told after it.
      *
      * @return The entries which were removed, without their content
@@ -1122,18 +1123,19 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return removeLevels(levels(roots), circleId, circleSecret);
     }
 
-    /** The entries, then what is about them, level by level, {@link #MAX_DEPTH} levels deep; each entry once, at the level it was first met. */
+    /**
+     * The entries, then what is about them, level by level to the end, so nothing is left which is about an entry
+     * that is gone. A chain stored under several declarations can have more levels than one of them allows. Each
+     * entry is there once, at the level it was first met, which ends a cycle too.
+     */
     private List<List<EntryEntity>> levels(final List<EntryEntity> roots) {
         final List<List<EntryEntity>> levels = new ArrayList<>();
         final Set<Long> known = new HashSet<>();
         List<EntryEntity> level = roots;
-        for (int depth = 0; !level.isEmpty(); depth++) {
+        while (!level.isEmpty()) {
             levels.add(level);
             for (final EntryEntity entry : level) {
                 known.add(entry.getId());
-            }
-            if (depth >= MAX_DEPTH) {
-                break;
             }
             level = deeper(level, known);
         }

@@ -31,6 +31,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
@@ -994,6 +995,59 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private static List<String> idsOf(final EntryResponse response) {
         return accepted(response).getEntries().stream().map(Entry::getEntryId).toList();
+    }
+
+    /**
+     * A chain of 17 entries, one more than a declaration allows, stored under two declarations. By the second the kind of
+     * the first entry may be about the last one, and with the prune it keeps only its newest entry.
+     */
+    private List<String> chainOfTwoDeclarations(final Ruled ruled, final boolean prune) {
+        final String[] kinds = new String[16];
+        for (int i = 0; i < kinds.length; i++) {
+            kinds[i] = "'k" + i + "': {" + PLAIN + ((i == 0) ? "" : ", 'about': 'k" + (i - 1) + "'") + "}";
+        }
+        declare(ruled, kinds);
+        final List<String> chain = new ArrayList<>();
+        for (int i = 0; i < kinds.length; i++) {
+            chain.add(turn(ruled, "k" + i, chain.isEmpty() ? null : chain.getLast()));
+        }
+
+        final String[] later = Arrays.copyOf(kinds, 17);
+        later[0] = "'k0': {" + PLAIN + ", 'about': 'k16'" + (prune ? ", 'keep': 'count:1'" : "") + "}";
+        later[1] = "'k1': {" + PLAIN + "}";
+        later[15] = "'k15': {" + PLAIN + "}";
+        later[16] = "'k16': {" + PLAIN + ", 'about': 'k15'}";
+        declare(ruled, later);
+        chain.add(turn(ruled, "k16", chain.getLast()));
+
+        return chain;
+    }
+
+    @Test
+    void testARemovalTakesAChainOfTwoDeclarationsToItsEnd() throws Exception {
+        inACircleOfItsOwn("longremoval", ruled -> {
+            final List<String> chain = chainOfTwoDeclarations(ruled, false);
+            chain.add(turn(ruled, "k0", chain.getLast()));
+
+            final EntryResponse removed = inOwnTransaction(em -> new FeatureBean(em, settings)
+                    .removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), chain.getFirst()));
+
+            assertEquals(chain.reversed(), idsOf(removed));
+            assertEquals(List.of(), idsOf(list(ruled, EntryQuery.all())), "nothing is left without what it is about");
+        });
+    }
+
+    @Test
+    void testAnAddWhichWouldGoWithItsOwnPruneIsRefusedHoweverLongTheChainIs() throws Exception {
+        inACircleOfItsOwn("longprune", ruled -> {
+            final List<String> chain = chainOfTwoDeclarations(ruled, true);
+
+            final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings)
+                    .addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("k0", chain.getLast(), "last")));
+
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(chain.reversed(), idsOf(list(ruled, EntryQuery.all())), "nothing is removed");
+        });
     }
 
     private static <T> T after(final Consumer<EntityManager> work, final Callable<T> request) throws Exception {

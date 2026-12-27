@@ -461,7 +461,10 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final Entry added = convert(entry, circleId, circleSecret);
         events.add(new FeatureEvent(FeatureEvent.Change.ADDED, circleId, feature, added));
-        prune(circleFeature, kind, circleId, circleSecret);
+        // Entries of an earlier declaration can be about each other the other way round: refused, the prune is undone too.
+        throwConditionalException(prune(circleFeature, kind, circleId, circleSecret).stream().anyMatch(gone -> gone.getEntryId().equals(added.getEntryId())),
+                ReturnCode.ILLEGAL_ACTION, "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
+                        + "remove the older one first, or add the entry about another.");
         StorageCeiling.confirm(settings, dao);
 
         final EntryResponse response = new EntryResponse("The entry was successfully added.");
@@ -1017,8 +1020,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return response;
     }
 
-    /** Removes what a kind no longer keeps: entries past their age, or beyond their number. */
-    private void prune(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
+    /** Removes what a kind no longer keeps: entries past their age, or beyond their number. Returns them, with what was about them. */
+    private List<Entry> prune(final CircleFeatureEntity circleFeature, final FeatureDeclaration.Kind kind, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone;
         if (kind.keep() == FeatureDeclaration.Keep.AGE) {
             gone = dao.findEntriesOlderThan(circleFeature, kind.name(), Utilities.newDate().minusSeconds(kind.keepValue()));
@@ -1027,7 +1030,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         } else {
             gone = List.of();
         }
-        removeAll(gone, circleId, circleSecret);
+        return removeAll(gone, circleId, circleSecret);
     }
 
     /**

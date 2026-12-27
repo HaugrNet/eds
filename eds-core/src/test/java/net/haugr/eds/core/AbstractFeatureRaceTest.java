@@ -67,6 +67,7 @@ import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
+import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -688,6 +689,45 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             assertEquals(List.of("fresh", "note"), textsOf(page));
             assertEquals(List.of(MEMBER_1_ID, MEMBER_1_ID), page.getEntries().stream().map(Entry::getMemberId).toList(), "the authors, which are sealed with the secret");
         });
+    }
+
+    // An older stone, or an earlier declaration, let a reply be about a note; now a note is about a reply.
+
+    @Test
+    void testAnAddWhichItsPruneByNumberWouldTakeAlongIsRefused() throws Exception {
+        inACircleOfItsOwn("prunedcount", ruled -> assertAddTakenByItsPruneIsRefused(ruled, "count:1", 0));
+    }
+
+    @Test
+    void testAnAddWhichItsPruneByAgeWouldTakeAlongIsRefused() throws Exception {
+        inACircleOfItsOwn("prunedage", ruled -> assertAddTakenByItsPruneIsRefused(ruled, "age:3600", 1));
+    }
+
+    private void assertAddTakenByItsPruneIsRefused(final Ruled ruled, final String keep, final long aged) {
+        declare(ruled, NOTE, "'reply': {" + PLAIN + ", 'about': 'note'}");
+        final String old = turn(ruled, "note", null);
+        final String reply = turn(ruled, "reply", old);
+        ageNotes(ruled, aged);
+        declare(ruled, "'note': {" + PLAIN + ", 'about': 'reply', 'keep': '" + keep + "'}", "'reply': {" + PLAIN + "}");
+        final long circle = single(CIRCLE_ID, ruled.circleId());
+        final long bytes = storedBytes(circle);
+        final List<FeatureEvent> announced = new ArrayList<>();
+
+        final EntryResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings, announced::add)
+                .addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", reply, "new")));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: "
+                + "remove the older one first, or add the entry about another.", refused.getReturnMessage());
+        assertEquals(List.of(), announced, "what was announced of an add which was refused");
+        assertEquals(2L, single(COUNT_ENTRIES, featureOf(ruled)), "the prune of the refused add is undone");
+        assertEquals(bytes, storedBytes(circle));
+        assertEquals(sumOfParts(circle), storedBytes(circle));
+
+        // What the refusal asks for: another entry to be about, and the prune takes the old ones.
+        final String other = turn(ruled, "reply", null);
+        final String added = turn(ruled, "note", other);
+        assertEquals(List.of(added, other), idsOf(list(ruled, EntryQuery.all())));
     }
 
     private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {

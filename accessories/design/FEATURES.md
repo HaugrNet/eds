@@ -282,6 +282,7 @@ mistyped rule is never silently no rule.
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
 | an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
+| an add whose own prune (`age`, `count`) would take the new entry too, as that is about an older one of its kind, through others; only entries stored under an earlier declaration can be so. Nothing is pruned then, and nothing announced | `ILLEGAL_ACTION` (405), "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: remove the older one first, or add the entry about another." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |

@@ -29,6 +29,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -94,6 +96,8 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.StreamLimit;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import jakarta.transaction.HeuristicMixedException;
 import jakarta.transaction.HeuristicRollbackException;
 import jakarta.transaction.NotSupportedException;
@@ -1475,6 +1479,24 @@ final class CircleRotationTest extends DatabaseSetup {
         }
     }
 
+    /** The end which fails is tried again in the next round, and only the last one is worth a warning. */
+    @Test
+    void testTheCauseOfAnEndWhichFailsIsAWarningInTheLastRound() {
+        final String room = room("testTheCauseOfAnEndWhichFailsIsAWarningInTheLastRound");
+        final CircleRotations.Handoff handoff = asked(room);
+
+        try (LogCapture log = LogCapture.ofDebug(RotationBean.class)) {
+            new RotationBean(failingToEnd(), mine, null).rotate(handoff);
+
+            assertEquals(4, log.debugs().stream().filter(line -> line.contains("couldn't end yet") && line.contains("The end fails, for the test.")).count(), log.debugs().toString());
+            assertEquals(1, log.warnings().stream().filter(line -> line.contains("failed in the last round") && line.contains("The end fails, for the test.")).count(),
+                    log.warnings().toString());
+            assertEquals(List.of(), log.errors());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
     @Test
     void testAnInterruptedRotationStopsAndFreesTheCircle() {
         final String room = room("testAnInterruptedRotationStopsAndFreesTheCircle");
@@ -1879,6 +1901,20 @@ final class CircleRotationTest extends DatabaseSetup {
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         assertNotNull(handoff);
         return handoff;
+    }
+
+    /** An Entity Manager whose statement which locks the key row, the first of the end of a rotation, always fails. */
+    private EntityManager failingToEnd() {
+        return (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(), new Class<?>[] { EntityManager.class }, (proxy, method, arguments) -> {
+            if ("createNativeQuery".equals(method.getName()) && (arguments[0] instanceof String sql) && sql.startsWith("SELECT id FROM eds_keys")) {
+                throw new PersistenceException("The end fails, for the test.");
+            }
+            try {
+                return method.invoke(entityManager, arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        });
     }
 
     /** A transaction which another thread waits for: the threads of a job take turns with the Entity Manager of the test. */

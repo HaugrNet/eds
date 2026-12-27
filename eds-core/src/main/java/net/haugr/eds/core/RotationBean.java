@@ -203,7 +203,7 @@ public class RotationBean {
                 failed += reencryptAll(rotation);
             }
             resealEntries(rotation);
-            outcome = sweepDone ? endStep(rotation) : RotationManager.Outcome.MORE;
+            outcome = sweepDone ? endStep(rotation, round == (MAX_ROUNDS - 1)) : RotationManager.Outcome.MORE;
             if ((outcome == RotationManager.Outcome.MORE) && ((failed > 0) || (sweepDone && step(manager -> manager.isOnlyFailedLeft(rotation))))) {
                 // What failed its check stays on the retiring secret, so another round can't end the rotation either.
                 break;
@@ -252,7 +252,14 @@ public class RotationBean {
         return true;
     }
 
-    private RotationManager.Outcome endStep(final RotationManager.Rotation rotation) {
+    /**
+     * Tries to end the rotation.
+     *
+     * @param rotation The rotation
+     * @param last     Whether no round is left: the cause is then why the rotation is put off, and logged as a warning
+     * @return What was found, MORE if the end failed
+     */
+    private RotationManager.Outcome endStep(final RotationManager.Rotation rotation, final boolean last) {
         try {
             return step(manager -> manager.end(rotation));
         } catch (RecordIntegrityException e) {
@@ -261,7 +268,11 @@ public class RotationBean {
         } catch (RuntimeException e) {
             // An object written with the retiring secret while the end ran;
             // it is re-encrypted in the next round.
-            LOGGER.debug("The rotation of the Circle {} couldn't end yet.", rotation.externalId(), e);
+            if (last) {
+                LOGGER.warn("The end of the rotation of the Circle {} failed in the last round: {}", rotation.externalId(), e.getMessage(), e);
+            } else {
+                LOGGER.debug("The rotation of the Circle {} couldn't end yet.", rotation.externalId(), e);
+            }
             return RotationManager.Outcome.MORE;
         }
     }

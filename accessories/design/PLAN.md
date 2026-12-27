@@ -1424,7 +1424,8 @@ database*).
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
    left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
    start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
-   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; an end which fails is logged at DEBUG with its cause, in the last round
+   at WARN. A Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,

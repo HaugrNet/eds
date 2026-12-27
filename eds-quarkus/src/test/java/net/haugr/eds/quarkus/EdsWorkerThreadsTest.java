@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.quarkus.test.common.http.TestHTTPResource;
@@ -73,7 +74,7 @@ final class EdsWorkerThreadsTest {
     @Order(1)
     void testAStoneWhichHasStartedHasAllItsWorkers() {
         // The threads of a stone which an earlier test had may still be about to end.
-        BodyTestSupport.waitFor(() -> workers() == WORKERS);
+        assertDoesNotThrow(() -> BodyTestSupport.waitFor(() -> workers() == WORKERS));
     }
 
     private static long workers() {
@@ -102,6 +103,7 @@ final class EdsWorkerThreadsTest {
             System.gc();
         } while ((MeetingResponseFilter.held() > 0) && (System.nanoTime() < until));
         assertEquals(0, MeetingResponseFilter.held(), "Answers and bodies which are still held");
+        MeetingResponseFilter.forget();
     }
 
     /** One number for both: an operator who changes the maximum alone changes how many are made at the start as well. */

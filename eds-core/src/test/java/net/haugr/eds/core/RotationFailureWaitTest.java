@@ -20,7 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.haugr.eds.core.enums.Status;
@@ -44,12 +43,12 @@ final class RotationFailureWaitTest extends RotationFixture {
     private RotationBean failing(final AtomicBoolean fails, final AtomicInteger jobs) {
         return new RotationBean(entityManager, mine, null) {
             @Override
-            RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+            RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started) {
                 jobs.incrementAndGet();
                 if (fails.get()) {
                     throw new IllegalStateException("The rounds fail, for the test.");
                 }
-                return super.rounds(rotation, started, swept);
+                return super.rounds(rotation, started);
             }
         };
     }

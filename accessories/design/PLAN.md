@@ -350,8 +350,8 @@ than 200 means an EDS outcome.
 
 - **JSON API**: `accountName`; `credential`, the Base64 of its bytes (at most 1024 bytes
   decoded: a passphrase in UTF-8, a session key, an invitation token, a recovery code);
-  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (the last two only
-  where the operation says so). With `SESSION` the `accountName` is omitted; one which is given is
+  `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY` (`INVITATION` is for
+  `updateMember` only, `RECOVERY` for `updateMember` and `POST /masterKey`). With `SESSION` the `accountName` is omitted; one which is given is
   bounded as any other (75 characters, `VERIFICATION_WARNING`) and otherwise not used. Only `POST /masterKey`
   uses it: it takes no session, and treats a request with `SESSION` as one with `PASSPHRASE`, on a locked
   stone and for the claim of a fresh one too. Only a missing name is not refused by the check of the request,
@@ -618,7 +618,7 @@ Limits of the fields (`Constants`; the contract has them as `maxLength`, `patter
 | Avatar | `^[a-z0-9-]{0,32}$` |
 | Credential | 1024 bytes decoded; claim code 128 characters |
 | Public key, Circle's external key | 32768 characters; the public key `^[A-Za-z0-9._:+/=-]*$` |
-| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request |
+| Trustee secret, vault | 65536 characters each; member settings 4096; 500 secrets per request. These, the public key and the external key are stored as given, so the spaces around them count |
 | Data Type definition | 256 characters |
 | Media type | 255 characters, `type/subtype` |
 | Thumbnail | 262144 bytes |
@@ -1473,7 +1473,7 @@ database*).
    fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
    would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
    is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
-   feature touched is fired when the rounds are over, so the sockets reload. Every way of leaving sets the
+   feature touched is fired as soon as the step ends, also when it or the rest of the job fails, so the sockets reload. Every way of leaving sets the
    rotation due, so this one step serves them all, also for the Stone Administrator who is no Trustee and has no
    Circle Secret.
 3. **The job** re-encrypts every content whose `eds_data.key_id` isn't the current secret, in batches of
@@ -1492,7 +1492,8 @@ database*).
 5. **The end, in one transaction** (`RotationManager.end`, under the lock of the Circle), when no object is
    left on the retiring secret: a Trustee who has the retiring one only gets the new one (a second line, as the
    start leaves no such Trustee), the retiring copies and their `eds_keys` row are deleted, and
-   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; a Circle whose rotation can't end waits an hour for the next try.
+   `rotate_circle_key_due` is set (see above). Up to 5 rounds are tried; an end which fails is logged at DEBUG with its cause, in the last round
+   at WARN. A Circle whose rotation can't end waits an hour for the next try.
 
 **Reading and writing during a rotation.** Each object names its secret (`eds_data.key_id`), and a
 Trustee's row holds each secret in use, so a read picks the one of the object (`unwrapCircleKey(trustee,
@@ -1527,7 +1528,7 @@ takes the key row first, right after the Circle and before it counts the content
 `FOR UPDATE SKIP LOCKED` (`RotationDao.lockKeyUnlessHeld`; `FOR UPDATE` is the one mode which conflicts with a
 key share). A write which holds the key share makes it skip: the end has changed nothing, answers "more to do"
 and waits for nobody, so it never holds the Trustee rows which the write takes at its end, and the write is
-stored. The job waits 5 s between its five rounds; if the key row is still held after them, the Circle is
+stored. The job waits 5 s between its five rounds; it stops after one of them when only objects which failed their check are left on the retiring secret. If the key row is still held after them, the Circle is
 tried again after an hour, at the next request of a Trustee (a stone which restarts forgets the wait). Only a
 write which read its Trustee row before the rotation started can hold the retiring key, so these writes only
 become fewer, and the end is put off until the longest of them has ended (it lasts at most
@@ -1572,13 +1573,13 @@ Member's row goes with both.
 **An object which fails its check** while it is re-encrypted is marked for the sanity check (`FAILED`) and
 skipped; the rotation then can't end and keeps the retiring secret until the object is deleted, replaced or read sound again;
 the Circle's next try waits an hour, instead of every request starting a job which fails again. A failure of
-the database (a deadlock, say) only makes the object wait for the next round. A job which ends in any other
+the database (a deadlock, say), or a reader of the content which stops for any other reason, only makes the object wait for the next round. A job which ends in any other
 exception holds the Circle back as well: its next try waits 30 s, and each failure in a row doubles the wait, up to
 5 minutes (a constant; the count is kept in the stone's process, and a job which ends without an exception starts it
 over). The inventory's `rotationsWaiting` counts the Circles of the stone which wait, for this or any other reason.
-While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed; the inventory's `rotationObjectsFailed` counts the failed ones.
+While a RETIRING secret exists no rotation starts, whoever asks (a Circle has at most two secrets at a time; `rotateCircle` does nothing, and touches no date): where a removal has set the due date it stays set, and the next rotation starts when this one ends (`Outcome.AGAIN`). `rotateCircle` answers that the rotation under way has not ended, with the number of objects left and of those which failed, both as counted before it waited for the Circle; of a rotation which started while it waited it says so, without numbers. The inventory's `rotationObjectsFailed` counts the failed ones.
 A stop of the stone during a copy is not damage: an interrupted copy is not marked, the job ends as interrupted (one WARN), and the next job continues from what is stored.
-The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. Where several objects are copied at a time, an interrupt of one of the copying threads alone marks no object either, but ends the job as any other exception does (ERROR, and the wait from 30 s).
+The job does not know who interrupted it: any interrupt which its own thread meets while it waits, or while it copies an object itself, is taken for the stop of the stone. It ends with the same WARN, marks no object and loses no data, and the Circle is free at once and not held back, so the next unwrapping request of a Trustee starts the job again. The same holds where several objects are copied at a time and the interrupt meets one of the copying threads alone.
 
 **Binding.** A Trustee row's AADs hold `circleId|memberId|keyId`, so the wrapped secrets of the two versions
 can't be swapped between rows.
@@ -1593,7 +1594,8 @@ can't be swapped between rows.
   Deleting a Circle deletes its content before its keys.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
-unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
+unless running: `started`, `objects`, `objectsDone`; `CircleRotation`; the retiring secret is read before the active one, and the
+objects on both are counted by one statement, so a rotation which starts or moves an object meanwhile gives no wrong number); the socket frames `ROTATING` and
 `ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.
@@ -3284,7 +3286,7 @@ tries a connection which has been idle for half a second before it hands it out 
 of 2 seconds for a try (`application.properties`), so a database which restarts costs the requests which were under way and
 those which take a connection which was used less than half a second before, once each, and not a burst for two minutes. A
 text of the sender which meets a connection of the pool which was ended and was not tried yet is sent once more on a fresh connection (`SEND_ATTEMPTS`), and is lost if that fails too, as any text which can't
-be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut is found within 16 seconds and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
+be sent is. A cut which sends no reset breaks nothing which the driver sees, so the listening thread listens again on its connection every 10 seconds (`PostgresPeers.hear`: a second `LISTEN` changes nothing on a connection which listens, the database answers it, and it stays the last statement of the connection, as `pg_stat_activity` shows), and every statement of the listening and of the sending connection has a network timeout of 5 seconds (`setNetworkTimeout`, which the pool puts back when the connection returns): a connection which does not answer is ended as one which failed, so the cut of a connection which listens is found within 16 seconds (plus the time which the handlers of what it heard take, as they run on the listening thread) and the channel is made again, with the gap. A cut in the middle of one notification is not found by the probe (the driver waits for the rest of it without a limit).
 
 **Claims.** What only one stone of a database may do at a time is claimed first
 (`Claims`, `PostgresClaims`): the rotation of one Circle's Circle Secret (kind 1, id the
@@ -3725,7 +3727,8 @@ lost). The rules:
 
 ### The order of the locks
 
-The order decides what may wait for what, so no two requests wait for each other. From the first to
+The order decides what may wait for what, so no two requests wait for each other, but for the few places named
+below, where the database ends one of the two. From the first to
 the last a transaction takes the classes below; a class which the request does not need is left out.
 
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
@@ -3864,7 +3867,11 @@ found (404); a feature which became read-only is read, and nothing is deleted.
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the
 Trustees: an upload holds the content rows and waits for its Trustee row at its end, so deleting the Trustee
 rows first would deadlock with every upload of the Circle. So the delete waits until the uploads which hold its
-rows are committed, and uploads which come later wait for the delete without holding anything. A content is
+rows are committed, and uploads which come later wait for the delete without holding anything. An add of a Data
+Object or a folder, which locks no Circle, can still deadlock with the delete: the delete holds the Circle's row
+`FOR NO KEY UPDATE`, so the foreign key of the new row gets its key share of it, and the add then waits for the folder,
+which the delete holds, while the delete of the Circle's row waits for the key share. The database ends one of the two after about a second; it is
+answered busy (503), nothing is lost, and a retry works. A content is
 deleted with a native `DELETE FROM eds_data` (the database takes the parts with each row): `DataEntity.parts`
 is an element collection, and Hibernate's bulk delete would delete the parts first, without the content row
 which the rotation holds while it replaces them. A second delete of a Circle which waited for the first is
@@ -3986,7 +3993,7 @@ one Circle cannot, as both take the Trustee row before the stored bytes.
 **PostgreSQL.** A deadlock which the database finds (`deadlock_timeout`, 1 s) rolls one
 transaction back with state 40P01, which is answered `SERVICE_BUSY`; a retry succeeds. The
 order above exists to keep that to the few places where two locks cannot be ordered (a copy
-or move between two Circles against the rotation of the Member's keys).
+or move between two Circles against the rotation of the Member's keys; an add to a Circle which is deleted).
 
 ## Authenticated rows
 

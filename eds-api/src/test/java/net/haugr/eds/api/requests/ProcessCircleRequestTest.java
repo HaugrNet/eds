@@ -190,4 +190,23 @@ final class ProcessCircleRequestTest {
         final Map<String, String> errors = request.validate();
         assertEquals("Cannot create a new Circle, without the Circle Name.", errors.get(Constants.FIELD_CIRCLE_NAME));
     }
+
+    /** The secret and the shared value are stored as given, so the spaces around them count. */
+    @Test
+    void testTheSpacesAroundAStoredValueCount() {
+        final ProcessCircleRequest request = new ProcessCircleRequest();
+        request.setAccountName(Constants.ADMIN_ACCOUNT);
+        request.setCredential(TestUtilities.convert(Constants.ADMIN_ACCOUNT));
+        request.setAction(Action.CREATE);
+        request.setCircleName("Name");
+        request.setSecret(" " + "s".repeat(Constants.MAX_SECRET_LENGTH - 1));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH - 1) + " ");
+        assertEquals(Map.of(), request.validate());
+
+        request.setSecret(" " + "s".repeat(Constants.MAX_SECRET_LENGTH));
+        request.setCircleKey("k".repeat(Constants.MAX_CIRCLE_KEY_LENGTH) + " ");
+        final Map<String, String> errors = request.validate();
+        assertEquals("The secret must be at most " + Constants.MAX_SECRET_LENGTH + " characters.", errors.get(Constants.FIELD_SECRET));
+        assertEquals("The circleKey must be at most " + Constants.MAX_CIRCLE_KEY_LENGTH + " characters.", errors.get(Constants.FIELD_CIRCLE_KEY));
+    }
 }

@@ -52,6 +52,12 @@ final class ReturnCodeCausesTest {
         }
     }
 
+    /** A copy or a move which the stop of the stone cuts off is answered with this code. */
+    @Test
+    void testServiceBusyNamesTheStopOfTheStone() {
+        assertTrue(ReturnCodeCauses.of(ReturnCode.SERVICE_BUSY).contains("a copy or a move of content was cut off, as the stone stops"));
+    }
+
     @Test
     void testSettingErrorIsNeverRaised() {
         assertTrue(ReturnCodeCauses.of(ReturnCode.SETTING_ERROR).startsWith("Never raised"));

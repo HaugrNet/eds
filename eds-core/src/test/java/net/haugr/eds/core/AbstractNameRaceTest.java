@@ -74,6 +74,7 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -287,6 +288,26 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), lost.getReturnCode(), lost.getReturnMessage());
         assertEquals(FOLDER_GONE, lost.getReturnMessage());
         assertEquals(0, count(LockSql.COUNT_CHILDREN, folderRow));
+    }
+
+    // =========================================================================
+    // The Member who is removed while something is added to the root of the Circle
+    // =========================================================================
+
+    /** The root is looked for by a Trustee of the Circle; a Member who was removed just before is told so, and not that the Circle is broken. */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = { "ADD", "COPY", "MOVE" })
+    void testAMemberRemovedBeforeTheRootIsLookedForIsToldSo(final Action action) {
+        final String from = createCircle("removed from");
+        final String to = createCircle("removed to");
+        final String file = addCommitted(from, "Moved.txt");
+        final ProcessDataRequest request = (action == Action.ADD) ? add(to, null, "Late") : transfer(action, file, to);
+
+        final ProcessDataResponse refused = overtaken(em -> prepareShareBean(em, settings).processData(request),
+                new Moment(LOOKUP.and(sql -> sql.contains("='/'")), () -> removeTrustees(to)));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(AbstractManager.NO_LONGER_PERMITTED, refused.getReturnMessage());
     }
 
     // =========================================================================

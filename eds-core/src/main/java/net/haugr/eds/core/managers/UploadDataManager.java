@@ -21,7 +21,6 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.GeneralSecurityException;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Objects;
@@ -81,8 +80,6 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
     /** The answer to an upload with If-None-Match: * to a Data Object which has content. */
     static final String CONTENT_EXISTS = "The content exists already (If-None-Match).";
     private static final int MAX_CAUSES = 12;
-    /** How long the end of an upload waits for a lock, at least: the work of hours must not be lost for a row held a few seconds. */
-    private static final long TAIL_LOCK_WAIT_MILLIS = 30_000;
 
     private final InputStream content;
     private final long length;
@@ -236,7 +233,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
             encrypting = DataStreams.encrypt(circleSecret, context, verdict.watch(body), length);
             StorageCeiling.check(settings, dao, replaced, encrypting.storedLength());
             try {
-                dao.writeContent(circleId, id, connection -> waitLongerAtTheEnd(connection,
+                dao.writeContent(circleId, id, connection -> LockTimeout.waitLongerAtTheEnd(connection,
                         EncryptedDataStore.write(connection, id, encrypting, encrypting.storedLength(), algorithm, settings.getStreamReadBatchSize())));
             } catch (EDSException e) {
                 throw e;
@@ -290,7 +287,7 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         final long id = target.id();
         final long stored;
         try {
-            stored = dao.writeContent(target.circleId(), id, connection -> waitLongerAtTheEnd(connection,
+            stored = dao.writeContent(target.circleId(), id, connection -> LockTimeout.waitLongerAtTheEnd(connection,
                     EncryptedDataStore.writeToTheEnd(connection, id, encrypting, algorithm, settings.getStreamReadBatchSize())));
         } catch (EDSException e) {
             throw e;
@@ -312,19 +309,6 @@ public final class UploadDataManager extends AbstractManager<DataDao, ProcessDat
         }
 
         return encrypting;
-    }
-
-    /**
-     * Once the last byte is written, and before the first statement which waits for a row again (the hold of the
-     * Trustee row, which comes before the change of the stored bytes of the Circle), the upload is told to wait
-     * long for a lock: it has streamed for as long as its client took, and must not be rolled back, and so lost,
-     * because a short change of a trustee holds a row a few seconds. The wait for a lock at its start was the
-     * short one of a request.
-     */
-    private static <T> T waitLongerAtTheEnd(final Connection connection, final T written) throws SQLException {
-        LockTimeout.apply(connection, Math.max(LockTimeout.millis(), TAIL_LOCK_WAIT_MILLIS));
-
-        return written;
     }
 
     /** Where content of unknown length is written to, and the counted bytes which go with what it replaces. */

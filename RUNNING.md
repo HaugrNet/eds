@@ -539,7 +539,7 @@ nothing for anybody else, so a write is limited in two ways:
   same new object, which waits for the first, then meets; but not at its end, where it
   waits up to 30 seconds (or the limit, if that is longer) for the row of the stored bytes of
   the Circle: the work of hours is not thrown away for a change which held a row for a few
-  seconds. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
+  seconds. A copy or move of large content waits as long at its end. The count of the wrong passphrases of an account (`eds.auth.max.failed.attempts`,
   when it is on) has the same limit on the row of the account, and is answered `503` with it.
   A request which finds no free connection in the pool within 5 seconds (see `EDS_DB_POOL_SIZE`) is
   answered `503` too, with the text that the stone had no free database connection for it and did

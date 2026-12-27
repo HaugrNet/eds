@@ -2020,7 +2020,8 @@ stone would fail. The stone limits them instead of reading differently:
    `EDS_DB_LOCK_TIMEOUT` (3000 ms) for a row (PostgreSQL `lock_timeout`, set for the
    transaction only) and is then answered `SERVICE_BUSY`; the REST and the WebSocket
    path both map it. Uploads stay under the places of the streams, take no write
-   place, and their tail waits at least 30 seconds for the row it ends on. What
+   place, and their tail waits at least 30 seconds for the row it ends on, as the tail of a copy or
+   move of large content does (`LockTimeout.waitLongerAtTheEnd`). What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
    content after a download save the sanity status only if the row is free (`FOR UPDATE
    SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a

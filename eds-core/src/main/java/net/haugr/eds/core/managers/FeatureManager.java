@@ -1280,13 +1280,9 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return (previous != null) ? previous : next;
     }
 
-    /** The secret an entry's content is stored with. */
+    /** The secret an entry's content is stored with, or null if the Trustee has it no longer, or not yet. */
     private SecretEDSKey contentSecret(final SecretEDSKey circleSecret, final DataEntity data) {
-        final SecretEDSKey other = ((reader == null) || (data.getKey().getId() == currentKeyId)) ? circleSecret : otherSecret();
-        if (other == null) {
-            throw new CryptoException("The Circle Secret of the entry is not available.");
-        }
-        return other;
+        return ((reader == null) || (data.getKey().getId() == currentKeyId)) ? circleSecret : otherSecret();
     }
 
     /**
@@ -1363,8 +1359,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** The decrypted content, Base64; null if it can't be read. */
     private String content(final SecretEDSKey circleSecret, final DataEntity data, final MetadataEntity metadata) {
+        // Not in the try: a Member who is found removed from the Circle as the Trustee is read again is refused, which is no damage.
+        final SecretEDSKey secret = contentSecret(circleSecret, data);
         try {
-            final byte[] content = DataFormat.decrypt(contentSecret(circleSecret, data), dataContext(data), data.getData());
+            if (secret == null) {
+                throw new CryptoException("The Circle Secret of the entry is not available.");
+            }
+            final byte[] content = DataFormat.decrypt(secret, dataContext(data), data.getData());
             final String encoded = Base64.getEncoder().encodeToString(content);
             Arrays.fill(content, (byte) 0);
             return encoded;

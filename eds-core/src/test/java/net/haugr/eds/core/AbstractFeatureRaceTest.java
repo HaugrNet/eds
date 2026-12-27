@@ -68,6 +68,7 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.features.FeatureEvent;
+import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.EntryEntity;
@@ -978,18 +979,71 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    /**
+     * A rotation begins and has moved the contents, but no author yet, and the Member who reads is removed from the Circle: the
+     * Trustee row is looked for again for the content, and the Member is refused, as one who comes afterwards is.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Read.class, names = { "PAGE", "ENTRY" })
+    void testAMemberRemovedWhileOnlyTheContentsAreMovedIsRefused(final Read read) throws Exception {
+        inACircleOfItsOwn("removedreader", ruled -> {
+            declare(ruled, NOTE);
+            final String note = turn(ruled, "note", null);
+            addWriter(ruled.circleId(), MEMBER_2_ID);
+            final byte[] reader = session(MEMBER_2);
+
+            final EntryResponse response = rotated(ruled.circleId(), handoff -> readBeside("eds_entries", Moment.BEFORE, () -> {
+                moveContents(begin(handoff));
+                removeTrustee(ruled.circleId(), MEMBER_2_ID);
+            }, features -> (read == Read.PAGE)
+                    ? features.entries(reader, ruled.circleId(), ruled.feature(), EntryQuery.all())
+                    : features.entry(reader, ruled.circleId(), ruled.feature(), note)));
+
+            assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), response.getReturnCode(), response.getReturnMessage());
+            assertEquals(AbstractManager.NO_LONGER_PERMITTED, response.getReturnMessage());
+        });
+    }
+
+    /** The Trustee row is read again once in a request, however many entries of a page open with none of its secrets. */
+    @Test
+    void testAPageWithSeveralDamagedAuthorsReadsTheTrusteeAgainOnlyOnce() throws Exception {
+        inACircleOfItsOwn("damagedauthors", ruled -> {
+            declare(ruled, NOTE);
+            final List<String> notes = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                notes.add(turn(ruled, "note", null));
+            }
+            final long sound = readsOfTheTrustee(ruled);
+            inOwnTransaction(em -> {
+                notes.forEach(note -> entity(em, note).setAuthor(new byte[48]));
+                return null;
+            });
+
+            assertEquals(sound + 1, readsOfTheTrustee(ruled), "the reads of the Trustee for a page of five damaged authors");
+        });
+    }
+
+    private long readsOfTheTrustee(final Ruled ruled) {
+        return statementsOf(ruled, 5).stream().filter(sql -> sql.contains("from eds_trustees")).count();
+    }
+
     private RotationManager.Rotation begin(final CircleRotations.Handoff handoff) {
         return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
     }
 
     /** Moves the content and the authors of all entries to the new secret, as the job does. */
     private void move(final RotationManager.Rotation rotation) {
+        moveContents(rotation);
+        final long last = inOwnTransaction(em -> new RotationManager(settings, em, null).resealEntries(rotation, 0, 100));
+        assertTrue(last > 0, "the entries were sealed anew");
+    }
+
+    /** Moves the content of all entries alone, as the job does first. */
+    private void moveContents(final RotationManager.Rotation rotation) {
         for (final long content : inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100))) {
             final Boolean moved = inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, content));
             assertEquals(Boolean.TRUE, moved);
         }
-        final long last = inOwnTransaction(em -> new RotationManager(settings, em, null).resealEntries(rotation, 0, 100));
-        assertTrue(last > 0, "the entries were sealed anew");
     }
 
     @Test
@@ -1388,12 +1442,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     private Leaver leaverIn(final int pins) {
         final String circleId = circleOf(MEMBER_1, "leaver " + String.format("%08x", UUID.randomUUID().getMostSignificantBits() & 0xffffffffL));
-        final ProcessTrusteeRequest invite = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
-        invite.setAction(Action.ADD);
-        invite.setCircleId(circleId);
-        invite.setMemberId(MEMBER_2_ID);
-        invite.setTrustLevel(TrustLevel.WRITE);
-        assertTrue(inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(invite)).isOk());
+        addWriter(circleId, MEMBER_2_ID);
         final byte[] admin = session(Constants.ADMIN_ACCOUNT);
         final byte[] owner = session(MEMBER_1);
         final WriteLimit limit = WriteLimit.of(null, 8, 16, System::currentTimeMillis, true);
@@ -1411,6 +1460,16 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         }
 
         return new Leaver(circleId, circle, single(FEATURE_ID, circle));
+    }
+
+    private void addWriter(final String circleId, final String memberId) {
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.ADD);
+        request.setCircleId(circleId);
+        request.setMemberId(memberId);
+        request.setTrustLevel(TrustLevel.WRITE);
+        final EDSResponse added = inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(request));
+        assertTrue(added.isOk(), added.getReturnMessage());
     }
 
     private void removeTrustee(final String circleId, final String memberId) {

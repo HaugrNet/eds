@@ -580,7 +580,6 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         read.setKeyAlgorithm(account.getKeyAlgorithm());
         read.setMemberKey(account.getMemberKey());
         read.setPublicKey(account.getPublicKey());
-        read.setPrivateKey(account.getPrivateKey());
         if (!dao.lockMemberIfThere(account.getId())) {
             throw new IdentificationException("No such Account exist.");
         }
@@ -590,24 +589,42 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /**
      * Whether the keys which a passphrase opens are those it was checked
-     * against: the salt, the algorithms and the stone's own keys. The public
+     * against: the salt, the algorithms and the stone's own keys. A new
+     * passphrase has a new salt, and new keys have a new public key. The salt
+     * is compared as it is, not as it is sealed, and the sealed private keys
+     * aren't compared: the replacement of the MasterKey seals both anew, which
+     * doesn't make the passphrase wrong. The public
      * key of a client isn't one of them, as the passphrase doesn't open it, so
      * a client registering it meanwhile doesn't make the passphrase wrong. The
      * credential is overwritten once the request is verified, so it can't be
      * checked again here, as {@link #keysNow} does: a change of the keys is
      * refused.
      */
-    private static boolean sameKeysOfThePassphrase(final MemberEntity read, final MemberEntity current) {
-        return Objects.equals(read.getSalt(), current.getSalt())
-                && (read.getPbeAlgorithm() == current.getPbeAlgorithm())
+    private boolean sameKeysOfThePassphrase(final MemberEntity read, final MemberEntity current) {
+        return (read.getPbeAlgorithm() == current.getPbeAlgorithm())
                 && Objects.equals(read.getPbeIterations(), current.getPbeIterations())
                 && (read.getKeyAlgorithm() == current.getKeyAlgorithm())
                 && Objects.equals(read.getPublicKey(), current.getPublicKey())
-                && Objects.equals(read.getPrivateKey(), current.getPrivateKey());
+                && sameValue(memberSaltAad(current), read.getSalt(), current.getSalt());
+    }
+
+    /** Whether two values are the same under the seal of the MasterKey, which each replacement of the MasterKey makes anew. */
+    private boolean sameValue(final String aad, final String read, final String current) {
+        boolean same = Objects.equals(read, current);
+        if (!same && (read != null) && (current != null)) {
+            try {
+                same = Objects.equals(stampOf(aad, read), stampOf(aad, current));
+            } catch (CryptoException _) {
+                // One of them doesn't open, so they are not the same: the salt of an invitation, say, is a keyed hash and no sealed value.
+                same = false;
+            }
+        }
+
+        return same;
     }
 
     /** Whether the account read before still has the keys its passphrase was checked against. */
-    private static boolean sameKeys(final MemberEntity read, final MemberEntity current) {
+    private boolean sameKeys(final MemberEntity read, final MemberEntity current) {
         return sameKeysOfThePassphrase(read, current) && Objects.equals(read.getMemberKey(), current.getMemberKey());
     }
 
@@ -1155,7 +1172,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new AuthenticationException(INVALID_RECOVERY);
         }
         dao.refresh(account);
-        if (!Objects.equals(openedWrapper, account.getRecoveryKey()) || !Objects.equals(openedKeys, account.getPublicKey())) {
+        if (!sameValue(RecoveryKeys.outerAad(account.getExternalId(), account.getKeyAlgorithm()), openedWrapper, account.getRecoveryKey())
+                || !Objects.equals(openedKeys, account.getPublicKey())) {
             RecoveryAttempts.refused();
             throw new AuthenticationException(INVALID_RECOVERY);
         }
@@ -1394,12 +1412,20 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
 
     /** A fingerprint of the Member's salt, as it is whatever the MasterKey version which seals it. */
     private String saltStamp(final MemberEntity entity) {
-        final byte[] salt = crypto.openWithMasterKey(memberSaltAad(entity), entity.getSalt());
+        return stampOf(memberSaltAad(entity), entity.getSalt());
+    }
+
+    /** A fingerprint of a value which the MasterKey seals, as it is whatever the version which seals it; the value itself is let go of. */
+    private String stampOf(final String aad, final String sealed) {
+        final byte[] value = crypto.openWithMasterKey(aad, sealed);
+        final String stamp;
         try {
-            return Crypto.fingerprint(Base64.getEncoder().encodeToString(salt));
+            stamp = Crypto.fingerprint(Base64.getEncoder().encodeToString(value));
         } finally {
-            Arrays.fill(salt, (byte) 0);
+            Arrays.fill(value, (byte) 0);
         }
+
+        return stamp;
     }
 
     private void checkCredentials(final MemberEntity entity, final byte[] credential) {

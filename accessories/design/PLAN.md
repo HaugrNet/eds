@@ -2181,7 +2181,10 @@ Connections are held for as short a time as the work allows:
   transaction of its own (`AuthAttempts.findAccount`, `REQUIRES_NEW` in `AuthLimitBean`)
   and the passphrase checked before the request's transaction reads anything; then the
   account is read again and the passphrase checked again only if its keys changed
-  meanwhile (`sameKeys`). An unknown name costs the same work and gets the same answer
+  meanwhile (`sameKeys`); a write asks the same once it has locked the account (`lockAndRereadMember`), and refuses.
+  The salt is compared as it is, not as the MasterKey seals it, and so is what a recovery code opened: the replacement of the
+  MasterKey seals both anew at any moment, and a right passphrase or code stays right
+  (`AbstractAuthorizationRaceTest`). An unknown name costs the same work and gets the same answer
   as a wrong passphrase. A stone's first account is still claimed in the request's
   transaction.
 - **The JSON provider** is made once (`JsonFactories`: one `JsonBuilderFactory` and one

@@ -74,8 +74,10 @@ import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.DataFormat;
+import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.managers.AbstractManager;
+import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.FeatureDao;
@@ -83,10 +85,12 @@ import net.haugr.eds.core.model.RotationDao;
 import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
+import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -124,6 +128,12 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     protected static void use(final LockDatabase lockDatabase) {
         database = lockDatabase;
         own = lockDatabase.factory();
+    }
+
+    /** Counted attempts lock the row of the Member at each login: a request would wait there, before its passphrase is checked. */
+    @BeforeEach
+    void countNoAttempts() {
+        settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "0");
     }
 
     @AfterEach
@@ -261,7 +271,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         assertTrue(inOwnTransaction(em -> role(em, MEMBER_5_ID, MemberRole.ADMIN)).isOk());
 
         try {
-            final ProcessMemberResponse created = whileTheRoleChanges(em -> assertTrue(role(em, MEMBER_5_ID, MemberRole.STANDARD).isOk()), em -> {
+            final ProcessMemberResponse created = whileTheAccountChanges(em -> assertTrue(role(em, MEMBER_5_ID, MemberRole.STANDARD).isOk()), em -> {
                 final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, MEMBER_5);
                 request.setAction(Action.CREATE);
                 request.setNewAccountName(name);
@@ -805,13 +815,13 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         final long before = countedTotal();
 
         final ByteArrayInputStream asLongAsBefore = new ByteArrayInputStream(generateData(1_000));
-        final ProcessDataResponse refused = whileTheRoleChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
+        final ProcessDataResponse refused = whileTheAccountChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
                 em -> replace(em, Way.KNOWN_LENGTH, stored, asLongAsBefore));
         assertNoRoom(refused);
         assertEquals(1_000, asLongAsBefore.available(), "The body was read, although it can't fit.");
         assertEquals(before - 900, countedTotal());
 
-        assertTaken(whileTheRoleChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
+        assertTaken(whileTheAccountChanges(em -> assertTaken(replace(em, first, stored, new ByteArrayInputStream(generateData(100)))),
                 em -> replace(em, Way.KNOWN_LENGTH, stored, new ByteArrayInputStream(generateData(100)))));
         assertEquals(before - 900, countedTotal());
         assertTheTotalMatchesTheParts(stored.circleId());
@@ -972,7 +982,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         // the flag still set and waits for the hold, so it is only not refused if it reads the account anew
         // after the hold: it then wraps the Circle Secret to the new keys, which a second rotation of the keys
         // opens. This is a proof of the place of the check; the base has no refusal, so it passes there as well.
-        final ProcessTrusteeResponse added = whileTheRoleChanges(em -> firstChoice(em, account), em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
+        final ProcessTrusteeResponse added = whileTheAccountChanges(em -> firstChoice(em, account), em -> add(em, MEMBER_1, circleId, account.id(), TrustLevel.WRITE));
         assertTrue(added.isOk(), added.getReturnMessage());
         final ProcessMemberResponse again = inOwnTransaction(em -> rekey(em, account.name()));
         assertTrue(again.isOk(), again.getReturnMessage());
@@ -1267,6 +1277,86 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         });
     }
 
+    // =========================================================================
+    // A change of an account, whose row is written after the credential was checked
+    // =========================================================================
+
+    /**
+     * The job which replaces the MasterKey seals the salt, the private keys and the recovery wrapper of an account anew
+     * while a request waits for it whose passphrase, or whose recovery code, was checked before: it is still right.
+     */
+    @Test
+    void testAChangeOfTheAccountGoesOnAfterTheJobSealedItAnew() throws Exception {
+        final Account account = ownAccount("sealed meanwhile");
+        final MasterKey masterKey = MasterKey.getInstance();
+        assertTrue(masterKey.addVersion(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 2, masterKey.getKcv()));
+
+        final byte[] code = afterTheJob(account, em -> recoveryCode(em, account)).getRecoveryKey();
+        afterTheJob(account, em -> recover(em, account, code));
+        afterTheJob(account, em -> rekey(em, account.name()));
+        afterTheJob(account, em -> newPassphrase(em, account, "another"));
+    }
+
+    /** A passphrase or a recovery code which was replaced while the request waited is refused. */
+    @Test
+    void testAChangeOfTheAccountIsRefusedAfterItsPassphraseOrCodeWasReplaced() throws Exception {
+        final Account account = ownAccount("replaced meanwhile");
+        final byte[] code = inOwnTransaction(em -> recoveryCode(em, account)).getRecoveryKey();
+
+        final ProcessMemberResponse recovery = whileTheAccountChanges(em -> assertTrue(recoveryCode(em, account).isOk()), em -> recover(em, account, code));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), recovery.getReturnCode(), recovery.getReturnMessage());
+
+        final ProcessMemberResponse keys = whileTheAccountChanges(em -> assertTrue(newPassphrase(em, account, "another").isOk()), em -> rekey(em, account.name()));
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), keys.getReturnCode(), keys.getReturnMessage());
+    }
+
+    /** The request waits for the job, which has sealed the row with the next MasterKey, and succeeds; then all of the row is sealed with the current one again. */
+    private ProcessMemberResponse afterTheJob(final Account account, final Function<EntityManager, ProcessMemberResponse> request) throws Exception {
+        final ProcessMemberResponse response = whileTheAccountChanges(em -> sealAnew(em, account, 2), request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        for (final int version : new int[] {2, 1}) {
+            inOwnTransaction(em -> {
+                sealAnew(em, account, version);
+                return null;
+            });
+        }
+
+        return response;
+    }
+
+    /** The step of the job which replaces the MasterKey, for the row of the account alone. */
+    private void sealAnew(final EntityManager em, final Account account, final int version) {
+        final long id = new CommonDao(em).find(MemberEntity.class, account.id()).getId();
+        assertEquals(1, new MasterKeyRotationManager(settings, em).rewrap(MasterKeyRotationManager.Table.MEMBERS, version, id - 1, 1).changed());
+    }
+
+    private ProcessMemberResponse recoveryCode(final EntityManager em, final Account account) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+        request.setAction(Action.RECOVER);
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    /** The account gets its passphrase again, the one of {@link #credentialOf} for the name, with a recovery code. */
+    private ProcessMemberResponse recover(final EntityManager em, final Account account, final byte[] code) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+        request.setAction(Action.UPDATE);
+        request.setCredentialType(CredentialType.RECOVERY);
+        // A copy, as the request wipes its credential.
+        request.setCredential(code.clone());
+        request.setNewCredential(credentialOf(account.name()));
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
+    private ProcessMemberResponse newPassphrase(final EntityManager em, final Account account, final String passphrase) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+        request.setAction(Action.UPDATE);
+        request.setNewCredential(credentialOf(passphrase));
+
+        return prepareManagementBean(em, settings).processMember(request);
+    }
+
     private ProcessMemberResponse login(final EntityManager em, final String account) {
         final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account);
         request.setAction(Action.LOGIN);
@@ -1390,17 +1480,18 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
     }
 
     /**
-     * Runs the request while the holder has made its change of a role (and
-     * holds what it locked), which it commits once the request waits.
+     * Runs the request while the holder has made its change of an account (and
+     * holds what it locked), which it commits once the request waits; a
+     * request which doesn't wait fails the test.
      */
-    private <T extends EDSResponse> T whileTheRoleChanges(final Consumer<EntityManager> change, final Function<EntityManager, T> request) throws Exception {
+    private <T extends EDSResponse> T whileTheAccountChanges(final Consumer<EntityManager> change, final Function<EntityManager, T> request) throws Exception {
         try (EntityManager holder = own.createEntityManager(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             try {
                 holder.getTransaction().begin();
                 change.accept(holder);
                 holder.flush();
                 final Future<T> waiting = executor.submit(() -> inOwnTransaction(request));
-                BlockedSessions.await(database, 1, 0, waiting);
+                BlockedSessions.awaitStrict(database, 1, waiting);
                 holder.getTransaction().commit();
 
                 return waiting.get(WAIT_SECONDS, TimeUnit.SECONDS);

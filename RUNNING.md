@@ -452,6 +452,35 @@ The size of a request body:
   left before, until the thread which works on it is done.
   Reserving the large class for the authenticated is a candidate for 2.1.
 
+#### The heap
+
+An answer with more than 256 KiB of content (a page of entries, one entry, `POST /data/fetchData`) costs up to
+4.7 times its content while it is loaded. So the stone gives only as many at once as fit into a third of the heap, and
+answers the others `503` (`SERVICE_BUSY`, `fetchData` with the code only) before anything is loaded:
+
+| Heap (`-Xmx`) | At once, with `eds.data.max.inline.size` of 10 MiB | For a Member | At the largest inline limit for the heap (table above) |
+|---|---|---|---|
+| 512 MB | 3 | 1 | 2 (15 MiB), 1 for a Member |
+| 1 GB | 7 | 3 | 2 (32 MiB), 1 for a Member |
+| 2 GB | 14 | 7 | 2 (64 MiB), 1 for a Member |
+
+There are always 2: with an inline limit above those they can take more than a third (64 MiB at 1 GB: 600 MiB). Lists without large
+content, uploads and downloads do not need these places. **Give a stone with several Members at least 1 GB**: at 512 MB a Member reads one large content at a time.
+
+What the stone holds has a limit for each kind, but not for all of them together, and they do not fit into the heap if all are full in the
+same moment (calculated, in MB, with the default settings):
+
+| At most | 512 MB | 1 GB |
+|---|---|---|
+| Bodies of requests, while they are parsed (7 times their bytes) | 448 | 896 |
+| Answers with large content | 151 | 352 |
+| Unsent frames of the sockets (two bytes for a character) | 268 | 268 |
+| Copies of inline content | 350 | 350 |
+| Uploads and downloads | 200 | 200 |
+| Requests which wait | 32 | 64 |
+
+The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes), so a container needs more than its `-Xmx`.
+
 The streaming settings are EDS settings, changed with the settings request:
 
 | Setting | Default | Description |
@@ -1028,9 +1057,12 @@ What it leaves, written down as limits:
   accepted passphrase forgets the name for that source).
 - **Waiting uses threads.** A request which waits holds a worker thread of the stone: up to
   16 of one source (its share) and 64 in all. The stone has 200 worker threads, all made at
-  the start (`quarkus.thread-pool.max-threads`, see "Properties"), so these 64 and the at
-  most 16 streams leave the other requests their threads; the waiting requests do not stop
-  the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
+  the start (`quarkus.thread-pool.max-threads`, see "Properties"), so these 64, the at
+  most 16 streams and the at most 64 large answers whose client does not read (32 for lists, 6 of
+  them for a Member, and at most 32 for content, see "The heap") leave the other requests their
+  threads; the waiting requests do not stop
+  the stone, they only use up part of its pool for up to 5 seconds. A much smaller number of worker threads
+  does not have that room: the places do not follow it. A request of the MasterKey
   request, or one whose account row failed, which waits, also holds the database
   connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
 - **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of
@@ -2447,6 +2479,8 @@ the container; `eds.sh` passes the setting on only from its configuration file, 
 | Delay of wrong passphrases | one delay for each account name, for all clients together | for each account name and client |
 | Bytes of the bodies under way | all clients share one share of each pool (a quarter of the small pools, half of the large one, at least two bodies of the largest class), then `503` | a share for each client |
 | Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
+| Places of the large answers (over 48 KiB) | all clients are one source in the shares by source; the 6 of a Member and the shares by Member work within it | shared out by client, then by Member |
+| Places of the answers with content over 256 KiB ("The heap") | all clients are one source in the shares by source; the half of a Member and the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
 | Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |

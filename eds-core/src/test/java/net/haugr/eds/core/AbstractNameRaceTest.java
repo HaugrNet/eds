@@ -74,12 +74,14 @@ import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.ContentGate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -575,7 +577,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(600, fetched.getData().length);
     }
 
-    /** Each time the fetch is about to look, the object has another name: it looks five times, and no more. */
+    /** Each time the fetch is about to look, the object has another name: it looks six times, and no more. */
     @Test
     void testAnInlineFetchOfAnObjectRenamedAgainAndAgainIsAnsweredBusy() {
         final String circle = createCircle("fetch renamed");
@@ -591,22 +593,22 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals("The Data Object was changed while it was read; try again.", fetched.getReturnMessage());
         assertNull(fetched.getData());
         assertTrue(fetched.getMetadata().isEmpty(), "Nothing of a version which was overtaken is answered.");
-        assertEquals(5, looks.get(), "The fetch looks five times, and no more.");
+        assertEquals(6, looks.get(), "The fetch looks six times, and no more.");
     }
 
     @Test
-    void testAnInlineFetchOfAnObjectRenamedFourTimesIsAnsweredAtTheFifthLook() {
+    void testAnInlineFetchOfAnObjectRenamedFiveTimesIsAnsweredAtTheSixthLook() {
         final String circle = createCircle("fetch renamed less");
         final String file = addCommitted(circle, "Name 0", Constants.DATA_TYPENAME, 500);
 
         final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 5000, look -> {
-            if (look < 5) {
+            if (look < 6) {
                 commit(patch(file, "Name " + look, null, null, null));
             }
         });
 
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
-        assertEquals("Name 4", fetched.getMetadata().getFirst().getDataName());
+        assertEquals("Name 5", fetched.getMetadata().getFirst().getDataName());
         assertEquals(500, fetched.getData().length);
     }
 
@@ -665,6 +667,62 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
         assertEquals("No information could be found for the given Id.", fetched.getReturnMessage());
         assertNull(fetched.getData());
+    }
+
+    /** Content over 256 KiB is announced before it is loaded, once, and is loaded by a second look; none of it if it is refused then. */
+    @Test
+    void testAFetchAsksBeforeItLoadsLargeContent() {
+        final String circle = createCircle("fetch announced");
+        final String large = addCommitted(circle, "Large", Constants.DATA_TYPENAME, 300_000);
+        final String small = addCommitted(circle, "Small", Constants.DATA_TYPENAME, 200_000);
+        final List<Long> asked = new ArrayList<>();
+        final ContentGate counting = (_, stored) -> asked.add(stored);
+
+        final FetchDataResponse given = fetchAsking(large, counting);
+        assertTrue(given.isOk(), given.getReturnMessage());
+        assertEquals(300_000, given.getData().length);
+        assertEquals(1, asked.size(), "asked for " + asked);
+        assertTrue(asked.getFirst() > 300_000, "The stored bytes: " + asked);
+
+        assertEquals(200_000, fetchAsking(small, counting).getData().length);
+        assertEquals(1, asked.size(), "Small content is not announced: " + asked);
+
+        final FetchDataResponse refused = fetchAsking(large, (_, _) -> {
+            throw new EDSException(ReturnCode.SERVICE_BUSY, "No place.");
+        });
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getReturnCode());
+        assertEquals("No place.", refused.getReturnMessage());
+        assertNull(refused.getData());
+    }
+
+    /** The content is replaced between the announcement and the look which loads it: the new content whole, or refused as too large. */
+    @Test
+    void testAFetchWhoseLargeContentIsReplacedWhenItAsksGivesTheNewOne() {
+        final String circle = createCircle("fetch announced replaced");
+        final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 300_000);
+        final byte[] token = token(MEMBER_1);
+
+        final FetchDataResponse larger = fetchAsking(file, (_, _) -> uploadCommitted(token, file, 500_000));
+        assertTrue(larger.isOk(), larger.getReturnMessage());
+        assertEquals(500_000, larger.getData().length);
+
+        final FetchDataResponse over = fetchAsking(file, (_, _) -> uploadCommitted(token, file, 11_000_000));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), over.getReturnCode(), over.getReturnMessage());
+        assertNull(over.getData());
+    }
+
+    private FetchDataResponse fetchAsking(final String file, final ContentGate gate) {
+        return inOwnTransaction(em -> {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setDataId(file);
+            return prepareShareBean(em, settings).fetchData(request, gate);
+        });
+    }
+
+    private void uploadCommitted(final byte[] token, final String file, final int size) {
+        final ProcessDataResponse uploaded = inOwnTransaction(em -> prepareShareBean(em, settings)
+                .uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(size)), size, null));
+        assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
     }
 
     /** Takes the only Trustee of the Circle out of it, committed at once, as the removal of a Member from a Circle leaves it for a reader. */

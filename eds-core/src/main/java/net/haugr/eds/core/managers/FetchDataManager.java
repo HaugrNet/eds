@@ -46,6 +46,8 @@ import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.DataTypeEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
+import net.haugr.eds.core.stream.ContentGate;
+import net.haugr.eds.core.stream.LargeContent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,7 +64,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
     private static final int NAME_SCAN_PAGE = 8;
     private static final String AMBIGUOUS_IN_CIRCLE = "The name matches more than one Data Object in the Circle; give the dataId of the one you want.";
     /** How often a fetch looks for a Data Object which another request changes before each look. */
-    private static final int MAX_LOOKS = 5;
+    private static final int MAX_LOOKS = 6;
     private static final String CHANGED = "The Data Object was changed while it was read; try again.";
     /** The bound of the stored length which no content is within: nothing of it is loaded. */
     private static final long NO_CONTENT = -1;
@@ -256,17 +258,19 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
      * media type, thumbnail, size and content were committed together. If the row was changed since it was looked up, it is read
      * anew and the Data Object looked for again.
      *
-     * <p>Large content is not loaded into the JSON response (PLAN.md, Streaming, S4): the statement gives the content only if it
-     * is no longer than content of the inline limit is as stored, in chunks of the default size. The size of longer content
-     * follows from its length and header; if that is within the limit all the same, as its chunks are smaller, it is looked for
-     * again with the length it has.</p>
+     * <p>The first look is for small content; more than that is announced to who gives the answer before it is loaded
+     * ({@link ContentGate}), and looked for again. Large content is not loaded into the JSON response (PLAN.md, Streaming, S4):
+     * the statement gives the content only if it is no longer than content of the inline limit is as stored, in chunks of the
+     * default size. The size of longer content follows from its length and header; if that is within the limit all the same, as
+     * its chunks are smaller, it is looked for with the length it has.</p>
      *
      * @param metadata The Data Object, as it was looked up
      * @return The answer
      * @throws EDSException If the Data Object is gone, or gone for the Member, or was changed before each look
      */
     private FetchDataResponse readDataObject(final MetadataEntity metadata) {
-        long maxStored = metadataOnly ? NO_CONTENT : DataFormat.ciphertextLength(settings.getDataMaxInlineSize(), DataFormat.DEFAULT_CHUNK_SIZE);
+        final long mostStored = DataFormat.ciphertextLength(settings.getDataMaxInlineSize(), DataFormat.DEFAULT_CHUNK_SIZE);
+        long maxStored = metadataOnly ? NO_CONTENT : Math.min(LargeContent.WITHOUT_A_PLACE, mostStored);
         FetchDataResponse response = null;
         for (int looks = 0; (response == null) && (looks < MAX_LOOKS); looks++) {
             final DataDao.WholeObject whole = dao.findWholeObject(member, metadata, maxStored);
@@ -277,7 +281,8 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             if (whole.current()) {
                 final long missing = lengthOfMissingContent(whole);
                 if (missing > 0) {
-                    maxStored = missing;
+                    announce(missing);
+                    maxStored = Math.max(missing, mostStored);
                 } else {
                     response = answer(metadata, whole);
                 }
@@ -290,6 +295,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         }
 
         return response;
+    }
+
+    /** Tells who gives the answer that content of the length is about to be loaded, if it is large. */
+    private void announce(final long storedLength) {
+        if (storedLength > LargeContent.WITHOUT_A_PLACE) {
+            contentGate().loading(member.getId(), storedLength);
+        }
     }
 
     /** The stored length of content which is wanted and within the limit, but was not read, as it is longer than was asked for; else 0. */

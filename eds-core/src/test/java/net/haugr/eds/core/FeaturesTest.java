@@ -32,6 +32,7 @@ import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -1453,7 +1454,8 @@ final class FeaturesTest extends DatabaseSetup {
         assertEquals(text, text(stored));
         assertEquals(answered.getPosition(), stored.getPosition());
         // The database keeps microseconds.
-        assertTrue(Duration.between(answered.getChanged(), stored.getChanged()).abs().toMillis() < 1, "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
+        assertTrue(Duration.between(answered.getChanged().atOffset(ZoneOffset.UTC), stored.getChanged().atOffset(ZoneOffset.UTC)).abs().toMillis() < 1,
+                "changed at " + answered.getChanged() + ", stored " + stored.getChanged());
     }
 
     private static String kindOf(final String name, final int size) {

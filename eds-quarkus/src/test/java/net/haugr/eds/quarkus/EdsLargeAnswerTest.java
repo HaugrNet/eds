@@ -143,7 +143,7 @@ final class EdsLargeAnswerTest {
          */
         boolean isFull() {
             final Channel channel = connection.get();
-            return !channel.eventLoop().submit(() -> channel.isWritable()).syncUninterruptibly().getNow();
+            return !channel.eventLoop().submit(channel::isWritable).syncUninterruptibly().getNow();
         }
 
         void forget() {

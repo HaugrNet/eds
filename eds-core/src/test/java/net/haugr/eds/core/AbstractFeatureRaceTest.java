@@ -71,6 +71,7 @@ import net.haugr.eds.core.features.FeatureEvent;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.entities.EntryEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
@@ -81,6 +82,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
@@ -938,6 +940,58 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    /** What a rotation of the Circle Secret does between two statements of a read: it begins and moves the entries, or moves them and ends. */
+    private enum Turn { BEGINS, ENDS }
+
+    /** The three ways to read entries. */
+    private enum Read { PAGE, WITHOUT_CONTENT, ENTRY }
+
+    @ParameterizedTest
+    @CsvSource({
+            "BEGINS, PAGE, BEFORE", "BEGINS, WITHOUT_CONTENT, BEFORE", "BEGINS, ENTRY, BEFORE", "BEGINS, PAGE, AFTER", "BEGINS, WITHOUT_CONTENT, AFTER", "BEGINS, ENTRY, AFTER",
+            "ENDS, PAGE, BEFORE", "ENDS, WITHOUT_CONTENT, BEFORE", "ENDS, ENTRY, BEFORE", "ENDS, PAGE, AFTER", "ENDS, WITHOUT_CONTENT, AFTER", "ENDS, ENTRY, AFTER"})
+    void testAnEntryIsReadWhateverARotationDoesMeanwhile(final Turn turn, final Read read, final Moment moment) throws Exception {
+        inACircleOfItsOwn("rotatedbeside", ruled -> {
+            declare(ruled, NOTE);
+            final String note = turn(ruled, "note", null);
+            final long failures = RowSealAlarm.failures();
+
+            final EntryResponse response = rotated(ruled.circleId(), handoff -> {
+                final RotationManager.Rotation begun = (turn == Turn.ENDS) ? begin(handoff) : null;
+                return readBeside("eds_entries", moment, () -> {
+                    if (begun == null) {
+                        move(begin(handoff));
+                    } else {
+                        move(begun);
+                        assertEquals(RotationManager.Outcome.DONE, inOwnTransaction(em -> new RotationManager(settings, em, null).end(begun)));
+                    }
+                }, features -> switch (read) {
+                    case PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all());
+                    case WITHOUT_CONTENT -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all().content(false));
+                    case ENTRY -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), note);
+                });
+            });
+
+            assertEquals(List.of((read == Read.WITHOUT_CONTENT) ? "(no content)" : "note"), textsOf(accepted(response)));
+            assertEquals(MEMBER_1_ID, response.getEntries().getFirst().getMemberId(), "the author");
+            assertEquals(failures, RowSealAlarm.failures(), "the alarms for a sound row");
+        });
+    }
+
+    private RotationManager.Rotation begin(final CircleRotations.Handoff handoff) {
+        return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+    }
+
+    /** Moves the content and the authors of all entries to the new secret, as the job does. */
+    private void move(final RotationManager.Rotation rotation) {
+        for (final long content : inOwnTransaction(em -> new RotationManager(settings, em, null).next(rotation, 100))) {
+            final Boolean moved = inOwnTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, content));
+            assertEquals(Boolean.TRUE, moved);
+        }
+        final long last = inOwnTransaction(em -> new RotationManager(settings, em, null).resealEntries(rotation, 0, 100));
+        assertTrue(last > 0, "the entries were sealed anew");
+    }
+
     @Test
     void testAnEntryReplacedBetweenTwoPagesLeavesEveryOtherEntryGivenOnce() throws Exception {
         inACircleOfItsOwn("pagesbeside", ruled -> {
@@ -1001,17 +1055,21 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
      * content, or just after it: before the next statement of the read, or after the read if there is none.
      */
     private EntryResponse readBeside(final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
+        return readBeside(PARTS, moment, write, read);
+    }
+
+    private EntryResponse readBeside(final String table, final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
         final AtomicBoolean sent = new AtomicBoolean();
         final AtomicInteger written = new AtomicInteger();
         final EntryResponse response = readBy(sql -> {
-            final boolean content = sql.toLowerCase(Locale.ROOT).contains(PARTS);
+            final boolean content = sql.toLowerCase(Locale.ROOT).contains(table);
             if (((moment == Moment.BEFORE) ? content : sent.get()) && written.compareAndSet(0, 1)) {
                 write.run();
             }
             sent.compareAndSet(false, content);
             return sql;
         }, read);
-        assertTrue(sent.get(), "the read asked for content");
+        assertTrue(sent.get(), "the read asked for " + table);
         if ((moment == Moment.AFTER) && written.compareAndSet(0, 1)) {
             write.run();
         }
@@ -1366,7 +1424,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** Begins the rotation of the Circle Secret, as the job does, with the secrets an administrator's request hands over. */
     private RotationManager.Rotation rotationOf(final String circleId) {
-        return rotated(circleId, handoff -> inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff)));
+        return rotated(circleId, this::begin);
     }
 
     /** What a test does with the secrets of a rotation which was asked for, and which it begins. */

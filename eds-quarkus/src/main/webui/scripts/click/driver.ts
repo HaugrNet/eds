@@ -94,6 +94,8 @@ export class Browser {
   private answers: (string | boolean)[] = [];
   private expected: Expected[] = [];
   private requests = new Map<string, { url: string; method: string }>();
+  /** What the page asked the stone since `forgetTraffic`: "GET /api/v1/circles", with "one" for a list of memberships of one Circle; and "LIST chat receipt <circleId>" for a frame. */
+  readonly traffic: string[] = [];
   /** The texts of the browser's own dialogs (confirm, prompt, alert) in order. */
   readonly dialogs: string[] = [];
   /** Downloads by their file name: where the browser put the file, once it is complete. */
@@ -165,6 +167,12 @@ export class Browser {
     }));
     c.on('Network.requestWillBeSent', mine((params) => {
       this.requests.set(params.requestId, { url: params.request.url, method: params.request.method });
+      const one = /"circleId":"/.test(params.request.postData ?? '') ? ' one' : '';
+      this.traffic.push(`${params.request.method} ${new URL(params.request.url).pathname}${one}`);
+    }));
+    c.on('Network.webSocketFrameSent', mine((params) => {
+      const frame = JSON.parse(params.response.payloadData);
+      this.traffic.push([frame.type, frame.feature, frame.kind, frame.circleId].filter(Boolean).join(' '));
     }));
     c.on('Network.responseReceived', mine((params) => {
       const status = params.response.status;
@@ -223,6 +231,11 @@ export class Browser {
     }
     await this.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
     await this.send('Browser.grantPermissions', { permissions: ['notifications', 'audioCapture', 'videoCapture', 'geolocation', 'clipboardReadWrite'] }).catch(() => undefined);
+  }
+
+  /** Begins the record of the traffic anew. */
+  forgetTraffic(): void {
+    this.traffic.length = 0;
   }
 
   private problem(kind: string, text: string): void {

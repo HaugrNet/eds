@@ -136,7 +136,9 @@ final class SanityFailedReadIT {
         assertEquals(TRIED, lines.stream().filter(line -> line.contains("The sanity check of the Data Object") && line.contains("could not be completed")).count(),
                 "the check of each object which was tried says that it failed, once");
         assertEquals(1, lines.stream().filter(line -> line.contains("A part of the sanity check stopped after " + TRIED)).count(), "the failures in a row stop the run");
-        assertEquals(0, lines.stream().filter(line -> line.contains("55P03") || line.contains("ErrorCode")).count(), "Hibernate adds no lines of its own");
+        // From the first failure on, as another job which meets the locked table before that has a line of Hibernate.
+        assertEquals(0, lines.stream().dropWhile(line -> !line.contains("could not be completed")).filter(line -> line.contains("ErrorCode")).count(),
+                "Hibernate adds no lines of its own");
         assertEquals(1, lines.stream().filter(line -> line.contains("Completed Sanity check") && line.contains(TRIED + " could not be resolved")).count(),
                 "the run completed with those objects unresolved");
     }

@@ -3979,7 +3979,7 @@ them either.
 key row is deleted between the statement which read the Trustee and the one which read the key) is served, or
 answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
-PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees` and the two queries of
+PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees`, `lockManyTrustees` and the two queries of
 `MasterKeyRotationManager.Table` (a batch, and one row).
 
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
@@ -4005,7 +4005,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessMemberManager` delete another | the Member (alone in its queue), its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee and the last Administrator, unless `leaveCircles` is set) |
 | `ProcessMemberManager` role of another | the Member (alone in its queue) | only the Stone Administrator, whose mark never moves |
 | `ProcessMemberManager` own passphrase, recovery code, recovery by code (`AbstractManager.lockAndConfirmUnchanged`) | own Member (exclusive) | the account read anew: the keys (or the wrapper the code opened) are those which were opened, else a wrong passphrase or code |
-| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockOneOfManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
+| `ProcessMemberManager` own keys (`rotateKeys`), the first passphrase of an account an administrator made, delete self, invalidate | own Member (exclusive; for delete self and invalidate alone in its queue), then its Circles in the order of their IDs (for the first passphrase the list is empty), for the keys then its Trustee rows (`lockManyTrustees`); delete self and invalidate also delete the invitation rows of each of their Circles, last | the keys read anew; the Trustee rows read anew (a row removed while the request waited for its Circle is left out, as it needs nothing wrapped); the last Trustee and the last Administrator counted anew |
 | `AbstractManager.claimStone` (a fresh stone) | the rows of `eds_versions` | the stone still has no account and no Circle |
 | `FeatureManager` switch, remove a feature of a Circle | Circle, own Trustee row | Trustee level ADMIN; the feature read anew |
 | `FeatureManager` add, change, remove, close an entry, and a listing which deletes | Circle, own Trustee row, then the content rows and the objects of the entries, then the stored bytes (the Feature writers, above) | Trustee level (for an author, the level which adds the kind); the feature and its declaration read anew; the entry read under the lock |
@@ -4047,13 +4047,18 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
   very much content, as a statement which runs isn't cut off at the 60 s. The administrator is told busy and sends the
   request again.
 - The queue gives the order only. What a request relies on is kept by the lock of the row.
+- **All the Circles of an account are locked with one flush** (`lockCircles`, `lockCirclesWhichAreThere`, `lockManyTrustees`).
+  A flush checks everything which is loaded, so one for each lock grew with the square of the Circles, and nothing limits
+  how many a Member makes. The flush comes before the loop, as new keys are written by then, and the loop changes nothing;
+  each row is read anew once it is locked, as the seal of the next change is made from it. The marks for the rotation are
+  set after the loop, and written before the invitations are deleted, 500 Circles at a time.
 - **The queue comes before the flush.** A flush may write the row, and a transaction which has written it and then
   waits in the queue behind the job, which waits for the row, is a deadlock. So the queue is taken with `doWork`, which
   flushes nothing, and nobody writes or locks a row before its hold but through these methods: a second pass of a queue
   is given at once.
 - **Rows taken in a loop don't pass**, as each pass takes a place in the lock table of the database (60,000 in one
   transaction end with `out of shared memory`): the sweep of the job, the pending invitations at the flip, the Trustee rows at the
-  start and the end of a rotation, of new keys (`lockOneOfManyTrustees`) and of the secrets of several. None of them is
+  start and the end of a rotation, of new keys (`lockManyTrustees`) and of the secrets of several. None of them is
   held later in the same transaction.
 - **Two rows, the job at the second:** the holder of the first waits behind the job, which waits for a holder who may
   wait for the first. PostgreSQL finds it after `deadlock_timeout` and lets the shared one go ahead, without an error;
@@ -4256,7 +4261,7 @@ which read the key) is not a failed seal: the 11 named queries of `TrusteeEntity
 fetch`, in the same statement, and a load which still finds the previous key gone is answered `SERVICE_BUSY`
 (try again), with one INFO line and no alarm. Two loaders stay without the join, because they
 lock the rows and PostgreSQL refuses a lock on the nullable side of an outer join: the master key rotation's
-steps, for a batch and for one row (`MasterKeyRotationManager.Table`, under `withoutCheck`), and `CommonDao.holdTrusteeIfThere` and `lockOneOfManyTrustees` (the
+steps, for a batch and for one row (`MasterKeyRotationManager.Table`, under `withoutCheck`), and `CommonDao.holdTrusteeIfThere`, `lockOneOfManyTrustees` and `lockManyTrustees` (the
 Trustee is in the persistence context already); a new loader without the join is caught by the busy answer. The login of a Member of a Circle whose row fails
 also fails, as it reads the Circle. A listing of a folder in which one row of the metadata fails fails as a
 whole (a page is loaded and checked as one); a row moved or put into a folder fails the

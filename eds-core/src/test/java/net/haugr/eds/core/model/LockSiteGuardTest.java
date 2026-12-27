@@ -82,6 +82,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         locks.add(new Lock("lockCircle", d -> d.lockCircle(circle)));
         locks.add(new Lock("findAndLockCircle", d -> d.findAndLockCircle(circle.getId())));
         locks.add(new Lock("lockCircleIfThere", d -> d.lockCircleIfThere(circle.getId())));
+        locks.add(new Lock("lockCirclesWhichAreThere", d -> d.lockCirclesWhichAreThere(List.of(circle))));
         locks.add(new Lock("lockCircles", d -> d.lockCircles(List.of(circle))));
         locks.add(new Lock("lockRowsOfCircle", d -> d.lockRowsOfCircle(circle)));
         locks.add(new Lock("lockMemberIfThere", d -> d.lockMemberIfThere(member.getId())));
@@ -92,6 +93,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         locks.add(new Lock("holdTrusteeIfThere", d -> d.holdTrusteeIfThere(trustee)));
         locks.add(new Lock("lockTrusteeIfThere", d -> d.lockTrusteeIfThere(trustee)));
         locks.add(new Lock("lockOneOfManyTrustees", d -> d.lockOneOfManyTrustees(trustee)));
+        locks.add(new Lock("lockManyTrustees", d -> d.lockManyTrustees(List.of(trustee))));
         locks.add(new Lock("lockStoredBytes", CommonDao::lockStoredBytes));
         locks.add(new Lock("lockData", d -> d.lockData(1)));
         locks.add(new Lock("lockContentWithThumbnails", d -> d.lockContentWithThumbnails(root)));
@@ -375,13 +377,14 @@ final class LockSiteGuardTest extends DatabaseSetup {
     private static final Map<String, String> WITHOUT_THE_QUEUE = Map.of(
             "CommonDao.lockOneOfManyMembers", "for many Members, none of which is held later; its callers are named below",
             "CommonDao.lockOneOfManyTrustees", "for many Trustees, none of which is held later; its callers are named below",
+            "CommonDao.lockManyTrustees", "all the Trustees of a Member, none of which is held later; its callers are named below",
             "CommonDao.beginAttempt", "the count of attempts at a passphrase, in a transaction of its own",
             "CommonDao.clearFailedLogins", "the count of attempts in a transaction of its own, or a Member whose row is locked");
     /** The queries of the entities which do: the sanity job, in a transaction which holds nothing. */
     private static final List<String> QUERIES_WITHOUT_THE_QUEUE = List.of("member.removeExpiredInvitations");
     /** Who locks many rows and passes no queue: the transaction holds none of them later. */
     private static final Map<String, String> LOCKING_MANY = Map.of(
-            "ProcessMemberManager.rowsWhichAreStillThere", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
+            "ProcessMemberManager.rekeyAndRewrap", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
             "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
             "MasterKeyRotationManager.endInvitations", "the pending invitations, which nobody holds");
     /** Who takes the queue of a Member alone, as the first lock of the transaction. */
@@ -418,11 +421,11 @@ final class LockSiteGuardTest extends DatabaseSetup {
                         late.add(name);
                     }
                 }
-                final int lock = text.indexOf("lockOneOfMany");
+                final int lock = Math.max(text.indexOf("lockOneOfMany"), text.indexOf("lockManyTrustees"));
                 if (text.contains("lockMemberAloneIfThere(") && !"lockMemberAloneIfThere".equals(method.getKey())) {
                     alone.add(name);
                 }
-                if ((lock >= 0) && !method.getKey().startsWith("lockOneOfMany") && ((queue < 0) || (queue > lock))) {
+                if ((lock >= 0) && !method.getKey().startsWith("lockOneOfMany") && !"lockManyTrustees".equals(method.getKey()) && ((queue < 0) || (queue > lock))) {
                     many.add(name);
                 }
             }

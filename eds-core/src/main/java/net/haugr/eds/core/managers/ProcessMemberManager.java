@@ -22,7 +22,6 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -998,28 +997,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
         final List<TrusteeEntity> list = dao.findTrusteesByMember(member, EnumSet.allOf(TrustLevel.class));
         dao.lockCircles(list.stream().map(TrusteeEntity::getCircle).toList());
 
-        for (final TrusteeEntity trustee : rowsWhichAreStillThere(list)) {
+        // A row removed while the request waited for the lock of its Circle
+        // needs nothing wrapped, and is left out.
+        for (final TrusteeEntity trustee : dao.lockManyTrustees(list)) {
             rewrapCircleSecrets(trustee, pair.getPublic());
             dao.save(trustee);
         }
 
         return pair;
-    }
-
-    /**
-     * Locks the Trustee rows which are still there, read anew, in the order
-     * of their IDs. A row removed while the request waited for the lock of its
-     * Circle needs nothing wrapped, and is left out.
-     */
-    private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
-        final List<TrusteeEntity> there = new ArrayList<>();
-        for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
-            if (dao.lockOneOfManyTrustees(trustee)) {
-                there.add(trustee);
-            }
-        }
-
-        return there;
     }
 
     /**
@@ -1174,26 +1159,20 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             throw new IdentificationException("No such Account exist.");
         }
         final List<TrusteeEntity> trustees = dao.findTrusteesByMember(leaving, EnumSet.allOf(TrustLevel.class));
-        final List<CircleEntity> circles = new ArrayList<>();
-        trustees.stream().map(TrusteeEntity::getCircle).sorted(Comparator.comparing(CircleEntity::getId)).forEach(circle -> {
-            if (dao.lockCircleIfThere(circle.getId())) {
-                circles.add(circle);
-            }
-        });
+        // Each is read again once locked, so a change committed meanwhile isn't
+        // written back.
+        final List<CircleEntity> circles = dao.lockCirclesWhichAreThere(trustees.stream().map(TrusteeEntity::getCircle).toList());
         // Under the locks, the Member is checked again: another Trustee may
         // have left one of its Circles while this waited.
         if (!leaveCircles) {
             checkNotLastTrustee(leaving);
         }
         for (final CircleEntity circle : circles) {
-            // Read again once locked, so a change committed meanwhile isn't
-            // written back.
-            dao.refresh(circle);
             circle.setRotateCircleKeyDue(Utilities.newDate());
             dao.save(circle);
-            // A Member who leaves may have issued invitations into the Circle and knows their tokens: they end with the Member.
-            dao.deleteInvitations(circle);
         }
+        // A Member who leaves may have issued invitations into the Circles and knows their tokens: they end with the Member.
+        dao.deleteInvitations(circles);
         return trustees;
     }
 

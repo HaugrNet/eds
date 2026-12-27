@@ -17,6 +17,8 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -56,6 +58,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.StoreTestDatabases;
+import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.services.ConflictFailures;
@@ -238,6 +241,32 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
 
         assertTrue(answers.contains("ok"), answers.toString());
         assertTrue(answers.stream().allMatch(answer -> List.of("ok", "No such Account exist.").contains(answer)), answers.toString());
+    }
+
+    /** What another transaction changed in the Circle and the Trustee row while this waited for the Circle stays, and is not written back as it was. */
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = {"DELETE", "INVALIDATE", "REKEY"})
+    void testAllTheCirclesOfAnAccountAreReadAnewUnderTheirLocks(final Action action) throws Exception {
+        final Scene scene = newScene("read anew " + NUMBERS.incrementAndGet());
+        final byte[] owner = session(MEMBER_1);
+
+        final EDSResponse answer = beside(em -> {
+            ok(send(em, trustee(MEMBER_1, Action.ALTER, scene.circleId(), scene.memberId(), TrustLevel.READ)));
+            final ProcessCircleRequest avatar = change(owner, scene.circleId());
+            avatar.setAvatar("changed-meanwhile");
+            ok(send(em, avatar));
+        }, true, () -> inTransaction(em -> send(em, member(scene.name(), action, request -> { }))));
+
+        assertTrue(answer.isOk(), answer.getReturnMessage());
+        final CircleEntity circle = inTransaction(em -> em.find(CircleEntity.class, scene.circle()));
+        assertEquals("changed-meanwhile", circle.getAvatar());
+        final TrusteeEntity trustee = inTransaction(em -> em.find(TrusteeEntity.class, scene.trustee()));
+        if (action == Action.REKEY) {
+            assertEquals(TrustLevel.READ, trustee.getTrustLevel());
+        } else {
+            assertNull(trustee);
+            assertNotNull(circle.getRotateCircleKeyDue());
+        }
     }
 
     /** The upload holds its content, which the deletion of the Circle waits for, and the deletion of the account waits for the Circle: the upload must not wait for the account. */

@@ -21,6 +21,7 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +39,7 @@ import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import jakarta.persistence.FlushModeType;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
@@ -254,6 +256,8 @@ public class CommonDao {
 
     /** How deep the causes of an exception are searched for the SQL state. */
     private static final int MAX_CAUSES = 10;
+    /** How many Circles a statement names at once. */
+    private static final int CIRCLES_AT_ONCE = 500;
     /** How many of the accounts of the highest cost are looked at for one which holds; more than the rows a writer is likely to change. */
     private static final int COST_CANDIDATES = 8;
 
@@ -795,6 +799,58 @@ public class CommonDao {
     }
 
     /**
+     * As {@link #lockOneOfManyTrustees} for all the Trustees of a Member, in the order of their IDs, with one flush for all:
+     * each checks everything which is loaded, so one for each row grew with the square of them.
+     *
+     * @param trustees The Trustees, as read before
+     * @return Those whose row is still there, as committed now
+     */
+    public List<TrusteeEntity> lockManyTrustees(final Collection<TrusteeEntity> trustees) {
+        guarded("lockManyTrustees");
+        entityManager.flush();
+        final List<TrusteeEntity> there = new ArrayList<>();
+        for (final TrusteeEntity trustee : trustees.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
+            if (!entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+                    .setParameter("id", trustee.getId())
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                    .setFlushMode(FlushModeType.COMMIT)
+                    .getResultList()
+                    .isEmpty()) {
+                entityManager.refresh(trustee);
+                there.add(trustee);
+            }
+        }
+
+        return there;
+    }
+
+    /**
+     * Locks the rows of several Circles, in the order of their IDs, and reads each anew under its lock, with one flush for
+     * all (see {@link #lockManyTrustees}). A Circle which was deleted while this waited for it is passed over.
+     *
+     * @param circles The Circles
+     * @return Those whose row is still there, as committed now
+     */
+    public List<CircleEntity> lockCirclesWhichAreThere(final Collection<CircleEntity> circles) {
+        guarded("lockCirclesWhichAreThere");
+        entityManager.flush();
+        final List<CircleEntity> there = new ArrayList<>();
+        for (final CircleEntity circle : circles.stream().sorted(Comparator.comparing(CircleEntity::getId)).toList()) {
+            if (!entityManager.createQuery("select c from CircleEntity c where c.id = :id", CircleEntity.class)
+                    .setParameter("id", circle.getId())
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                    .setFlushMode(FlushModeType.COMMIT)
+                    .getResultList()
+                    .isEmpty()) {
+                entityManager.refresh(circle);
+                there.add(circle);
+            }
+        }
+
+        return there;
+    }
+
+    /**
      * Locks the row of a Circle by its internal ID, if it is still there: a
      * Circle deleted while this waited for its lock gives false, so the
      * request can say so.
@@ -814,6 +870,7 @@ public class CommonDao {
     /**
      * Locks the rows of several Circles, in the order of their IDs, so two
      * transactions which lock some of the same never wait for each other.
+     * What was changed before is written once, as the loop changes nothing.
      *
      * @param circles The Circles
      * @throws EDSException SERVICE_BUSY if a Circle was deleted while this
@@ -822,11 +879,11 @@ public class CommonDao {
      */
     public void lockCircles(final Collection<CircleEntity> circles) {
         guarded("lockCircles");
+        entityManager.flush();
         circles.stream()
                 .collect(Collectors.toMap(CircleEntity::getId, Function.identity(), (a, b) -> a, TreeMap::new))
                 .values()
                 .forEach(circle -> {
-                    entityManager.flush();
                     try {
                         entityManager.refresh(circle, LockModeType.PESSIMISTIC_WRITE);
                     } catch (EntityNotFoundException e) {
@@ -914,9 +971,24 @@ public class CommonDao {
      * @return How many were deleted
      */
     public int deleteInvitations(final CircleEntity circle) {
-        return entityManager.createQuery("delete from InvitationEntity i where i.circle = :circle")
-                .setParameter("circle", circle)
-                .executeUpdate();
+        return deleteInvitations(List.of(circle));
+    }
+
+    /**
+     * As {@link #deleteInvitations(CircleEntity)}, for many Circles, with a statement for each group of them.
+     *
+     * @param circles The Circles
+     * @return How many were deleted
+     */
+    public int deleteInvitations(final List<CircleEntity> circles) {
+        int deleted = 0;
+        for (int from = 0; from < circles.size(); from += CIRCLES_AT_ONCE) {
+            deleted += entityManager.createQuery("delete from InvitationEntity i where i.circle in :circles")
+                    .setParameter("circles", circles.subList(from, Math.min(circles.size(), from + CIRCLES_AT_ONCE)))
+                    .executeUpdate();
+        }
+
+        return deleted;
     }
 
     /**

@@ -45,6 +45,8 @@ final class ScriptsProxyTest {
     // A command which runs curl: curl as a word, followed by something (not the prose "curl needs ...", not "command -v curl").
     private static final Pattern CURL = Pattern.compile("(^|[\\s|(`$;&{])curl\\s+\\S");
     private static final Pattern NO_PROXY_FIRST = Pattern.compile("curl\\s+-q\\s+--noproxy\\s+(['\"]?)\\*\\1(\\s|$)");
+    // The start or the end of a code block; a line of prose may start with a word in the same marks.
+    private static final Pattern FENCE = Pattern.compile("```\\w*\\s*");
     // Commands which fetch from a named public host use the proxy of the environment on purpose.
     private static final List<String> PUBLIC_HOSTS = List.of("nodejs.org", "eds-quarkus/.quinoa/cache/node-");
     private static final List<String> FILES = List.of("eds.sh", "accessories/podman/stone", "accessories/test/proxy-uri.sh", "RUNNING.md",
@@ -82,7 +84,7 @@ final class ScriptsProxyTest {
         final List<String> code = new ArrayList<>();
         boolean inside = false;
         for (final String line : lines) {
-            if (line.startsWith("```")) {
+            if (FENCE.matcher(line).matches()) {
                 inside = !inside;
             } else if (inside) {
                 code.add(line);

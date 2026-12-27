@@ -77,6 +77,16 @@ final class FailureMapperTest {
     }
 
     @Test
+    void testALongMessageOfAFailureOfEdsIsCut() {
+        try (Response response = mapper.toResponse(new EDSException(ReturnCode.VERIFICATION_WARNING, "x".repeat(1_000_000)))) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getHttpCode(), response.getStatus());
+            final String message = ((EDSResponse) response.getEntity()).getReturnMessage();
+            assertEquals(2000, message.length());
+            assertTrue(message.endsWith("(cut)"), message);
+        }
+    }
+
+    @Test
     void testTheAnswerOfTheHttpLayerWithoutABodyIsTheEdsAnswerWithItsStatus() {
         final int[] statuses = { 400, 404, 405, 406, 415, 500, 503 };
         for (final int status : statuses) {

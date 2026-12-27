@@ -373,8 +373,14 @@ public final class Constants {
 
     /** Max length of a signal (FEATURES.md). */
     public static final int MAX_SIGNAL_LENGTH = 32768;
-    /** The longest content, Base64-encoded, which an announcement of an entry carries; a longer one is fetched. */
+    /**
+     * The longest content, Base64-encoded, which an announcement of an entry carries, and the answer of the resource
+     * API to the write of one; a longer one is fetched.
+     */
     public static final int MAX_ANNOUNCED_CONTENT = 16384;
+
+    /** The most characters of the message of an answer; a longer one is cut, and says so at its end. */
+    public static final int MAX_RETURN_MESSAGE_LENGTH = 2000;
     /** Field :: Load, how busy a stone is, as a part of its status (STATUS.md). */
     public static final String FIELD_LOAD = "load";
     /** Field :: Day, the load of the last day in steps. */

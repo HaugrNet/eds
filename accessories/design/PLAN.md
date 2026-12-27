@@ -110,12 +110,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
 | `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
-| `core.features` | Declarations of features and their rules, queries, events |
+| `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
@@ -389,7 +389,8 @@ than 200 means an EDS outcome.
 ### Responses and return codes
 
 Every response extends `EDSResponse`: `returnCode`, `returnMessage` and `ok` (true when
-`returnCode` is 200). The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
+`returnCode` is 200). The class cuts a message of more than 2000 characters
+(`Constants.MAX_RETURN_MESSAGE_LENGTH`), so no answer repeats a large input. The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
 caller can correct, 5xx an error of the stone):
 
 | Code | Name | HTTP status in resource and content endpoints | Raised when |
@@ -561,7 +562,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `POST /features/declareFeature` | only the Stone Administrator | as the `PUT`, with the credentials in the body, so it can carry the passphrase; a JSON operation (HTTP 200, the outcome in `returnCode`) |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
-| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare` |
+| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
 
 **Administration**
 
@@ -2155,20 +2156,22 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
-  authors, entries and content each in one query (`findMemberNames`,
-  `findEntryExternalIds`, `DataDao.findEntryPageContent`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries). The content is measured and
-  loaded by the same statement (`DataDao.findEntryPageContent`): the sum of the stored lengths
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
+  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
+  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  (the statements of a page do not grow with the number of entries). The page is chosen, and its content
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
+  whatever is written meanwhile; one entry by itself is read the same way, without the bound
+  (`FeatureDao.findEntryWithContent`). The sum of the stored lengths
   of the parts of the entries of the page (`part_length`, as the stored bytes of a Circle are
   counted) is a derived table which the content joins only while it is within
   `Constants.MAX_ENTRY_PAGE_BYTES` (16 MiB), so what is loaded is what was measured, from one
   snapshot at READ COMMITTED, and a page over the bound loads none of its content and is
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
   listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
-  page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
-  change, can be as large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
-  where the setting is raised to its most). A refused listing is rolled back as a whole: the
+  page: a page without the content is not bounded by it, and one entry which is read by itself can be as
+  large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
+  where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
   large repeats that work. Concurrent listings are not bounded by this: each may hold up to
   16 MiB of stored content, in several copies, roughly four times (the stored parts, the
@@ -2182,7 +2185,10 @@ Connections are held for as short a time as the work allows:
   transaction of its own (`AuthAttempts.findAccount`, `REQUIRES_NEW` in `AuthLimitBean`)
   and the passphrase checked before the request's transaction reads anything; then the
   account is read again and the passphrase checked again only if its keys changed
-  meanwhile (`sameKeys`). An unknown name costs the same work and gets the same answer
+  meanwhile (`sameKeys`); a write asks the same once it has locked the account (`lockAndRereadMember`), and refuses.
+  The salt is compared as it is, not as the MasterKey seals it, and so is what a recovery code opened: the replacement of the
+  MasterKey seals both anew at any moment, and a right passphrase or code stays right
+  (`AbstractAuthorizationRaceTest`). An unknown name costs the same work and gets the same answer
   as a wrong passphrase. A stone's first account is still claimed in the request's
   transaction.
 - **The JSON provider** is made once (`JsonFactories`: one `JsonBuilderFactory` and one
@@ -3653,8 +3659,9 @@ lost). The rules:
   commits between the moment the request opened the Member's private keys from its Session and the moment it read its
   Trustee row, which is wrapped to the new keys) can't open the Circle Secret with the keys it holds. It is answered
   SERVICE_BUSY (503, "The keys of the account were replaced while the request ran; try again."), not `CRYPTO_ERROR`:
-  `unwrap` reads the Member's committed public key when it fails, and a key which differs from the one the request holds
-  is that replacement. Any other failure to unwrap stays `CRYPTO_ERROR`. The Session ended with the keys, so the retry logs in.
+  `unwrap` reads the Member's committed public key when it fails, and a key which differs from the one the request opened
+  (not the one of its Member, which may have been read anew under a lock since) is that replacement. Any other failure to unwrap stays `CRYPTO_ERROR`, and so does every one while the request itself
+  makes new keys, as it has locked the account (`AbstractAuthorizationRaceTest`). The Session ended with the keys, so the retry logs in.
 - **What allowed the request is checked again after the lock.** Every manager which locks a Circle reads the
   requesting Member's Trustee row anew under the lock and checks its level again
   (`AbstractManager.confirmTrustee`): the Trustees (`ProcessTrusteeManager`: add, alter, remove, secrets), the
@@ -3892,6 +3899,10 @@ key row is deleted between the statement which read the Trustee and the one whic
 answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
 PostgreSQL): `holdTrusteeIfThere` and `MasterKeyRotationManager.Table`.
+A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
+it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
+those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a
+request, and the entry is opened with the new secret. Only what opens with none of them raises an alarm.
 
 Every operation which locks, and what it checks again once it holds the lock:
 
@@ -3949,12 +3960,13 @@ Every operation which locks, and what it checks again once it holds the lock:
   and of the setup (`pg_advisory_xact_lock`) are taken first in their transaction, and a
   claim (`pg_try_advisory_lock`, on the one `bigint` key of the claim) is held on a connection
   of its own and never waited for, so none of them can be part of a cycle.
-- *The job which replaces the MasterKey* takes the rows of a batch with `FOR UPDATE SKIP
-  LOCKED`, so it neither makes a request wait nor deadlocks with it.
+- *The job which replaces the MasterKey* takes the rows of a batch with `FOR NO KEY UPDATE SKIP LOCKED` on PostgreSQL
+  (`FOR UPDATE SKIP LOCKED` on H2), so it waits for no row which a request holds, and can't deadlock with it. A request
+  which locks, holds or writes a row of the batch waits until the batch commits.
 
 **H2.** H2 is for tests and trials, with one stone. It has no `FOR SHARE`, no advisory locks
-(`lockSetup` locks nothing, every claim is given), and it waits where PostgreSQL skips locked
-rows; it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
+(`lockSetup` locks nothing, every claim is given); locked rows are skipped as on PostgreSQL
+(`SKIP LOCKED`); it commits a change of the schema at once. A delete of a Circle waits up to H2's lock
 timeout for an upload which streams, and is answered busy if the upload takes longer.
 Its Trustee hold is exclusive, so two requests of one Member which hold two Trustee rows or a Trustee row
 and the Member's keys (a copy or move between two Circles against `rotateKeys`, class 5 of the order above) can
@@ -4337,8 +4349,8 @@ would hold every row of the database).
 3. Rounds, at most 10 for one run: for each table in order `eds_members`, `eds_trustees`,
    `eds_invitations`, `eds_circles`, `eds_keys`, `eds_features`, `eds_circle_features`, `eds_metadata`, `eds_entries`,
    `eds_settings`, batches of 100 rows, each batch in a transaction of its own. Each row of a batch is
-   locked, and one which a request holds is left to the next pass (`SKIP LOCKED`, which Hibernate
-   gives on PostgreSQL; H2 waits instead, which a stone alone can afford). In a row it seals anew
+   locked, and one which a request holds is left to the next pass (`SKIP LOCKED`,
+   on PostgreSQL and on H2). In a row it seals anew
    with the new version each value which is sealed under the MasterKey and the seal of the row
    (`row_mac`, whose text names the version):
 

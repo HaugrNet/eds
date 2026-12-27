@@ -89,7 +89,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
         prepareSanitizeBean().sanitize();
         final long marked = prepareSanityManager().countFailed();
-        assertEquals(4, marked);
+        assertEquals(3, marked, "the damaged ones of the 6 which are due");
         // The report of a stone which has just been started: the count of before is gone.
         SanityReport.counted(0, SanityReport.marks());
         SanityReport.countFailed();

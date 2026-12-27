@@ -102,14 +102,16 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         assertTrue(SanityReport.current().checkFailed());
         assertTrue(SanityReport.current().failedKnown(), "no count was tried, so none failed");
 
-        bean.recount();
+        // The failing transaction goes on failing: what follows has one of its own.
+        final SanitizerBean next = new SanitizerBean(new SanityManager(settings, entityManager), settings, new FakeUserTransaction(), 1);
+        next.recount();
         assertTrue(SanityReport.current().checkFailed(), "a count reads no content");
         assertEquals(1, SanityReport.current().failedTotal());
 
         SanityReport.contentFailed();
         assertTrue(SanityReport.current().checkFailed(), "nor does a mark of a read take it back");
 
-        bean.sanitize();
+        next.sanitize();
         assertFalse(SanityReport.current().checkFailed());
         assertEquals(1, SanityReport.current().failedTotal());
     }

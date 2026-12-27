@@ -49,7 +49,6 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthorizationException;
-import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.exceptions.VerificationException;
@@ -1285,7 +1284,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             refreshTrustee(reader);
             next = (reader.getKey().getId() != currentKeyId) ? unwrapCircleKey(reader) : null;
         }
-        return (previous != null) ? previous : next;
+        return (previous == null) ? next : previous;
     }
 
     /** The secret an entry's content is stored with, or null if the Trustee has it no longer, or not yet. */
@@ -1369,20 +1368,22 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     private String content(final SecretEDSKey circleSecret, final DataEntity data, final MetadataEntity metadata) {
         // Not in the try: a Member who is found removed from the Circle as the Trustee is read again is refused, which is no damage.
         final SecretEDSKey secret = contentSecret(circleSecret, data);
-        try {
-            if (secret == null) {
-                throw new CryptoException("The Circle Secret of the entry is not available.");
+        String encoded = null;
+        if (secret == null) {
+            LOGGER.warn("The entry {} can't be read: the Circle Secret of the entry is not available.", metadata.getExternalId());
+        } else {
+            try {
+                final byte[] content = DataFormat.decrypt(secret, dataContext(data), data.getData());
+                encoded = Base64.getEncoder().encodeToString(content);
+                Arrays.fill(content, (byte) 0);
+            } catch (RuntimeException e) {
+                // A damaged entry mustn't hide the others; the sanity check
+                // reports the damage.
+                LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
             }
-            final byte[] content = DataFormat.decrypt(secret, dataContext(data), data.getData());
-            final String encoded = Base64.getEncoder().encodeToString(content);
-            Arrays.fill(content, (byte) 0);
-            return encoded;
-        } catch (RuntimeException e) {
-            // A damaged entry mustn't hide the others; the sanity check
-            // reports the damage.
-            LOGGER.warn("The entry {} can't be read: {}", metadata.getExternalId(), e.getMessage());
-            return null;
         }
+
+        return encoded;
     }
 
     private static String describe(final FeatureState state) {

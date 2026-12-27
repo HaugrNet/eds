@@ -64,6 +64,11 @@ public class MeetingResponseFilter {
         return SEEN.size();
     }
 
+    /** Forgets what was seen, so that nothing is left behind. */
+    static void forget() {
+        SEEN.clear();
+    }
+
     /** How many of them something still holds. */
     static long held() {
         return SEEN.stream().filter(one -> one.get() != null).count();

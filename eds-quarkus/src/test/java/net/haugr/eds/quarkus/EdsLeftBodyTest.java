@@ -142,10 +142,11 @@ final class EdsLeftBodyTest {
         assertEquals(BODY, gate.heldBy(SOURCE));
 
         BusyWorkerFilter.goOn();
-        BodyTestSupport.waitFor(() -> {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(BodyTestSupport.WAIT_SECONDS);
+        do {
             System.gc();
-            return gate.held() == 0;
-        });
+        } while ((gate.held() > 0) && (System.nanoTime() < until));
+        assertEquals(0, gate.held(), "The body is still held.");
     }
 
     // A method of its own, as the test must not hold the request, and with it the body, itself.

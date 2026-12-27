@@ -212,7 +212,7 @@ final class StatusCollectorTest {
     @Test
     void testEveryRequestIsToldInOneSample() throws InterruptedException {
         final int count = 200_000;
-        final StatusCollector raced = new StatusCollector(Utilities::newDate);
+        final StatusCollector raced = StatusCollector.withClock(Utilities::newDate);
         final Thread writer = Thread.ofPlatform().start(() -> {
             for (long i = 0; i < count; i++) {
                 raced.request(10_000_000, true, 20, 30);
@@ -229,27 +229,27 @@ final class StatusCollectorTest {
             last = !writer.isAlive();
             final Map<String, Double> values = raced.sampleLoad(nanos++).getValues();
             final double told = values.get("requests");
-            assertEquals(told, values.get("failed"));
-            assertEquals(20 * told, values.get("bytesIn"));
-            assertEquals(30 * told, values.get("bytesOut"));
+            assertEquals(told, values.get("failed"), 0.0);
+            assertEquals(20 * told, values.get("bytesIn"), 0.0);
+            assertEquals(30 * told, values.get("bytesOut"), 0.0);
             assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillis"), 0.001);
-            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillisMax"));
+            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillisMax"), 0.0);
             requests += told;
             millis += told * values.get("requestMillis");
             accounts += values.get("accounts");
         } while (!last);
         writer.join();
 
-        assertEquals(count, requests);
+        assertEquals(count, requests, 0.0);
         assertEquals(10.0 * count, millis, 1.0);
-        assertEquals(count, accounts);
+        assertEquals(count, accounts, 0.0);
     }
 
     /** The accounts alone: none is lost between the count of them and the clearing. */
     @Test
     void testEveryActiveAccountIsToldInOneSample() throws InterruptedException {
         final int count = 200_000;
-        final StatusCollector raced = new StatusCollector(Utilities::newDate);
+        final StatusCollector raced = StatusCollector.withClock(Utilities::newDate);
         final Thread writer = Thread.ofPlatform().start(() -> LongStream.range(0, count).forEach(raced::active));
         double accounts = 0;
         long nanos = SECOND;
@@ -260,20 +260,21 @@ final class StatusCollectorTest {
         } while (!last);
         writer.join();
 
-        assertEquals(count, accounts);
+        assertEquals(count, accounts, 0.0);
     }
 
     /** What a sample asks of others is asked without a lock: meanwhile a request is counted, and the load is read. */
     @Test
     void testNobodyWaitsForWhatASampleMeasures() {
-        final StatusCollector asked = new StatusCollector(Utilities::newDate);
+        final StatusCollector asked = StatusCollector.withClock(Utilities::newDate);
         final AtomicBoolean waited = new AtomicBoolean(true);
+        final AtomicReference<Object> load = new AtomicReference<>();
         asked.connections(() -> {
             final Thread request = Thread.ofPlatform().start(() -> {
                 asked.request(1, false, 1, 1);
                 asked.active(7L);
                 asked.recoveryRefused();
-                asked.load(null);
+                load.set(asked.load(null));
                 asked.day();
             });
             waited.set(!ended(request));
@@ -283,6 +284,7 @@ final class StatusCollectorTest {
         asked.sampleLoad(SECOND);
 
         assertFalse(waited.get(), "A request waited for the sample.");
+        assertNotNull(load.get());
     }
 
     // Whether the thread ends while the caller waits for it; it is only waited out if it never does.
@@ -313,7 +315,7 @@ final class StatusCollectorTest {
     @Test
     void testTheDayIsTwentyFourHoursHoweverFewTheSamples() {
         final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
-        final StatusCollector hourly = new StatusCollector(now::get);
+        final StatusCollector hourly = StatusCollector.withClock(now::get);
         for (int hour = 0; hour <= 48; hour++) {
             now.set(NOON.plusHours(hour));
             hourly.sampleLoad((hour + 1) * SECOND);
@@ -329,7 +331,7 @@ final class StatusCollectorTest {
     @Test
     void testTheDayForgetsWhatIsOlderDuringAPause() {
         final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
-        final StatusCollector paused = new StatusCollector(now::get);
+        final StatusCollector paused = StatusCollector.withClock(now::get);
         paused.sampleLoad(SECOND);
         now.set(NOON.plusHours(1));
         paused.sampleLoad(2 * SECOND);
@@ -350,7 +352,7 @@ final class StatusCollectorTest {
     @Test
     void testAFullDayHasAllItsSteps() {
         final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
-        final StatusCollector full = new StatusCollector(now::get);
+        final StatusCollector full = StatusCollector.withClock(now::get);
         for (int i = 0; i < 300; i++) {
             now.set(NOON.plusSeconds(i * StatusCollector.DAY_STEP_SECONDS));
             full.sampleLoad((i + 1) * SECOND);

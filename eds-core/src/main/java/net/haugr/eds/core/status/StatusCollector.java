@@ -117,14 +117,19 @@ public final class StatusCollector {
     private final AtomicReference<IntSupplier> claimsOverdue = new AtomicReference<>(() -> 0);
     private Step step = null;
 
-    /**
-     * A singleton, like the Settings; the tests make their own, with a clock.
-     *
-     * @param clock Gives the time, in UTC
-     */
-    StatusCollector(final Supplier<LocalDateTime> clock) {
+    private StatusCollector(final Supplier<LocalDateTime> clock) {
         this.clock = clock;
         this.started = clock.get();
+    }
+
+    /**
+     * A collector of its own for a test, with a clock; the stone has one only, like the Settings.
+     *
+     * @param clock Gives the time, in UTC
+     * @return A new collector
+     */
+    static StatusCollector withClock(final Supplier<LocalDateTime> clock) {
+        return new StatusCollector(clock);
     }
 
     /**
@@ -150,12 +155,7 @@ public final class StatusCollector {
      */
     public void request(final long nanos, final boolean failure, final long in, final long out) {
         synchronized (countLock) {
-            counts.requests++;
-            counts.failed += failure ? 1 : 0;
-            counts.bytesIn += Math.max(0, in);
-            counts.bytesOut += Math.max(0, out);
-            counts.nanos += Math.max(0, nanos);
-            counts.longestNanos = Math.max(counts.longestNanos, nanos);
+            counts.request(nanos, failure, in, out);
         }
     }
 
@@ -165,7 +165,7 @@ public final class StatusCollector {
     public void recoveryRefused() {
         recoveryRefused.increment();
         synchronized (countLock) {
-            counts.recoveryRefused++;
+            counts.refused();
         }
     }
 
@@ -526,6 +526,19 @@ public final class StatusCollector {
         private long recoveryRefused = 0;
         private long nanos = 0;
         private long longestNanos = 0;
+
+        private void request(final long time, final boolean failure, final long in, final long out) {
+            requests++;
+            failed += failure ? 1 : 0;
+            bytesIn += Math.max(0, in);
+            bytesOut += Math.max(0, out);
+            nanos += Math.max(0, time);
+            longestNanos = Math.max(longestNanos, time);
+        }
+
+        private void refused() {
+            recoveryRefused++;
+        }
     }
 
     /**

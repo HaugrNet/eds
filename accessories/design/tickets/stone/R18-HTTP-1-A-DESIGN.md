@@ -70,3 +70,54 @@ On top of `iteration/BATCH-1` (it changes `SocketHub` and `operations/features.m
   of a burst are refused as busy, with small answers.
 
 **Not run:** PostgreSQL makes no difference here.
+
+## The refusals (after the shallow review of 45701fe21, 2026-12-26)
+
+A refused write repeated what was sent: a `kind` or an `about` of megabytes came back whole, and the refusal to delete or
+invalidate an account named every Circle. Such an answer holds a worker as a large entry did.
+
+- **One bound for every message.** `EDSResponse` cuts its message above 2000 characters (`Constants.MAX_RETURN_MESSAGE_LENGTH`),
+  never within a surrogate pair, and it then ends with `... (cut)`. All answers of the REST layer are this class or built on it,
+  the refusals by an exception (`FailureMapper`, `MismatchedInputMapper`) and of a body (`BodyReceiver`) too. At most 12 KB as JSON.
+- **Why 2000 and not 1000:** the longest right message found is the list of the wrong fields of a request. A change of the own
+  account with ten fields wrong has 803 characters, so 1000 would leave room for two or three fields more. A test keeps this list
+  below the bound.
+- **Fixed texts** for a `kind` which is not a name (`VERIFICATION_WARNING`, as before) and an `about` which is not an ID
+  (`IDENTIFICATION_WARNING`, as before). A name and an ID are named as before: Rune reads "declares no kind 'activity'".
+- **The Circles:** the first five by name, and how many more.
+
+### Every message which holds what a client sent
+
+| Without an account | Bound |
+|---|---|
+| Login, invitation, recovery, `/authenticated`, `/version`, `/masterKey`: wrong fields | names of the fields and fixed texts; nothing sent is repeated |
+| A body which is no JSON, of the wrong type, incomplete; 404, 405, 415 (`FailureMapper`, `MismatchedInputMapper`) | fixed texts |
+| Before the REST layer: `BodyLimit`, `BodyReceiver`, `PlainPath` | fixed texts with numbers of the stone |
+| `HostGuard`, `HeadGuard` | a bare status |
+| The redirect to HTTPS (`SecureTransport`): `Location` repeats host, path and query | no body; the request line has at most 4 KB, the headers 20 KB |
+| Error page of Quarkus and 404 of Vert.x outside of the REST layer (by reading) | an error ID; the message of the failure and its stack only in the development and test modes |
+
+| With an account | Bound before | Now |
+|---|---|---|
+| `kind`, `about` of a new entry (`FeatureManager`) | the body, 16 MiB at least | fixed text |
+| `typeName` of a deleted Data Type | the body, 1 MiB | the message |
+| Keys of settings (`SettingManager`) | only keys the stone knows are named | the same |
+| Kind and field names in a declaration (`FeatureDeclaration`) | 16384 characters | the message |
+| Feature, entry ID, `kind` and `about` of a listing, label of a status key, Data ID in the path or query | the request line, 4 KB | the message |
+| Names of Members, Circles, Data Objects, entries, labels | checked or stored: 75 characters (stone 64, display name 100) | the same |
+| IDs in a JSON body | checked, 36 characters | the same |
+| Names of all Circles of an account (`ProcessMemberManager`) | none | five |
+
+**The socket.** What the beans refuse has the bound of `EDSResponse`; the hub's own refusals are fixed texts. The `ref` of a frame
+comes back whole, at most the 256 KiB of a frame. No worker writes to a socket: each connection has its own virtual thread.
+
+### Limits
+
+- The answers to a change of the settings and to making or withdrawing a status key carry the whole list, with no limit on its
+  rows. Only the Stone Administrator can ask for them (Low). The second ticket of R18-HTTP-1 takes a place for every answer over 48 KiB.
+
+### Tests
+
+On 45701fe21 these fail, and pass now: `EdsLargeAnswerTest` (12 unread refusals of a `kind` of 8 MB, then a login: no answer in
+20 seconds), `EdsEntryAnswerTest` (a refusal of 2 MB), `NamesAndRulesTest` (seven Circles; a `typeName` of 1 MB), `FailureMapperTest`
+and `EDSResponseTest`. `EdsFailureAnswerTest` sends twelve long requests without an account; it passed before too, as nothing was repeated.

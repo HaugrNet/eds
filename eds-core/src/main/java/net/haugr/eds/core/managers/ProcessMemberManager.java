@@ -1197,14 +1197,22 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     private void checkNotLastTrustee(final MemberEntity account) {
         final List<String> circles = dao.findCircleNamesOfLastTrustee(account);
         if (!circles.isEmpty()) {
-            throw new IllegalActionException(theMember(account) + " is the last Member of '" + String.join("', '", circles)
-                    + "', whose data nobody could read again. Delete these Circles or add another Member to them first.");
+            throw new IllegalActionException(theMember(account) + " is the last Member of " + namesOf(circles)
+                    + ", whose data nobody could read again. Delete these Circles or add another Member to them first.");
         }
         final List<String> unmanaged = dao.findCircleNamesOfLastAdministrator(account);
         if (!unmanaged.isEmpty()) {
-            throw new IllegalActionException(theMember(account) + " is the last Administrator of '" + String.join("', '", unmanaged)
-                    + "', which nobody could manage then. Make another Member an Administrator of these Circles, or delete them, first.");
+            throw new IllegalActionException(theMember(account) + " is the last Administrator of " + namesOf(unmanaged)
+                    + ", which nobody could manage then. Make another Member an Administrator of these Circles, or delete them, first.");
         }
+    }
+
+    /** The first few of the Circles by name, and how many more there are. */
+    private static String namesOf(final List<String> circles) {
+        final int named = Math.min(circles.size(), 5);
+        final String names = '\'' + String.join("', '", circles.subList(0, named)) + '\'';
+
+        return (named < circles.size()) ? (names + " and " + (circles.size() - named) + " more") : names;
     }
 
     /**

@@ -772,9 +772,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     private static FeatureDeclaration.Kind kind(final CircleFeatureEntity circleFeature, final String name) {
+        final String feature = featureNamed(circleFeature.getFeature().getName());
+        // What isn't a name can be of any length, and is not repeated.
+        throwConditionalException(!FeatureDeclaration.isName(name),
+                ReturnCode.VERIFICATION_WARNING, feature + " declares no such kind, as what is given is not the name of one.");
         final FeatureDeclaration.Kind kind = declaration(circleFeature).kind(name);
         throwConditionalNullException(kind,
-                ReturnCode.VERIFICATION_WARNING, featureNamed(circleFeature.getFeature().getName()) + " declares no kind '" + name + "'.");
+                ReturnCode.VERIFICATION_WARNING, feature + " declares no kind '" + name + "'.");
 
         return kind;
     }
@@ -818,6 +822,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         throwConditionalNullException(aboutId,
                 ReturnCode.VERIFICATION_WARNING, entryOfKind(kind) + " is about an entry of the kind '" + kind.about() + "', which is missing.");
+        throwConditionalException(!Constants.ID_PATTERN.matcher(aboutId).matches(),
+                ReturnCode.IDENTIFICATION_WARNING, "What a new entry is about must be given as the ID of an entry.");
         final EntryEntity about = entry(circleFeature, aboutId);
         throwConditionalException(!Objects.equals(kind.about(), about.getKind()),
                 ReturnCode.VERIFICATION_WARNING, entryOfKind(kind) + " is about an entry of the kind '" + kind.about() + "', not '" + about.getKind() + "'.");

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.hasSize;
@@ -25,7 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
+import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
+import io.restassured.specification.RequestSpecification;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -144,6 +147,39 @@ final class EdsEntryAnswerTest {
                     .then().statusCode(ReturnCode.ILLEGAL_ACTION.getHttpCode()).body("$", answer);
             assertEquals(content, read(room, id));
         }
+    }
+
+    /** What was sent is not repeated, however long it is, and of a refusal which names something only a little is. */
+    @Test
+    void testTheRefusalOfAWriteWithLongInputIsSmall() {
+        try (EntryRoom room = new EntryRoom("answer-long-refusal", "longrefusals")) {
+            final String text = "x".repeat(2_000_000);
+            final String note = "{\"kind\": \"note\", \"content\": \"\", %s}";
+            final String id = room.note("").extract().path(ENTRY_ID);
+
+            refused(room, "", note.replace("note", text).formatted("\"about\": null"), ReturnCode.VERIFICATION_WARNING,
+                    "The feature 'longrefusals' declares no such kind, as what is given is not the name of one.");
+            refused(room, "", note.replace("note", "reply").formatted("\"about\": \"" + text + '"'), ReturnCode.IDENTIFICATION_WARNING,
+                    "What a new entry is about must be given as the ID of an entry.");
+            refused(room, "", note.formatted("\"about\": \"" + text + '"'), ReturnCode.VERIFICATION_WARNING, "isn't about another entry.");
+            refused(room, "", note.formatted("\"name\": \"" + text + '"'), ReturnCode.VERIFICATION_WARNING, "The name is too long");
+            refused(room, "", "{\"kind\": \"note\", \"content\": \"" + text + "!\"}", ReturnCode.VERIFICATION_WARNING, "Base64");
+            refused(room, '/' + id, NAMED.formatted(text), ReturnCode.VERIFICATION_WARNING, "The name is too long");
+            // The names of a kind and the IDs which a client may have wrong are named as before.
+            refused(room, "", note.replace("note", "photo").formatted("\"about\": null"), ReturnCode.VERIFICATION_WARNING,
+                    "The feature 'longrefusals' declares no kind 'photo'.");
+            refused(room, "", note.replace("note", "reply").formatted("\"about\": \"5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a\""), ReturnCode.IDENTIFICATION_WARNING,
+                    "The entry '5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a' is not an entry of the feature in the Circle.");
+        }
+    }
+
+    /** A write (a POST, or a PUT with the path of an entry) is refused with an answer below 1 KiB, whose message has this text. */
+    private static void refused(final EntryRoom room, final String path, final String body, final ReturnCode code, final String message) {
+        final RequestSpecification request = room.request().body(body);
+        final Response answer = path.isEmpty() ? request.when().post(room.entries()) : request.when().put(room.entries() + path);
+        final int length = answer.asByteArray().length;
+        assertTrue(length < 1024, () -> "The answer is of " + length + " bytes.");
+        answer.then().statusCode(code.getHttpCode()).body("returnMessage", containsString(message)).body("entries", hasSize(0));
     }
 
     /** The answer has the field of the content, and it is null. */

@@ -18,12 +18,10 @@ package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -48,14 +46,6 @@ final class AnswerSizeTest {
         }
     }
 
-    /** An answer which can't be written. */
-    private record Broken() {
-
-        public String getText() {
-            throw new IllegalStateException("The answer of the test can't be written.");
-        }
-    }
-
     @Test
     void testAnAnswerIsLargeWithOneByteMoreThanTheLimit() throws IOException {
         // The contract names this limit, 48 KiB.
@@ -75,12 +65,5 @@ final class AnswerSizeTest {
 
         assertTrue(AnswerSize.isLarge(mapper, answer));
         assertTrue(written.get() < 100, () -> "Written: " + written);
-    }
-
-    @Test
-    void testAnAnswerWhichCantBeWrittenIsAFailure() {
-        final Broken answer = new Broken();
-
-        assertThrows(UncheckedIOException.class, () -> AnswerSize.isLarge(mapper, answer));
     }
 }

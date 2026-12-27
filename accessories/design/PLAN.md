@@ -389,7 +389,8 @@ than 200 means an EDS outcome.
 ### Responses and return codes
 
 Every response extends `EDSResponse`: `returnCode`, `returnMessage` and `ok` (true when
-`returnCode` is 200). The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
+`returnCode` is 200). The class cuts a message of more than 2000 characters
+(`Constants.MAX_RETURN_MESSAGE_LENGTH`), so no answer repeats a large input. The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
 caller can correct, 5xx an error of the stone):
 
 | Code | Name | HTTP status in resource and content endpoints | Raised when |

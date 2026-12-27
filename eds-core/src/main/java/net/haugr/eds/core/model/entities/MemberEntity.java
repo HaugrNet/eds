@@ -101,7 +101,7 @@ public class MemberEntity extends Externable implements Sealed {
     @Column(name = "name_skeleton", unique = true, nullable = false, length = NameForms.MAX_SKELETON_LENGTH)
     private String nameSkeleton = null;
 
-    @Column(name = "salt", unique = true, nullable = false, length = 256)
+    @Column(name = "salt", nullable = false, length = 256)
     private String salt = null;
 
     @Enumerated(EnumType.STRING)

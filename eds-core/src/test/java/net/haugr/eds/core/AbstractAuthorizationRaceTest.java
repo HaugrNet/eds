@@ -1202,7 +1202,7 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
         // the login must not hold a Session row meanwhile, which the holder then waits for.
         final ProcessMemberResponse login;
         try (Connection holder = holder(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            lock(holder, LockSql.LOCK_MEMBER_AGAINST_ITS_SESSIONS, memberRow);
+            lock(holder, LockSql.LOCK_MEMBER, memberRow);
             final Future<ProcessMemberResponse> waiting = executor.submit(() -> inOwnTransaction(em -> login(em, account.name())));
             BlockedSessions.await(database, 1, 0, waiting);
             // H2 does not lock the parent row of a foreign key, so the login need not wait there.

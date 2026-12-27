@@ -28,9 +28,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeSet;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -57,6 +58,9 @@ final class KeyColumnUpdateGuardTest extends DatabaseSetup {
     /** The bytes of text from which on PostgreSQL may compress a row, with some room for the other columns. */
     private static final int LONG_ROW = 1900;
     private static final int BYTES_OF_A_CHARACTER = 4;
+    /** How an entity writes the texts of its unique constraints. */
+    private static final String CHANGED_ONLY = "with the changed columns only";
+    private static final String NEVER = "never again";
     private static final Pattern CREATE_TABLE = Pattern.compile("^CREATE TABLE (\\w+)");
     private static final Pattern REFERS_TO = Pattern.compile("REFERENCES (\\w+)");
     private static final Pattern BOUNDED = Pattern.compile("[(,] ?\\w+ VARCHAR\\((\\d+)\\)");
@@ -71,28 +75,21 @@ final class KeyColumnUpdateGuardTest extends DatabaseSetup {
             REFERS_TO.matcher(table).results().map(match -> match.group(1)).forEach(held::add);
         }
 
-        final Set<String> withUpdatedTexts = new TreeSet<>();
-        final Set<String> withFixedTexts = new TreeSet<>();
-        final Set<String> writingEveryColumn = new TreeSet<>();
+        final Map<String, String> found = new TreeMap<>();
         for (final String table : tables) {
             final Class<?> entity = entityOf(nameOf(table));
             if (held.contains(nameOf(table)) && mayBeLong(table) && (entity != null)) {
                 final List<Field> texts = keyTexts(table, entity);
                 if (texts.stream().anyMatch(field -> field.getAnnotation(Column.class).updatable())) {
-                    withUpdatedTexts.add(entity.getSimpleName());
-                    if (!entity.isAnnotationPresent(DynamicUpdate.class)) {
-                        writingEveryColumn.add(entity.getSimpleName());
-                    }
+                    found.put(entity.getSimpleName(), entity.isAnnotationPresent(DynamicUpdate.class) ? CHANGED_ONLY : "every column, it needs @DynamicUpdate");
                 } else if (!texts.isEmpty()) {
-                    withFixedTexts.add(entity.getSimpleName());
+                    found.put(entity.getSimpleName(), NEVER);
                 }
             }
         }
 
         // The rule finds what it is about, and nothing else.
-        assertEquals(Set.of("CircleEntity", "MemberEntity", "MetadataEntity"), withUpdatedTexts);
-        assertEquals(Set.of("FeatureEntity"), withFixedTexts);
-        assertEquals(Set.of(), writingEveryColumn, "Entities which write a text of a unique constraint with its own value: they need @DynamicUpdate");
+        assertEquals(Map.of("CircleEntity", CHANGED_ONLY, "MemberEntity", CHANGED_ONLY, "MetadataEntity", CHANGED_ONLY, "FeatureEntity", NEVER), found);
     }
 
     /** The statements which make the tables, each on one line. */

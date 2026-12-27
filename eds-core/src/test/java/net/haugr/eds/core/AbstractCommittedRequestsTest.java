@@ -22,26 +22,38 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
+import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.managers.MasterKeyRotationManager;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.Externable;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.Sealed;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 
 /**
  * <p>What the tests share which send real requests, each in a transaction of
@@ -56,10 +68,14 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
 
     /** How long a request may take, in seconds. */
     protected static final int WAIT_SECONDS = 60;
-    /** The version of the MasterKey which {@link #addTheNextMasterKey} loads beside the current one. */
-    protected static final int NEXT = 2;
+    /** How long the step of the job waits for a lock here before it gives up, in milliseconds; it must not wait at all. */
+    private static final long SHORT_WAIT = 2000;
 
     private static LockDatabase database;
+
+    /** A Member, who is a Trustee with the level WRITE of a Circle of the first Member, both made for one test. */
+    protected record Scene(String name, String memberId, long member, String circleId, long circle, long trustee) {
+    }
 
     /**
      * Sets the database the tests run on.
@@ -68,6 +84,12 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
      */
     protected static void use(final LockDatabase lockDatabase) {
         database = lockDatabase;
+    }
+
+    /** Counted attempts lock the row of the Member at each login, and another class of the JVM may have left them on. */
+    @BeforeEach
+    void countNoAttempts() {
+        settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "0");
     }
 
     protected static LockDatabase database() {
@@ -105,6 +127,36 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         }
     }
 
+    /**
+     * Runs the request while the work of another transaction is open, which is committed afterwards.
+     *
+     * @param work    What the other transaction has done
+     * @param waits   Whether the request must wait for the other transaction; if not, it must end while that one is open
+     * @param request The request, which has a transaction of its own
+     * @return The answer of the request
+     */
+    protected static <T> T beside(final Consumer<EntityManager> work, final boolean waits, final Callable<T> request) throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager em = database.factory().createEntityManager()) {
+            final Future<T> answer;
+            em.getTransaction().begin();
+            try {
+                work.accept(em);
+                em.flush();
+                answer = executor.submit(request);
+                if (waits) {
+                    BlockedSessions.awaitStrict(database, 1, answer);
+                } else {
+                    answer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+                }
+                em.getTransaction().commit();
+            } finally {
+                rollbackIfActive(em);
+            }
+
+            return answer.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
     protected static <T extends EDSResponse> T ok(final T response) {
         assertTrue(response.isOk(), response.getReturnMessage());
 
@@ -118,6 +170,14 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
 
     protected ProcessDataResponse send(final EntityManager em, final ProcessDataRequest request) {
         return prepareShareBean(em, settings).processData(request);
+    }
+
+    protected ProcessCircleResponse send(final EntityManager em, final ProcessCircleRequest request) {
+        return prepareManagementBean(em, settings).processCircle(request);
+    }
+
+    protected ProcessTrusteeResponse send(final EntityManager em, final ProcessTrusteeRequest request) {
+        return prepareManagementBean(em, settings).processTrustee(request);
     }
 
     protected ProcessMemberResponse send(final ProcessMemberRequest request) {
@@ -145,14 +205,41 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         return request;
     }
 
-    protected static ProcessTrusteeRequest trustee(final String account, final Action action, final String memberId, final TrustLevel level) {
+    protected static ProcessCircleRequest circle(final Action action, final String circleId, final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
+        request.setAction(action);
+        request.setCircleId(circleId);
+        request.setCircleName(name);
+
+        return request;
+    }
+
+    protected static ProcessTrusteeRequest trustee(final String account, final Action action, final String circleId, final String memberId, final TrustLevel level) {
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, account);
         request.setAction(action);
-        request.setCircleId(CIRCLE_1_ID);
+        request.setCircleId(circleId);
         request.setMemberId(memberId);
         request.setTrustLevel(level);
 
         return request;
+    }
+
+    protected static ProcessMemberRequest invitation(final String inviter, final String name, final String circleId) {
+        return member(inviter, Action.INVITE, request -> {
+            request.setNewAccountName(name);
+            request.setCircleId(circleId);
+            request.setTrustLevel(TrustLevel.READ);
+        });
+    }
+
+    /** A new Circle of the first Member, in which the other has the level; its ID. */
+    protected String newCircle(final String name, final String memberId, final TrustLevel level) {
+        return inTransaction(em -> {
+            final String circleId = ok(send(em, circle(Action.CREATE, null, name))).getCircleId();
+            ok(send(em, trustee(MEMBER_1, Action.ADD, circleId, memberId, level)));
+
+            return circleId;
+        });
     }
 
     /** A new account with the passphrase of the tests, as it is once its Member has chosen it; its ID. */
@@ -168,6 +255,14 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         });
     }
 
+    protected Scene newScene(final String name) {
+        final String memberId = newMember("held " + name);
+        final String circleId = newCircle("Circle of " + name, memberId, TrustLevel.WRITE);
+
+        return new Scene("held " + name, memberId, idOf(MemberEntity.class, memberId), circleId, idOf(CircleEntity.class, circleId),
+                inTransaction(em -> new CommonDao(em).findTrusteeByCircleAndMember(circleId, memberId).getId()));
+    }
+
     /** A new folder in the root of the first Circle; its ID. */
     protected String newFolder(final String name) {
         return ok(send(data(Action.ADD, null, request -> {
@@ -181,15 +276,26 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         return ok(send(member(account, Action.LOGIN, request -> { }))).getSession();
     }
 
-    /** Loads the next MasterKey beside the current one, as the start of a replacement does. */
-    protected static void addTheNextMasterKey() {
+    /**
+     * The step of the job which replaces the MasterKey seals the row anew with the next MasterKey, and then with the
+     * current one, so the other tests can read it. The step passes over a row which it can't have, and waits for none.
+     *
+     * @return The seal of the row afterwards, which begins with the version of the MasterKey
+     */
+    protected <E extends EDSEntity & Sealed> String sealAnew(final MasterKeyRotationManager.Table table, final Class<E> entity, final long id) {
         final MasterKey masterKey = MasterKey.getInstance();
-        assertTrue(masterKey.addVersion(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), NEXT, masterKey.getKcv()));
-    }
+        assertTrue(masterKey.addVersion(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 2, masterKey.getKcv()));
+        String seal = "";
+        for (final int version : new int[] {2, 1}) {
+            assertEquals(1, inTransaction(em -> {
+                new CommonDao(em).limitLockWait(SHORT_WAIT);
+                return new MasterKeyRotationManager(settings, em).rewrap(table, version, id - 1, 1).changed();
+            }).intValue(), "The step passed the row over.");
+            seal = assertLoads("the job", entity, id);
+            assertEquals(version, RowSeal.versionOf(seal));
+        }
 
-    /** The step of the job which seals one row anew with the version, and passes over a row which is held; how many it sealed. */
-    protected int sweep(final EntityManager em, final MasterKeyRotationManager.Table table, final long id, final int version) {
-        return new MasterKeyRotationManager(settings, em).rewrap(table, version, id - 1, 1).changed();
+        return seal;
     }
 
     /** The internal ID of the row of the external one. */

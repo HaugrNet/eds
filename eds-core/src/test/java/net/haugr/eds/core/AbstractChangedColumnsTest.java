@@ -17,48 +17,45 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
-import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
-import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
-import net.haugr.eds.core.jce.RowSeal;
+import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.managers.MasterKeyRotationManager.Table;
 import net.haugr.eds.core.model.CommonDao;
-import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
-import net.haugr.eds.core.model.entities.Sealed;
+import net.haugr.eds.core.model.entities.TrusteeEntity;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>An update of a Member or a Data Object writes the changed columns only,
  * and the seal is made from the whole entity. So after every kind of change
  * the row must load with its seal, as another request reads it: it doesn't if
  * the entity held an old value of a column which another request changed
- * meanwhile.</p>
+ * meanwhile. And a row which was waited for is read, and its seal checked,
+ * after its lock.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
  */
 abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest {
-
-    private static final String NOTES = """
-            {"feature": "notes", "version": 1, "kinds": {"note": {"add": "WRITE", "change": ["author"], "size": 100}}}""";
 
     /** Sends a change of the Member, and loads its row. */
     private ProcessMemberResponse change(final long id, final String what, final ProcessMemberRequest request) {
@@ -66,15 +63,6 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
         assertLoads(what, MemberEntity.class, id);
 
         return response;
-    }
-
-    /** The job seals the row with the next MasterKey, and back with the current one, so the other tests can read it. */
-    private <E extends EDSEntity & Sealed> void sealAnew(final Table table, final Class<E> entity, final long id) {
-        addTheNextMasterKey();
-        for (final int version : new int[] {NEXT, 1}) {
-            assertEquals(1, inTransaction(em -> sweep(em, table, id, version)).intValue());
-            assertEquals(version, RowSeal.versionOf(assertLoads("the job", entity, id)));
-        }
     }
 
     @Test
@@ -112,7 +100,7 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
     @Test
     void testAnInvitedMemberLoadsAfterEveryChange() {
         final String name = "invited " + UUID.randomUUID();
-        final ProcessMemberRequest invite = invitation(name);
+        final ProcessMemberRequest invite = invitation(MEMBER_1, name, CIRCLE_1_ID);
         final long id = idOf(MemberEntity.class, ok(send(invite)).getMemberId());
         assertLoads("the invitation", MemberEntity.class, id);
 
@@ -120,21 +108,13 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
             em.find(MemberEntity.class, id).setInvitationExpire(Utilities.newDate().minusHours(1));
             return id;
         });
-        final byte[] token = change(id, "the renewal", invitation(name)).getInvitation();
+        final byte[] token = change(id, "the renewal", invitation(MEMBER_1, name, CIRCLE_1_ID)).getInvitation();
         change(id, "the acceptance", member(name, Action.UPDATE, request -> {
             request.setCredentialType(CredentialType.INVITATION);
             request.setCredential(token);
             request.setNewCredential(credentialOf(name));
         }));
         assertTrue(send(member(name, Action.LOGIN, request -> { })).isOk());
-    }
-
-    private static ProcessMemberRequest invitation(final String name) {
-        return member(MEMBER_1, Action.INVITE, request -> {
-            request.setNewAccountName(name);
-            request.setCircleId(CIRCLE_1_ID);
-            request.setTrustLevel(TrustLevel.READ);
-        });
     }
 
     /** The request with the passphrase which the tests give the other name. */
@@ -171,25 +151,6 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
         }
     }
 
-    @Test
-    void testAnEntryLoadsAfterItsRename() {
-        final byte[] administrator = session(Constants.ADMIN_ACCOUNT);
-        final byte[] token = session(MEMBER_1);
-        ok(inTransaction(em -> new FeatureBean(em, settings).putFeature(administrator, "notes", NOTES)));
-        ok(inTransaction(em -> new FeatureBean(em, settings).setCircleFeature(token, CIRCLE_1_ID, "notes", FeatureState.ON)));
-        final EntryRequest note = new EntryRequest();
-        note.setKind("note");
-        note.setName("a note");
-        note.setContent("bm90ZQ==");
-        final String entryId = ok(inTransaction(em -> new FeatureBean(em, settings).addEntry(token, CIRCLE_1_ID, "notes", note))).getEntries().getFirst().getEntryId();
-        note.setName("a renamed note");
-        ok(inTransaction(em -> new FeatureBean(em, settings).changeEntry(token, CIRCLE_1_ID, "notes", entryId, note)));
-
-        final Object[] row = inTransaction(em -> (Object[]) em.createNativeQuery("SELECT id, name FROM eds_metadata WHERE name IN ('a note', 'a renamed note')").getSingleResult());
-        assertEquals("a renamed note", row[1]);
-        assertLoads("the rename of the entry", MetadataEntity.class, ((Number) row[0]).longValue());
-    }
-
     /**
      * The avatar of the Member is saved by a request which waited while the other change committed; its Session was
      * read before. The avatar is written, the other change is kept, and the seal is one of both.
@@ -200,20 +161,7 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
         avatar.setAction(Action.UPDATE);
         avatar.setAvatar("raven");
 
-        try (ExecutorService executor = Executors.newSingleThreadExecutor(); EntityManager em = database().factory().createEntityManager()) {
-            em.getTransaction().begin();
-            try {
-                ok(send(em, other));
-                em.flush();
-                final Future<ProcessMemberResponse> saved = executor.submit(() -> send(avatar));
-                BlockedSessions.awaitStrict(database(), 1, saved);
-                em.getTransaction().commit();
-                ok(saved.get(WAIT_SECONDS, TimeUnit.SECONDS));
-            } finally {
-                rollbackIfActive(em);
-            }
-        }
-
+        ok(beside(em -> ok(send(em, other)), true, () -> send(avatar)));
         final MemberEntity account = inTransaction(em -> new CommonDao(em).findMemberByName(name));
         assertEquals("raven", account.getAvatar());
 
@@ -243,5 +191,46 @@ abstract class AbstractChangedColumnsTest extends AbstractCommittedRequestsTest 
         }));
 
         assertEquals(MemberRole.ADMIN, account.getMemberRole());
+    }
+
+    /** The level of a Trustee as the request sees it which waited for the row while the other transaction changed it; nothing if the row is gone. */
+    private static String levelAfter(final boolean hold, final long id, final Consumer<EntityManager> change) throws Exception {
+        return beside(change, true, () -> inTransaction(em -> {
+            final CommonDao dao = new CommonDao(em);
+            final TrusteeEntity trustee = em.find(TrusteeEntity.class, id);
+            assertEquals(TrustLevel.WRITE, trustee.getTrustLevel());
+            final boolean there = hold ? dao.holdTrusteeIfThere(trustee) : dao.lockTrusteeIfThere(trustee);
+
+            return there ? trustee.getTrustLevel().name() : "";
+        }));
+    }
+
+    /** The change is one of the level, as on PostgreSQL a hold waits for a change of a key column only. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testATrusteeIsReadAfterItsLockWasWaitedFor(final boolean hold) throws Exception {
+        final long id = newScene("read after the lock " + hold).trustee();
+
+        assertEquals("READ", levelAfter(hold, id, em -> em.find(TrusteeEntity.class, id).setTrustLevel(TrustLevel.READ)));
+    }
+
+    /**
+     * What came between the first read and the lock is checked as every load is: here a level which was changed with SQL,
+     * without its seal. A {@code refresh} of a Trustee with a lock takes it unchecked.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testTheSealOfATrusteeIsCheckedAfterItsLockWasWaitedFor(final boolean hold) {
+        final long id = newScene("sealed after the lock " + hold).trustee();
+
+        final ExecutionException failure = assertThrows(ExecutionException.class, () -> levelAfter(hold, id, em -> setLevel(em, id, TrustLevel.READ)));
+        assertInstanceOf(RecordIntegrityException.class, failure.getCause());
+        // With the level which was sealed the row loads again.
+        inTransaction(em -> setLevel(em, id, TrustLevel.WRITE));
+        assertLoads("the level put back", TrusteeEntity.class, id);
+    }
+
+    private static int setLevel(final EntityManager em, final long id, final TrustLevel level) {
+        return em.createNativeQuery("UPDATE eds_trustees SET trust_level = ? WHERE id = ?").setParameter(1, level.name()).setParameter(2, id).executeUpdate();
     }
 }

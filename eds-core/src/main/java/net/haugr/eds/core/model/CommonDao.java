@@ -474,14 +474,6 @@ public class CommonDao {
         return entityManager.find(edsEntity, id);
     }
 
-    public <E extends EDSEntity> E find(final Class<E> edsEntity, final Long id, final LockModeType lockModeType) {
-        if (lockModeType != LockModeType.NONE) {
-            guarded("find");
-        }
-
-        return entityManager.find(edsEntity, id, lockModeType);
-    }
-
     public <E extends Externable> E find(final Class<E> edsEntity, final String externalId) {
         final CriteriaBuilder builder = entityManager.getCriteriaBuilder();
         final CriteriaQuery<E> query = builder.createQuery(edsEntity);
@@ -626,13 +618,45 @@ public class CommonDao {
      * Locks the row of a Member by its internal ID, if it is still there.
      * Members are locked before Circles (a Member who leaves, is invalidated
      * or changes takes its own row first, then its Circles); one deleted
-     * while this waited gives false.
+     * while this waited gives false. The lock is the strongest, so the Session
+     * of a login waits for a new passphrase. Nothing is read, the caller does.
      *
      * @param id Internal ID of the Member
      * @return Whether the Member is there, and locked
      */
     public boolean lockMemberIfThere(final long id) {
         guarded("lockMemberIfThere");
+        Turnstile.MEMBERS.pass(entityManager, id);
+
+        return lockOneOfManyMembers(id);
+    }
+
+    /**
+     * As {@link #lockMemberIfThere}, without the queue: for many Members, none of which is held later (see {@link Turnstile}).
+     *
+     * @param id Internal ID of the Member
+     * @return Whether the Member is there, and locked
+     */
+    public boolean lockOneOfManyMembers(final long id) {
+        guarded("lockOneOfManyMembers");
+        entityManager.flush();
+        return !entityManager.createNativeQuery("SELECT id FROM eds_members WHERE id = ? FOR UPDATE")
+                .setParameter(1, id)
+                .getResultList()
+                .isEmpty();
+    }
+
+    /**
+     * Locks the row of the Member at the root of a chain of invitations, if it is still there. Nothing of it
+     * is written, so on PostgreSQL the lock is the weaker one, which a login of the Member passes.
+     *
+     * @param id Internal ID of the Member
+     * @return Whether the Member is there, and locked
+     */
+    public boolean lockChainRootIfThere(final long id) {
+        guarded("lockChainRootIfThere");
+        Turnstile.MEMBERS.pass(entityManager, id);
+        entityManager.flush();
         return !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
                 .setParameter("id", id)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
@@ -668,6 +692,7 @@ public class CommonDao {
      */
     public boolean holdMemberIfThere(final MemberEntity member) {
         guarded("holdMemberIfThere");
+        Turnstile.MEMBERS.pass(entityManager, member.getId());
         entityManager.flush();
         final boolean there = !entityManager.createQuery("select m from MemberEntity m where m.id = :id", MemberEntity.class)
                 .setParameter("id", member.getId())
@@ -698,10 +723,50 @@ public class CommonDao {
      */
     public boolean holdTrusteeIfThere(final TrusteeEntity trustee) {
         guarded("holdTrusteeIfThere");
+        Turnstile.TRUSTEES.pass(entityManager, trustee.getId());
         entityManager.flush();
         final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
                 .setParameter("id", trustee.getId())
                 .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
+        if (there) {
+            entityManager.refresh(trustee);
+        }
+
+        return there;
+    }
+
+    /**
+     * Locks the row of a Trustee which is written afterwards, and reads it anew, if it is still there.
+     *
+     * <p>The lock is a query of its own: a {@code find} or {@code refresh} of a Trustee with a lock
+     * reads the row before it locks it, and puts what was committed between the two into the entity
+     * without the check of its seal.</p>
+     *
+     * @param trustee The Trustee, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean lockTrusteeIfThere(final TrusteeEntity trustee) {
+        guarded("lockTrusteeIfThere");
+        Turnstile.TRUSTEES.pass(entityManager, trustee.getId());
+
+        return lockOneOfManyTrustees(trustee);
+    }
+
+    /**
+     * As {@link #lockTrusteeIfThere}, without the queue: for many Trustees, none of which is held later, under the lock of
+     * their Circles, so those who do it come one after the other (see {@link Turnstile}).
+     *
+     * @param trustee The Trustee, as read before
+     * @return Whether its row is still there; if so, the entity is as committed now
+     */
+    public boolean lockOneOfManyTrustees(final TrusteeEntity trustee) {
+        guarded("lockOneOfManyTrustees");
+        entityManager.flush();
+        final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+                .setParameter("id", trustee.getId())
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList()
                 .isEmpty();
         if (there) {

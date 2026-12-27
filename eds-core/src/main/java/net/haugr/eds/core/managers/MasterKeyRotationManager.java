@@ -432,7 +432,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             for (final MemberEntity pending : dao.findPendingInvitations()) {
                 // The list was read without a lock: an acceptance which holds the row (after the setup lock, as Member rows come second) is waited for,
                 // and a row which it made an account of is left as it is.
-                if (dao.lockMemberIfThere(pending.getId())) {
+                if (dao.lockOneOfManyMembers(pending.getId())) {
                     dao.refresh(pending);
                     if (stillPending(pending, now)) {
                         pending.setInvitationExpire(now);

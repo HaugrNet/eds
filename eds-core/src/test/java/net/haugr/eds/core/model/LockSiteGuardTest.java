@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import jakarta.persistence.LockModeType;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -86,13 +85,16 @@ final class LockSiteGuardTest extends DatabaseSetup {
         locks.add(new Lock("lockCircles", d -> d.lockCircles(List.of(circle))));
         locks.add(new Lock("lockRowsOfCircle", d -> d.lockRowsOfCircle(circle)));
         locks.add(new Lock("lockMemberIfThere", d -> d.lockMemberIfThere(member.getId())));
+        locks.add(new Lock("lockOneOfManyMembers", d -> d.lockOneOfManyMembers(member.getId())));
+        locks.add(new Lock("lockChainRootIfThere", d -> d.lockChainRootIfThere(member.getId())));
         locks.add(new Lock("holdMemberIfThere", d -> d.holdMemberIfThere(member)));
         locks.add(new Lock("holdTrusteeIfThere", d -> d.holdTrusteeIfThere(trustee)));
+        locks.add(new Lock("lockTrusteeIfThere", d -> d.lockTrusteeIfThere(trustee)));
+        locks.add(new Lock("lockOneOfManyTrustees", d -> d.lockOneOfManyTrustees(trustee)));
         locks.add(new Lock("lockStoredBytes", CommonDao::lockStoredBytes));
         locks.add(new Lock("lockData", d -> d.lockData(1)));
         locks.add(new Lock("lockContentWithThumbnails", d -> d.lockContentWithThumbnails(root)));
         locks.add(new Lock("deleteContent", d -> d.deleteContent(root)));
-        locks.add(new Lock("find", d -> d.find(CircleEntity.class, circle.getId(), LockModeType.PESSIMISTIC_WRITE)));
         return locks;
     }
 
@@ -309,7 +311,8 @@ final class LockSiteGuardTest extends DatabaseSetup {
 
         assertEquals(List.of(), holes, "A method locks without asking for the count with its own name");
         // The scan must see the helpers it is about.
-        assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "find", "deleteContentOfCircle", "updateSanityStatusIfFree")), seen.toString());
+        assertTrue(seen.containsAll(List.of("lockMetadata", "lockData", "lockCircle", "lockChainRootIfThere", "lockOneOfManyMembers", "holdMemberIfThere",
+                "holdTrusteeIfThere", "lockOneOfManyTrustees", "deleteContentOfCircle", "updateSanityStatusIfFree")), seen.toString());
         assertTrue(seen.stream().noneMatch(name -> name.equals(name.toUpperCase(Locale.ROOT))), "A constant is read as a method: " + seen);
     }
 
@@ -365,6 +368,63 @@ final class LockSiteGuardTest extends DatabaseSetup {
         }
 
         assertEquals(List.of(), holes, "A class updates or locks without the count or a limit on the wait");
+    }
+
+    /** What locks or changes rows of Members or Trustees by a statement and passes no queue, and why it may. */
+    private static final Map<String, String> WITHOUT_THE_QUEUE = Map.of(
+            "CommonDao.lockOneOfManyMembers", "for many Members, none of which is held later; its callers are named below",
+            "CommonDao.lockOneOfManyTrustees", "for many Trustees, none of which is held later; its callers are named below",
+            "CommonDao.beginAttempt", "the count of attempts at a passphrase, in a transaction of its own",
+            "CommonDao.clearFailedLogins", "the count of attempts in a transaction of its own, or a Member whose row is locked");
+    /** The queries of the entities which do: the sanity job, in a transaction which holds nothing. */
+    private static final List<String> QUERIES_WITHOUT_THE_QUEUE = List.of("member.removeExpiredInvitations");
+    /** Who locks many rows and passes no queue: the transaction holds none of them later. */
+    private static final Map<String, String> LOCKING_MANY = Map.of(
+            "ProcessMemberManager.rowsWhichAreStillThere", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
+            "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
+            "MasterKeyRotationManager.flip", "the pending invitations, which nobody holds");
+
+    /**
+     * Whoever holds or locks the row of a Member or a Trustee passes its queue first ({@link Turnstile}), before anything is
+     * flushed, or the job which replaces the MasterKey can wait for ever, or for a transaction which waits for it. This finds
+     * what names the two tables or their entities in a statement which locks or changes rows. It reads text: a change of an
+     * entity, which Hibernate writes, is not seen; on PostgreSQL turnstile-guard.sql finds it in what the tests run.
+     */
+    @Test
+    void testWhoeverLocksAMemberOrATrusteePassesItsQueueBeforeTheFlush() throws IOException {
+        final Pattern rows = Pattern.compile("(?:from|update|into) (?:eds_members|eds_trustees|MemberEntity|TrusteeEntity)\\b", Pattern.CASE_INSENSITIVE);
+        final List<String> without = new ArrayList<>();
+        final List<String> late = new ArrayList<>();
+        final List<String> many = new ArrayList<>();
+        final List<String> queries = new ArrayList<>();
+
+        for (final Path file : javaFiles(MAIN)) {
+            final String type = nameOf(file).replace(".java", "");
+            final List<String> lines = code(file);
+            for (final Map.Entry<String, List<String>> method : methods(lines).entrySet()) {
+                final String text = String.join("\n", method.getValue());
+                final String name = type + '.' + method.getKey();
+                final int queue = text.indexOf(".pass(entityManager");
+                if (rows.matcher(text).find() && (locks(method.getValue()) || writes(method.getValue()))) {
+                    if (queue < 0) {
+                        without.add(name);
+                    } else if (queue > text.indexOf("entityManager.flush()")) {
+                        late.add(name);
+                    }
+                }
+                final int lock = text.indexOf("lockOneOfMany");
+                if ((lock >= 0) && !method.getKey().startsWith("lockOneOfMany") && ((queue < 0) || (queue > lock))) {
+                    many.add(name);
+                }
+            }
+            Pattern.compile("name = \"([\\w.]+)\",\\s*query = \"(?:delete from|update) (?:Member|Trustee)Entity", Pattern.CASE_INSENSITIVE)
+                    .matcher(String.join("\n", lines)).results().forEach(query -> queries.add(query.group(1)));
+        }
+
+        assertEquals(List.of(), late, "The queue is passed after the flush, which may write the row");
+        assertEquals(WITHOUT_THE_QUEUE.keySet(), Set.copyOf(without), "Who locks or changes Members or Trustees without their queue");
+        assertEquals(LOCKING_MANY.keySet(), Set.copyOf(many), "Who locks without the queue");
+        assertEquals(QUERIES_WITHOUT_THE_QUEUE, queries);
     }
 
     /** The scan itself reads a comment as nothing, and joins nothing it should not: its own helpers, on samples. */

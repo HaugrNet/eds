@@ -240,7 +240,6 @@ CREATE TABLE eds_members (
   CONSTRAINT member_unique_name_lower       UNIQUE (name_lower),
   -- Nor can two accounts look the same (alice and a Cyrillic-a alice).
   CONSTRAINT member_unique_name_skeleton    UNIQUE (name_skeleton),
-  CONSTRAINT member_unique_salt             UNIQUE (salt),
   -- One Stone Administrator at most: NULLs are not equal to each other.
   CONSTRAINT member_unique_stone_admin      UNIQUE (stone_administrator),
   CONSTRAINT member_stone_admin_true        CHECK (stone_administrator IS NULL OR stone_administrator = TRUE)

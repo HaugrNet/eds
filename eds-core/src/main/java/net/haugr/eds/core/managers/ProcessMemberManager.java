@@ -415,7 +415,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * root which is gone (the account was deleted) leaves the requester's own row to take.
      */
     private void lockTheChain(final boolean administrator) {
-        if (limited(administrator) && !dao.lockMemberIfThere(chainRoot()) && !dao.lockMemberIfThere(member.getId())) {
+        if (limited(administrator) && !dao.lockChainRootIfThere(chainRoot()) && !dao.lockChainRootIfThere(member.getId())) {
             throw new AuthorizationException(NO_LONGER_PERMITTED);
         }
     }
@@ -983,14 +983,14 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
     }
 
     /**
-     * Holds the Trustee rows which are still there, read anew, in the order
+     * Locks the Trustee rows which are still there, read anew, in the order
      * of their IDs. A row removed while the request waited for the lock of its
      * Circle needs nothing wrapped, and is left out.
      */
     private List<TrusteeEntity> rowsWhichAreStillThere(final List<TrusteeEntity> list) {
         final List<TrusteeEntity> there = new ArrayList<>();
         for (final TrusteeEntity trustee : list.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
-            if (dao.holdTrusteeIfThere(trustee)) {
+            if (dao.lockOneOfManyTrustees(trustee)) {
                 there.add(trustee);
             }
         }

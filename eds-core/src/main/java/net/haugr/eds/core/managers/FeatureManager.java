@@ -1282,7 +1282,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if ((previous == null) && (reader != null) && !lookedForNext) {
             lookedForNext = true;
             refreshTrustee(reader);
-            next = (reader.getKey().getId() != currentKeyId) ? unwrapCircleKey(reader) : null;
+            next = (reader.getKey().getId() == currentKeyId) ? null : unwrapCircleKey(reader);
         }
         return (previous == null) ? next : previous;
     }

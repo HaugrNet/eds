@@ -43,6 +43,7 @@ import jakarta.inject.Inject;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.net.InetSocketAddress;
@@ -252,7 +253,7 @@ final class EdsSpecificationRouteTest {
             List<Long> last = List.of();
             while (!last.equals(unsent()) || !sent.keySet().stream().allMatch(this::hasUnsent)) {
                 assertTrue(System.nanoTime() < until, "The stone could always write, so this shows nothing.");
-                askAgain(List.copyOf(sent.keySet()));
+                sent.keySet().forEach(this::askAgain);
                 last = unsent();
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
             }
@@ -268,16 +269,14 @@ final class EdsSpecificationRouteTest {
             ask(socket);
         }
 
-        private void askAgain(final List<Socket> sockets) throws IOException {
-            for (int i = 0; i < sockets.size(); i++) {
-                askAgain(sockets.get(i));
-            }
-        }
-
-        private void askAgain(final Socket socket) throws IOException {
+        private void askAgain(final Socket socket) {
             assertTrue(within(() -> isFull(socket) || hasEnded(socket)), "A contract was not sent.");
             if (hasEnded(socket) && !hasUnsent(socket)) {
-                ask(socket);
+                try {
+                    ask(socket);
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
             }
         }
 

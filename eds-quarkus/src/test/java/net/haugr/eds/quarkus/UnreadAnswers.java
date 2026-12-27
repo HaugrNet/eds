@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLSocketFactory;
@@ -62,7 +63,10 @@ final class UnreadAnswers implements AutoCloseable {
     void send(final String request) throws IOException, GeneralSecurityException {
         connect();
         write(sockets.size() - 1, request);
-        final InputStream answer = inputs.getLast();
+        awaitBegin(inputs.getLast());
+    }
+
+    private static void awaitBegin(final InputStream answer) throws IOException {
         answer.mark(1);
         assertNotEquals(-1, answer.read(), "The connection was closed without an answer.");
         answer.reset();
@@ -76,7 +80,10 @@ final class UnreadAnswers implements AutoCloseable {
 
     private void connect() throws IOException, GeneralSecurityException {
         connections.add(SocketFactory.getDefault().createSocket());
-        final Socket connection = connections.getLast();
+        connect(connections.getLast());
+    }
+
+    private void connect(final Socket connection) throws IOException, GeneralSecurityException {
         connection.setReceiveBufferSize(RECEIVE_BUFFER);
         connection.setSoTimeout(BodyTestSupport.READ_TIMEOUT_MILLIS);
         connection.connect(new InetSocketAddress(stone.getHost(), stone.getPort()));
@@ -107,11 +114,10 @@ final class UnreadAnswers implements AutoCloseable {
     /** What comes on a connection until the stone closes it. */
     String untilClosed(final int index) throws IOException {
         final ByteArrayOutputStream read = new ByteArrayOutputStream();
-        final InputStream input = inputs.get(index);
         final byte[] buffer = new byte[RECEIVE_BUFFER];
         boolean open = true;
         while (open) {
-            open = readInto(input, buffer, read);
+            open = readInto(inputs.get(index), buffer, read);
         }
 
         return read.toString(StandardCharsets.US_ASCII);
@@ -136,11 +142,16 @@ final class UnreadAnswers implements AutoCloseable {
 
     /** Ends every connection at once, as a client does which is gone. */
     void leave() throws IOException {
-        for (final Socket connection : connections) {
-            if (!connection.isClosed()) {
-                connection.setSoLinger(true, 0);
-                connection.close();
-            }
+        final Iterator<Socket> open = connections.iterator();
+        while (open.hasNext()) {
+            leave(open.next());
+        }
+    }
+
+    private static void leave(final Socket connection) throws IOException {
+        if (!connection.isClosed()) {
+            connection.setSoLinger(true, 0);
+            connection.close();
         }
     }
 

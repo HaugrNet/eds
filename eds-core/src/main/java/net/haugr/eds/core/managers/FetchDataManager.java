@@ -281,9 +281,7 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
             if (whole.current()) {
                 final long missing = lengthOfMissingContent(whole);
                 if (missing > 0) {
-                    if (missing > LargeContent.WITHOUT_A_PLACE) {
-                        contentGate().loading(member.getId(), missing);
-                    }
+                    announce(missing);
                     maxStored = Math.max(missing, mostStored);
                 } else {
                     response = answer(metadata, whole);
@@ -297,6 +295,13 @@ public final class FetchDataManager extends AbstractManager<DataDao, FetchDataRe
         }
 
         return response;
+    }
+
+    /** Tells who gives the answer that content of the length is about to be loaded, if it is large. */
+    private void announce(final long storedLength) {
+        if (storedLength > LargeContent.WITHOUT_A_PLACE) {
+            contentGate().loading(member.getId(), storedLength);
+        }
     }
 
     /** The stored length of content which is wanted and within the limit, but was not read, as it is longer than was asked for; else 0. */

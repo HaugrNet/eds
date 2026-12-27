@@ -76,7 +76,7 @@ public class AnswerPlaces {
     private static final Logger LOGGER = LoggerFactory.getLogger(AnswerPlaces.class);
     // After the filter which leaves out what is large of an entry, and before the one which counts the answers for the status.
     private static final int PRIORITY = 5500;
-    private static final int PLACES = 32;
+    private static final int PLACES_OF_THE_STONE = 32;
     private static final int PLACES_OF_A_MEMBER = 6;
     // Only for a place which was forgotten; a slow client may read for hours.
     private static final long LIFETIME_SECONDS = TimeUnit.DAYS.toSeconds(1);
@@ -85,7 +85,7 @@ public class AnswerPlaces {
     private static final String CONTENT = "eds.answer.content";
 
     private final ObjectMapper mapper;
-    private final AtomicReference<Places> places = new AtomicReference<>(new Places(PLACES, PLACES_OF_A_MEMBER));
+    private final AtomicReference<Places> places = new AtomicReference<>(new Places(PLACES_OF_THE_STONE, PLACES_OF_A_MEMBER));
 
     /** How many places there are. */
     private record Places(int ofTheStone, int ofAMember) {
@@ -174,8 +174,7 @@ public class AnswerPlaces {
         final String method = operation.getMethodName();
         if ((method != null) && (response.getEntity() instanceof EDSResponse answer)) {
             // Not from the request, which is a wrapper within a filter of the responses.
-            final ResteasyReactiveRequestContext handled = CurrentRequestManager.get();
-            final RoutingContext context = handled.serverRequest().unwrap(RoutingContext.class);
+            final RoutingContext context = CurrentRequestManager.get().serverRequest().unwrap(RoutingContext.class);
             final RequestFacts facts = context.get(RequestFacts.PARAMETER);
             final ContentPlace content = context.get(CONTENT);
             final boolean placed = (content != null) && content.isWritten();
@@ -184,7 +183,7 @@ public class AnswerPlaces {
                 try {
                     final StreamLimit.Place place = StreamLimit.ANSWERS.take(facts.memberId(), context.get(RequestSource.PARAMETER), now.ofTheStone(), now.ofAMember(),
                             LIFETIME_SECONDS, closer(context));
-                    releaseWith(handled, place);
+                    releaseWith(CurrentRequestManager.get(), place);
                 } catch (EDSException e) {
                     refuse(request, response, e);
                 }
@@ -234,9 +233,10 @@ public class AnswerPlaces {
      * It holds the request weakly, as the limit holds the place, and with it this: else no request whose end nobody told is garbage.
      */
     static Runnable closer(final RoutingContext context) {
-        final WeakReference<RoutingContext> request = new WeakReference<>(context);
-        final EventLoop connection = channel(context).eventLoop();
+        return closer(new WeakReference<>(context), channel(context).eventLoop());
+    }
 
+    private static Runnable closer(final WeakReference<RoutingContext> request, final EventLoop connection) {
         return () -> {
             try {
                 connection.execute(() -> {

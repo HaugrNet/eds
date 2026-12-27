@@ -2048,7 +2048,7 @@ stone would fail. The stone limits them instead of reading differently:
    (its completion callback, on the thread which wrote the answer) and all of the answer has left the stone or the
    connection is closed (an empty buffer is written behind it, whose listener tells that), also after a failure or when the
    client has left. The worker alone is not enough: the HTTP layer counts what a worker writes only when the thread of the connection takes it, so with a slow
-   one the worker is done while most of the answer lies in the heap. And not at the end of the request as Vert.x tells it, which comes at the close of the
+   one the worker is done while most of the answer lies in the memory of the stone (buffers outside of the heap). And not at the end of the request as Vert.x tells it, which comes at the close of the
    connection too, while the worker still holds the answer. If an error (no memory) ends the work without the
    callback, it is given back when the garbage collection finds the request, as the bytes of a body are (`BodyReceiver.CLEANER`);
    so the action of the place holds the request weakly. After a day a place ends in any case.

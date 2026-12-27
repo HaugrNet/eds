@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import net.haugr.eds.core.source.RequestFacts;
 import org.jboss.resteasy.reactive.server.ServerResponseFilter;
 import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
-import org.jboss.resteasy.reactive.server.core.ResteasyReactiveRequestContext;
 
 /**
  * Holds the worker of a request which asks for it, after its answer is ready and before it is written, and tells in a header of
@@ -67,11 +66,10 @@ public class HoldingResponseFilter {
             holdHere();
         }
         if (request.getHeaderString(HOLD_CONNECTION) != null) {
-            final ResteasyReactiveRequestContext handled = CurrentRequestManager.get();
             final CountDownLatch gate = GATE.get();
             // After the callbacks of the stone, which were registered before.
-            handled.registerCompletionCallback(_ -> DONE.set(true));
-            ((ConnectionBase) handled.serverRequest().unwrap(RoutingContext.class).request().connection()).channel().eventLoop()
+            CurrentRequestManager.get().registerCompletionCallback(_ -> DONE.set(true));
+            ((ConnectionBase) CurrentRequestManager.get().serverRequest().unwrap(RoutingContext.class).request().connection()).channel().eventLoop()
                     .submit(() -> gate.await(BodyTestSupport.WAIT_SECONDS, TimeUnit.SECONDS));
         }
     }

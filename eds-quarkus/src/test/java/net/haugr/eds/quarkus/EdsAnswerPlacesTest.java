@@ -40,8 +40,9 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Constants;
@@ -175,10 +176,7 @@ final class EdsAnswerPlacesTest {
             sendAndFinish(unread, list(stone, room, LARGE, slow), 2);
             final AtomicBoolean collected = new AtomicBoolean();
             BodyReceiver.CLEANER.register(new Object(), () -> collected.set(true));
-            BodyTestSupport.waitFor(() -> {
-                System.gc();
-                return collected.get();
-            });
+            collectUntil(collected::get);
             assertEquals(2, StreamLimit.ANSWERS.running());
 
             assertEquals(LARGE, sized(other, LARGE).then().statusCode(200).extract().asByteArray().length);
@@ -360,10 +358,7 @@ final class EdsAnswerPlacesTest {
             final String id = note(room, EntryRoom.content(LARGE));
             for (final String request : List.of(list(plain, room, LARGE, breaking), read(plain, room, id, breaking))) {
                 leaveWhileTheWorkerIsHeld(request, request.contains(SizedAnswerFilter.HEADER) ? StreamLimit.ANSWERS : StreamLimit.CONTENT);
-                BodyTestSupport.waitFor(() -> {
-                    System.gc();
-                    return (StreamLimit.ANSWERS.running() == 0) && (StreamLimit.CONTENT.running() == 0);
-                });
+                collectUntil(() -> (StreamLimit.ANSWERS.running() == 0) && (StreamLimit.CONTENT.running() == 0));
             }
         }
     }
@@ -439,6 +434,18 @@ final class EdsAnswerPlacesTest {
     // =========================================================================
     // Helpers
     // =========================================================================
+
+    /**
+     * Asks for garbage collections until the condition is reached, on purpose: after an error nothing else tells that the work is over,
+     * and a collection must not take the place of an answer which still waits.
+     */
+    private static void collectUntil(final BooleanSupplier reached) {
+        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(BodyTestSupport.WAIT_SECONDS);
+        do {
+            System.gc();
+        } while (!reached.getAsBoolean() && (System.nanoTime() < until));
+        assertTrue(reached.getAsBoolean(), "The garbage collection did not find it.");
+    }
 
     private static void assertNoPlaceIsTaken() {
         // The client has the whole answer a moment before the worker is done with it.

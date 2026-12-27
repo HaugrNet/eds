@@ -41,6 +41,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.haugr.eds.api.common.Action;
@@ -93,6 +94,12 @@ import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.StreamLimit;
+import jakarta.transaction.HeuristicMixedException;
+import jakarta.transaction.HeuristicRollbackException;
+import jakarta.transaction.NotSupportedException;
+import jakarta.transaction.RollbackException;
+import jakarta.transaction.SystemException;
+import jakarta.transaction.UserTransaction;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -1411,6 +1418,37 @@ final class CircleRotationTest extends DatabaseSetup {
         }
     }
 
+    /** The interrupt of the stop may meet a thread which copies before the thread of the job: it is the same stop. */
+    @Test
+    void testAnInterruptWhichMeetsACopyingThreadAloneIsTheStopToo() {
+        final String room = room("testAnInterruptWhichMeetsACopyingThreadAloneIsTheStopToo");
+        final Stored first = add(MEMBER_1, room, "first", 1000);
+        final Stored second = add(MEMBER_1, room, "second", 1000);
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        // What the pool throws to a thread which is interrupted while it waits for a connection.
+        final ConnectionSource readers = () -> {
+            throw new SQLException("Interrupted, for the test.", new InterruptedException());
+        };
+
+        try (LogCapture log = LogCapture.of(RotationBean.class)) {
+            // Two threads copy, one after the other, as they share the Entity Manager of the test.
+            new RotationBean(entityManager, new OneAtATime(), readers, mine, null).rotate(handoff);
+
+            assertFalse(Thread.currentThread().isInterrupted(), "The thread of the job was not interrupted.");
+            assertEquals(List.of(), log.errors());
+            assertEquals(1, log.warnings().size(), log.warnings().toString());
+            assertTrue(log.warnings().getFirst().contains("was interrupted"), log.warnings().getFirst());
+            assertFalse(CircleRotations.isWaiting(handoff.circleId()), "The Circle is not held back.");
+            entityManager.flush();
+            entityManager.clear();
+            assertNotEquals(SanityStatus.FAILED, dataEntity(first.dataId()).getSanityStatus());
+            assertNotEquals(SanityStatus.FAILED, dataEntity(second.dataId()).getSanityStatus());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
     @Test
     void testAnInterruptedRotationStopsAndFreesTheCircle() {
         final String room = room("testAnInterruptedRotationStopsAndFreesTheCircle");
@@ -1815,6 +1853,52 @@ final class CircleRotationTest extends DatabaseSetup {
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle(circleId).getId());
         assertNotNull(handoff);
         return handoff;
+    }
+
+    /** A transaction which another thread waits for: the threads of a job take turns with the Entity Manager of the test. */
+    private static final class OneAtATime implements UserTransaction {
+
+        private final FakeUserTransaction transaction = new FakeUserTransaction();
+        private final Semaphore turn = new Semaphore(1);
+
+        @Override
+        public void begin() throws NotSupportedException {
+            turn.acquireUninterruptibly();
+            transaction.begin();
+        }
+
+        @Override
+        public void commit() throws HeuristicMixedException, HeuristicRollbackException, RollbackException, SystemException {
+            try {
+                transaction.commit();
+            } finally {
+                turn.release();
+            }
+        }
+
+        @Override
+        public void rollback() throws SystemException {
+            try {
+                transaction.rollback();
+            } finally {
+                turn.release();
+            }
+        }
+
+        @Override
+        public void setRollbackOnly() {
+            transaction.setRollbackOnly();
+        }
+
+        @Override
+        public int getStatus() {
+            return transaction.getStatus();
+        }
+
+        @Override
+        public void setTransactionTimeout(final int seconds) throws SystemException {
+            transaction.setTransactionTimeout(seconds);
+        }
     }
 
     /**

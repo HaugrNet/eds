@@ -400,6 +400,10 @@ public class RotationBean {
             Thread.currentThread().interrupt();
             throw new Interrupted(e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof Interrupted interrupted) {
+                // The stop met the copy of the worker first: it is the same stop.
+                throw interrupted;
+            }
             throw new IllegalStateException("A worker of the rotation failed.", e);
         }
     }

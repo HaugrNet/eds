@@ -58,7 +58,7 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
     @Override
     public FetchCircleResponse perform(final FetchCircleRequest request) {
         // Pre-checks, & destruction of credentials
-        verifyRequest(request, Permission.FETCH_CIRCLE);
+        verifyRequest(request, Permission.FETCH_CIRCLE, (request != null) ? request.getCircleId() : null);
         Arrays.fill(request.getCredential(), (byte) 0);
 
         final FetchCircleResponse response = new FetchCircleResponse();

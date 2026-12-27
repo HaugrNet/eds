@@ -2893,7 +2893,10 @@ Origin isn't checked: a cross-site page can't use a browser's connection without
    unknown client could fill the log. A second AUTH on an authenticated connection is `ILLEGAL_ACTION`
    ("The connection is already authenticated.") and the connection stays.
 3. After AUTH every frame is authenticated like a request (the stone holds a copy of the token, zeroed
-   at close). A frame of a type only the stone sends is `VERIFICATION_WARNING` ("The frame type X is
+   at close). A frame for a Circle, a REST request for its features and `GET /circles/{circleId}` load
+   the one membership they concern, read from the database each time, and no other; so their cost does
+   not grow with the Circles of the Member, and a removed Member is refused at the next one.
+   A frame of a type only the stone sends is `VERIFICATION_WARNING` ("The frame type X is
    sent by EDS, not by clients."). A failed frame is answered with `ERROR` and the `ref`, except
    `AUTHENTICATION_WARNING`, which closes the connection like a failed AUTH; an unexpected failure is
    `500` with a reference.

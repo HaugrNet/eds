@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.NameForms;
@@ -230,6 +231,24 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param action         The Action for the permission check
      */
     protected final void verifyRequest(final A authentication, final Permission action) {
+        verifyRequest(authentication, action, null);
+    }
+
+    /**
+     * <p>As {@link #verifyRequest(Authentication, Permission)}, for a request
+     * which concerns one Circle only and doesn't carry its ID as a
+     * {@link CircleIdRequest}: only the membership of that Circle is loaded,
+     * and not every one of the Member.</p>
+     *
+     * <p>It is only for a request which uses no other membership. The check is
+     * a premature one also here: whether the Member is a Trustee of the Circle
+     * is decided by {@link #findTrustee(String)}.</p>
+     *
+     * @param authentication Request Object to use for the checks
+     * @param action         The Action for the permission check
+     * @param onlyCircleId   ID of the only Circle the request concerns, or null
+     */
+    protected final void verifyRequest(final A authentication, final Permission action, final String onlyCircleId) {
         // As this is the first common logic element for all service requests,
         // it is also the logical place to have a check to see if the system is
         // ready to be used. If not, then an Exception is thrown.
@@ -314,7 +333,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         //         used to also check of the Member is Authorized. Again, this
         //         check is only a premature check and will not count against
         //         the final checks in the Business Logic.
-        checkAuthorization(action, circleId);
+        //           A text which is no ID is not sent to the database, which
+        //         can refuse to read it: all are loaded, and none is found.
+        final boolean one = (circleId == null) && (onlyCircleId != null) && Constants.ID_PATTERN.matcher(onlyCircleId).matches();
+        checkAuthorization(action, one ? onlyCircleId : circleId);
     }
 
     /**

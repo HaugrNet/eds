@@ -18,10 +18,17 @@ package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.databind.JsonSerializable;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -46,6 +53,23 @@ final class AnswerSizeTest {
         }
     }
 
+    /** An answer which writes its bytes one by one, past the buffer of the mapper. */
+    private record OneByOne(int bytes) implements JsonSerializable {
+
+        @Override
+        public void serialize(final JsonGenerator generator, final SerializerProvider provider) throws IOException {
+            final OutputStream out = (OutputStream) generator.getOutputTarget();
+            for (int i = 0; i < bytes; i++) {
+                out.write('x');
+            }
+        }
+
+        @Override
+        public void serializeWithType(final JsonGenerator generator, final SerializerProvider provider, final TypeSerializer type) throws IOException {
+            serialize(generator, provider);
+        }
+    }
+
     @Test
     void testAnAnswerIsLargeWithOneByteMoreThanTheLimit() throws IOException {
         // The contract names this limit, 48 KiB.
@@ -65,5 +89,24 @@ final class AnswerSizeTest {
 
         assertTrue(AnswerSize.isLarge(mapper, answer));
         assertTrue(written.get() < 100, () -> "Written: " + written);
+    }
+
+    @Test
+    void testBytesWhichAreWrittenOneByOneAreCounted() {
+        assertFalse(AnswerSize.isLarge(mapper, new OneByOne(AnswerSize.LIMIT)));
+        assertTrue(AnswerSize.isLarge(mapper, new OneByOne(AnswerSize.LIMIT + 1)));
+    }
+
+    /** An answer which can't be written is a failure, and neither small nor large. */
+    @Test
+    void testAnAnswerWhichCannotBeWrittenIsAFailure() {
+        final Object broken = new Object() {
+            public String getText() {
+                throw new IllegalStateException("No text.");
+            }
+        };
+
+        final UncheckedIOException failure = assertThrows(UncheckedIOException.class, () -> AnswerSize.isLarge(mapper, broken));
+        assertTrue(failure.getMessage().contains("No text."), failure::getMessage);
     }
 }

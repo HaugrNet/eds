@@ -148,6 +148,21 @@ final class CommonServiceLogTest {
         }
     }
 
+    /** The causes of a failure are looked through to a limit, as a chain can have any length: what lies deeper is an error like any other. */
+    @Test
+    void testAnAbortDeepInTheCausesIsStillAnError() {
+        Throwable failure = new ClientAbortException(new IOException("Broken pipe"));
+        for (int i = 0; i < 20; i++) {
+            failure = new IllegalStateException("wrapped", failure);
+        }
+        try (LogCapture log = LogCapture.of(CommonService.class)) {
+            final EDSResponse answer = CommonService.failed(failure, "GET /x");
+
+            assertThat(log.errors()).singleElement().asString().contains("with error (reference ");
+            assertThat(answer.getReturnMessage()).contains("reference");
+        }
+    }
+
     /** The place of a download went to another request before its first byte: the client is told to try again, and the limit logs how many there were. */
     @Test
     void testADownloadWhichLostItsPlaceIsAnsweredAsBusy() {

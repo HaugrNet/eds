@@ -1526,7 +1526,8 @@ can't be swapped between rows.
   Deleting a Circle deletes its content before its keys.
 
 **API:** the Circle's `secretRotated` (when the current secret was made), `rotationDue` and `rotation` (null
-unless running: `started`, `objects`, `objectsDone`; `CircleRotation`); the socket frames `ROTATING` and
+unless running: `started`, `objects`, `objectsDone`; `CircleRotation`; the retiring secret is read before the active one, and the
+objects on both are counted by one statement, so a rotation which starts or moves an object meanwhile gives no wrong number); the socket frames `ROTATING` and
 `ROTATED` (to the Circle's members); the inventory's `rotationsDue`, `rotationsRunning`, `rotationsWaiting`, `rotationObjects` and `rotationObjectsFailed`
 (*STATUS.md*); the settings `eds.circle.secret.rotation.days` and `.threads`. Rune and Tolk ignore the two
 frames.

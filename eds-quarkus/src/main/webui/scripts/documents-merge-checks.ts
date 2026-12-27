@@ -1,6 +1,7 @@
 // Checks of the merge of documents (the numbered vectors and the invariants of
 // "The merge"): the module src/merge.ts. Called by scripts/test-documents.ts, which counts the checks; runs alone too:
 //   node scripts/documents-merge-checks.ts
+import { spawnSync } from 'node:child_process';
 import { applyEdits, shiftOffset, MARKER_1, MARKER_2, MARKER_3, merge, textEdits } from '../src/merge.ts';
 
 type Same = (what: string, actual: unknown, expected: unknown) => void;
@@ -426,20 +427,39 @@ export function mergeChecks(same: Same): void {
     console.log(`  (V41: ${took.toFixed(0)} ms, ${heap.toFixed(1)} MB, ${r.kept} overlaps, ${r.text.length} characters)`);
   }
   {
-    const fence = (edit: number | null, tag: string) => {
-      const lines = Array.from({ length: 260000 }, (_, i) => (i === edit ? tag : 'x'));
+    const fence = (length: number, edit: number | null, tag: string) => {
+      const lines = Array.from({ length }, (_, i) => (i === edit ? tag : 'x'));
       return `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
     };
-    const before = process.memoryUsage().heapUsed;
-    const started = performance.now();
-    const r = merge(fence(null, ''), fence(50000, 'T'), fence(150000, 'M'));
-    const took = performance.now() - started;
-    const heap = (process.memoryUsage().heapUsed - before) / 1048576;
-    same('V42: a 260,000-line fence, one edit each 100,000 lines apart: merged cleanly, no marker, 520,008 bytes',
-      [r.kept, new TextEncoder().encode(r.text).length, r.text.split('\n')[50001], r.text.split('\n')[150001]],
+    // The time of the processor for this process, not of the clock, in ms: the least of the runs is the merge itself.
+    const least = new Map([[260000, Infinity], [32500, Infinity]]);
+    let text = '';
+    let kept = -1;
+    for (let run = 0; run < 5; run++) {
+      for (const [length, before] of least) {
+        const texts = [fence(length, null, ''), fence(length, 5000, 'T'), fence(length, length - 5000, 'M')] as const;
+        const started = process.cpuUsage();
+        const r = merge(...texts);
+        const { user, system } = process.cpuUsage(started);
+        least.set(length, Math.min(before, (user + system) / 1000));
+        if (length === 260000) {
+          ({ text, kept } = r);
+        }
+      }
+    }
+    same('V42: a 260,000-line fence, one edit each 250,000 lines apart: merged cleanly, no marker, 520,008 bytes',
+      [kept, new TextEncoder().encode(text).length, text.split('\n')[5001], text.split('\n')[255001]],
       [0, 520008, 'T', 'M']);
-    same('V42: under 500 ms and 100 MB', [took < 500, heap < 100], [true, true]);
-    console.log(`  (V42: ${took.toFixed(0)} ms, ${heap.toFixed(1)} MB)`);
+    // The cost grows as the text does: 8 times the lines cost about 8 times as much, 64 times if it grew with the square.
+    const growth = (least.get(260000) as number) / (least.get(32500) as number);
+    same('V42: 8 times the lines cost less than 30 times as much', growth < 30 || growth, true);
+    // A process of its own, which ends if the merge needs more than 100 MB at once, whenever the memory is cleaned up.
+    const alone = spawnSync(process.execPath, ['--max-old-space-size=100', '--input-type=module', '-e', `
+      import { merge } from ${JSON.stringify(new URL('../src/merge.ts', import.meta.url).href)};
+      const fence = ${fence.toString()};
+      console.log(merge(fence(260000, null, ''), fence(260000, 5000, 'T'), fence(260000, 255000, 'M')).kept);`], { encoding: 'utf8' });
+    same('V42: in 100 MB of heap', [alone.status, alone.stdout.trim()], [0, '0']);
+    console.log(`  (V42: ${(least.get(260000) as number).toFixed(0)} ms of the processor, ${growth.toFixed(1)} times those of an eighth of the lines)`);
   }
   {
     const blocks = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag}${i % 7}`).join('\n\n') + '\n';

@@ -3387,9 +3387,18 @@ sorted names of all others.
 **`eds_masterkey`**: `id`; `version` INTEGER `UNIQUE`; `kcv` VARCHAR(256), the key check
 value (Base64 of 32 bytes of HKDF output); `kdf_salt` VARCHAR(64), Base64 of 32 random
 bytes; `kdf_iterations` INTEGER (600,000 for a new one); `state` VARCHAR(10) default
-`ACTIVE`: `ACTIVE`, `NEXT` or `RETIRED`. Not sealed (a seal needs the MasterKey, which is
-what the row checks): *Replacing the MasterKey* says what that allows and how the stone
-answers a changed row. It never holds a key or a source.
+`ACTIVE`: `ACTIVE`, `NEXT` or `RETIRED`; `state_seal` VARCHAR(64), default `''`: the seal of the
+row of a version which was replaced and is not retired yet, made with the version which replaced
+it (`MasterKeySeal`). The other columns are not sealed (the row of the current MasterKey is read before
+any key is there, and is what checks it): *Replacing the MasterKey* says what that allows and how the
+stone answers a changed row. It never holds a key or a source. What `state_seal` holds, for each state:
+
+| Row | Value | Empty means |
+|---|---|---|
+| Current version | Always empty; a value is ignored | Normal |
+| Older, `ACTIVE` | The seal | The version is not loaded |
+| `NEXT` | Empty | Nothing; kept free for a seal of the start of a replacement |
+| `RETIRED` | Empty | Normal |
 
 **`eds_members`**:
 
@@ -4095,7 +4104,8 @@ when its key row is gone) are authenticated by their own wrapping, whose AADs bi
 them to the Member, Circle and key row; `recovery_issued`, `settings`,
 the vault, the failed-login counters, `next_position`, `changed`, the timestamps, and
 `eds_circle_storage`, `eds_sessions`, `eds_data*`, `eds_datatypes` (see below),
-`eds_masterkey`, `eds_status_keys`; and of `eds_data` the `checksum` (unkeyed, and a writer who rewrites tag
+`eds_masterkey` (except the state of a version which was replaced and is not retired yet, `state_seal`),
+`eds_status_keys`; and of `eds_data` the `checksum` (unkeyed, and a writer who rewrites tag
 and digest gains nothing: the GCM tags with the Circle Secret decide, and the only tags accepted are
 SHA-384 and SHA-512; a sealed checksum would need a column and a walk of the largest table for no
 gain; `RowSeal.FORMAT` is not touched); and of `eds_metadata` the `name`, `name_lower`, `name_key`,
@@ -4233,7 +4243,8 @@ The first setup of the MasterKey writes the manifest first.
 request, no setting) loads every sealed row without the check (`RowSealListener.withoutCheck`),
 seals it anew in batches of 500 in the order Members, Trustees, Invitations, Circles, Keys,
 Features, Circle features, Metadata, Entries, then the settings with a new manifest, and logs for each
-table how many rows were sealed and how many had a wrong seal. It is the repair after the
+table how many rows were sealed and how many had a wrong seal. It leaves `eds_masterkey.state_seal` as it
+is: sealing what the table says there would bless the change which that seal is made against. It is the repair after the
 operator changed a row with SQL (`RUNNING.md`, "Sealed rows and repairs").
 
 **Two hardenings.** A claim is refused while Circles exist, and the Stone Administrator (the
@@ -4255,7 +4266,8 @@ cannot be exchanged nor moved to another Circle.
 **Accepted limits.** Rollback of a valid old row, deletion of rows and a restore of a whole
 database are not covered: there is no counter and no anchor (a counter needs a trusted value
 to compare with; an anchor serializes every authority write on one row and a consistent old
-snapshot passes it). `eds_masterkey.state` is not sealed (*Replacing the MasterKey*).
+snapshot passes it). `eds_masterkey.state` is sealed for one case only, an older version which is still in use, and a
+kept copy of that row passes (*Replacing the MasterKey*).
 
 ## Limits against anonymous load
 
@@ -4502,6 +4514,13 @@ account is a keyed hash of the token under the old HMAC key, which cannot be mad
 token; their `invitation_expire` is set to now). They end so that the Stone Administrator
 invites again; the alternatives, a second HMAC check kept forever or invitations which cannot be
 accepted without saying so, are worse. Download tokens and the peers' messages are stateless and simply expire.
+
+In the same transaction the stone seals the state of the version it replaces, with the new version
+(`eds_masterkey.state_seal`: its version, check value, salt, iterations and state, and the version which replaced it), and only
+if that row is its own current key, by version and check value: a table which was changed after a replacement gets
+no seal from a running stone, and a take-over which seals nothing says so in the log. A stone which is started
+before the old version is retired loads it by that seal (*Other stones*).
+
 The stone then switches (`MasterKey.switchTo`, which also forgets the next secret, as a lock and a restart do), the
 connections are checked again (`AccessChange.EVERYONE`) and the other stones are told.
 
@@ -4512,7 +4531,7 @@ one more value with it. The job waits 90 s (longer than the minute after which e
 looked at the database, so a stone which missed the message of the take-over has switched), goes
 through the database again with the new version as the target, and when nothing is left of the old
 one, marks its row `RETIRED` in one transaction and lets go of it (`MasterKey.retire`) here and, when
-it is told, on the other stones. The same transaction ends the Sessions whose copy of the private keys
+it is told, on the other stones. The retirement clears the seal of the state. The same transaction ends the Sessions whose copy of the private keys
 is not sealed with the new version (the `crypto` column; `checksum` carries no version): the job does
 not seal Sessions anew, and a login which wrote its Session with the old version behind the flip (on a
 stone which had not switched yet, or whose transaction was under way while the flip ended the others)
@@ -4567,10 +4586,25 @@ with a made-up version does not lock the stones.
 At start (the first start on an empty database included: the stone which sets the database up keeps the next
 source too) a stone loads, with the sources it has, the current MasterKey with the main source (or the next
 source if that is the current one now: the replacement is done and both were given, and the log says to start with
-the next source as the main one), and the one which replaces it (`NEXT`). **It never loads a version older than
-the current one**, at the start or when it looks at the database: whether an older version is still in use is the
-word of the column `state`, which is not sealed, and whoever has the database and a leaked old source could
-otherwise make it count again (and his seals with it, which the job would then seal anew). For the same reason a
+the next source as the main one), and the one which replaces it (`NEXT`). **A version older than the current one is
+loaded only if** it is `ACTIVE`, the current version sealed that state (*The flip*), and the stone was given both sources, the
+old one as the main one and the new one as the next, or both keys in the same order by request. It then opens what is
+left, so the replacement ends also when every stone was restarted after the take-over, and what is written is not sealed with it. The column `state` alone does
+not count: whoever has the database and a leaked old source could otherwise make the version count again (and his
+seals with it, which the job would then seal anew). While it is loaded a row which was forged with it is accepted, as on
+a stone which was never restarted. Four rules keep the seal from doing harm:
+
+- A stone vouches only for its own current key. Otherwise somebody who writes the database, without any key, could mark
+  the versions of a finished replacement as under way, and the job would seal the state for him.
+- The version of the seal is compared before the seal is checked: a seal which names a newer version which the stone lacks would lock it.
+- The old source is tried on older versions only, never on a newer one: a row which was put in with its check value would
+  make the leaked key the next MasterKey.
+- Nothing about an older row ends a start or an unlock: a seal which is missing or does not hold, a salt or a count of
+  iterations which can't be used, another source: the version is not loaded, and the log says why. A seal which does not hold is counted in `integrityFailures`.
+
+The look at the database loads no older version, as the stone keeps no old source. With the sources the other way round the
+older version is not loaded either; that arrangement is no protection, as the old source as the *next* one lets somebody who has it
+and writes the database put in a newer version with it. For the reason given above a
 stone does not switch back to an older version which the table names as current, and does not start when the newest
 version is marked as retired (no replacement does that). Nor does a running stone let go of a version newer than its
 current one which it has loaded (`MasterKey.retire` lets go only of older ones): the job seals with it and the writers
@@ -4578,7 +4612,7 @@ write with it, so a table which calls it retired, or has lost its row, was chang
 sealed with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`; the job
 checks before each round and at the flip that its version is still the next one (or the current one), and otherwise
 ends with `LOST`. What is left of the old version after the take-over is sealed anew by a stone which holds it since
-before. The source of the next MasterKey is forgotten when its version becomes the current one, and when the stone locks.
+before, or loaded it again. The source of the next MasterKey is forgotten when its version becomes the current one, and when the stone locks.
 
 **The next key is a part of the installed keys** (`MasterKey.Installed`): it is held, and a version is loaded with
 it, only beside the current key it was given or read with, which the caller names by its check value and the
@@ -4605,6 +4639,7 @@ down would stop the replacement of a key which leaked.
 | Download tokens, the peers' messages | Stateless, expire |
 | Lookup tokens of Sessions and invitations | With the Sessions and the invitations |
 | The check value | Of the new row |
+| The seal of the state of a replaced version (`eds_masterkey.state_seal`) | Made at the flip, cleared at the retirement, never made anew |
 | The MasterKey source | The database holds none |
 
 ### Status
@@ -4612,5 +4647,7 @@ down would stop the replacement of a key which leaked.
 `masterKeyVersion` and `masterKeyRotationRemaining` are in the status numbers (`STATUS.md`).
 
 **Known limit:** a stone started with the old source as the main one and the new as the next, on a database which says
-that the new version is the next one again, cannot tell a forged replacement from a real one; so the old source is
+that the new version is the next one again, cannot tell a forged replacement from a real one. Likewise a kept copy of
+the row of the old version from between the take-over and the retirement, put back later, makes such a stone load that
+version again, to open and not to seal, until the job retires it; a copy is void after the next replacement. So the old source is
 removed from the stones as soon as the replacement is done.

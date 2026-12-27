@@ -1,0 +1,603 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.LongConsumer;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
+import net.haugr.eds.api.requests.MasterKeyRequest;
+import net.haugr.eds.api.requests.MasterKeyRotationRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.SettingRequest;
+import net.haugr.eds.api.responses.MasterKeyResponse;
+import net.haugr.eds.api.responses.MasterKeyRotationResponse;
+import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.SettingResponse;
+import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.MasterKeyManager;
+import net.haugr.eds.core.managers.MasterKeyRotationManager;
+import net.haugr.eds.core.model.MasterKeySeal;
+import net.haugr.eds.core.model.RowResealer;
+import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.entities.MasterKeyEntity;
+import net.haugr.eds.core.model.entities.RowSealAlarm;
+import net.haugr.eds.core.rotation.MasterKeyRotationJob;
+import net.haugr.eds.core.setup.DatabaseSetup;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * <p>A stone which is started between the take-over of a new MasterKey and the retirement of the old one, while a row of
+ * the old version is left: given both sources it loads the old version again to open that row, if the new version
+ * sealed that the old one is still in use, and the replacement comes to its end.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+final class MasterKeyOlderVersionTest extends DatabaseSetup {
+
+    private static final String OLD = TEST_MASTERKEY_SECRET;
+    private static final String NEW = NEW_MASTERKEY_SECRET;
+    private static final String OTHER = passphraseOf("Another Next MasterKey");
+    private static final String STATES = "SELECT state FROM eds_masterkey ORDER BY version";
+    private static final String SEAL_OF_THE_OLD = "SELECT state_seal FROM eds_masterkey WHERE version = 1";
+    private static final String SET_THE_SEAL = "UPDATE eds_masterkey SET state_seal = '";
+    private static final String OF_THE_OLD = " WHERE version = 1";
+    private static final String NOT_VOUCHED = "did not seal that: it is not loaded";
+    private static final String LOADED = "The MasterKey version 1 is loaded to open what is still sealed with it";
+    private static final String NO_SOURCE = "The MasterKey version 1 is still in use, and this stone was not given its source";
+    private static final String NOT_SEALED = "The state of the MasterKey which version 2 replaces was not sealed";
+
+    @TempDir
+    private Path sources;
+
+    @BeforeEach
+    void quickFailures() {
+        MasterKey.setUnauthenticatedFailureMillis(0);
+        MasterKey.forgetUnauthenticatedRead();
+        MasterKey.getInstance().setNextSecret(null);
+    }
+
+    @AfterEach
+    void alone() {
+        MasterKey.setUnauthenticatedFailureMillis(MasterKey.DEADLINE_MILLIS);
+        MasterKey.forgetUnauthenticatedRead();
+        MasterKey.getInstance().setNextSecret(null);
+        MasterKey.setNewerDelayMillis(MasterKey.DEFAULT_NEWER_DELAY_MILLIS);
+        System.clearProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY);
+        System.clearProperty(MasterKeyManager.NEXT_URL_PROPERTY);
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    /** The stone stops here: what the wait of the job throws. */
+    private static final class Stopped extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static byte[] bytes(final String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** The steps of the job, in the transaction of the test. */
+    private final class Here implements MasterKeyRotationJob.Steps {
+
+        @Override
+        public <T> T run(final Function<MasterKeyRotationManager, T> work) {
+            final T result = work.apply(new MasterKeyRotationManager(settings, entityManager));
+            entityManager.flush();
+            entityManager.clear();
+            return result;
+        }
+    }
+
+    private static final class Told implements MasterKeyRotationJob.Events {
+
+        @Override
+        public void flipped(final int version) {
+            MasterKey.getInstance().switchTo(version);
+        }
+
+        @Override
+        public void retired(final List<Integer> versions) {
+            versions.forEach(MasterKey.getInstance()::retire);
+        }
+    }
+
+    /** The job, which waits only after the take-over, before it looks for what is left. */
+    private MasterKeyRotationJob job(final LongConsumer afterTheTakeOver) {
+        return new MasterKeyRotationJob(new Here(), new Told(), batches -> { }, 0, 1, afterTheTakeOver);
+    }
+
+    private MasterKeyRotationJob.Result runToTheEnd() {
+        return job(millis -> { }).run();
+    }
+
+    private void startTheReplacement() {
+        MasterKey.getInstance().setNextSecret(bytes(NEW));
+        final MasterKeyRotationResponse response = prepareManagementBean().masterKeyRotation(
+                prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    /** The new MasterKey takes over, and the stone stops before it looks for what is left. */
+    private void takeOver() {
+        final MasterKeyRotationJob stopping = job(millis -> {
+            throw new Stopped();
+        });
+        assertThrows(Stopped.class, stopping::run);
+        assertEquals(List.of("ACTIVE", "ACTIVE"), texts(STATES));
+    }
+
+    private void replaceUpToTheTakeOver() {
+        startTheReplacement();
+        takeOver();
+    }
+
+    /** What a transaction leaves which was open across the take-over: the row is of the old version, its values and its seal. */
+    private void leave(final MasterKeyRotationManager.Table table, final long id) {
+        new MasterKeyRotationManager(settings, entityManager).rewrapHeld(new MasterKeyRotationManager.StaleRow(table, id, "left"), 1);
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(1, new MasterKeyRotationManager(settings, entityManager).stale(2), "one row is of the old version");
+        entityManager.clear();
+    }
+
+    private void leaveTheMember(final String name) {
+        leave(MasterKeyRotationManager.Table.MEMBERS, number("SELECT id FROM eds_members WHERE name_lower = '" + name + "'"));
+    }
+
+    private List<String> texts(final String statement) {
+        entityManager.flush();
+
+        return entityManager.createNativeQuery(statement).getResultList().stream().map(String::valueOf).toList();
+    }
+
+    private long number(final String statement) {
+        return Long.parseLong(texts(statement).getFirst());
+    }
+
+    private void stop() {
+        entityManager.flush();
+        entityManager.clear();
+        MasterKey.getInstance().lock();
+        MasterKey.getInstance().setNextSecret(null);
+    }
+
+    private void sourcesAre(final String current, final String next) throws IOException {
+        writeSource(MasterKeyManager.MASTERKEY_URL_PROPERTY, current);
+        writeSource(MasterKeyManager.NEXT_URL_PROPERTY, next);
+    }
+
+    private void writeSource(final String property, final String secret) throws IOException {
+        if (secret == null) {
+            System.clearProperty(property);
+        } else {
+            final Path file = Files.createTempFile(sources, "masterkey-", ".txt");
+            Files.write(file, bytes(secret));
+            System.setProperty(property, file.toUri().toString());
+        }
+    }
+
+    /** The stone stops, and is started with these sources. */
+    private boolean restartWith(final String current, final String next) throws IOException {
+        stop();
+        sourcesAre(current, next);
+
+        return new MasterKeyManager(settings, entityManager).loadAtStartup();
+    }
+
+    /** The stone stops, and is unlocked by request with these secrets. */
+    private MasterKeyResponse unlockWith(final String secret, final String next) {
+        stop();
+        final MasterKeyRequest request = prepareRequest(MasterKeyRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSecret(bytes(secret));
+        request.setNextSecret(bytes(next));
+
+        return prepareManagementBean().masterKey(request);
+    }
+
+    private void assertLogsIn(final String name) {
+        final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, name);
+        request.setAction(Action.LOGIN);
+        final ProcessMemberResponse response = prepareManagementBean().processMember(request);
+        assertTrue(response.isOk(), name + ": " + response.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private void change(final String statement) {
+        entityManager.flush();
+        assertEquals(1, entityManager.createNativeQuery(statement).executeUpdate());
+        entityManager.clear();
+    }
+
+    private String sealOfTheOld() {
+        return texts(SEAL_OF_THE_OLD).getFirst();
+    }
+
+    private static void assertOne(final List<String> lines, final String part) {
+        assertEquals(1, lines.stream().filter(line -> line.contains(part)).count(), lines.toString());
+    }
+
+    private static void assertNone(final List<String> lines, final String part) {
+        assertTrue(lines.stream().noneMatch(line -> line.contains(part)), lines.toString());
+    }
+
+    /** The stone starts with both sources, uses the new MasterKey alone, says why, and counts the row. */
+    private void assertStartsWithoutTheOld(final String what) throws IOException {
+        final long failures = RowSealAlarm.failures();
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, NEW), what);
+            assertOne(log.warnings(), NOT_VOUCHED);
+        }
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions(), what);
+        assertEquals(failures + 1, RowSealAlarm.failures(), what);
+    }
+
+    private void assertTheReplacementEnds() {
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+        assertEquals(List.of("RETIRED", "ACTIVE"), texts(STATES));
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+        assertEquals(0, new MasterKeyRotationManager(settings, entityManager).stale(2));
+        assertEquals("", sealOfTheOld());
+    }
+
+    // =========================================================================
+    // A row is left, and the stone restarts
+    // =========================================================================
+
+    @Test
+    void testAStartWithBothSourcesOpensTheRowWhichIsLeftAndTheReplacementEnds() throws IOException {
+        replaceUpToTheTakeOver();
+        leaveTheMember(MEMBER_1);
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, NEW));
+            assertOne(log.warnings(), LOADED);
+        }
+
+        assertLogsIn(MEMBER_1);
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(2, MasterKey.getInstance().getVersion());
+        assertTheReplacementEnds();
+        assertLogsIn(MEMBER_1);
+    }
+
+    @Test
+    void testAnUnlockWithBothKeysOpensTheRowOfTheAdministratorWhichIsLeft() {
+        replaceUpToTheTakeOver();
+        leaveTheMember(Constants.ADMIN_ACCOUNT);
+
+        final MasterKeyResponse response = unlockWith(OLD, NEW);
+
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertTheReplacementEnds();
+        assertLogsIn(Constants.ADMIN_ACCOUNT);
+    }
+
+    @Test
+    void testASettingWhichIsLeftDoesNotKeepTheStoneFromBeingReady() throws IOException {
+        replaceUpToTheTakeOver();
+        leave(MasterKeyRotationManager.Table.SETTINGS, number("SELECT MIN(id) FROM eds_settings"));
+        stop();
+        sourcesAre(OLD, NEW);
+        final Settings mine = newSettings();
+        mine.set(StandardSetting.IS_READY.getKey(), "true");
+
+        final boolean ready = prepareManagementBean(mine).loadMasterKey();
+
+        assertTrue(ready);
+        assertEquals("true", mine.get(StandardSetting.IS_READY.getKey()));
+        assertFalse(MasterKey.getInstance().hasNextSecret());
+        assertTheReplacementEnds();
+    }
+
+    /** What a stone writes which has the old version loaded again is of the new version. */
+    @Test
+    void testNothingIsSealedWithTheOldVersionWhileItIsLoaded() throws IOException {
+        replaceUpToTheTakeOver();
+        leaveTheMember(MEMBER_1);
+        assertTrue(restartWith(OLD, NEW));
+
+        createAdministrator(prepareManagementBean());
+        assertLogsIn(MEMBER_2);
+        final SettingRequest request = prepareRequest(SettingRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setSettings(new HashMap<>(Map.of("my.own.setting", "a value")));
+        final SettingResponse response = prepareManagementBean().settings(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(1, new MasterKeyRotationManager(settings, entityManager).stale(2), "only the row which was left");
+        assertEquals(0, number("SELECT COUNT(*) FROM eds_sessions WHERE crypto NOT LIKE '" + MasterKey.headerOf(2) + "%'"));
+    }
+
+    /** The start mode seals the rows anew and leaves the seal of the state as it is; the replacement ends after it. */
+    @Test
+    void testTheStartModeLeavesTheSealOfTheState() throws IOException {
+        replaceUpToTheTakeOver();
+        leaveTheMember(MEMBER_1);
+        final String seal = sealOfTheOld();
+        assertTrue(restartWith(OLD, NEW));
+
+        RowResealer.reseal(entityManager);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(seal, sealOfTheOld());
+        assertTheReplacementEnds();
+        assertLogsIn(MEMBER_1);
+
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        RowResealer.reseal(entityManager);
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals("", sealOfTheOld(), "the start mode seals no state");
+    }
+
+    // =========================================================================
+    // The seal does not hold
+    // =========================================================================
+
+    /** What somebody makes of the row of the old version, or of its seal, after the take-over. */
+    private enum Change {
+        EMPTY("state_seal = ''"),
+        ONE_CHARACTER("state_seal = REPLACE(state_seal, SUBSTRING(state_seal, 10, 4), 'AbCd')"),
+        ANOTHER_TEXT("state_seal = 'not a seal'"),
+        VERSION("version = 0"),
+        CHECK_VALUE("kcv = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"),
+        SALT("kdf_salt = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='"),
+        ITERATIONS("kdf_iterations = kdf_iterations + 1");
+
+        private final String assignment;
+
+        Change(final String assignment) {
+            this.assignment = assignment;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Change.class)
+    void testARowOrASealWhichWasChangedLeavesTheOldVersionUnloaded(final Change made) throws IOException {
+        replaceUpToTheTakeOver();
+
+        change("UPDATE eds_masterkey SET " + made.assignment + OF_THE_OLD);
+
+        assertStartsWithoutTheOld(made.name());
+    }
+
+    /** A seal which the holder of the old source makes, and one which was made for another pair of versions. */
+    @Test
+    void testASealOfTheOldKeyOrForAnotherVersionLeavesTheOldVersionUnloaded() throws IOException {
+        replaceUpToTheTakeOver();
+        final MasterKeyEntity old = dao.findAllMasterKeys().getLast();
+        final String[] seals = new String[2];
+        MasterKey.getInstance().sealingWith(1, () -> seals[0] = MasterKeySeal.seal(old, 2));
+        MasterKey.getInstance().sealingWith(2, () -> seals[1] = MasterKeySeal.seal(old, 3));
+
+        for (final String seal : seals) {
+            change(SET_THE_SEAL + seal + "'" + OF_THE_OLD);
+            assertStartsWithoutTheOld(seal);
+        }
+    }
+
+    /** A seal which names a newer version, which the database has and the stone lacks, does not lock the stone. */
+    @Test
+    void testASealWhichNamesANewerVersionDoesNotLockTheStone() throws IOException {
+        replaceUpToTheTakeOver();
+        change("INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations, state) "
+                + "SELECT 3, 'a check value of nobody', kdf_salt, kdf_iterations, 'NEXT' FROM eds_masterkey WHERE version = 2");
+        change(SET_THE_SEAL + "1.3." + sealOfTheOld().substring("1.2.".length()) + "'" + OF_THE_OLD);
+
+        assertStartsWithoutTheOld("a seal of version 3");
+        assertTrue(MasterKey.getInstance().isUnlocked());
+    }
+
+    /** The stone seals the row as it finds it: a salt or a count which can't be used must not lock it at its start. */
+    @ParameterizedTest
+    @ValueSource(strings = { "kdf_iterations = 1", "kdf_salt = 'x'" })
+    void testARowWhichCanNotBeUsedEndsNoStartAndNoUnlock(final String assignment) throws IOException {
+        startTheReplacement();
+        change("UPDATE eds_masterkey SET " + assignment + OF_THE_OLD);
+        takeOver();
+        assertFalse(sealOfTheOld().isEmpty());
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, NEW));
+            assertOne(log.warnings(), "The row of the MasterKey version 1 can't be used");
+        }
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+
+        final MasterKeyResponse response = unlockWith(OLD, NEW);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+    }
+
+    // =========================================================================
+    // What the stone does not vouch for
+    // =========================================================================
+
+    /** Whoever writes the database makes a finished replacement look as if it were under way: the stone seals nothing for him. */
+    @Test
+    void testARunningStoneDoesNotVouchForAVersionWhichIsNotItsOwn() throws IOException {
+        startTheReplacement();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        change("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2");
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            takeOver();
+            assertOne(log.warnings(), NOT_SEALED);
+        }
+
+        assertEquals("", sealOfTheOld());
+        assertStartsWithoutTheOld("not vouched for");
+    }
+
+    @Test
+    void testATakeOverDoesNotVouchForACheckValueWhichWasChanged() {
+        startTheReplacement();
+        change("UPDATE eds_masterkey SET kcv = 'AAAA'" + OF_THE_OLD);
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            takeOver();
+            assertOne(log.warnings(), NOT_SEALED);
+        }
+
+        assertEquals("", sealOfTheOld());
+    }
+
+    /** A row with the values of the old key says that it is the next MasterKey: the old source is not tried on it. */
+    @Test
+    void testTheOldSourceIsNeverTriedOnANewerVersion() throws IOException {
+        replaceUpToTheTakeOver();
+        change("INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations, state) "
+                + "SELECT 3, kcv, kdf_salt, kdf_iterations, 'NEXT' FROM eds_masterkey" + OF_THE_OLD);
+
+        assertTrue(restartWith(OLD, NEW));
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(2, MasterKey.getInstance().getWriteVersion());
+
+        final MasterKeyResponse response = unlockWith(OLD, NEW);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+    }
+
+    // =========================================================================
+    // Without the old source
+    // =========================================================================
+
+    @Test
+    void testAStoneWithoutTheOldSourceSaysWhatItLacksAndTheJobNamesTheVersion() throws IOException {
+        replaceUpToTheTakeOver();
+        leaveTheMember(MEMBER_1);
+
+        for (final String[] given : new String[][] { { OTHER, NEW }, { NEW, null } }) {
+            final long failures = RowSealAlarm.failures();
+            try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+                assertTrue(restartWith(given[0], given[1]));
+                assertOne(log.warnings(), NO_SOURCE);
+            }
+            assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+            assertEquals(failures, RowSealAlarm.failures());
+        }
+        try (LogCapture log = LogCapture.of(MasterKeyRotationJob.class)) {
+            assertEquals(MasterKeyRotationJob.Result.MORE, runToTheEnd());
+            assertOne(log.errors(), "it has not loaded the MasterKey version(s) [1], with which rows are still sealed");
+        }
+    }
+
+    @Test
+    void testAStoneWithTheNewSourceAloneEndsAReplacementOfWhichNothingIsLeft() throws IOException {
+        replaceUpToTheTakeOver();
+
+        assertTrue(restartWith(NEW, null));
+
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+        assertTheReplacementEnds();
+    }
+
+    // =========================================================================
+    // The life of a version
+    // =========================================================================
+
+    /** What a start with both sources loads at each point of a replacement, and what the column holds. */
+    @Test
+    void testWhatAStartWithBothSourcesLoadsAtEachPoint() throws IOException {
+        final String seals = "SELECT state_seal FROM eds_masterkey ORDER BY version";
+        assertTrue(restartWith(OLD, NEW));
+        assertEquals(List.of(1), MasterKey.getInstance().loadedVersions());
+        assertEquals(List.of(""), texts(seals));
+
+        startTheReplacement();
+        assertTrue(restartWith(OLD, NEW));
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(1, MasterKey.getInstance().getVersion());
+        assertEquals(List.of("", ""), texts(seals));
+
+        takeOver();
+        assertTrue(sealOfTheOld().startsWith("1.2."), sealOfTheOld());
+        assertEquals("", texts(seals).getLast());
+        assertTrue(restartWith(OLD, NEW));
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertEquals(2, MasterKey.getInstance().getVersion());
+
+        assertTheReplacementEnds();
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, NEW));
+            assertNone(log.warnings(), NOT_VOUCHED);
+            assertNone(log.warnings(), LOADED);
+        }
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        assertStartsWithoutTheOld("the state alone");
+    }
+
+    /**
+     * The limit which the documents state: a kept copy of the row from before the retirement, put back, is accepted by a stone
+     * which still has both sources. After the next replacement it is not.
+     */
+    @Test
+    void testAKeptCopyOfTheRowIsAcceptedUntilTheNextReplacement() throws IOException {
+        replaceUpToTheTakeOver();
+        final String putBack = "UPDATE eds_masterkey SET state = 'ACTIVE', state_seal = '" + sealOfTheOld() + "'" + OF_THE_OLD;
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+
+        change(putBack);
+        assertTrue(restartWith(OLD, NEW));
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        assertTheReplacementEnds();
+
+        MasterKey.getInstance().setNextSecret(bytes(OTHER));
+        final MasterKeyRotationResponse second = prepareManagementBean().masterKeyRotation(
+                prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
+        assertTrue(second.isOk(), second.getReturnMessage());
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+        change(putBack);
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(OLD, OTHER));
+            assertOne(log.warnings(), NOT_VOUCHED);
+        }
+        assertEquals(List.of(3), MasterKey.getInstance().loadedVersions());
+    }
+}

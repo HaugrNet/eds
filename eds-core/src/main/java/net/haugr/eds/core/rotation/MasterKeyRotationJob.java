@@ -198,6 +198,7 @@ public final class MasterKeyRotationJob {
         final int current = steps.run(MasterKeyRotationManager::currentVersion);
         final Result sealed = sealWith(current, false);
         if (sealed != Result.DONE) {
+            tellNotLoaded();
             return sealed;
         }
         final List<Integer> retired = steps.run(manager -> manager.retire(current));
@@ -207,6 +208,16 @@ public final class MasterKeyRotationJob {
         events.retired(retired);
 
         return Result.DONE;
+    }
+
+    /** Rows are left of an older version: if this stone has not loaded it, trying again does not help, and the log says so. */
+    private void tellNotLoaded() {
+        final List<Integer> missing = steps.run(MasterKeyRotationManager::olderVersions).stream()
+                .filter(version -> !MasterKey.getInstance().isLoaded(version)).toList();
+        if (!missing.isEmpty()) {
+            LOGGER.error("The replacement can't end on this stone: it has not loaded the MasterKey version(s) {}, with which rows are still sealed. The start mode "
+                    + "does not repair this; the log of the start says why it was not loaded.", missing);
+        }
     }
 
     /**

@@ -41,6 +41,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.MemberKeyPair;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.MasterKeySeal;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
@@ -211,9 +212,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * Loads the MasterKeys of the database from the sources the stone has: the current one with the source it was given
      * (one stretch, the cost of the start), or with the next source if that is the current one now (the replacement
-     * is done and the operator started with both: the old source is then not used at all); and the one which replaces
-     * it, while a replacement is under way. A version older than the current one is never loaded at the start (see
-     * {@link #loadOthers}).
+     * took over and the operator started with both: the old source is then used only to open what is left of the older
+     * version, see {@link #loadOlder}); and the one which replaces it, while a replacement is under way.
      */
     private boolean loadStored(final byte[] secret, final byte[] nextSource, final MasterKeyEntity stored) {
         final MasterKeyEntity newest = dao.findAllMasterKeys().getFirst();
@@ -243,9 +243,11 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         LOGGER.info("The MasterKey was loaded, version {}.", stored.getVersion());
         // The next source belongs beside the key of this start, not one which a request gives the stone meanwhile.
         if (nextIsCurrent) {
-            loadOthers(stored.getVersion(), material.kcv(), null);
+            loadNewer(stored.getVersion(), material.kcv(), null);
+            loadOlder(stored.getVersion(), material.kcv(), secret);
         } else {
-            loadOthers(stored.getVersion(), material.kcv(), nextSource);
+            loadNewer(stored.getVersion(), material.kcv(), nextSource);
+            loadOlder(stored.getVersion(), material.kcv(), null);
             acceptNext(nextSource, material.kcv(), dao.findAllMasterKeys());
         }
 
@@ -272,35 +274,87 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
     /**
      * <p>Loads the MasterKey which replaces the current one beside it, with the next key which was given with the current
      * one; without it the version is not loaded, and a value sealed with it will lock the stone (see {@link MasterKey}).
-     * The current key is not tried on such a row: a MasterKey never replaces itself, only a copied row says so.</p>
-     *
-     * <p>A version older than the current one is never loaded, whatever the database says of it: whether an older one
-     * is still in use is the word of a column which isn't sealed, and whoever has the database and an old source which
-     * leaked could otherwise make that version count again, and with it the seals he makes with it, on a stone which
-     * still has that source. What is left of an older version is opened by the stones which hold it since before the
-     * take-over.</p>
+     * The current key is not tried on such a row: a MasterKey never replaces itself, only a copied row says so. Nor is an
+     * old key ({@link #loadOlder}): the stone would replace its MasterKey by one which leaked.</p>
      *
      * @param current The current version
      * @param beside  The key check value of the current key, from the material which the caller has in its hand
      * @param next    The next key which was given with that key, null or empty if there is none
      */
-    private void loadOthers(final int current, final String beside, final byte[] next) {
+    private void loadNewer(final int current, final String beside, final byte[] next) {
         final List<MasterKeyEntity> rows = dao.findAllMasterKeys();
         masterKey.setKnownVersions(unretired(rows));
         for (final MasterKeyEntity row : rows) {
-            if ((row.getState() == MasterKeyState.RETIRED) || masterKey.isLoaded(row.getVersion())) {
-                continue;
-            }
-            if (row.getVersion() < current) {
-                LOGGER.warn("The MasterKey version {} is older than the current one, and is not loaded: a value which is still sealed with it can't be "
-                        + "opened by this stone.", row.getVersion());
-            } else if (!loadWith(row, beside, next) && ((next == null) || (next.length == 0))) {
+            if ((row.getVersion() > current) && (row.getState() != MasterKeyState.RETIRED) && !masterKey.isLoaded(row.getVersion())
+                    && !loadWith(row, beside, next) && ((next == null) || (next.length == 0))) {
                 // Another next key than the one of the version is told by loadWith.
                 LOGGER.warn("This stone has no source for the MasterKey version {} ({}), which the database still uses: it is locked when it meets a value "
                         + "sealed with it. Start it with the sources of both ({} and {}).", row.getVersion(), row.getState(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
             }
         }
         writeNewer(rows);
+    }
+
+    /**
+     * <p>Loads a version older than the current one which is not retired yet, to open what is still sealed with it: only
+     * if the current version sealed that it is still in use ({@link MasterKeySeal}), and only with the old key which was
+     * given beside the current one. What is written is not sealed with it, and it is let go of at the retirement.</p>
+     *
+     * <p>Without the seal it is not loaded, whatever the column {@code state} says: whoever has the database and an old
+     * source which leaked could otherwise make that version count again, and with it the seals he makes with it, on a
+     * stone which still has that source. Nothing about such a row ends a start or an unlock: the stone has its current
+     * key.</p>
+     *
+     * @param current The current version, which is loaded
+     * @param beside  The key check value of the current key, from the material which the caller has in its hand
+     * @param older   The old key which was given with that key, null if none was
+     */
+    private void loadOlder(final int current, final String beside, final byte[] older) {
+        for (final MasterKeyEntity row : dao.findAllMasterKeys()) {
+            if ((row.getVersion() < current) && (row.getState() != MasterKeyState.RETIRED)) {
+                if (!MasterKeySeal.vouches(row, current)) {
+                    RowSealAlarm.failed(MasterKeyEntity.TABLE, "version=" + row.getVersion());
+                    LOGGER.warn("The table eds_masterkey says that the MasterKey version {} is still in use, but the current version {} did not seal that: it is not "
+                            + "loaded, and a value sealed with it can't be opened.", row.getVersion(), current);
+                } else if (openedWith(row, beside, older)) {
+                    LOGGER.warn("The MasterKey version {} is loaded to open what is still sealed with it, until the replacement ends; nothing is sealed with it. If "
+                            + "that replacement was finished before, the table eds_masterkey was changed: take the old source off this stone.", row.getVersion());
+                } else {
+                    LOGGER.warn("The MasterKey version {} is still in use, and this stone was not given its source: a value sealed with it can't be opened. Start "
+                            + "the stone with both, the old source as {} and the new one as {}.", row.getVersion(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
+                }
+            }
+        }
+    }
+
+    /** Loads an older version with the old key, if that is its key. */
+    private boolean openedWith(final MasterKeyEntity row, final String beside, final byte[] older) {
+        boolean loaded = false;
+        final MasterKey.Material material = (older == null) ? null : stretched(older, row);
+        if (material != null) {
+            if (matches(material, row)) {
+                loaded = add(material, row, beside);
+            } else {
+                material.wipe();
+            }
+        }
+
+        return loaded;
+    }
+
+    /**
+     * The key of an older version, null if its salt or its iterations can't be used: the stone sealed them as it found them in
+     * the row, so somebody may have changed them before the take-over, and that must not keep the stone from its start.
+     */
+    private static MasterKey.Material stretched(final byte[] older, final MasterKeyEntity row) {
+        MasterKey.Material material = null;
+        try {
+            material = derive(older, row);
+        } catch (CryptoException e) {
+            LOGGER.warn("The row of the MasterKey version {} can't be used: {}", row.getVersion(), e.getMessage());
+        }
+
+        return material;
     }
 
     /** The version which replaces the current one, once it is in the database and loaded here, seals what is written (after a while, see {@link MasterKey#writeNewer}). */
@@ -881,7 +935,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final MasterKey.Material material = derive(rawSecret, stored);
         if (matches(material, stored)) {
             final byte[] recoveryCode = masterKey.unlockIf(material, stored.getVersion(),
-                    () -> unlockWith(request, stored.getVersion(), material.kcv(), given));
+                    () -> unlockWith(request, stored.getVersion(), material.kcv(), null, given));
             keepGivenNext(given, material.kcv());
 
             return recoveryCode;
@@ -892,9 +946,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
             if (matches(taken, stored)) {
                 tellTakenOver(stored.getVersion());
 
-                // The new key is the current one now: it is not a next key, and nothing older is loaded.
+                // The new key is the current one now: it is not a next key. The secret is the old one, to open what is left.
                 return masterKey.unlockIf(taken, stored.getVersion(),
-                        () -> unlockWith(request, stored.getVersion(), taken.kcv(), null));
+                        () -> unlockWith(request, stored.getVersion(), taken.kcv(), rawSecret, null));
             }
             taken.wipe();
         }
@@ -908,8 +962,9 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
      * the version which replaces the current one: that version may have sealed the administrator's row. Every key comes
      * from the sender, who has shown the current one: none which the stone held before is loaded.
      */
-    private byte[] unlockWith(final MasterKeyRequest request, final int version, final String beside, final byte[] given) {
-        loadOthers(version, beside, given);
+    private byte[] unlockWith(final MasterKeyRequest request, final int version, final String beside, final byte[] older, final byte[] given) {
+        loadNewer(version, beside, given);
+        loadOlder(version, beside, older);
         // The settings were read before the key was there. They are checked here without their lock, before the work of a
         // passphrase, and what the authentication of the Stone Administrator writes for an account (a recovery, the first
         // account, a recovery code) is written with the rows which were checked, not with the memory (onStoredSettings).

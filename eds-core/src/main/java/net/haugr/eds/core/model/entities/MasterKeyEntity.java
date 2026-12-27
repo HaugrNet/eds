@@ -30,6 +30,12 @@ import jakarta.persistence.Table;
  * MasterKey are stored, never the key or its source (PLAN.md, Crypto §1). The
  * row with the highest version is the current MasterKey.</p>
  *
+ * <p>The state of a version which was replaced and is not retired yet is sealed
+ * with the version which replaced it, see {@code MasterKeySeal}. The seal is
+ * empty for every other row: the current version (a value is ignored), one in
+ * state {@code NEXT} (kept free for a seal of the start of a replacement), and a
+ * {@code RETIRED} one. An older {@code ACTIVE} version without it is not loaded.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -66,6 +72,9 @@ public class MasterKeyEntity extends EDSEntity {
     @Column(name = "state", nullable = false, length = 10)
     @Enumerated(EnumType.STRING)
     private MasterKeyState state = MasterKeyState.ACTIVE;
+
+    @Column(name = "state_seal", nullable = false, length = Sealed.SEAL_LENGTH)
+    private String stateSeal = "";
 
     // =========================================================================
     // Entity Setters & Getters
@@ -124,5 +133,18 @@ public class MasterKeyEntity extends EDSEntity {
      */
     public MasterKeyState getState() {
         return state;
+    }
+
+    public void setStateSeal(final String stateSeal) {
+        this.stateSeal = stateSeal;
+    }
+
+    /**
+     * The seal of the state of a version which was replaced and is not retired yet.
+     *
+     * @return The seal, or an empty text
+     */
+    public String getStateSeal() {
+        return stateSeal;
     }
 }

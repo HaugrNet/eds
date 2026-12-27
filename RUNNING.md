@@ -782,8 +782,10 @@ source, so destroy the old copies, and the old source after the replacement is d
    `EDS_MASTERKEY_URL` and without `EDS_MASTERKEY_NEXT_URL`, without delay, and destroy the old source: `./eds.sh masterkey finish` /
    `stone masterkey finish` makes the `.next` file the MasterKey file and keeps the replaced one as `<MasterKey file>.retired`, then restart,
    and destroy the `.retired` file and every copy of the old source. Until then keep both: a stone which is restarted with the
-   old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with both uses the
-   new one, and never the old one again. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
+   old source alone after the take-over does not unlock (the log says that the new source is the current MasterKey); one which is restarted with
+   both, the old source as `EDS_MASTERKEY_URL` and the new one as `EDS_MASTERKEY_NEXT_URL`, uses the new one, and loads the old one only to open what is
+   left, until it is retired. Then the log has a WARN ("is loaded to open what is still sealed with it"); if you had finished the replacement before,
+   the table `eds_masterkey` was changed: take the old source off the stone. Do not leave the old source on a stone after the replacement: whoever has the database and the old source could make
    the stone believe that the replacement is still under way.
 
 **Without a file on the server: the next MasterKey in the request.** The steps above put the new source on the
@@ -802,7 +804,7 @@ keeps it in memory only. `./eds.sh masterkey load --next` (`stone masterkey load
 2. A stone which restarts or locks itself while the replacement is under way is unlocked with both keys: `secret` and the
    `nextSecret` of the replacement; the current secret alone is not enough. After the take-over, until the old MasterKey is retired, it is unlocked with the old key as
    `secret` and the new key as `nextSecret`: it uses the new one as the current MasterKey and holds no next one. The
-   rows still sealed with the old version can not be opened by that stone until the old MasterKey is retired, as for a
+   rows still sealed with the old version open too, until the old MasterKey is retired, as on a
    stone started with both sources. An unlocked stone does not take this: its `secret` must be its current MasterKey.
 3. A request with a `nextSecret` and a wrong `secret` takes about twice as long to refuse as one without it.
 4. Not with the account recovery code: a Stone Administrator who forgot the passphrase while a replacement is under
@@ -866,7 +868,8 @@ with `EDS_RESEAL_ON_START=true` (or `-Deds.reseal.on.start=true`): when the Mast
 row anew (and the names of the settings), and the log tells how many rows there are in each table and which rows had a seal which was wrong
 (`The seal was wrong, it is made anew: table=... key=...`), so you see what your repair changed, and what somebody
 else did. A value out of its bounds is not repaired by the seal: the passphrase algorithm and iterations of an account (`pbe_algorithm` of the type `PASSWORD`, `pbe_iterations` from 1 to 5000000) are bounded as they are sealed, the log says `A value is out of its bounds, sealing does not repair it` and the row still fails at every load, so correct the column first. Then restart without it. With several stones on one database, the others are not told of a repair of the settings: they keep the settings they have until they are started again too, or until a setting is really changed with the settings request, which they are told of (a read, or a request which changes nothing, tells nobody). The mode is the start of the stone alone, there is no request for it: whoever can
-start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed.
+start the stone with it can give it a MasterKey source too. Without the MasterKey, nothing is sealed. The table `eds_masterkey` is not sealed by it: a replacement
+which the log says can't end, as the state of the old version is not sealed, is not repaired so.
 
 **The key rows.** The wrapped Circle Secret of the current key (`eds_trustees.circle_key`) is not covered, as its associated data binds it to the key row and an altered or exchanged value does not unwrap; the previous one (`previous_circle_key`) is covered, as nothing unwraps it when the key row of it is gone.
 A key row which someone put in or changed with SQL fails when it is loaded, which is by every request which loads a Trustee, a content row or an invitation of the Circle (each names its key row) and by the lists of Circles (all the ACTIVE and RETIRING rows): so one forged extra row answers `INTEGRITY_ERROR` to the list of Circles of every Member of that Circle and to the Stone Administrator's list, until it is repaired or deleted.

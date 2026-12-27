@@ -44,6 +44,7 @@ import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.model.MasterKeySeal;
 import net.haugr.eds.core.model.SettingsSeal;
 import net.haugr.eds.core.model.Turnstile;
 import net.haugr.eds.core.model.entities.EDSEntity;
@@ -559,10 +560,30 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         withinHeldWait(() -> masterKey.sealingWith(target, () -> ended[0] = endInvitations()));
         dao.removeAllSessions();
         taking.setState(MasterKeyState.ACTIVE);
+        masterKey.sealingWith(target, () -> vouchForTheReplaced(target));
         entityManager.flush();
         LOGGER.info("The MasterKey version {} is the current one: all Sessions ended, {} invitations which were not accepted ended.", target, ended[0]);
 
         return Outcome.FLIPPED;
+    }
+
+    /**
+     * Seals, with the version which takes over, that the one it replaces is still in use, so a stone which is started before
+     * the retirement loads it to open what is left. The stone vouches only for its own current key, by version and check value:
+     * a table in which somebody marked the versions of a finished replacement as under way gets no seal.
+     */
+    private void vouchForTheReplaced(final int target) {
+        final int own = masterKey.getVersion();
+        for (final MasterKeyEntity row : dao.findAllMasterKeys()) {
+            if ((row.getState() == MasterKeyState.ACTIVE) && (row.getVersion() < target)) {
+                if ((row.getVersion() == own) && Objects.equals(row.getKcv(), masterKey.getKcv())) {
+                    row.setStateSeal(MasterKeySeal.seal(row, target));
+                } else {
+                    LOGGER.warn("The state of the MasterKey which version {} replaces was not sealed, as its row is not the key of this stone: the table "
+                            + "eds_masterkey was changed.", target);
+                }
+            }
+        }
     }
 
     /** Ends the invitations which were not accepted, and answers how many. */
@@ -607,7 +628,10 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         }
         final List<MasterKeyEntity> older = dao.findAllMasterKeys().stream()
                 .filter(row -> (row.getState() == MasterKeyState.ACTIVE) && (row.getVersion() < current)).toList();
-        older.forEach(row -> row.setState(MasterKeyState.RETIRED));
+        older.forEach(row -> {
+            row.setState(MasterKeyState.RETIRED);
+            row.setStateSeal("");
+        });
         final List<Integer> retired = older.stream().map(MasterKeyEntity::getVersion).toList();
         entityManager.flush();
         if (!retired.isEmpty()) {

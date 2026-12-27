@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.NoResultException;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.lang.reflect.InvocationHandler;
@@ -28,6 +29,7 @@ import java.lang.reflect.Proxy;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.LongStream;
 import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.model.DueObject;
@@ -125,7 +127,8 @@ final class SanityHealthCheckTest {
 
     @Test
     void testDownAtOnceWhileMoreCanNotBeCheckedThanAreRemembered() {
-        bean(0, "data.findChecksum", LongStream.rangeClosed(1, 1001).mapToObj(id -> new DueObject(id, OLDEST)).toList()).sanitize();
+        // Every fifth one is gone, so there are never enough failures in a row to stop the run: 1002 of them fail.
+        bean(0, "data.findChecksum", LongStream.rangeClosed(1, 1252).mapToObj(id -> new DueObject(id, OLDEST)).toList()).sanitize();
 
         assertHealth(Status.DOWN, 0, true, false);
         assertEquals(true, check.call().getData().orElseThrow().get("moreUncheckable"));
@@ -140,15 +143,19 @@ final class SanityHealthCheckTest {
         assertEquals(status, response.getStatus());
     }
 
-    /** A bean of a database without content, which counts the given number of marked Data Objects, and fails at the query of the name. */
+    /** A bean of a database without content, which counts the given number of marked Data Objects, and fails at the query of the name; every fifth time it finds nothing there instead. */
     private static SanitizerBean bean(final long failed, final String failing) {
         return bean(failed, failing, List.of());
     }
 
     /** The first batch holds what is due; there is no second one. */
     private static SanitizerBean bean(final long failed, final String failing, final List<DueObject> due) {
+        final AtomicInteger failures = new AtomicInteger();
         final EntityManager entityManager = proxy(EntityManager.class, (proxy, method, args) -> {
             if (failing.equals(args[0])) {
+                if ((failures.incrementAndGet() % 5) == 0) {
+                    throw new NoResultException("It is gone.");
+                }
                 throw new PersistenceException("The database failed.");
             }
             return switch (String.valueOf(args[0])) {

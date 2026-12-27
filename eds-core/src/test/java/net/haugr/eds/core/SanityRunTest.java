@@ -745,15 +745,14 @@ final class SanityRunTest extends DatabaseSetup {
 
         setChecked(id, Utilities.newDate().minusDays(300));
         mine.set(StandardSetting.SANITY_INTERVAL, "1000");
-        if (large) {
-            addLarge();
-        }
+        final long front = large ? addLarge() : id;
         bean.sanitize();
         assertAlarm(1, false);
 
         states.clear();
         if (large) {
-            addLarge();
+            // Due once more, in front.
+            setChecked(front, LONG_AGO.minusYears(1));
         }
         bean.sanitize();
         assertAlarm(0, false);

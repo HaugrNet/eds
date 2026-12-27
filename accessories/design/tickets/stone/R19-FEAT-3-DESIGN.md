@@ -113,3 +113,11 @@ R19-FEAT-1, -2 and R20-MK-6 are merged; the code starts at `iteration/BATCH-3` (
 Defaults: only a **replacement** asks, any replacement (no comparison of what is kept); values strict; no warning mark in Tolk; no prompt in the clients now.
 1. **One switch or two?** Default (R2 agrees): one, which `PASSPHRASE-OPTIN` uses later for its four acts. Whoever has it on loses nothing then, as the four ask today and go on asking; whoever leaves it off is asked for less, as decided on 2026-12-16.
 2. **The key: the owner decides.** Proposed: `eds.auth.acts.need.passphrase`, one name in both papers. `PASSPHRASE-OPTIN` proposed `eds.auth.grants.need.passphrase`, but replacing a declaration grants nothing. It is contract from go-live on; the coding waits for it.
+
+## As built (2026-12-27)
+
+- **The base is red** (`4d1f93dc5`, H2): with the key set as text, the Session's `PUT` answered 200 and replaced the declaration, and the next listing by a Trustee found none of the entries which were two hours old.
+- **Callers and writers again** (CodeQL at `4d1f93dc5`, main code): as in the table above: `putFeature` is the one writer, `request(token)` has 16 calls, `requirePassphrase` 9.
+- **Differences from the plan**: `FeatureManager.declareFeature` is a method of its own, four lines which check the request and hand it to `putFeature`; a missing body is 400 over HTTP, as at every JSON operation, and 406 by the bean.
+- **A test more**: criterion 1 and the replacement with the passphrase also in transactions of their own, on H2 and PostgreSQL (`AbstractFeatureRaceTest`).
+- **Production**: 226 lines added and 14 removed in 11 files (124 of them the new request class with its header and javadoc), planned about 180; Tolk 1.

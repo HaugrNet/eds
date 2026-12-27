@@ -316,7 +316,7 @@ administrator" (status, listing status keys, create, invite; *OpenAPI*, "Roles")
 ## OpenAPI
 
 Scope: the API contract of the stone. It is the checked-in file
-`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 80 operations on 65 paths, 64
+`eds-api/src/main/resources/openapi.json` (OpenAPI 3.0.3, 81 operations on 66 paths, 65
 schemas), generated from the annotations and texts of the code, checked against the code by
 the build, and served unchanged by the stone at `GET /api/v1/openapi.json` without
 authentication. Everything a client developer needs is in it, without reading the Java

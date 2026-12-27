@@ -3869,7 +3869,7 @@ the sweep of the entries of those who left (`RotationManager.removeLeft`, one ba
 of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
 rows of the Data Objects (4), then the stored bytes taken down by the sum of the parts (6), and the rows deleted
 last. The removal of a feature does it in the same statements for any number of entries; the removal of an entry and
-a prune (both `FeatureManager.removeAll`) do it in groups of 500, hold the stored bytes until the last group and write them once, so no group locks content rows
+a prune (both `FeatureManager.removeLevels`) do it in groups of 500, hold the stored bytes until the last group and write them once, so no group locks content rows
 after the stored bytes. The removal of an entry reads what is about it once, level by level, in queries of at most 500 IDs: if one of them is
 closed it is refused, and otherwise what was read is removed. An add which prunes has written the stored bytes of its own new content before (6 before
 3; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past

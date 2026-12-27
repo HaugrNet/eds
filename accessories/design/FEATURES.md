@@ -267,7 +267,7 @@ mistyped rule is never silently no rule.
 | no Session, or the Session is not valid | `AUTHENTICATION_WARNING` (401) |
 | feature unknown to the stone; not switched on (or `OFF`) in the Circle; no such entry in it | `IDENTIFICATION_WARNING` (404), "The feature 'x' isn't switched on in the Circle." |
 | a write while `READONLY` | `ILLEGAL_ACTION` (405), "The feature 'x' is read-only in the Circle." |
-| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'." |
+| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'."; if the `kind` is no name at all, "The feature 'x' declares no such kind, as what is given is not the name of one." |
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
@@ -310,7 +310,8 @@ it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `mem
 `content`.
 
 **What the answer to a write leaves out** (`AnswerFilter`). A worker of the stone writes an answer, and waits while the
-client does not read it, so the answers to add, change, close, open and remove are always small, under every load:
+client does not read it, so the answers to add, change, close, open and remove are at most 48 KiB, whatever was sent
+and whether the write is done or refused; a connection has one of them at a time (`OneAtATime`):
 
 - A `content` of more than 16384 characters of Base64 is null in the answer to an add, a change, a close or an opening,
   whether the request carried it or not; the rest of the entry is there. **Null does not mean empty.** The client reads
@@ -318,6 +319,8 @@ client does not read it, so the answers to add, change, close, open and remove a
   a null back as `""`: in a change null keeps the content, and `""` empties the entry.
 - `entries` is null in the answer to a remove which would be over 48 KiB: never an empty and never a shorter list. The
   entries are removed all the same.
+- A refusal has no entries, and its message at most 2000 characters, as every message of the stone (`EDSResponse`). A
+  `kind` which is not a name and an `about` which is not an ID are not repeated in it.
 
 The answers of the socket (`DONE`) keep the content; its announcements leave a long one out by the same limit.
 

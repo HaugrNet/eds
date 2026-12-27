@@ -64,7 +64,7 @@ HTTP status of the return code instead, see below.) All response objects share t
   problems the caller can correct (invalid input, missing permission, wrong
   credentials); `5xx` values are errors inside EDS that need an administrator.
 - `returnMessage`: a human-readable explanation, e.g. which request fields are
-  invalid.
+  invalid. It has at most 2000 characters; a longer one is cut and ends with `... (cut)`.
 
 The response also has an `ok` flag, which is `true` when `returnCode` is `200`. The
 complete list of return codes is in the `EDSResponse` schema (`x-eds-return-codes`),

@@ -65,7 +65,8 @@ import org.junit.jupiter.api.Test;
  * waits while more of the connection is unread than the HTTP layer holds: so
  * as many unread large answers as there are workers leave the stone without
  * any. The answers to the writes of entries are too small for that, whatever
- * the entry holds, on a stone with eight workers here.</p>
+ * the entry holds, and so are the refusals, whatever was sent, on a stone
+ * with eight workers here.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -83,6 +84,7 @@ final class EdsLargeAnswerTest {
     private static final String WAITING_METHOD = "awaitWriteable";
     private static final Duration ANSWER_TIMEOUT = Duration.ofSeconds(20);
     private static final String DONE = "HTTP/1.1 200";
+    private static final String REFUSED = "HTTP/1.1 406";
     /** The largest answer to a write of an entry. */
     private static final int LARGEST_ANSWER = 48 * 1024;
 
@@ -176,14 +178,34 @@ final class EdsLargeAnswerTest {
                     sendUnread(unread, write(room, "PUT", '/' + id, "{\"name\": \"unread " + i + "\"}"));
                 }
 
-                final HttpRequest login = HttpRequest.newBuilder(URI.create(plain + "api/v1/members/login")).timeout(ANSWER_TIMEOUT)
-                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(room.loginBody())).build();
-                assertEquals(200, client.send(login, HttpResponse.BodyHandlers.discarding()).statusCode());
-                assertEquals(0, waitingWorkers());
+                assertALoginIsAnswered(client, room);
                 // Each of the writes was done, and none was refused.
-                unread.assertDone(CONNECTIONS);
+                unread.assertAnswered(CONNECTIONS, DONE);
             }
         }
+    }
+
+    /** What a refusal names could be as long as the request. */
+    @Test
+    void testUnreadRefusalsOfLargeWritesLeaveTheWorkersFree() throws IOException, InterruptedException {
+        try (EntryRoom room = new EntryRoom("unread-refused", "unreadrefused");
+             HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+             Unread unread = new Unread()) {
+            final String text = "x".repeat(LARGE_CONTENT);
+            for (int i = 0; i < CONNECTIONS; i++) {
+                sendUnread(unread, write(room, "POST", "", "{\"kind\": \"" + text + "\", \"content\": \"\"}"));
+            }
+
+            assertALoginIsAnswered(client, room);
+            unread.assertAnswered(CONNECTIONS, REFUSED);
+        }
+    }
+
+    private void assertALoginIsAnswered(final HttpClient client, final EntryRoom room) throws IOException, InterruptedException {
+        final HttpRequest login = HttpRequest.newBuilder(URI.create(plain + "api/v1/members/login")).timeout(ANSWER_TIMEOUT)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(room.loginBody())).build();
+        assertEquals(200, client.send(login, HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(0, waitingWorkers());
     }
 
     /** Sends a write once the one before has begun to be answered, as a Member may have only some at once; nothing is read. */
@@ -259,10 +281,10 @@ final class EdsLargeAnswerTest {
             }
         }
 
-        void assertDone(final int expected) throws IOException {
+        void assertAnswered(final int expected, final String status) throws IOException {
             assertEquals(expected, sockets.size());
             for (final Socket socket : sockets) {
-                assertEquals(DONE, new String(socket.getInputStream().readNBytes(DONE.length()), StandardCharsets.US_ASCII));
+                assertEquals(status, new String(socket.getInputStream().readNBytes(status.length()), StandardCharsets.US_ASCII));
             }
         }
 

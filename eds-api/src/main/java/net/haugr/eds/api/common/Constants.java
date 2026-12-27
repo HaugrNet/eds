@@ -373,6 +373,9 @@ public final class Constants {
      * API to the write of one; a longer one is fetched.
      */
     public static final int MAX_ANNOUNCED_CONTENT = 16384;
+
+    /** The most characters of the message of an answer; a longer one is cut, and says so at its end. */
+    public static final int MAX_RETURN_MESSAGE_LENGTH = 2000;
     /** Field :: Load, how busy a stone is, as a part of its status (STATUS.md). */
     public static final String FIELD_LOAD = "load";
     /** Field :: Day, the load of the last day in steps. */

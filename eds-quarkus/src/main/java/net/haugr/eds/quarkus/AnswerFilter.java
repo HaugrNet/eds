@@ -32,7 +32,9 @@ import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
  * large answers, one account which reads none would take every worker. A write
  * is done when it is answered, so it can't be refused then; what is large is
  * left out of its answer instead, always, and the client reads it with a
- * GET.</p>
+ * GET. A refusal is small by itself: its message is bounded
+ * ({@link net.haugr.eds.api.common.Constants#MAX_RETURN_MESSAGE_LENGTH}),
+ * whatever the client sent.</p>
  *
  * <p>What is left out is null, never an empty text or an empty or shorter
  * list, so that no client takes it for what is stored.</p>

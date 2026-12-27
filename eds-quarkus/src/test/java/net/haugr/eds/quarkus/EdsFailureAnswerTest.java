@@ -21,6 +21,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
@@ -81,5 +82,31 @@ final class EdsFailureAnswerTest {
                 .when().put("/data/{dataId}/content", "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f")
                 .then().statusCode(ReturnCode.AUTHENTICATION_WARNING.getHttpCode())
                 .body("returnCode", equalTo(ReturnCode.AUTHENTICATION_WARNING.getCode()));
+    }
+
+    /** Without an account nobody gets a large answer, and nothing of what was sent comes back. */
+    @Test
+    void testARefusalWithoutAnAccountRepeatsNothingOfALongRequest() {
+        final String text = "long-input".repeat(5000);
+        final String path = "long-input".repeat(300);
+        notRepeated(given().contentType(ContentType.JSON).body("{\"accountName\": \"" + text + "\", \"credential\": \"AAAA\"}").when().post("/members/login"));
+        notRepeated(given().contentType(ContentType.JSON).body("{\"accountName\": \"a\", \"credential\": \"" + text + "\"}").when().post("/members/login"));
+        notRepeated(given().contentType(ContentType.JSON).body("{\"accountName\": \"a\", \"credentialType\": \"" + text + "\"}").when().post("/members/login"));
+        notRepeated(given().contentType(ContentType.JSON).body("{\"" + text + "\": ").when().post("/members/login"));
+        notRepeated(given().contentType(ContentType.JSON).body("{\"credential\": \"AAAA\", \"settings\": {\"" + text + "\": \"" + text + "\"}}").when().post("/settings"));
+        notRepeated(given().contentType(ContentType.JSON).body("{\"credential\": \"AAAA\", \"url\": \"" + text + "\"}").when().post("/masterKey"));
+        notRepeated(given().contentType("text/" + path).body("text").when().post("/members/login"));
+        notRepeated(given().header("Authorization", "Bearer " + path).when().get("/circles"));
+        notRepeated(given().header("Authorization", "Bearer " + path).when().get("/status"));
+        notRepeated(given().when().get("/data/" + path + "/content"));
+        notRepeated(given().when().get("/no-such-endpoint/" + path));
+        notRepeated(given().when().get("/status?since=" + path));
+    }
+
+    private static void notRepeated(final Response response) {
+        final String body = response.asString();
+        assertFalse(response.jsonPath().getBoolean("ok"), body);
+        assertTrue(body.length() < 1024, body);
+        assertFalse(body.contains("long-input"), body);
     }
 }

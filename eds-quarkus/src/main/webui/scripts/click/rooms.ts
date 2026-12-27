@@ -132,11 +132,16 @@ const readOfVera = async (circleId: string): Promise<number[]> => (await markers
 
 /**
  * At the next load of the page, the app gets no answer about the own account, and so no keys, until the function given back is called.
- * What is asked before the app is there (must a passphrase be chosen?) is answered: the page shows nothing until then.
+ * What is asked before the app is there (must a passphrase be chosen?) is answered: the page shows nothing until then. From the
+ * keys on, the page doesn't read its own marker in the room `circleId` until `__readMarker()`; `__markerKept` is true once it wants to.
  */
-async function holdKeys(b: Browser): Promise<() => Promise<void>> {
+async function holdKeys(b: Browser, circleId: string): Promise<() => Promise<void>> {
   const { identifier } = await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch;
-    const gate = new Promise((resolve) => { window.__giveKeys = resolve; }); window.fetch = async (input, init) => {
+    let kept = null; const send = WebSocket.prototype.send;
+    window.__readMarker = () => { const waiting = kept; kept = null; waiting.forEach((go) => go()); };
+    WebSocket.prototype.send = function (data) { const frame = JSON.parse(data);
+      if (kept && frame.type === 'LIST' && frame.kind === 'receipt' && frame.circleId === '${circleId}') { kept.push(() => send.call(this, data)); window.__markerKept = true; } else { send.call(this, data); } };
+    const gate = new Promise((resolve) => { window.__giveKeys = () => { kept = []; resolve(); }; }); window.fetch = async (input, init) => {
     const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
     const wait = method === 'GET' && url.endsWith('/members/${veraId}') && document.querySelector('eds-app') !== null;
     const answer = await real(input, init); if (wait) { window.__waits = true; await gate; } return answer; }; })();` });
@@ -167,11 +172,14 @@ async function holdLoad(b: Browser): Promise<void> {
       if (JSON.parse(data).type === 'AUTH') { void waits.auth.then(() => send.call(this, data)); } else { send.call(this, data); } }; })();` });
 }
 
-/** From the next load of the page on, its first request for the list of the rooms fails. */
+/**
+ * At the next load of the page, each request for the list of the rooms fails until `__giveList()`: one alone would be made good at
+ * once by the look at the connection, before a room is joined.
+ */
 async function loseList(b: Browser): Promise<void> {
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let left = 1; window.fetch = (input, init) => {
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const real = window.fetch; let lost = true; window.__giveList = () => { lost = false; }; window.fetch = (input, init) => {
     const url = String(input?.url ?? input); const method = init?.method ?? input?.method ?? 'GET';
-    if (left > 0 && method === 'GET' && url.endsWith('/circles')) { left--; window.__lost = true; return Promise.reject(new TypeError('the test lost this request')); }
+    if (lost && method === 'GET' && url.endsWith('/circles')) { window.__lost = true; return Promise.reject(new TypeError('the test lost this request')); }
     return real(input, init); }; })();` });
 }
 
@@ -285,22 +293,31 @@ async function main(): Promise<void> {
     [`LIST calendar event ${id('Plaza')}`, `LIST calendar event ${id('Chamber 1')}`].sort());
   yes('a call in a chamber she never entered is not told', !(await page.run<boolean>(`() => document.body.textContent.includes('Hidden talk')`)));
   same('the room and the chamber she entered are asked for a call, no other', probed(page), [id('Plaza'), id('Chamber 1')].sort());
+  page.forgetTraffic();
+  await addEvent(id('Plaza'), eventOf('book-fair', 'Book fair'));
+  await until('the calendar of the room looked at', () => frames(page, 'LIST calendar').length > 0);
+  await quiet(page);
+  same('one event more in the room: the calendar of the chamber she entered is not read again', frames(page, 'LIST calendar'), Array(3).fill(`LIST calendar event ${id('Plaza')}`));
   step('a call set in the chamber she entered is told, and one in a chamber she never entered is not');
 
   // The keys come after the rooms were joined: the answer about the own account, which has them, is held back.
-  const giveKeys = await holdKeys(page);
+  const giveKeys = await holdKeys(page, id('Chamber 1'));
   page.forgetTraffic();
   await page.reload();
   await until('every room counted without the keys', () => new Set(frames(page, 'COUNT chat')).size >= 7);
   // Each room was joined once until now, so this is the question of the first join.
   await until('the room asked for a call at its first join', () => probed(page).includes(id('Plaza')));
+  // With the keys the marker in the chamber could be written, and it is not read yet: it must not be written over.
+  await giveKeys();
+  await page.waitFor('window.__markerKept', 'the page to ask for the marker in the chamber');
   await hanna.do('send', id('Chamber 1'), 'a late word');
   // The marker in the room goes out as soon as one in the chamber would: once it is there, the chamber had its time.
   const received = async (): Promise<number> => (await markersOfVera(id('Plaza')))[0]?.received ?? 0;
   const before = await received();
   await hanna.do('send', id('Plaza'), 'a word for the room');
   await until('the marker of vera in the room', async () => (await received()) > before);
-  await giveKeys();
+  same('the marker of vera in the chamber is as it was', await readOfVera(id('Chamber 1')), [read]);
+  await page.run('() => { window.__readMarker(); }');
   await until('one unread message once the keys are there', async () => (await badge(page, 'Chamber 1')) === '1');
   await until('the chamber she entered asked for a call once it can be', () => probed(page).includes(id('Chamber 1')));
   same('and no other was asked', probed(page), [id('Plaza'), id('Chamber 1')].sort());
@@ -317,9 +334,12 @@ async function main(): Promise<void> {
   second.forgetTraffic();
   await second.reload();
   await until('every room counted without the list', () => new Set(frames(second, 'COUNT chat')).size >= 7);
+  // The one she entered is opened, and may have its mark by that.
+  same('no other mark without the list', (await marks(second)).filter((name) => name !== 'Chamber 1'), []);
+  await second.run('() => { window.__giveList(); }');
   await until('the marks after the next look', async () => (await marks(second)).length === 6, 60_000);
   same('no chamber but the one she entered was opened meanwhile', openings(second).filter((call) => call.startsWith('GET') && !call.includes(id('Chamber 1')) && !call.includes(id('Plaza'))), []);
-  step('the list of the rooms fails once: nothing is opened for that, and the marks come with the next look');
+  step('the list of the rooms fails at first: nothing is opened for that, and the marks come with the next look');
 
   // A change which comes while the calendar is being read, after the stone gave the old one.
   await holdReading(page);
@@ -352,10 +372,13 @@ async function main(): Promise<void> {
   const plain = await signIn('otto', 'otto');
   await until('the room of otto', async () => (await badge(plain, 'Plaza')) !== null);
   await loseList(plain);
+  plain.forgetTraffic();
   await plain.reload();
   await until('the list of the rooms to fail', () => plain.run<boolean>('() => window.__lost === true'));
+  await until('the room joined without the list', () => frames(plain, 'COUNT chat').length > 0);
+  await plain.run('() => { window.__giveList(); }');
   await plain.see(/The call "Sudden talk" in Plaza starts in/, 'body', 60_000);
-  step('the list of the rooms fails once for a person in a plain room: the call set there is told after the next look');
+  step('the list of the rooms fails at first for a person in a plain room: the call set there is told after the next look');
 }
 
 function report(failure?: unknown): never {

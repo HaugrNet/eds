@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
@@ -39,7 +38,6 @@ import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
-import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.managers.MasterKeyRotationManager.Table;
 import net.haugr.eds.core.managers.RotationManager;
@@ -101,7 +99,7 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
     }
 
     /** A copy into the folder has added its row and is not committed, so it holds the folder. */
-    private void assertTheSweepPassesAnOpenCopyInto(final String folderId) throws Exception {
+    private void assertTheJobPassesAnOpenCopyInto(final String folderId) throws Exception {
         final long id = idOf(MetadataEntity.class, folderId);
         final String dataId = ok(send(prepareAddDataRequest(MEMBER_1, CIRCLE_1_ID, "copied into " + folderId, 10))).getDataId();
         final String seal = beside(em -> ok(send(em, data(Action.COPY, dataId, request -> {
@@ -112,24 +110,24 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
     }
 
     @Test
-    void testTheSweepPassesACopyIntoAFolderWhoseNameIsStoredCompressed() throws Exception {
+    void testTheJobPassesACopyIntoAFolderWhoseNameIsStoredCompressed() throws Exception {
         final String folderId = newFolder("\u9999".repeat(200) + ideographs(0, 312));
         assertTrue(storedAs("pg_column_compression(name_lower) IS NOT NULL", "eds_metadata", idOf(MetadataEntity.class, folderId)));
 
-        assertTheSweepPassesAnOpenCopyInto(folderId);
+        assertTheJobPassesAnOpenCopyInto(folderId);
     }
 
     @Test
-    void testTheSweepPassesACopyIntoAFolderWhoseNameIsStoredOutOfTheRow() throws Exception {
+    void testTheJobPassesACopyIntoAFolderWhoseNameIsStoredOutOfTheRow() throws Exception {
         final String folderId = newFolder(ideographs(1000, 511) + "\u023A");
         assertTrue(storedAs("pg_column_compression(name_lower) IS NULL AND pg_column_size(name_lower) = octet_length(name_lower)", "eds_metadata",
                 idOf(MetadataEntity.class, folderId)));
 
-        assertTheSweepPassesAnOpenCopyInto(folderId);
+        assertTheJobPassesAnOpenCopyInto(folderId);
     }
 
     @Test
-    void testTheSweepPassesALoginOfAMemberWhoseNameIsStoredCompressed() throws Exception {
+    void testTheJobPassesALoginOfAMemberWhoseNameIsStoredCompressed() throws Exception {
         final String name = "a".repeat(75);
         newMember(name);
         ok(send(member(name, Action.UPDATE, request -> request.setVault(randomLetters(1950)))));
@@ -142,7 +140,7 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
 
     /** An insert which refers to the Member, here the Session of a login, holds its row until it is committed. */
     @Test
-    void testTheSweepPassesAnOpenInsertWhichRefersToTheMember() throws Exception {
+    void testTheJobPassesAnOpenInsertWhichRefersToTheMember() throws Exception {
         final String name = "logs in at the job";
         newMember(name);
         final long id = memberNamed(name);
@@ -244,14 +242,6 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
         final ProcessMemberRequest request = member(account, action, more);
 
         return answer(em -> send(em, request));
-    }
-
-    private static Callable<String> answer(final Function<EntityManager, EDSResponse> request) {
-        return () -> {
-            final EDSResponse response = inTransaction(request);
-
-            return response.isOk() ? "ok" : response.getReturnMessage();
-        };
     }
 
     /** One statement on the row, which is taken back, as it leaves a seal which fails. */

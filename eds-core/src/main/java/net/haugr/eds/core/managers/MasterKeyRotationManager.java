@@ -18,7 +18,9 @@ package net.haugr.eds.core.managers;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -38,12 +40,15 @@ import net.haugr.eds.core.jce.MasterKey;
 import net.haugr.eds.core.jce.RecoveryKeys;
 import net.haugr.eds.core.jce.RowSeal;
 import net.haugr.eds.core.model.CommonDao;
+import net.haugr.eds.core.model.LockTimeout;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.SettingsSeal;
+import net.haugr.eds.core.model.Turnstile;
 import net.haugr.eds.core.model.entities.EDSEntity;
 import net.haugr.eds.core.model.entities.InvitationEntity;
 import net.haugr.eds.core.model.entities.MasterKeyEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
+import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.RowSealListener;
 import net.haugr.eds.core.model.entities.Sealed;
@@ -74,6 +79,11 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     private static final String SKIP_LOCKED_HINT = "jakarta.persistence.lock.timeout";
     // org.hibernate.LockOptions.SKIP_LOCKED
     private static final int SKIP_LOCKED = -2;
+    private static final String ID = "id";
+    /** How many of the rows which are left are named, for the job to wait for them one by one. */
+    private static final int NAMED_ROWS = 100;
+    /** How long the job waits for a row, in milliseconds, unless {@link #heldWait()} has a reason for another time. */
+    private static final long HELD_WAIT_MILLIS = 300_000;
 
     /** The tables which hold values or seals under the MasterKey, in the order the job takes them. */
     public enum Table {
@@ -99,6 +109,30 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         private String query() {
             return "select e from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";
         }
+
+        // One row, on the entity alone, for the same reason; find() would read first and lock with a second statement.
+        private String queryOne() {
+            return "select e from " + entity + " e where e.id = :" + ID;
+        }
+    }
+
+    /**
+     * A row which is left of another version.
+     *
+     * @param table The table
+     * @param id    The internal ID of the row
+     * @param name  What names it in the log, which holds no value: the table, the key and, for a Data Object, the Circle
+     */
+    public record StaleRow(Table table, long id, String name) {
+    }
+
+    /**
+     * What is left of other versions.
+     *
+     * @param count How many rows
+     * @param rows  The first of them, in the order of the job
+     */
+    public record Left(long count, List<StaleRow> rows) {
     }
 
     /**
@@ -298,8 +332,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     /**
      * <p>Seals the rows of a table after the given one anew with the version, a batch in this transaction. The rows are
-     * locked while they are sealed, those which a request holds are left to the next pass instead of waited for, so
-     * the job never makes a request wait for it or deadlocks with one.</p>
+     * locked while they are sealed, those which a request holds are left to the next pass instead of waited for, as
+     * a batch holds many rows and must not wait with them in hand; the job waits for a row which stays held in a step of
+     * its own ({@link #rewrapHeld}).</p>
      *
      * <p>A row is only sealed anew if its seal holds, with the version which made it, and every value of it opens
      * where it is: a row which someone changed, put in or moved is never blessed with a seal of the new version. Such a
@@ -333,6 +368,14 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             return new Pass(lastIdAfter(table, after), 0, 0);
         }
         final long last = rows.stream().mapToLong(EDSEntity::getId).max().orElse(-1);
+        final int[] done = sealAll(rows, target);
+        entityManager.clear();
+
+        return new Pass(last, done[0], done[1]);
+    }
+
+    /** Seals the rows, which are locked, anew and writes them: how many it sealed, and how many it left as they fail. */
+    private int[] sealAll(final List<? extends EDSEntity> rows, final int target) {
         final int[] done = new int[2];
         masterKey.sealingWith(target, () -> {
             for (final EDSEntity row : rows) {
@@ -345,9 +388,58 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             }
             entityManager.flush();
         });
-        entityManager.clear();
 
-        return new Pass(last, done[0], done[1]);
+        return done;
+    }
+
+    /**
+     * <p>Waits for one row which was left, as a request held it whenever the job came by, and seals it anew, in this
+     * transaction, which holds no other row. For the row of a Member or a Trustee it takes the queue before the row first
+     * ({@link Turnstile}), as requests may hold such a row one over the other without a gap.</p>
+     *
+     * <p>A row which is gone, is sealed already, or fails its seal (which the alarm names) is passed over. A row which
+     * doesn't come free within {@link #heldWait()} ends the step with the failure of the database.</p>
+     *
+     * @param row    The row
+     * @param target The version to seal with, which must be loaded
+     */
+    public void rewrapHeld(final StaleRow row, final int target) {
+        withinHeldWait(() -> {
+            if (row.table() == Table.MEMBERS) {
+                Turnstile.MEMBERS.take(entityManager, row.id());
+            } else if (row.table() == Table.TRUSTEES) {
+                Turnstile.TRUSTEES.take(entityManager, row.id());
+            }
+            RowSealListener.withoutCheck(() -> sealAll(entityManager.createQuery(row.table().queryOne(), EDSEntity.class)
+                    .setParameter(ID, row.id())
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                    .getResultList(), target));
+        });
+    }
+
+    /** Does the work with the limit of {@link #heldWait()}, which H2 keeps for the connection: a failure to put it back must neither hide what failed nor undo a seal. */
+    private void withinHeldWait(final Runnable work) {
+        final long before = dao.limitLockWait(heldWait());
+        try {
+            work.run();
+        } finally {
+            try {
+                dao.restoreLockWait(before);
+            } catch (PersistenceException e) {
+                LOGGER.debug("The limit on the wait for a lock could not be put back.", e);
+            }
+        }
+    }
+
+    /**
+     * How long the job waits for a lock, in milliseconds: five minutes, or twice the ordinary time if that is longer, so
+     * that the requests before it give up first; but at most a quarter of the time a step may last, as the limit is for
+     * each lock, and a row may cost three (its queue, the queue of the database for the row, and the row).
+     */
+    public long heldWait() {
+        final long wait = Math.max(HELD_WAIT_MILLIS, 2 * LockTimeout.millis());
+
+        return Math.min(wait, settings.getStreamTransactionTimeout() * 1000L / 4);
     }
 
     /** The first row after the given one, without a lock, if there is one: the last of a batch which was all skipped. */
@@ -370,15 +462,26 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
      * @return The number of rows
      */
     public long stale(final int target) {
-        // Only the versions are read: a row which fails its seal is one which is left, and is counted, not a failure of the count.
-        final long[] stale = new long[1];
-        RowSealListener.withoutCheck(() -> stale[0] = staleUnchecked(target));
-
-        return stale[0];
+        return left(target).count();
     }
 
-    private long staleUnchecked(final int target) {
+    /**
+     * As {@link #stale(int)}, and which rows they are, the first {@value #NAMED_ROWS} of them.
+     *
+     * @param target The version
+     * @return The number of rows, and the first ones
+     */
+    public Left left(final int target) {
+        // Only the versions are read: a row which fails its seal is one which is left, and is counted, not a failure of the count.
+        final Left[] left = new Left[1];
+        RowSealListener.withoutCheck(() -> left[0] = leftUnchecked(target));
+
+        return left[0];
+    }
+
+    private Left leftUnchecked(final int target) {
         long stale = 0;
+        final List<StaleRow> named = new ArrayList<>();
         for (final Table table : Table.values()) {
             long after = 0;
             List<? extends EDSEntity> rows = batch(table, after, STALE_BATCH);
@@ -386,6 +489,9 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
                 for (final EDSEntity row : rows) {
                     if (stale(row, target)) {
                         stale++;
+                        if (named.size() < NAMED_ROWS) {
+                            named.add(staleRow(table, row.getId(), (Sealed) row));
+                        }
                     }
                     after = row.getId();
                 }
@@ -394,7 +500,13 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             }
         }
 
-        return stale;
+        return new Left(stale, named);
+    }
+
+    private static StaleRow staleRow(final Table table, final long id, final Sealed row) {
+        final String circle = (row instanceof MetadataEntity metadata) ? (" of the Circle " + metadata.getCircle().getExternalId()) : "";
+
+        return new StaleRow(table, id, row.sealTable() + ' ' + row.sealKey() + circle);
     }
 
     private static final int STALE_BATCH = 500;
@@ -427,7 +539,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
         final MasterKeyEntity taking = dao.findNextMasterKey();
 
         final int[] ended = new int[1];
-        masterKey.sealingWith(target, () -> {
+        withinHeldWait(() -> masterKey.sealingWith(target, () -> {
             final LocalDateTime now = Utilities.newDate();
             for (final MemberEntity pending : dao.findPendingInvitations()) {
                 // The list was read without a lock: an acceptance which holds the row (after the setup lock, as Member rows come second) is waited for,
@@ -442,7 +554,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
                 }
             }
             entityManager.flush();
-        });
+        }));
         dao.removeAllSessions();
         taking.setState(MasterKeyState.ACTIVE);
         entityManager.flush();

@@ -23,6 +23,7 @@ import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -157,6 +158,15 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         }
     }
 
+    protected static void awaitLatch(final CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(WAIT_SECONDS, TimeUnit.SECONDS), "What is waited for came.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     protected static <T extends EDSResponse> T ok(final T response) {
         assertTrue(response.isOk(), response.getReturnMessage());
 
@@ -276,24 +286,46 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
         return ok(send(member(account, Action.LOGIN, request -> { }))).getSession();
     }
 
+    /** The request in a transaction of its own; it gives "ok", or why it was refused. */
+    protected static Callable<String> answer(final Function<EntityManager, EDSResponse> request) {
+        return () -> {
+            final EDSResponse response = inTransaction(request);
+
+            return response.isOk() ? "ok" : response.getReturnMessage();
+        };
+    }
+
+    /** Loads the next MasterKey beside the current one, as a replacement does. */
+    protected static void loadTheNextMasterKey() {
+        final MasterKey masterKey = MasterKey.getInstance();
+        assertTrue(masterKey.addVersion(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 2, masterKey.getKcv()));
+    }
+
+    /** The step of the job which waits for one row, in a transaction of its own. */
+    protected void rewrapHeld(final MasterKeyRotationManager.StaleRow row, final int version) {
+        inTransaction(em -> {
+            new MasterKeyRotationManager(settings, em).rewrapHeld(row, version);
+            return row;
+        });
+    }
+
     /**
-     * The step of the job which replaces the MasterKey seals the row anew with the next MasterKey, and then with the
-     * current one, so the other tests can read it. The step passes over a row which it can't have, and waits for none.
+     * The job which replaces the MasterKey seals the row anew with the next MasterKey, in the step which passes over the
+     * rows it can't have, and then with the current one, so the other tests can read it, in the step which waits for
+     * one row.
      *
      * @return The seal of the row afterwards, which begins with the version of the MasterKey
      */
     protected <E extends EDSEntity & Sealed> String sealAnew(final MasterKeyRotationManager.Table table, final Class<E> entity, final long id) {
-        final MasterKey masterKey = MasterKey.getInstance();
-        assertTrue(masterKey.addVersion(deriveTestKey(NEW_MASTERKEY_SECRET.getBytes(StandardCharsets.UTF_8)), 2, masterKey.getKcv()));
-        String seal = "";
-        for (final int version : new int[] {2, 1}) {
-            assertEquals(1, inTransaction(em -> {
-                new CommonDao(em).limitLockWait(SHORT_WAIT);
-                return new MasterKeyRotationManager(settings, em).rewrap(table, version, id - 1, 1).changed();
-            }).intValue(), "The step passed the row over.");
-            seal = assertLoads("the job", entity, id);
-            assertEquals(version, RowSeal.versionOf(seal));
-        }
+        loadTheNextMasterKey();
+        assertEquals(1, inTransaction(em -> {
+            new CommonDao(em).limitLockWait(SHORT_WAIT);
+            return new MasterKeyRotationManager(settings, em).rewrap(table, 2, id - 1, 1).changed();
+        }).intValue(), "The step passed the row over.");
+        assertEquals(2, RowSeal.versionOf(assertLoads("the job", entity, id)));
+        rewrapHeld(new MasterKeyRotationManager.StaleRow(table, id, "the row"), 1);
+        final String seal = assertLoads("the job", entity, id);
+        assertEquals(1, RowSeal.versionOf(seal));
 
         return seal;
     }

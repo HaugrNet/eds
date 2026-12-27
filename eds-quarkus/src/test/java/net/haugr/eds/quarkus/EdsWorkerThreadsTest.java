@@ -72,7 +72,12 @@ final class EdsWorkerThreadsTest {
     @Test
     @Order(1)
     void testAStoneWhichHasStartedHasAllItsWorkers() {
-        assertEquals(WORKERS, Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().startsWith("executor-thread-")).count());
+        // The threads of a stone which an earlier test had may still be about to end.
+        BodyTestSupport.waitFor(() -> workers() == WORKERS);
+    }
+
+    private static long workers() {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().startsWith("executor-thread-")).count();
     }
 
     @Test

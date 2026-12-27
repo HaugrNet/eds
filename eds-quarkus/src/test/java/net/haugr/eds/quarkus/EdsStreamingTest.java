@@ -557,11 +557,6 @@ final class EdsStreamingTest {
         given().header("Authorization", "Bearer " + token).when().get(CONTENT, "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f").then().statusCode(404);
     }
 
-    /**
-     * The media support of the PWA (PLAN.md, L5): a download token reads
-     * one content without the Authorization header, with ranges, and a
-     * thumbnail is stored and found in the Metadata.
-     */
     /** The place of a download goes to another request before its first byte is sent: the client is told that the stone is busy, and the same request is served later. */
     @Test
     void testADownloadWhichLosesItsPlaceBeforeItsFirstByteIsAnsweredAsBusy() {
@@ -589,6 +584,11 @@ final class EdsStreamingTest {
         PassphraseActs.deleteCircle(member, MEMBER_CREDENTIAL, circleId);
     }
 
+    /**
+     * The media support of the PWA (PLAN.md, L5): a download token reads
+     * one content without the Authorization header, with ranges, and a
+     * thumbnail is stored and found in the Metadata.
+     */
     @Test
     void testDownloadTokenAndThumbnailOverHttp() {
         final String circleId = prepareMemberAndCircle("media-member", "Media Circle");

@@ -58,15 +58,22 @@ final class AnswerSizeTest {
 
         @Override
         public void serialize(final JsonGenerator generator, final SerializerProvider provider) throws IOException {
-            final OutputStream out = (OutputStream) generator.getOutputTarget();
             for (int i = 0; i < bytes; i++) {
-                out.write('x');
+                ((OutputStream) generator.getOutputTarget()).write('x');
             }
         }
 
         @Override
         public void serializeWithType(final JsonGenerator generator, final SerializerProvider provider, final TypeSerializer type) throws IOException {
             serialize(generator, provider);
+        }
+    }
+
+    /** An answer whose text can't be made. */
+    private record Broken(String reason) {
+
+        public String getText() {
+            throw new IllegalStateException(reason);
         }
     }
 
@@ -100,11 +107,7 @@ final class AnswerSizeTest {
     /** An answer which can't be written is a failure, and neither small nor large. */
     @Test
     void testAnAnswerWhichCannotBeWrittenIsAFailure() {
-        final Object broken = new Object() {
-            public String getText() {
-                throw new IllegalStateException("No text.");
-            }
-        };
+        final Broken broken = new Broken("No text.");
 
         final UncheckedIOException failure = assertThrows(UncheckedIOException.class, () -> AnswerSize.isLarge(mapper, broken));
         assertTrue(failure.getMessage().contains("No text."), failure::getMessage);

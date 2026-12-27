@@ -1405,7 +1405,7 @@ database*).
    fails is tried again in the next round, and **while it hasn't gone through the rotation does not end**: the end
    would set the next due date a period from now (or none with the period 0) and the sweep would be lost; the Circle
    is tried again in an hour instead, as when an object failed its check. One `FEATURE` event (no entry) per
-   feature touched is fired when the rounds are over, so the sockets reload. Every way of leaving sets the
+   feature touched is fired as soon as the step ends, also when it or the rest of the job fails, so the sockets reload. Every way of leaving sets the
    rotation due, so this one step serves them all, also for the Stone Administrator who is no Trustee and has no
    Circle Secret.
 3. **The job** re-encrypts every content whose `eds_data.key_id` isn't the current secret, in batches of

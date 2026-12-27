@@ -173,9 +173,7 @@ public class RotationBean {
         announce(rotation.externalId(), false);
 
         final long started = System.currentTimeMillis();
-        final Set<String> swept = new TreeSet<>();
-        final RotationManager.Outcome outcome = rounds(rotation, started, swept);
-        announceFeatures(rotation.externalId(), swept);
+        final RotationManager.Outcome outcome = rounds(rotation, started);
         if (outcome == RotationManager.Outcome.MORE) {
             LOGGER.warn("The rotation of the Circle Secret of the Circle {} can't end yet: Data Objects are left on the retiring secret, "
                     + "of which those which failed their check stay until they are deleted, replaced or read sound again, or a write on it is still running, or the entries of Members who left "
@@ -191,13 +189,13 @@ public class RotationBean {
     }
 
     /** The rounds of the job: the sweep, the Data Objects, the entries sealed anew, and the end; see {@link #rotateOnce}. */
-    RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started, final Set<String> swept) {
+    RotationManager.Outcome rounds(final RotationManager.Rotation rotation, final long started) {
         RotationManager.Outcome outcome = RotationManager.Outcome.MORE;
         boolean sweepDone = false;
         for (int round = 0; (round < MAX_ROUNDS) && (outcome == RotationManager.Outcome.MORE); round++) {
             // The entries of Members who left go first, and are tried again in the next round if this fails. The
             // rotation doesn't end before they went, as the end would set the next one due a period from now.
-            sweepDone = sweepDone || removeLeft(rotation, swept, round == 0);
+            sweepDone = sweepDone || removeLeft(rotation, round == 0);
             long failed = reencryptAll(rotation);
             if (graceUntil(started + GRACE_MILLIS)) {
                 failed += reencryptAll(rotation);
@@ -299,14 +297,15 @@ public class RotationBean {
     }
 
     /**
-     * Removes the entries of Members who left, batch by batch.
+     * Removes the entries of Members who left, batch by batch, and tells the sockets which features lost some: at once,
+     * as what was removed is committed, however this or the rest of the job ends.
      *
      * @param rotation The rotation
-     * @param swept    The names of the features they were of, to which they are added
      * @param trace    Whether a failure is logged with its stack trace; the rounds after the first log one line
      * @return False if it failed, to be tried again; the stone stopping is not a failure but is passed on
      */
-    private boolean removeLeft(final RotationManager.Rotation rotation, final Set<String> swept, final boolean trace) {
+    private boolean removeLeft(final RotationManager.Rotation rotation, final boolean trace) {
+        final Set<String> swept = new TreeSet<>();
         try {
             long last = 0;
             while (last >= 0) {
@@ -325,6 +324,8 @@ public class RotationBean {
                 LOGGER.warn("The entries of Members who left the Circle {} could not be removed yet; it is tried again: {}", rotation.externalId(), e.getMessage());
             }
             return false;
+        } finally {
+            announceFeatures(rotation.externalId(), swept);
         }
     }
 

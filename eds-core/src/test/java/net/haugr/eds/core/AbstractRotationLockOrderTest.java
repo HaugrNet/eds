@@ -37,7 +37,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.Utilities;
@@ -1571,7 +1570,7 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
                 void pauseBeforeAnotherRound() {
                     pauses.incrementAndGet();
                 }
-            }.rounds(rotation, System.currentTimeMillis(), new TreeSet<>()));
+            }.rounds(rotation, System.currentTimeMillis()));
             holder.rollback();
 
             assertEquals(RotationManager.Outcome.MORE, outcome);

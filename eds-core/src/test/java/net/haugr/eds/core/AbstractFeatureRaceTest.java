@@ -979,6 +979,9 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             final List<String> content = many.stream().filter(sql -> sql.contains(PARTS)).toList();
             assertEquals(1, content.size(), "the statements which read content: " + content);
             assertEquals(content, many.stream().filter(sql -> sql.contains("eds_entries")).toList(), "the statement which reads the content also chooses and reads the entries");
+            // The order in which the entries were chosen isn't kept by the joins after it, though a small table looks as if it were.
+            final String statement = content.getFirst();
+            assertTrue(statement.lastIndexOf("order by") > statement.lastIndexOf(" join "), "the page as a whole is ordered: " + statement);
         });
     }
 

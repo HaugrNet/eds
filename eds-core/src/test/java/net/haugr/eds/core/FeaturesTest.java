@@ -1901,6 +1901,85 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testAClosedEntryBelowRefusesTheRemovalAsDeepAsItGoes() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+        final byte[] author = session(MEMBER_2);
+        for (int depth = 1; depth <= FeatureDeclaration.MAX_ABOUT_DEPTH; depth++) {
+            close(chain.get(depth), true);
+            final EntryResponse refused = features.removeEntry(author, CIRCLE_1_ID, TURNS, chain.getFirst());
+            assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), "depth " + depth);
+            assertEquals("An entry about this one is closed; open it first.", refused.getReturnMessage());
+            assertEquals(chain.size(), count(Sql.COUNT_ENTRIES), "depth " + depth);
+            close(chain.get(depth), false);
+        }
+
+        // The one below what a removal takes is not removed, so it holds nothing back.
+        close(chain.getLast(), true);
+        final EntryResponse removed = features.removeEntry(author, CIRCLE_1_ID, TURNS, chain.getFirst());
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertEquals(chain.subList(0, chain.size() - 1).reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
+    }
+
+    @Test
+    void testAClosedEntryBesideAnOldCycleRefusesTheRemoval() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final String beside = turn(features, "note", cycle.plan());
+        close(beside, true);
+
+        for (final String entryId : List.of(cycle.plan(), cycle.step())) {
+            final EntryResponse refused = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, entryId);
+            assertEquals("An entry about this one is closed; open it first.", refused.getReturnMessage());
+        }
+        assertEquals(3L, count(Sql.COUNT_ENTRIES));
+    }
+
+    @Test
+    void testARemovalTakesTheSameStatementsWhateverItsNumberOfEntries() {
+        final FeatureBean features = features();
+        declare(features, kind("post", ""), kind("comment", about("post")), kind("reply", about("comment")));
+
+        final long few = statementsOfARemoval(features, 1);
+        final long many = statementsOfARemoval(features, 6);
+
+        assertEquals(few, many, "the statements of a removal of 3 and of 43 entries");
+    }
+
+    /** The statements of the removal of a post with the given number of comments, each with as many replies. */
+    private long statementsOfARemoval(final FeatureBean features, final int each) {
+        final String post = turn(features, "post", null);
+        for (int i = 0; i < each; i++) {
+            final String comment = turn(features, "comment", post);
+            for (int j = 0; j < each; j++) {
+                turn(features, "reply", comment);
+            }
+        }
+        final byte[] author = session(MEMBER_2);
+        entityManager.flush();
+        entityManager.clear();
+        final org.hibernate.stat.Statistics statistics = entityManager.getEntityManagerFactory()
+                .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
+        statistics.clear();
+        statistics.setStatisticsEnabled(true);
+        try {
+            final EntryResponse removed = features.removeEntry(author, CIRCLE_1_ID, TURNS, post);
+            assertTrue(removed.isOk(), removed.getReturnMessage());
+            assertEquals(1 + each + each * each, removed.getEntries().size());
+            return statistics.getPrepareStatementCount();
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+    }
+
+    private void close(final String entryId, final boolean closed) {
+        entity(entryId).setClosed(closed);
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    @Test
     void testAnOldCycleOfMoreThanARemovalTakesIsRemovedByTwo() {
         final FeatureBean features = features();
         final List<String> chain = chain(features);

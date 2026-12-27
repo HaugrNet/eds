@@ -583,10 +583,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
         allowedToRemove(kind, trustee, entry, circleSecret, circleId);
         refuseClosed(entry);
-        refuseClosedBelow(entry, 0);
+        final List<List<EntryEntity>> levels = levels(List.of(entry));
+        refuseClosedBelow(levels);
 
         final EntryResponse response = new EntryResponse("The entry was successfully removed.");
-        response.setEntries(removeAll(List.of(entry), circleId, circleSecret));
+        response.setEntries(removeLevels(levels, circleId, circleSecret));
 
         return response;
     }
@@ -872,15 +873,12 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * removal takes along what is about the entry, and a closed entry can't be removed.
      * Open it first. Only for the removal of an entry; what a kind no longer
      * keeps is pruned whatever its state.
+     *
+     * @param levels What is then removed, the entry itself first
      */
-    private void refuseClosedBelow(final EntryEntity entry, final int depth) {
-        if (depth < MAX_DEPTH) {
-            for (final EntryEntity child : dao.findEntriesAbout(entry.getId())) {
-                throwConditionalException(Boolean.TRUE.equals(child.getClosed()),
-                        ReturnCode.ILLEGAL_ACTION, "An entry about this one is closed; open it first.");
-                refuseClosedBelow(child, depth + 1);
-            }
-        }
+    private static void refuseClosedBelow(final List<List<EntryEntity>> levels) {
+        throwConditionalException(levels.stream().skip(1).flatMap(List::stream).anyMatch(below -> Boolean.TRUE.equals(below.getClosed())),
+                ReturnCode.ILLEGAL_ACTION, "An entry about this one is closed; open it first.");
     }
 
     /** Refuses if the entry is closed, or what it is about, and so on upwards. */
@@ -1082,6 +1080,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries which were removed, without their content
      */
     private List<Entry> removeAll(final List<EntryEntity> roots, final String circleId, final SecretEDSKey circleSecret) {
+        return removeLevels(levels(roots), circleId, circleSecret);
+    }
+
+    /** The entries, then what is about them, level by level, {@link #MAX_DEPTH} levels deep; each entry once, at the level it was first met. */
+    private List<List<EntryEntity>> levels(final List<EntryEntity> roots) {
         final List<List<EntryEntity>> levels = new ArrayList<>();
         final Set<Long> known = new HashSet<>();
         List<EntryEntity> level = roots;
@@ -1095,6 +1098,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             }
             level = deeper(level, known);
         }
+
+        return levels;
+    }
+
+    private List<Entry> removeLevels(final List<List<EntryEntity>> levels, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone = new ArrayList<>();
         for (int depth = levels.size() - 1; depth >= 0; depth--) {
             gone.addAll(levels.get(depth));

@@ -295,6 +295,25 @@ final class EdsAnswerPlacesTest {
         }
     }
 
+    /** The same for the fetch of a Data Object, whose answer is 200 with the code in it. */
+    @Test
+    void testAFetchOfLargeContentIsBusyWithoutAPlace() {
+        final List<StreamLimit.Place> all = new ArrayList<>();
+        try (EntryRoom room = new EntryRoom("places-fetch", "placeso")) {
+            final String content = EntryRoom.content(300_000);
+            final String asked = "\"dataId\": \"" + note(room, content) + '"';
+            all.addAll(allPlacesOfContent());
+
+            fetchData(room, asked).body("returnCode", equalTo(ReturnCode.SERVICE_BUSY.getCode())).body("data", nullValue())
+                    .body("returnMessage", equalTo("The stone is answering as many large requests as it can, try again shortly."));
+
+            all.forEach(StreamLimit.Place::release);
+            fetchData(room, asked).body("returnCode", equalTo(200)).body("data", equalTo(content));
+        } finally {
+            all.forEach(StreamLimit.Place::release);
+        }
+    }
+
     /**
      * Another request takes the name from the entry with large content which a fetch by name has found, and gives it to another
      * entry: the place of the first one is given back at once, a place is taken again only if the other one needs it, and nothing

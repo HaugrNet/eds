@@ -66,8 +66,8 @@ final class SanityGapTest extends DatabaseSetup {
 
         assertEquals(SanityStatus.FAILED, statusOf(gap));
         final SanityReport.Snapshot report = SanityReport.current();
-        assertEquals(1, report.checked());
-        assertEquals(1, report.flawed());
+        assertEquals(1, report.run().checked());
+        assertEquals(1, report.run().flawed());
         assertEquals(1, report.failedTotal());
     }
 
@@ -81,8 +81,8 @@ final class SanityGapTest extends DatabaseSetup {
         assertEquals(SanityStatus.FAILED, statusOf(gap));
         assertEquals(SanityStatus.OK, statusOf(healthy));
         assertTrue(checkedRecently(healthy));
-        assertEquals(2, SanityReport.current().checked());
-        assertEquals(1, SanityReport.current().flawed());
+        assertEquals(2, SanityReport.current().run().checked());
+        assertEquals(1, SanityReport.current().run().flawed());
     }
 
     /**
@@ -105,8 +105,8 @@ final class SanityGapTest extends DatabaseSetup {
         assertFalse(checkedRecently(second));
         assertEquals(SanityStatus.OK, statusOf(first));
         assertEquals(SanityStatus.OK, statusOf(second));
-        assertEquals(1, SanityReport.current().checked());
-        assertEquals(0, SanityReport.current().flawed());
+        assertEquals(1, SanityReport.current().run().checked());
+        assertEquals(0, SanityReport.current().run().flawed());
         assertEquals(3, reads.attempts());
     }
 
@@ -126,8 +126,8 @@ final class SanityGapTest extends DatabaseSetup {
 
         assertEquals(SanityStatus.OK, statusOf(gap));
         assertEquals(SanityStatus.OK, statusOf(healthy));
-        assertEquals(0, SanityReport.current().checked());
-        assertEquals(0, SanityReport.current().flawed());
+        assertEquals(0, SanityReport.current().run().checked());
+        assertEquals(0, SanityReport.current().run().flawed());
         assertEquals(0, SanityReport.current().failedTotal());
 
         new SanitizerBean(entityManager, settings).sanitize();
@@ -156,12 +156,12 @@ final class SanityGapTest extends DatabaseSetup {
         assertTrue(checkedRecently(second));
         assertTrue(checkedRecently(third));
         assertTrue(checkedRecently(fourth));
-        assertEquals(3, SanityReport.current().checked());
+        assertEquals(3, SanityReport.current().run().checked());
 
         assertDoesNotThrow(bean::sanitize);
 
         assertFalse(checkedRecently(first));
-        assertEquals(0, SanityReport.current().checked());
+        assertEquals(0, SanityReport.current().run().checked());
         // Four reads in the first run, one in the second: the others were not due again.
         assertEquals(5, reads.attempts());
     }
@@ -179,7 +179,7 @@ final class SanityGapTest extends DatabaseSetup {
         assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, 2).sanitize());
 
         assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, reads.attempts());
-        assertEquals(0, SanityReport.current().checked());
+        assertEquals(0, SanityReport.current().run().checked());
     }
 
     /** A run which stopped for its failures in a row ends in order, also when the database is gone and the next batch could not be asked for. */
@@ -212,7 +212,7 @@ final class SanityGapTest extends DatabaseSetup {
 
         assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(settings, reads.entityManager()), settings, transaction, 3).sanitize());
 
-        assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, SanityReport.current().checked());
+        assertEquals(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW, SanityReport.current().run().checked());
     }
 
     @Test
@@ -247,7 +247,7 @@ final class SanityGapTest extends DatabaseSetup {
 
         assertEquals(SanityStatus.OK, statusOf(id));
         assertFalse(checkedRecently(id));
-        assertEquals(0, SanityReport.current().checked());
+        assertEquals(0, SanityReport.current().run().checked());
     }
 
     // =========================================================================

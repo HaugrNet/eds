@@ -56,22 +56,6 @@ public final class SanityReport {
      * @param moreUncheckable Whether there are more of them than the checks remember
      */
     public record Snapshot(Run run, long failedTotal, boolean failedKnown, boolean checkFailed, long uncheckable, boolean moreUncheckable) {
-
-        public LocalDateTime lastRun() {
-            return run.ended();
-        }
-
-        public boolean enabled() {
-            return run.enabled();
-        }
-
-        public long checked() {
-            return run.checked();
-        }
-
-        public long flawed() {
-            return run.flawed();
-        }
     }
 
     /**

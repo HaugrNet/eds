@@ -189,10 +189,10 @@ final class SanitizerBeanTest extends DatabaseSetup {
         entityManager.clear();
         assertEquals(SanityStatus.FAILED, entityManager.find(DataEntity.class, id).getSanityStatus());
         final SanityReport.Snapshot report = SanityReport.current();
-        assertTrue(report.enabled());
-        assertTrue(report.flawed() >= 1);
+        assertTrue(report.run().enabled());
+        assertTrue(report.run().flawed() >= 1);
         assertTrue(report.failedTotal() >= 1);
-        assertNotNull(report.lastRun());
+        assertNotNull(report.run().ended());
     }
 
     /**
@@ -233,7 +233,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         bean.sanitize();
 
         // The one which could not be resolved is not counted as checked; the other five are.
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(1, transaction.rollbacks());
         assertTrue(transaction.commits() > 5);
     }
@@ -248,7 +248,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(1, transaction.rollbacks());
     }
 
@@ -265,7 +265,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
         assertEquals(0, transaction.rollbacks());
     }
 
@@ -279,7 +279,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
 
         assertDoesNotThrow(bean::sanitize);
 
-        assertEquals(5, SanityReport.current().checked());
+        assertEquals(5, SanityReport.current().run().checked());
     }
 
     /** One line at ERROR names the object and says what failed, without the stack, which is kept for DEBUG. */
@@ -324,13 +324,13 @@ final class SanitizerBeanTest extends DatabaseSetup {
         off.set(StandardSetting.SANITY_INTERVAL.getKey(), "0");
         new SanitizerBean(entityManager, off).sanitize();
         assertEquals(due, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
-        assertFalse(SanityReport.current().enabled());
+        assertFalse(SanityReport.current().run().enabled());
 
         final Settings limited = newSettings();
         limited.set(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey(), "100");
         limited.set(StandardSetting.SANITY_MAX_PERCENT.getKey(), "1");
         new SanitizerBean(entityManager, limited).sanitize();
-        assertEquals(1, SanityReport.current().checked());
+        assertEquals(1, SanityReport.current().run().checked());
         assertEquals(due - 1, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
     }
 

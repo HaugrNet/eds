@@ -22,6 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import java.lang.reflect.InvocationTargetException;
@@ -54,6 +57,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 /**
  * <p>What a run of the sanity check reads, and in which order: the Data
@@ -125,7 +129,7 @@ final class SanityRunTest extends DatabaseSetup {
 
         new SanitizerBean(entityManager, settings).sanitize();
 
-        assertEquals(2_500, SanityReport.current().checked());
+        assertEquals(2_500, SanityReport.current().run().checked());
         assertEquals(0, SanityReport.current().run().due());
     }
 
@@ -138,7 +142,7 @@ final class SanityRunTest extends DatabaseSetup {
         bean(10).sanitize();
 
         assertEquals(List.of(large), tried);
-        assertEquals(1, SanityReport.current().checked());
+        assertEquals(1, SanityReport.current().run().checked());
     }
 
     @ParameterizedTest
@@ -209,7 +213,7 @@ final class SanityRunTest extends DatabaseSetup {
 
         bean(10).sanitize();
 
-        assertEquals(2, SanityReport.current().checked());
+        assertEquals(2, SanityReport.current().run().checked());
         assertEquals(3, SanityReport.current().run().due());
         assertEquals(LONG_AGO.plusDays(3), SanityReport.current().run().oldestCheck());
 
@@ -229,15 +233,15 @@ final class SanityRunTest extends DatabaseSetup {
             assertEquals(1, log.infos().stream().filter(line -> line.contains("switched off while it ran")).count());
         }
         assertEquals(ids.subList(0, 4), tried);
-        assertFalse(SanityReport.current().enabled());
+        assertFalse(SanityReport.current().run().enabled());
         assertFalse(SanityReport.current().checkFailed());
-        assertEquals(4, SanityReport.current().checked());
+        assertEquals(4, SanityReport.current().run().checked());
         assertEquals(1, SanityReport.current().run().due(), "what the run left is told");
 
         mine.set(StandardSetting.SANITY_INTERVAL, "180");
         bean.sanitize();
         assertEquals(ids, tried);
-        assertTrue(SanityReport.current().enabled());
+        assertTrue(SanityReport.current().run().enabled());
         assertEquals(0, SanityReport.current().run().due());
     }
 
@@ -257,6 +261,89 @@ final class SanityRunTest extends DatabaseSetup {
         bean.sanitize();
         assertEquals(List.of(remembered, other, remembered), tried);
         assertAlarm(1, false);
+    }
+
+    /** It was seen as switched off, and Data Objects were skipped: the second part doesn't go on. The end of the first part is logged between the two. */
+    @Test
+    void testARunWhichSawTheCheckSwitchedOffDoesNotGoOn() {
+        final long remembered = add(1, 1).getFirst();
+        failing.add(remembered);
+        final SanitizerBean bean = bean(10);
+        bean.sanitize();
+        final List<Long> ids = add(2, SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW + 1);
+        failing.addAll(ids);
+        meanwhile.put(ids.get(SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW - 1), () -> mine.set(StandardSetting.SANITY_INTERVAL, "0"));
+        tried.clear();
+
+        final Logger logger = (Logger) LoggerFactory.getLogger(SanitizerBean.class);
+        final AppenderBase<ILoggingEvent> switchingOn = new AppenderBase<>() {
+            @Override
+            protected void append(final ILoggingEvent event) {
+                if (event.getFormattedMessage().startsWith("A part of the sanity check stopped")) {
+                    mine.set(StandardSetting.SANITY_INTERVAL, "180");
+                }
+            }
+        };
+        switchingOn.start();
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            logger.addAppender(switchingOn);
+            bean.sanitize();
+            assertEquals(1, log.infos().stream().filter(line -> line.contains("switched off while it ran")).count());
+        } finally {
+            logger.detachAppender(switchingOn);
+            switchingOn.stop();
+        }
+
+        assertEquals(ids.subList(0, SanitizerBean.MAX_TRANSACTION_FAILURES_IN_A_ROW), tried);
+        assertTrue(SanityReport.current().run().enabled());
+    }
+
+    /** The first part came to the end, and the second one was cut off. */
+    @Test
+    void testSwitchingOffDoesNotEndTheAlarmForMore() {
+        final List<Long> ids = add(1, 3);
+        failing.addAll(ids);
+        final SanitizerBean bean = bean(2);
+        bean.sanitize();
+        assertAlarm(0, true);
+
+        failing.clear();
+        tried.clear();
+        meanwhile.put(ids.getFirst(), () -> mine.set(StandardSetting.SANITY_INTERVAL, "0"));
+        bean.sanitize();
+        assertEquals(List.of(ids.get(2), ids.get(0)), tried);
+        assertAlarm(0, true);
+
+        mine.set(StandardSetting.SANITY_INTERVAL, "180");
+        bean.sanitize();
+        assertAlarm(0, false);
+    }
+
+    /** The transaction of these ends well, as with a lock which another one holds. */
+    @Test
+    void testAReadWhichFailsWithoutItsTransactionCountsToTheLimit() {
+        final List<Long> ids = add(1, 4);
+        ids.forEach(id -> meanwhile.put(id, () -> {
+            throw new IllegalStateException("Another one holds the row.");
+        }));
+        limitTo(2);
+
+        bean(10).sanitize();
+
+        assertEquals(ids.subList(0, 2), tried);
+        assertEquals(2, SanityReport.current().run().unresolved());
+    }
+
+    @Test
+    void testTheCleaningCountsTheMarkedOnesAgain() {
+        final long marked = add(1, 1).getFirst();
+        setStatus(marked, SanityStatus.FAILED);
+        bean(10).clean();
+        assertEquals(1, SanityReport.current().failedTotal());
+
+        setStatus(marked, SanityStatus.OK);
+        bean(10).clean();
+        assertEquals(0, SanityReport.current().failedTotal());
     }
 
     @Test
@@ -306,7 +393,7 @@ final class SanityRunTest extends DatabaseSetup {
         bean.sanitize();
         assertEquals(List.of(ids.get(5), ids.get(6), ids.get(0), ids.get(1), ids.get(2), ids.get(3), ids.get(4)), tried);
         assertAlarm(5, false);
-        assertEquals(1, SanityReport.current().checked());
+        assertEquals(1, SanityReport.current().run().checked());
 
         failing.clear();
         bean.sanitize();
@@ -407,7 +494,7 @@ final class SanityRunTest extends DatabaseSetup {
         }
 
         assertAlarm(0, false);
-        assertEquals(1, SanityReport.current().checked());
+        assertEquals(1, SanityReport.current().run().checked());
     }
 
     @Test
@@ -581,6 +668,11 @@ final class SanityRunTest extends DatabaseSetup {
     private void setChecked(final long id, final LocalDateTime checked) {
         assertEquals(1, entityManager.createQuery("update DataEntity d set d.sanityStatus = :status, d.sanityChecked = :checked where d.id = :id")
                 .setParameter("status", SanityStatus.OK).setParameter("checked", checked).setParameter("id", id).executeUpdate());
+    }
+
+    private void setStatus(final long id, final SanityStatus status) {
+        assertEquals(1, entityManager.createQuery("update DataEntity d set d.sanityStatus = :status where d.id = :id")
+                .setParameter("status", status).setParameter("id", id).executeUpdate());
     }
 
     private static String checksumOfNothing(final HashAlgorithm algorithm) {

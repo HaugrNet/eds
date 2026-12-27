@@ -2299,7 +2299,7 @@ Connections are held for as short a time as the work allows:
     the limit; each part tries at least one object. One which fails again raises the alarm; one whose check ends by an exception nobody
     expects raises it at once, and ends the run. An object leaves when its check comes to an end, also as its content is gone, replaced or marked.
   - *No room:* `moreUncheckable` is set, and a run begins behind the object the one before it tried last (noted before its check), at
-    the front again after a run which came to the end. Only a run which began with room and at the front, kept each failure and went through all that is due clears it.
+    the front again after a run which came to the end. Only a run which began at the front, kept each failure and went through all that is due clears it.
 
   A transaction which fails
   for one object (its timeout, a failure at the commit) leaves that object unresolved in the same

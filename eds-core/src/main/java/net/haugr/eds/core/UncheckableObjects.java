@@ -43,7 +43,7 @@ final class UncheckableObjects {
     private final int room;
     private boolean more = false;
     private DueObject place = DueObject.FRONT;
-    /** Whether the present run can say that there are no more: it began with room and at the front, and has kept every failure so far. */
+    /** Whether the present run can say that there are no more: it began at the front, and has kept every failure so far. */
     private boolean seesAll = false;
 
     /** @param room How many are remembered at most */
@@ -56,7 +56,7 @@ final class UncheckableObjects {
         if (!more) {
             place = DueObject.FRONT;
         }
-        seesAll = (remembered.size() < room) && place.equals(DueObject.FRONT);
+        seesAll = place.equals(DueObject.FRONT);
 
         return List.copyOf(remembered.keySet());
     }
@@ -84,7 +84,7 @@ final class UncheckableObjects {
         }
     }
 
-    /** The run has ended, and not by an exception. */
+    /** The run has ended, and neither by an exception nor as the checks were switched off. */
     void runEnded() {
         if (seesAll) {
             more = false;

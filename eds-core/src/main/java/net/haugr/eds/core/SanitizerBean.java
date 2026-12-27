@@ -242,9 +242,10 @@ public class SanitizerBean {
             }
         }
         second.tellFailures();
-        uncheckable.runEnded();
         if (counts.switchedOff) {
             LOGGER.info("The sanity check was switched off while it ran, so the run ended; the Data Objects not yet tried are left.");
+        } else {
+            uncheckable.runEnded();
         }
 
         return counts;

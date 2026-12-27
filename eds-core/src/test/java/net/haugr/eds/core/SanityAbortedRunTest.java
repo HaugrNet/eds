@@ -87,7 +87,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         // The count fails once only: the next run ends. It checks nothing, as only objects which are OK are picked.
         bean.sanitize();
         assertEquals(2, SanityReport.current().failedTotal());
-        assertEquals(0, SanityReport.current().checked());
+        assertEquals(0, SanityReport.current().run().checked());
     }
 
     /** Whether the content is sound isn't known after a run which was broken off, and a count doesn't say it either. */
@@ -189,7 +189,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         prepareBean(entityManager, ONE_BATCH).sanitize();
 
         assertEquals(2, SanityReport.current().failedTotal());
-        assertEquals(2, SanityReport.current().flawed());
+        assertEquals(2, SanityReport.current().run().flawed());
     }
 
     @Test
@@ -215,7 +215,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         }), ONE_BATCH).sanitize();
 
         assertEquals(1, SanityReport.current().failedTotal());
-        assertEquals(0, SanityReport.current().flawed());
+        assertEquals(0, SanityReport.current().run().flawed());
     }
 
     /** Both objects are in one batch, so a mark which is counted only at the end of its batch is noticed. */
@@ -254,7 +254,7 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         }), 1).sanitize();
 
         assertEquals(List.of(1L), totals);
-        assertEquals(1, SanityReport.current().flawed());
+        assertEquals(1, SanityReport.current().run().flawed());
         assertEquals(2, countFailed());
         assertEquals(2, SanityReport.current().failedTotal());
     }
@@ -270,10 +270,10 @@ final class SanityAbortedRunTest extends DatabaseSetup {
 
     private static void assertLastRunIsStill(final SanityReport.Snapshot expected) {
         final SanityReport.Snapshot report = SanityReport.current();
-        assertEquals(expected.lastRun(), report.lastRun());
-        assertEquals(expected.enabled(), report.enabled());
-        assertEquals(expected.checked(), report.checked());
-        assertEquals(expected.flawed(), report.flawed());
+        assertEquals(expected.run().ended(), report.run().ended());
+        assertEquals(expected.run().enabled(), report.run().enabled());
+        assertEquals(expected.run().checked(), report.run().checked());
+        assertEquals(expected.run().flawed(), report.run().flawed());
     }
 
     private SanitizerBean prepareBean(final EntityManager manager, final int batchSize) {

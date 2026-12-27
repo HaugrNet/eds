@@ -30,6 +30,7 @@ import jakarta.inject.Inject;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.haugr.eds.core.source.RequestEnd;
+import net.haugr.eds.core.source.RequestFacts;
 import net.haugr.eds.core.source.RequestSource;
 import net.haugr.eds.core.source.TrustedProxies;
 import org.eclipse.microprofile.config.Config;
@@ -99,6 +100,7 @@ public class SourceFilter {
     void start(@Observes final StartupEvent event) {
         RequestSource.install(SourceFilter::current);
         RequestEnd.install(SourceFilter::endOfRequest);
+        RequestFacts.install(SourceFilter::facts);
         LOGGER.info("The source of a request is the address of its connection{}.",
                 proxies.isEmpty() ? " (no proxy is trusted: eds.proxy.trusted)" : ", or the client which a trusted proxy names (eds.proxy.trusted)");
         if (proxies.trustsThisHost()) {
@@ -113,7 +115,14 @@ public class SourceFilter {
         return (context != null) ? context.get(RequestSource.PARAMETER) : null;
     }
 
-    private static RoutingContext context() {
+    private static RequestFacts facts() {
+        final RoutingContext context = context();
+
+        return (context != null) ? context.get(RequestFacts.PARAMETER) : null;
+    }
+
+    /** The context of the request at hand, null for none. */
+    static RoutingContext context() {
         if (!Arc.container().requestContext().isActive()) {
             return null;
         }
@@ -163,6 +172,7 @@ public class SourceFilter {
                     + "(RUNNING.md); told once.", FORWARDED_FOR, address, TrustedProxies.LOCAL);
         }
         context.put(RequestSource.PARAMETER, source);
+        context.put(RequestFacts.PARAMETER, new RequestFacts());
         if (request.getHeader(HttpHeaders.UPGRADE) != null) {
             // The client can't choose it: a parameter of the same name is replaced.
             request.params().set(RequestSource.PARAMETER, source);

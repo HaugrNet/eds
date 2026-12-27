@@ -233,6 +233,11 @@ final class BodyClassTableTest {
         return operations;
     }
 
+    /** Every operation of the API, as the class and the method which answer it. */
+    static List<String> operationNames() throws IOException, ClassNotFoundException {
+        return operations().stream().map(operation -> operation.where.substring(0, operation.where.indexOf(' '))).toList();
+    }
+
     private static HttpMethod verbOf(final Method method) {
         if (method.isAnnotationPresent(POST.class)) {
             return HttpMethod.POST;

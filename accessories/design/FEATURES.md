@@ -226,7 +226,7 @@ mistyped rule is never silently no rule.
   of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
   (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
   Base64 text which is given; Base64 makes that about 22.4 million characters. The stone chooses the entries of the page,
-  measures their content and loads both with one statement, so the page which is measured is the page which is loaded,
+  measures their content and loads both with one statement (for content over 256 KiB with a second one, which does it all anew, once the answer has its place), so the page which is measured is the page which is loaded,
   whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name and the content it
   had at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
   the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
@@ -240,8 +240,8 @@ mistyped rule is never silently no rule.
   content is not bounded by it. A refused listing is rolled back as a whole, so it does not complete a prune it
   began: entries past their age which it found are deleted by the next listing which is answered, and a page which
   stays too large repeats that work each time it is asked; the remedy is fewer entries or no content. The bound is of one
-  page: listings which run at the same time are not bounded together, each may hold up to 16 MiB of stored content in several
-  copies. 200 entries of 80000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
+  page. How many answers with more than 256 KiB of content are given at once over REST follows from the heap: above it a read is
+  answered `SERVICE_BUSY` before its content is loaded (`PLAN.md`, Streaming, 8), and is repeated after a second. 200 entries of 80000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
   features never meet it; a declaration with a larger `size` is accepted as before, and its clients must page by
   the size of what they store (a kind of 2 MiB is read 7 entries at a time). An entry whose content alone is more
   than the bound (possible only where `eds.data.max.inline.size` is raised above 16 MiB) is not given by any page

@@ -138,7 +138,13 @@ decides. Each operation lists which of the two it answers.
 shortly as it is: every operation may answer it, when the stone is busy receiving
 bodies, or when the request changed the same data as another request at the same
 moment (nothing was changed); every operation which checks a passphrase also when
-the stone is busy checking others. Each operation lists when. (A wrong passphrase is
+the stone is busy checking others; and one which only reads also when its answer is over
+48 KiB and the stone, or the Member, has as many of such answers under way as the stone
+allows (32, and 6 of a Member: read an answer to its end before asking for the next ones). Answers
+with more than 256 KiB of content (of entries, or of a Data Object) are counted apart, before the content is
+loaded, and there are fewer: at a heap of 1 GB seven, and three of a Member. An
+answer whose client does not read it is cut off, by closing the connection, when all are taken
+and somebody asks who has fewer. Each operation lists when. (A wrong passphrase is
 answered a few seconds late when more wrong ones for the same account came from the
 same address a moment ago, the login delay; it is never answered busy for it, and the
 right passphrase is never made to wait.)

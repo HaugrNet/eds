@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
@@ -27,6 +28,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +49,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.jce.MasterKey;
@@ -74,6 +77,7 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
 
     private static final long ATTACK_MILLIS = 40_000;
     private static final long HOLD_MILLIS = 200;
+    private static final String LOCK_KEYS = "LOCK TABLE eds_keys IN ACCESS EXCLUSIVE MODE";
     /** How long the connections of the test database wait, see {@link LockDatabase#postgresql}. */
     private static final long CONNECTION_WAIT_NANOS = TimeUnit.SECONDS.toNanos(20);
 
@@ -174,6 +178,57 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
         assertEquals(MasterKeyRotationJob.Result.DONE, job(version -> { }).run());
     }
 
+    /**
+     * A rotation, from its begin to its end, takes the key of a Trustee away while the job counts what is left: the count
+     * goes on, with every row which is there. The lock of the table of the keys stops the count where it wants the first key.
+     */
+    @Test
+    void testTheCountOfWhatIsLeftGoesOnBesideAWholeRotation() throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor(); Connection rotation = database().dataSource().getConnection(); Statement sql = rotation.createStatement()) {
+            sql.execute("INSERT INTO eds_keys (id, circle_id) SELECT 99999, circle_id FROM eds_trustees WHERE id = (SELECT MIN(id) FROM eds_trustees)");
+            sql.execute("UPDATE eds_trustees SET previous_key_id = key_id, key_id = 99999 WHERE id = (SELECT MIN(id) FROM eds_trustees)");
+            rotation.setAutoCommit(false);
+            sql.execute(LOCK_KEYS);
+            final Future<MasterKeyRotationManager.Left> count = executor.submit(this::left);
+            BlockedSessions.awaitStrict(database(), 1, count);
+            sql.execute("UPDATE eds_trustees SET key_id = previous_key_id, previous_key_id = NULL WHERE key_id = 99999");
+            sql.execute("DELETE FROM eds_keys WHERE id = 99999");
+            rotation.commit();
+
+            assertCountedAsAtRest(count);
+        }
+    }
+
+    @Test
+    void testTheCountOfWhatIsLeftGoesOnBesideTheDeletionOfACircle() throws Exception {
+        final String circleId = newCircle("Circle which goes", MEMBER_2_ID, TrustLevel.READ);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            final Future<MasterKeyRotationManager.Left> count = inTransaction(em -> {
+                em.createNativeQuery(LOCK_KEYS).executeUpdate();
+                final Future<MasterKeyRotationManager.Left> counting = executor.submit(this::left);
+                awaitBlocked(counting);
+                ok(send(em, circle(Action.DELETE, circleId, null)));
+                return counting;
+            });
+
+            assertCountedAsAtRest(count);
+        }
+    }
+
+    private static void awaitBlocked(final Future<?> waiting) {
+        try {
+            BlockedSessions.awaitStrict(database(), 1, waiting);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void assertCountedAsAtRest(final Future<MasterKeyRotationManager.Left> count) throws Exception {
+        final MasterKeyRotationManager.Left found = count.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertTrue(found.count() > 0, "Nothing is sealed with the new MasterKey yet.");
+        assertEquals(left(), found);
+    }
+
     /** The take-over locks every pending invitation, in one transaction: it passes no queue for them, as each takes a place in the lock table of the database. */
     @Test
     void testNoStepOfTheJobPassesAQueueForEachRow() {
@@ -230,7 +285,9 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
 
     private static void holdTheInvitations(final Connection holder) {
         try (PreparedStatement hold = holder.prepareStatement("SELECT id FROM eds_members WHERE private_key = 'INVITATION' FOR SHARE"); ResultSet rows = hold.executeQuery()) {
-            assertTrue(rows.next());
+            if (!rows.next()) {
+                fail("No invitation is pending.");
+            }
         } catch (SQLException e) {
             throw new IllegalStateException(e);
         }

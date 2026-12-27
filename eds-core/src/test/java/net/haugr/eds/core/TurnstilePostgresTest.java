@@ -215,7 +215,7 @@ final class TurnstilePostgresTest extends AbstractCommittedRequestsTest {
 
     /** The setup, the schema and the claims lock one number, which is never that of a queue, even when it has the same bits. */
     @Test
-    void testTheQueueIsNotInTheWayOfTheOtherAdvisoryLocks() throws SQLException {
+    void testTheQueueIsNotInTheWayOfTheOtherAdvisoryLocks() {
         final long id = idOf(MemberEntity.class, MEMBER_5_ID);
         final boolean free = inTransaction(em -> {
             Turnstile.MEMBERS.take(em, id);
@@ -280,6 +280,29 @@ final class TurnstilePostgresTest extends AbstractCommittedRequestsTest {
             final CommonDao dao = new CommonDao(em);
             dao.lockOneOfManyTrustees(em.find(TrusteeEntity.class, trustee));
             return dao.holdTrusteeIfThere(em.find(TrusteeEntity.class, trustee));
+        }));
+    }
+
+    /** PostgreSQL has one number for all who hold a row together, which says nothing about the one who asks. */
+    @Test
+    void testTheGuardTellsTheHoldersOfARowApart() {
+        final long member = idOf(MemberEntity.class, MEMBER_3_ID);
+        inTransaction(first -> inTransaction(second -> {
+            assertTrue(new CommonDao(first).holdMemberIfThere(first.find(MemberEntity.class, member)));
+            assertTrue(new CommonDao(second).holdMemberIfThere(second.find(MemberEntity.class, member)));
+
+            // A third has a transaction number, and holds nothing.
+            final boolean held = inTransaction(em -> {
+                em.createNativeQuery(LockSql.WRITE_MEMBER.text(LockSql.Dialect.POSTGRESQL)).setParameter(1, idOf(MemberEntity.class, MEMBER_4_ID)).executeUpdate();
+                return new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, member));
+            });
+            assertTrue(held);
+            // Another holds the row beside the two, without the queue.
+            assertStopped(() -> inTransaction(em -> {
+                em.createNativeQuery(LockSql.SHARE_MEMBER.text(LockSql.Dialect.POSTGRESQL)).setParameter(1, member).getSingleResult();
+                return new CommonDao(em).holdMemberIfThere(em.find(MemberEntity.class, member));
+            }));
+            return null;
         }));
     }
 

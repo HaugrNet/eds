@@ -36,6 +36,8 @@ public class SizedAnswerFilter {
 
     /** The header with the number of bytes. */
     static final String HEADER = "X-Eds-Test-Size";
+    // Before the filters of the stone which look at the size.
+    private static final int PRIORITY = 6500;
 
     private final ObjectMapper mapper;
 
@@ -56,7 +58,7 @@ public class SizedAnswerFilter {
      * @param response The response, whose entity is replaced
      * @throws IOException If the answer can't be written
      */
-    @ServerResponseFilter
+    @ServerResponseFilter(priority = PRIORITY)
     public void size(final ContainerRequestContext request, final ContainerResponseContext response) throws IOException {
         final String size = request.getHeaderString(HEADER);
         if (size != null) {

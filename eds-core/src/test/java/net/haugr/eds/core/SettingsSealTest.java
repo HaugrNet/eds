@@ -73,10 +73,8 @@ final class SettingsSealTest extends DatabaseSetup {
     private static final String OLD_SOURCE = "https://keys.example.com/masterkey?token=s3cr3t";
     private static final String FLOOR = StandardSetting.PASSPHRASE_MIN_LENGTH.getKey();
     private static final String PUT_IN = "eds.something.new";
-    /** Changed with the others, so the start of the stone in a test runs no sanity check over the test data. */
     private static final String ITERATIONS = StandardSetting.PBE_ITERATIONS.getKey();
     private static final String RECOVERY = StandardSetting.RECOVERY_ENABLED.getKey();
-    private static final String NO_SANITY_RUN = StandardSetting.SANITY_STARTUP.getKey();
     /** What someone with only the database writes before a start: never sealed, and gone again before the key is there. */
     private static final Map<String, String> FORGED = Map.of(
             StandardSetting.PBE_ITERATIONS.getKey(), "1",
@@ -85,7 +83,7 @@ final class SettingsSealTest extends DatabaseSetup {
             StandardSetting.RECOVERY_ENABLED.getKey(), "false",
             StandardSetting.CORS.getKey(), "https://evil.example",
             StandardSetting.SESSION_TIMEOUT.getKey(), "99999999",
-            NO_SANITY_RUN, "false");
+            StandardSetting.SANITY_STARTUP.getKey(), "false");
 
     private Settings loaded() {
         final Settings mine = Settings.independent();
@@ -396,7 +394,7 @@ final class SettingsSealTest extends DatabaseSetup {
      */
     @Test
     void testAFloorWhichWasRaisedBeforeTheStartIsSetAsStored() throws IOException {
-        final Map<String, String> raised = Map.of(FLOOR, Integer.toString(Settings.MAX_PASSPHRASE_LENGTH), NO_SANITY_RUN, "false");
+        final Map<String, String> raised = Map.of(FLOOR, Integer.toString(Settings.MAX_PASSPHRASE_LENGTH));
         withTheSourceOfTheMasterKey(() -> {
             final Settings mine = Settings.independent();
             final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, raised);
@@ -419,7 +417,7 @@ final class SettingsSealTest extends DatabaseSetup {
         withTheSourceOfTheMasterKey(() -> {
             final Settings mine = Settings.independent();
             sql("INSERT INTO eds_settings (name, setting) VALUES ('" + PUT_IN + "', 'x')");
-            startOnChangedRowsAndPutThemBack(mine, Map.of(NO_SANITY_RUN, "false"));
+            startOnChangedRowsAndPutThemBack(mine, Map.of());
             assertEquals("x", mine.get(PUT_IN));
             sql("DELETE FROM eds_settings WHERE name = ?", PUT_IN);
 
@@ -503,7 +501,7 @@ final class SettingsSealTest extends DatabaseSetup {
         issue.setAction(Action.RECOVER);
         final byte[] code = prepareManagementBean().processMember(issue).getRecoveryKey();
         final Settings mine = Settings.independent();
-        final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, Map.of(ITERATIONS, "1", RECOVERY, "false", NO_SANITY_RUN, "false"));
+        final Map<String, String> sealed = startOnChangedRowsAndPutThemBack(mine, Map.of(ITERATIONS, "1", RECOVERY, "false"));
         final MasterKeyRequest request = new MasterKeyRequest();
         request.setAccountName(Constants.ADMIN_ACCOUNT);
         request.setCredentialType(CredentialType.RECOVERY);

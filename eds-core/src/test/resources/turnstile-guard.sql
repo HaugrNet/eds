@@ -9,26 +9,38 @@ CREATE FUNCTION pg_advisory_xact_lock(space INTEGER, given INTEGER) RETURNS VOID
   SELECT pg_catalog.pg_advisory_xact_lock(eds_space(space), given)
 $$;
 
+-- Who has locked a row, and how. An extension counts in the whole database, so one test class after the other asks for it.
+DO $$ BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('pgrowlocks'), 0);
+  CREATE EXTENSION IF NOT EXISTS pgrowlocks SCHEMA public;
+END $$;
+
+-- Whether the transaction has locked the row at that place, alone or beside others. The key check of a reference to the
+-- row doesn't count, as the job passes that one. The column xmax alone doesn't tell: for several holders it is a number of
+-- another kind, which can be the one of the transaction by chance.
+CREATE FUNCTION eds_locked(relation TEXT, place TID, own XID) RETURNS BOOLEAN LANGUAGE sql AS $$
+  SELECT EXISTS (SELECT 1 FROM public.pgrowlocks(quote_ident(current_schema()) || '.' || relation) l, unnest(l.xids, l.modes) AS h(xid, mode)
+    WHERE l.locked_row = place AND h.xid = own AND h.mode NOT LIKE '%Key Share')
+$$;
+
 -- Refuses a transaction which has written or locked the row before it passes its queue, as that one and the job which
--- replaces the MasterKey could wait for each other. It doesn't see a lock of a row which others have locked too, as
--- PostgreSQL has a common number for them then, nor one of a Member to whom the transaction has made a reference: the
--- foreign key locks the row too, in a way which the job passes.
+-- replaces the MasterKey could wait for each other.
 CREATE FUNCTION pg_advisory_xact_lock_shared(space INTEGER, given INTEGER) RETURNS VOID LANGUAGE plpgsql AS $$
 DECLARE
   own XID := pg_current_xact_id_if_assigned()::xid;
-  touched BOOLEAN := FALSE;
+  written BOOLEAN := FALSE;
+  locked BOOLEAN := FALSE;
 BEGIN
-  IF space = x'45444D42'::INTEGER THEN
-    touched := EXISTS (SELECT 1 FROM eds_members WHERE id = given AND (xmin = own OR (xmax = own
-      AND NOT EXISTS (SELECT 1 FROM eds_sessions s WHERE s.member_id = given AND s.xmin = own)
-      AND NOT EXISTS (SELECT 1 FROM eds_trustees t WHERE t.member_id = given AND t.xmin = own)
-      AND NOT EXISTS (SELECT 1 FROM eds_invitations i WHERE i.member_id = given AND i.xmin = own))));
-  ELSIF space = x'45445452'::INTEGER THEN
-    touched := EXISTS (SELECT 1 FROM eds_trustees WHERE id = given AND own IN (xmin, xmax));
-  END IF;
-  IF touched AND NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 AND pid = pg_backend_pid()
+  IF own IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2 AND pid = pg_backend_pid()
       AND classid::BIGINT = (eds_space(space)::BIGINT & 4294967295) AND objid = given::oid) THEN
-    RAISE EXCEPTION 'The row % was written or locked before its queue was passed.', given;
+    IF space = x'45444D42'::INTEGER THEN
+      SELECT xmin = own, eds_locked('eds_members', ctid, own) INTO written, locked FROM eds_members WHERE id = given;
+    ELSIF space = x'45445452'::INTEGER THEN
+      SELECT xmin = own, eds_locked('eds_trustees', ctid, own) INTO written, locked FROM eds_trustees WHERE id = given;
+    END IF;
+    IF written OR locked THEN
+      RAISE EXCEPTION 'The row % was written or locked before its queue was passed (written %, locked %).', given, written, locked;
+    END IF;
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(eds_space(space), given);
 END $$;

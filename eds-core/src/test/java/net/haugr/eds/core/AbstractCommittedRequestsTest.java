@@ -99,10 +99,11 @@ abstract class AbstractCommittedRequestsTest extends DatabaseSetup {
 
     @AfterAll
     static void removeTheDatabase() throws SQLException {
-        if (database != null) {
-            database.factory().close();
-            database.drop();
-            database = null;
+        final LockDatabase used = database;
+        database = null;
+        if (used != null) {
+            used.factory().close();
+            used.drop();
         }
     }
 

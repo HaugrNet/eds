@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
-import java.util.TreeSet;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -196,9 +195,8 @@ final class KeySealTest extends RotationFixture {
         final RotationBean job = new RotationBean(entityManager, mine, null);
 
         final long now = System.currentTimeMillis();
-        final TreeSet<String> done = new TreeSet<>();
 
-        assertThrows(RecordIntegrityException.class, () -> job.rounds(rotation, now, done));
+        assertThrows(RecordIntegrityException.class, () -> job.rounds(rotation, now));
 
         assertTrue(RowSealAlarm.failures() > failures);
     }

@@ -383,7 +383,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
     private static final Map<String, String> LOCKING_MANY = Map.of(
             "ProcessMemberManager.rowsWhichAreStillThere", "all the Trustee rows of a Member who gets new keys, under the locks of their Circles",
             "ProcessTrusteeManager.alterSecrets", "the Trustees who get a secret, under the lock of their Circle",
-            "MasterKeyRotationManager.flip", "the pending invitations, which nobody holds");
+            "MasterKeyRotationManager.endInvitations", "the pending invitations, which nobody holds");
     /** Who takes the queue of a Member alone, as the first lock of the transaction. */
     private static final Map<String, String> ALONE = Map.of(
             "ProcessMemberManager.lockAloneAndReread", "the deletion of another account and the change of its role",

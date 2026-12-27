@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.Test;
 final class StreamLimitTest {
 
     private static final long HOUR = 3600;
+    private static final String ONE = "198.51.100.1";
 
     @Test
     void testAMemberHasOnlySomePlaces() {
@@ -482,6 +484,135 @@ final class StreamLimitTest {
         assertLeftAfterAnUncheckedFailure(PacedInput::read);
         assertLeftAfterAnUncheckedFailure(paced -> paced.read(new byte[10], 0, 10));
         assertLeftAfterAnUncheckedFailure(paced -> paced.skip(10));
+    }
+
+    @Test
+    void testAnAnswerWhichLosesItsPlaceIsEndedOnce() {
+        final StreamLimit limit = answers(false, new AtomicLong());
+        final List<String> ended = new ArrayList<>();
+        final StreamLimit.Place first = limit.take(1, ONE, 2, 0, HOUR, () -> ended.add("first"));
+        final StreamLimit.Place second = limit.take(1, ONE, 2, 0, HOUR, () -> ended.add("second"));
+
+        // The oldest of whoever holds most, as nothing is told of the bytes.
+        limit.take(2, ONE, 2, 0, HOUR, () -> ended.add("newcomer"));
+        assertEquals(List.of("first"), ended);
+        assertEquals(2, limit.running());
+
+        // Neither its end nor giving it back ends another answer, or gives another place back.
+        first.requestEnded();
+        first.release();
+        assertEquals(2, limit.running());
+        second.release();
+        assertEquals(1, limit.running());
+        assertEquals(List.of("first"), ended);
+    }
+
+    @Test
+    void testAnAnswerWhosePlaceWasForgottenIsEndedOnce() {
+        final AtomicLong clock = new AtomicLong();
+        final StreamLimit limit = answers(false, clock);
+        final List<String> ended = new ArrayList<>();
+        limit.take(1, ONE, 2, 0, HOUR, () -> ended.add("ended"));
+
+        clock.set(TimeUnit.SECONDS.toNanos(HOUR) - 1);
+        assertEquals(1, limit.running());
+        clock.incrementAndGet();
+        assertEquals(0, limit.running());
+        assertEquals(0, limit.running());
+        assertEquals(List.of("ended"), ended);
+    }
+
+    @Test
+    void testAPlaceWhoseContentIsLoadedNeverGoesToSomebodyElse() {
+        final AtomicLong clock = new AtomicLong();
+        final StreamLimit limit = answers(true, clock);
+        final List<String> ended = new ArrayList<>();
+        limit.take(1, ONE, 2, 0, HOUR);
+        final StreamLimit.Place second = limit.take(1, ONE, 2, 0, HOUR);
+        clock.set(TimeUnit.SECONDS.toNanos(HOUR) - 1);
+
+        final EDSException busy = assertThrows(EDSException.class, () -> limit.take(2, ONE, 2, 0, HOUR));
+        assertEquals("stone busy", busy.getMessage());
+
+        // Only the one which is written now, though the other is older.
+        second.loaded(0, () -> ended.add("second"));
+        limit.take(2, ONE, 2, 0, HOUR);
+        assertEquals(List.of("second"), ended);
+    }
+
+    @Test
+    void testAPlaceWhoseTimeEndedWhileItsContentWasLoadedEndsTheAnswerWhichFollows() {
+        final AtomicLong clock = new AtomicLong();
+        final StreamLimit limit = answers(true, clock);
+        final List<String> ended = new ArrayList<>();
+        final StreamLimit.Place place = limit.take(1, ONE, 2, 0, HOUR);
+        clock.set(TimeUnit.SECONDS.toNanos(HOUR));
+        assertEquals(0, limit.running());
+
+        place.loaded(0, () -> ended.add("ended"));
+        assertEquals(List.of("ended"), ended);
+    }
+
+    @Test
+    void testWhoHoldsNoneTakesTheOldestPlaceWhoseTimeIsOver() {
+        final AtomicLong clock = new AtomicLong();
+        final StreamLimit limit = answers(true, clock);
+        final List<String> ended = new ArrayList<>();
+        // 16 MiB have 60 seconds and 256 more; the small one, which came later, has 60.
+        limit.take(1, ONE, 3, 0, HOUR).loaded(16L * 1024 * 1024, () -> ended.add("large"));
+        limit.take(2, ONE, 3, 0, HOUR).loaded(0, () -> ended.add("small"));
+
+        // One place is left, so nobody loses one, whatever the time.
+        clock.set(TimeUnit.SECONDS.toNanos(60) - 1);
+        limit.take(3, ONE, 3, 0, HOUR).loaded(0, () -> ended.add("third"));
+        assertStoneBusy(limit, 4);
+        clock.incrementAndGet();
+        // Whoever holds one already gets no second in this way.
+        assertStoneBusy(limit, 1);
+        limit.take(4, ONE, 3, 0, HOUR);
+        assertEquals(List.of("small"), ended);
+
+        // The third has had its time by then, but the large one is older, once its own is over.
+        clock.set(TimeUnit.SECONDS.toNanos(316) - 1);
+        limit.take(5, ONE, 3, 0, HOUR);
+        assertEquals(List.of("small", "third"), ended);
+        assertStoneBusy(limit, 6);
+        clock.incrementAndGet();
+        limit.take(6, ONE, 3, 0, HOUR);
+        assertEquals(List.of("small", "third", "large"), ended);
+    }
+
+    @Test
+    void testTheTimeToReadIsOnlyForTheAnswersWithContent() {
+        final AtomicLong clock = new AtomicLong();
+        final StreamLimit limit = answers(false, clock);
+        final List<String> ended = new ArrayList<>();
+        limit.take(1, ONE, 2, 0, HOUR, () -> ended.add("first"));
+        limit.take(2, ONE, 2, 0, HOUR, () -> ended.add("second"));
+
+        clock.set(TimeUnit.SECONDS.toNanos(HOUR) - 1);
+        assertStoneBusy(limit, 3);
+        assertEquals(List.of(), ended);
+    }
+
+    @Test
+    void testEachLimitTellsWhatItLimits() {
+        final StreamLimit limit = answers(false, new AtomicLong());
+        limit.take(1, ONE, 2, 1, HOUR, () -> { });
+        try (LogCapture log = LogCapture.of(StreamLimit.class)) {
+            final EDSException busy = assertThrows(EDSException.class, () -> limit.take(1, ONE, 2, 1, HOUR));
+            assertEquals("member busy", busy.getMessage());
+            assertEquals(List.of("1 refused, 0 given, 2 and 1"), log.warnings());
+        }
+    }
+
+    private static StreamLimit answers(final boolean timed, final AtomicLong clock) {
+        return new StreamLimit(new StreamLimit.Texts("stone busy", "member busy", "{} refused, {} given, {} and {}"), timed, clock::get);
+    }
+
+    private static void assertStoneBusy(final StreamLimit limit, final long memberId) {
+        final int all = limit.running();
+        assertEquals("stone busy", assertThrows(EDSException.class, () -> limit.take(memberId, ONE, all, 0, HOUR)).getMessage());
     }
 
     /** One way to read a body. */

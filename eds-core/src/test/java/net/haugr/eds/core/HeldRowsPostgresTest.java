@@ -22,11 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import jakarta.persistence.EntityManager;
+import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -67,6 +67,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  */
 final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
 
+    private static final SecureRandom RANDOM = new SecureRandom();
     @BeforeAll
     static void openDatabase() throws SQLException {
         final String url = StoreTestDatabases.postgresqlUrl("eds_held_rows");
@@ -87,11 +88,9 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
         return IntStream.range(0, count).mapToObj(i -> String.valueOf((char) (0x4E00 + ((from + i) * 7) % 20000))).collect(Collectors.joining());
     }
 
-    /** Letters which can't be compressed, the same ones each time. */
+    /** Letters which can't be compressed. */
     private static String randomLetters(final int count) {
-        final Random random = new Random(count);
-
-        return random.ints(count, 'a', 'z' + 1).mapToObj(Character::toString).collect(Collectors.joining());
+        return RANDOM.ints(count, 'a', 'z' + 1).mapToObj(Character::toString).collect(Collectors.joining());
     }
 
     private static long memberNamed(final String name) {
@@ -230,11 +229,11 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
             case LOGIN -> ofMember(scene.name(), Action.LOGIN, request -> { });
             case DELETION -> ofMember(Constants.ADMIN_ACCOUNT, Action.DELETE, request -> request.setMemberId(memberId));
             case DELETION_BY_THE_MEMBER -> ofMember(scene.name(), Action.DELETE, request -> { });
-            case SQL_LEVEL -> bare("UPDATE eds_trustees SET trust_level = 'READ' WHERE id = ?", scene.trustee());
-            case SQL_CIRCLE_SECRET -> bare("UPDATE eds_trustees SET key_id = (SELECT MIN(id) FROM eds_keys) WHERE id = ?", scene.trustee());
-            case SQL_ROLE -> bare("UPDATE eds_members SET member_role = 'ADMIN' WHERE id = ?", scene.member());
-            case SQL_KEYS -> bare("UPDATE eds_members SET public_key = 'other keys' WHERE id = ?", scene.member());
-            case SQL_COUNT_OF_LOGINS -> bare("UPDATE eds_members SET failed_logins = 1 WHERE id = ?", scene.member());
+            case SQL_LEVEL -> bare(LockSql.LOWER_TRUSTEE, scene.trustee());
+            case SQL_CIRCLE_SECRET -> bare(LockSql.OTHER_KEY_OF_TRUSTEE, scene.trustee());
+            case SQL_ROLE -> bare(LockSql.RAISE_MEMBER, scene.member());
+            case SQL_KEYS -> bare(LockSql.OTHER_KEYS_OF_MEMBER, scene.member());
+            case SQL_COUNT_OF_LOGINS -> bare(LockSql.COUNT_FAILED_LOGIN, scene.member());
         };
     }
 
@@ -245,9 +244,9 @@ final class HeldRowsPostgresTest extends AbstractCommittedRequestsTest {
     }
 
     /** One statement on the row, which is taken back, as it leaves a seal which fails. */
-    private static Callable<String> bare(final String statement, final long id) {
+    private static Callable<String> bare(final LockSql statement, final long id) {
         return () -> {
-            try (Connection connection = database().dataSource().getConnection(); PreparedStatement update = connection.prepareStatement(statement)) {
+            try (Connection connection = database().dataSource().getConnection(); PreparedStatement update = connection.prepareStatement(statement.text(LockSql.Dialect.POSTGRESQL))) {
                 connection.setAutoCommit(false);
                 update.setLong(1, id);
                 final int rows = update.executeUpdate();

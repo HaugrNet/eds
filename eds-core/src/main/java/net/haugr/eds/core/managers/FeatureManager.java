@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.LongFunction;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.NameRule;
@@ -42,6 +43,7 @@ import net.haugr.eds.api.dtos.CircleFeature;
 import net.haugr.eds.api.dtos.Entry;
 import net.haugr.eds.api.dtos.Feature;
 import net.haugr.eds.api.requests.Authentication;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -65,6 +67,7 @@ import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.features.FeatureEvent;
+import net.haugr.eds.core.stream.LargeContent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -103,6 +106,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     public static final int DEFAULT_PAGE = 50;
     /** The most entries told as removed with one query for what they are about and one for their authors. */
     private static final int CONVERT_BATCH = 500;
+
+    /** The bound of the content of one entry, which is as large as its kind allows. */
+    private static final long NO_LIMIT = Long.MAX_VALUE;
+    /** How often entries are looked for whose content grows before each look. */
+    private static final int MAX_LOOKS = 3;
 
     private final List<FeatureEvent> events = new ArrayList<>();
     /** The Trustee row the request reads with, for content on a retiring secret. */
@@ -225,15 +233,17 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Adds a feature to those the stone offers, or replaces its declaration.
-     * A replaced declaration counts for what is written afterwards.
+     * A replaced declaration counts for what is written afterwards, in every
+     * Circle which has the feature, so the setting
+     * {@code eds.auth.acts.need.passphrase} can ask for the passphrase then.
      *
-     * @param token       Session token of the Stone Administrator
+     * @param request     The credentials of the Stone Administrator
      * @param name        Name of the feature
      * @param declaration The declaration
      * @return The feature
      */
-    public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
-        verifyRequest(request(token), Permission.FETCH_CIRCLE);
+    public FeatureResponse putFeature(final Authentication request, final String name, final String declaration) {
+        verifyRequest(request, Permission.FETCH_CIRCLE);
         onlyStoneAdministrator();
         enterWrite();
 
@@ -251,6 +261,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         if (added) {
             entity = new FeatureEntity();
             entity.setName(name);
+        } else if (settings.hasPassphraseForActs()) {
+            requirePassphrase(request, "replace the declaration of a feature");
         }
         entity.setVersion(parsed.version());
         entity.setDeclaration(declaration);
@@ -259,6 +271,27 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
         final FeatureResponse response = new FeatureResponse(featureNamed(name) + " was successfully " + (added ? "added." : "replaced."));
         response.addFeature(convert(entity));
+
+        return response;
+    }
+
+    /**
+     * As {@link #putFeature}, with the credentials, the name and the
+     * declaration of one request, whose credential is cleared once it was
+     * checked, whatever the answer.
+     *
+     * @param request The request of the Stone Administrator
+     * @return The feature
+     */
+    public FeatureResponse declareFeature(final DeclareFeatureRequest request) {
+        // A request without a body has no name to go on with.
+        verify(request);
+        final FeatureResponse response;
+        try {
+            response = putFeature(request, request.getFeature(), request.getDeclaration());
+        } finally {
+            Arrays.fill(request.getCredential(), (byte) 0);
+        }
 
         return response;
     }
@@ -624,7 +657,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         // The secret first, as for a page: a rotation which ends before the entry is opened takes the retiring one from the Trustee.
         final SecretEDSKey circleSecret = circleSecret(trustee);
-        final FeatureDao.EntriesWithContent found = dao.findEntryWithContent(circleFeature, entryId, expiry(circleFeature));
+        final Map<String, LocalDateTime> expiry = expiry(circleFeature);
+        final FeatureDao.EntriesWithContent found = withContent(maximum -> dao.findEntryWithContent(circleFeature, entryId, expiry, maximum), NO_LIMIT);
         refuseUnknown(found.entries().isEmpty(), entryId);
 
         final EntryResponse response = new EntryResponse();
@@ -662,12 +696,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // The page is read without a flush before each query, and with one
         // query for the entries and their content, one for what they are about
         // and one for their authors. A page is bounded by the number of its
-        // entries and, with the content, by its stored bytes: the statement
-        // which reads the entries measures their content, reads none of it
-        // above the bound, and the page is refused (CONTENT_TOO_LARGE).
+        // entries and, with the content, by its stored bytes (withContent).
         final EntryResponse response = new EntryResponse();
         dao.reading(() -> query.content()
-                        ? convert(dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret())
+                        ? convert(withContent(maximum -> dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry(), maximum), Constants.MAX_ENTRY_PAGE_BYTES),
+                                circleId, rules.secret())
                         : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret(), Map.of()))
                 .forEach(response::addEntry);
 
@@ -699,6 +732,38 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    /**
+     * Reads entries with their content. The statement which reads them measures their content, and reads none of it above its
+     * bound. The first look is for what is small, as most of it is. More is announced to who gives the answer before it is loaded
+     * ({@link net.haugr.eds.core.stream.ContentGate}), and looked for again, up to what may be given, or, without a limit, up to what was measured.
+     *
+     * @param look  Reads the entries, with at most so many stored bytes of content
+     * @param limit The most stored bytes which may be given
+     * @return The entries with their content
+     * @throws EDSException CONTENT_TOO_LARGE above the limit, SERVICE_BUSY if there is no place, or the content grew after each look
+     */
+    private FeatureDao.EntriesWithContent withContent(final LongFunction<FeatureDao.EntriesWithContent> look, final long limit) {
+        long maximum = LargeContent.WITHOUT_A_PLACE;
+        FeatureDao.EntriesWithContent found = look.apply(maximum);
+        for (int looks = 1; (found.stored() > maximum) && (looks < MAX_LOOKS); looks++) {
+            refusePageOver(limit, found.stored());
+            contentGate().loading(member.getId(), found.stored());
+            maximum = (limit == NO_LIMIT) ? found.stored() : limit;
+            found = look.apply(maximum);
+        }
+        refusePageOver(limit, found.stored());
+        throwConditionalException(found.stored() > maximum,
+                ReturnCode.SERVICE_BUSY, "The entry was changed while it was read; try again.");
+
+        return found;
+    }
+
+    private static void refusePageOver(final long limit, final long stored) {
+        throwConditionalException(stored > limit,
+                ReturnCode.CONTENT_TOO_LARGE, "The page is too large: its content is more than "
+                        + (limit / (1024 * 1024)) + " MiB as it is stored; ask for fewer entries, or without the content.");
+    }
 
     private void onlyStoneAdministrator() {
         if (!member.isStoneAdministrator()) {
@@ -1394,7 +1459,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         };
     }
 
-    private static Authentication request(final byte[] token) {
+    /**
+     * The request of a Session.
+     *
+     * @param token Session token
+     * @return The request
+     * @throws EDSException AUTHENTICATION_WARNING, if there is no token
+     */
+    public static Authentication request(final byte[] token) {
         throwConditionalException((token == null) || (token.length == 0),
                 ReturnCode.AUTHENTICATION_WARNING, "The Session token is missing.");
         final Authentication request = new Authentication();

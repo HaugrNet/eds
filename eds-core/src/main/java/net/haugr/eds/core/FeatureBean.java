@@ -29,6 +29,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.FeatureState;
+import net.haugr.eds.api.requests.DeclareFeatureRequest;
 import net.haugr.eds.api.requests.EntryRequest;
 import net.haugr.eds.api.responses.CircleFeatureResponse;
 import net.haugr.eds.api.responses.EDSResponse;
@@ -37,6 +38,7 @@ import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.features.FeatureEvent;
 import org.slf4j.Logger;
@@ -61,18 +63,19 @@ public class FeatureBean {
     private final EntityManager entityManager;
     private final Settings settings;
     private final TransactionSynchronizationRegistry transactions;
+    private final AuthLimitBean authLimit;
     private final WriteLimit writes;
     // What changed, for the socket; null outside CDI, unless a test listens.
     private Consumer<FeatureEvent> changes = null;
 
     public FeatureBean() {
-        this(null, null, (TransactionSynchronizationRegistry) null);
+        this(null, (Settings) null, null, null, null);
     }
 
     @Inject
     public FeatureBean(final EntityManager entityManager, final TransactionSynchronizationRegistry transactions, final Event<FeatureEvent> changes,
-                       final WriteLimit writes) {
-        this(entityManager, Settings.getInstance(), transactions, writes);
+                       final AuthLimitBean authLimit, final WriteLimit writes) {
+        this(entityManager, Settings.getInstance(), transactions, authLimit, writes);
         this.changes = changes::fire;
     }
 
@@ -96,20 +99,27 @@ public class FeatureBean {
         this(entityManager, settings, transactions, WriteLimit.permissive(transactions));
     }
 
+    public FeatureBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions, final WriteLimit writes) {
+        this(entityManager, settings, transactions, new AuthLimitBean(entityManager, settings), writes);
+    }
+
     /**
-     * The constructor of all: with the limit of the writes, which the stone has once for all its Beans. The
-     * constructors without it, for the tests, count with a limit which refuses nothing, so the tests also
-     * check that every write is counted.
+     * The constructor of all: with the count of the attempts at a passphrase and the limit of the writes, which
+     * the stone has once for all its Beans. The constructors without the limit, for the tests, count with one
+     * which refuses nothing, so the tests also check that every write is counted.
      *
      * @param entityManager Entity Manager
      * @param settings      EDS Settings
      * @param transactions  The registry of the transactions of the container, or null
+     * @param authLimit     The count of the attempts at a passphrase
      * @param writes        The limit of the writes in the write path
      */
-    public FeatureBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions, final WriteLimit writes) {
+    public FeatureBean(final EntityManager entityManager, final Settings settings, final TransactionSynchronizationRegistry transactions, final AuthLimitBean authLimit,
+                       final WriteLimit writes) {
         this.entityManager = entityManager;
         this.settings = settings;
         this.transactions = transactions;
+        this.authLimit = authLimit;
         this.writes = writes;
     }
 
@@ -138,7 +148,18 @@ public class FeatureBean {
     }
 
     public FeatureResponse putFeature(final byte[] token, final String name, final String declaration) {
-        return run(manager -> manager.putFeature(token, name, declaration), FeatureResponse::new);
+        return run(manager -> manager.putFeature(FeatureManager.request(token), name, declaration), FeatureResponse::new);
+    }
+
+    /**
+     * Declares a feature with the credentials of the request: the way to replace a declaration when the
+     * setting {@code eds.auth.acts.need.passphrase} asks for the passphrase.
+     *
+     * @param request The credentials, the name of the feature and its declaration
+     * @return The feature
+     */
+    public FeatureResponse declareFeature(final DeclareFeatureRequest request) {
+        return run(manager -> manager.declareFeature(request), FeatureResponse::new);
     }
 
     public FeatureResponse deleteFeature(final byte[] token, final String name) {
@@ -182,11 +203,27 @@ public class FeatureBean {
     }
 
     public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        return run(manager -> manager.entry(token, circleId, feature, entryId), EntryResponse::new);
+        return entry(token, circleId, feature, entryId, ContentGate.OPEN);
+    }
+
+    /** As {@link #entry(byte[], String, String, String)}, for who counts the large content which is loaded. */
+    public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId, final ContentGate gate) {
+        return run(manager -> {
+            manager.askBeforeLoading(gate);
+            return manager.entry(token, circleId, feature, entryId);
+        }, EntryResponse::new);
     }
 
     public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query) {
-        return run(manager -> manager.entries(token, circleId, feature, query), EntryResponse::new);
+        return entries(token, circleId, feature, query, ContentGate.OPEN);
+    }
+
+    /** As {@link #entries(byte[], String, String, EntryQuery)}, for who counts the large content which is loaded. */
+    public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate) {
+        return run(manager -> {
+            manager.askBeforeLoading(gate);
+            return manager.entries(token, circleId, feature, query);
+        }, EntryResponse::new);
     }
 
     public EntryResponse count(final byte[] token, final String circleId, final String feature, final String kind, final Long after) {
@@ -203,6 +240,7 @@ public class FeatureBean {
      */
     private <R extends EDSResponse> R run(final Function<FeatureManager, R> call, final BiFunction<ReturnCode, String, R> failure) {
         final FeatureManager manager = new FeatureManager(settings, entityManager);
+        manager.limitAttempts(authLimit);
         manager.limitWrites(writes);
         try {
             final R response = call.apply(manager);

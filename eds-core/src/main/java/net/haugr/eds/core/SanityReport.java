@@ -30,8 +30,18 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class SanityReport {
 
-    /** A snapshot of the report. */
-    public record Snapshot(LocalDateTime lastRun, boolean enabled, long checked, long flawed, long failedTotal) {
+    /**
+     * A snapshot of the report.
+     *
+     * @param lastRun     When the last run ended, or null if none has
+     * @param enabled     Whether the Data Objects are checked
+     * @param checked     How many Data Objects the last run which ended checked
+     * @param flawed      How many of them it found damaged
+     * @param failedTotal How many Data Objects are marked as failed
+     * @param failedKnown Whether the last count of the marked Data Objects succeeded; without one, the total holds only the marks made since the start
+     * @param checkFailed Whether the last run ended by an exception, so it is not known whether the content is sound
+     */
+    public record Snapshot(LocalDateTime lastRun, boolean enabled, long checked, long flawed, long failedTotal, boolean failedKnown, boolean checkFailed) {
     }
 
     /**
@@ -41,7 +51,7 @@ public final class SanityReport {
     private record State(Snapshot snapshot, long marks) {
     }
 
-    private static final AtomicReference<State> CURRENT = new AtomicReference<>(new State(new Snapshot(null, true, 0, 0, 0), 0));
+    private static final AtomicReference<State> CURRENT = new AtomicReference<>(new State(new Snapshot(null, true, 0, 0, 0, false, false), 0));
 
     private SanityReport() {
         // Utility class.
@@ -77,7 +87,38 @@ public final class SanityReport {
      */
     static void completed(final LocalDateTime lastRun, final boolean enabled, final long checked, final long flawed, final long counted,
                           final long marksBefore) {
-        CURRENT.updateAndGet(state -> new State(new Snapshot(lastRun, enabled, checked, flawed, counted + (state.marks() - marksBefore)), state.marks()));
+        CURRENT.updateAndGet(state -> new State(new Snapshot(lastRun, enabled, checked, flawed, counted + (state.marks() - marksBefore), true, false), state.marks()));
+    }
+
+    /**
+     * The Data Objects which are marked as failed were counted without a run, as the start of the stone does. The marks
+     * which were counted meanwhile are kept, as {@link #completed} does. What is known of the last run stays, also that it failed.
+     *
+     * @param counted     How many Data Objects were counted as marked as failed
+     * @param marksBefore What {@link #marks()} answered before the count
+     */
+    static void counted(final long counted, final long marksBefore) {
+        CURRENT.updateAndGet(state -> {
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), counted + (state.marks() - marksBefore), true, last.checkFailed()),
+                    state.marks());
+        });
+    }
+
+    /** The Data Objects which are marked as failed could not be counted: the total is not known until a count succeeds. */
+    static void countFailed() {
+        CURRENT.updateAndGet(state -> {
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), last.failedTotal(), false, last.checkFailed()), state.marks());
+        });
+    }
+
+    /** A run ended by an exception. Only the next run which ends takes that back, not a count, as a count says nothing about the content. */
+    static void checkFailed() {
+        CURRENT.updateAndGet(state -> {
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), last.failedTotal(), last.failedKnown(), true), state.marks());
+        });
     }
 
     /**
@@ -92,7 +133,8 @@ public final class SanityReport {
     public static void contentFailed() {
         CURRENT.updateAndGet(state -> {
             final Snapshot snapshot = state.snapshot();
-            return new State(new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1),
+            return new State(new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1,
+                    snapshot.failedKnown(), snapshot.checkFailed()),
                     state.marks() + 1);
         });
     }

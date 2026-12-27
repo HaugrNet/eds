@@ -30,7 +30,10 @@ backend is feature complete.
   friends, associations, small businesses.
 - **No operations person.** The group (or one volunteer in it) runs the stone. So the
   defaults must be safe without tuning, and nothing may need a specialist to keep
-  correct; a setting that must be changed to be safe is a defect of the default.
+  correct; a setting that must be changed to be safe is a defect of the default. One
+  exception is made by name: `eds.auth.acts.need.passphrase`, with which replacing the
+  declaration of a feature needs the passphrase, is off by default (decided by the owner on
+  2026-12-25; `SECURITY.md`, "What replacing a feature reaches", says what a stolen Session can do then).
 - The solo maintainer carries the cost of the project: features and mechanisms are
   weighed against what a small group needs, not against what an enterprise might.
 
@@ -250,7 +253,7 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   below the pool of database connections (30).
 - A sanity check reads and verifies stored objects: a job runs every hour and checks, per
   run, at most 1000 objects which were not checked within the last 180 days (both are
-  settings), and once at startup if `eds.sanity.check.startup` is true.
+  settings), and once in the background after each start if `eds.sanity.check.startup` is true.
 
 ### 7.4 Features
 

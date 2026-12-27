@@ -82,6 +82,8 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.peers.Claims;
 import net.haugr.eds.core.rotation.MasterKeyRotationJob;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -354,6 +356,26 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         final Circle read = prepareManagementBean().fetchCircles(one).getCircles().getFirst();
         assertTrue(read.isChamber());
         assertEquals(CHAMBER_VALUE, read.getCircleKey());
+    }
+
+    /** A second statement for what the rows of the first refer to could come after a rotation or a deletion which took it away. */
+    @Test
+    void testWhatIsLeftIsReadInOneStatementForTheRowsOfATable() {
+        populate();
+        entityManager.flush();
+        entityManager.clear();
+        final Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
+        statistics.clear();
+        statistics.setStatisticsEnabled(true);
+        try {
+            final MasterKeyRotationManager.Left left = new MasterKeyRotationManager(settings, entityManager).left(2);
+            assertEquals(List.of(MasterKeyRotationManager.Table.values()), left.rows().stream().map(MasterKeyRotationManager.StaleRow::table).distinct().toList(),
+                    "the tables with a row");
+            assertEquals(2L * MasterKeyRotationManager.Table.values().length, statistics.getPrepareStatementCount(), "the rows of each table, and that there are no more");
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
     }
 
     /**

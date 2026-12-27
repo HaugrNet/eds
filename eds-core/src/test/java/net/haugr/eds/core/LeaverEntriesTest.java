@@ -497,6 +497,27 @@ final class LeaverEntriesTest extends DatabaseSetup {
         }
     }
 
+    /** What the sweep removed is committed, so the sockets are told of it, also when the rest of the job fails. */
+    @Test
+    void testAJobWhichFailsAfterTheSweepTellsWhatTheSweepRemoved() {
+        final Scene scene = scene("fails after the sweep");
+        assertTrue(bean().processTrustee(remove(MEMBER_1, scene.room(), MEMBER_3_ID)).isOk());
+        assertEquals(3, authors(scene, POSITION).size());
+        final CircleRotations.Handoff handoff = pending(scene.room());
+
+        try {
+            new RotationBean(failingOn("createQuery", "select d.id from DataEntity d where d.key", new AtomicInteger(Integer.MAX_VALUE)), null, null, mine, null, told).rotate(handoff);
+            entityManager.flush();
+            entityManager.clear();
+
+            assertEquals(2, keyIds(scene.room()).size(), "The job failed.");
+            assertEquals(ids(MEMBER_1_ID, MEMBER_2_ID), authors(scene, POSITION));
+            assertEquals(List.of(new FeatureEvent(FeatureEvent.Change.FEATURE, scene.room(), PINS, null)), told.events);
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
     // =========================================================================
     // Internal helper methods
     // =========================================================================
@@ -699,10 +720,14 @@ final class LeaverEntriesTest extends DatabaseSetup {
 
     /** An Entity Manager whose statement which deletes the content rows of entries fails, the given number of times. */
     private EntityManager failingToDelete(final AtomicInteger failures) {
+        return failingOn("createNativeQuery", "DELETE FROM eds_data WHERE", failures);
+    }
+
+    /** An Entity Manager whose statement which is made by the method and starts so fails, the given number of times. */
+    private EntityManager failingOn(final String creator, final String start, final AtomicInteger failures) {
         return (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(), new Class<?>[] { EntityManager.class }, (proxy, method, arguments) -> {
-            if ("createNativeQuery".equals(method.getName()) && (arguments[0] instanceof String sql)
-                    && sql.startsWith("DELETE FROM eds_data WHERE") && (failures.getAndDecrement() > 0)) {
-                throw new PersistenceException("The delete fails, for the test.");
+            if (creator.equals(method.getName()) && (arguments[0] instanceof String sql) && sql.startsWith(start) && (failures.getAndDecrement() > 0)) {
+                throw new PersistenceException("The statement fails, for the test.");
             }
             try {
                 return method.invoke(entityManager, arguments);

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.core.exceptions.EDSException;
@@ -77,6 +78,15 @@ import org.slf4j.LoggerFactory;
  * logged as WARN, and then at most one WARN a minute, with how many there
  * were since the one before.</p>
  *
+ * <p><b>Large answers.</b> The class has two more instances, for the JSON answers which are not streamed and whose client may not
+ * read them: {@link #ANSWERS} for the workers which wait in one, {@link #CONTENT} for the memory which stored content takes.
+ * Nothing is told of the bytes they moved, so the oldest place of the Member who holds most goes to somebody else. The holder of
+ * such a place does not ask whether it must end, as a worker which waits for its client can't: the place has an action, which ends
+ * the answer from outside. A place of {@code CONTENT} is taken before the content is loaded, and never goes to somebody else
+ * before that is over ({@link Place#loaded(long, Runnable)}), as nobody could give the memory back from outside. And there, whoever
+ * holds none takes the oldest place which has been written for longer than {@value #SECONDS_TO_READ} seconds and one more for each
+ * {@value #BYTES_A_SECOND} bytes: else as many accounts as there are places keep them all, with one answer each.</p>
+ *
  * @author Kim Jensen
  * @since EDS 2.0
  */
@@ -94,8 +104,31 @@ public final class StreamLimit {
     // A request takes a place of another only if that one holds this many more.
     private static final int UNEVEN = 2;
 
+    /** How long an answer of {@link #CONTENT} may be read at least, whoever asks. */
+    static final long SECONDS_TO_READ = 60;
+    /** The pace at which whoever reads such an answer always comes to its end, in stored bytes. */
+    static final long BYTES_A_SECOND = 64L * 1024;
+
     /** The limit of the stone, which every download takes a place of. */
     public static final StreamLimit SHARED = new StreamLimit();
+
+    /** The limit of the answers which make a worker wait while their client does not read, and which hold little memory. */
+    public static final StreamLimit ANSWERS = new StreamLimit(new Texts(
+            "The stone has as many large answers under way as it allows, try again shortly.",
+            "You have as many large answers under way as are allowed at once, try again shortly.",
+            "{} large answer(s) were refused as busy, and the place of {} went to somebody who held fewer, since the last such message; "
+                    + "the stone gives {} at once and a Member {}."), false, System::nanoTime);
+
+    /** The limit of the answers with stored content, which hold several times its bytes in memory. */
+    public static final StreamLimit CONTENT = new StreamLimit(new Texts(
+            "The stone is answering as many large requests as it can, try again shortly.",
+            "You have as many answers with large content under way as are allowed at once, try again shortly.",
+            "{} request(s) for large content were refused as busy, and the place of {} went to somebody else, since the last such message; "
+                    + "the stone answers {} at once and a Member {}."), true, System::nanoTime);
+
+    /** What a limit tells: the stone is busy, the Member is, and the line of the log with the numbers. */
+    record Texts(String stoneBusy, String memberBusy, String summary) {
+    }
 
     /** Why the stream of a place must end: its place went to another request, its time is over, or its request has ended. */
     private enum End { GIVEN, LATE, REQUEST_ENDED }
@@ -124,12 +157,39 @@ public final class StreamLimit {
         private boolean begun = false;
         // Why the stream must end, null as long as it may go on.
         private End end = null;
+        // Ends an answer whose place is taken away; null for a stream, which sees it itself, and while content is loaded.
+        private Runnable ending;
+        // With the lock held: from when on whoever holds none may take the place, null while the content is loaded.
+        private Long free;
 
-        private Place(final long memberId, final String source, final long started, final long expires) {
+        private Place(final long memberId, final String source, final long started, final long expires, final Runnable ending, final Long free) {
             this.memberId = memberId;
             this.source = source;
             this.started = started;
             this.expires = expires;
+            this.ending = ending;
+            this.free = free;
+        }
+
+        /**
+         * The content for which the place was taken is loaded and its answer is about to be written: from now on the place can go to
+         * somebody else.
+         *
+         * @param storedBytes The bytes which are stored of the content
+         * @param action      Ends the answer; it runs once, with the lock of the limit held, so it must be short, take no lock and throw nothing
+         */
+        public void loaded(final long storedBytes, final Runnable action) {
+            synchronized (lock) {
+                free = clock.getAsLong() + TimeUnit.SECONDS.toNanos(SECONDS_TO_READ + (storedBytes / BYTES_A_SECOND));
+                final boolean over;
+                synchronized (guard) {
+                    ending = action;
+                    over = end == End.LATE;
+                }
+                if (over) {
+                    action.run();
+                }
+            }
         }
 
         /**
@@ -248,6 +308,9 @@ public final class StreamLimit {
         // The stream must end; the first reason stays, as it is the one which ended it.
         private void stop(final End reason) {
             synchronized (guard) {
+                if ((end == null) && (reason != End.REQUEST_ENDED) && (ending != null)) {
+                    ending.run();
+                }
                 if (end == null) {
                     end = reason;
                 }
@@ -280,6 +343,10 @@ public final class StreamLimit {
     }
 
     private final Object lock = new Object();
+    private final Texts texts;
+    // Whether a place goes to whoever holds none when its time to be read is over.
+    private final boolean timed;
+    private final LongSupplier clock;
     private final List<Place> places = new ArrayList<>();
     private long refused = 0;
     private long given = 0;
@@ -287,6 +354,14 @@ public final class StreamLimit {
 
     StreamLimit() {
         // The stone has one (SHARED); the tests make their own.
+        this(new Texts(STONE_BUSY, MEMBER_BUSY, "{} download(s) were answered as busy, and {} place(s) went to somebody who held fewer, since the last such message; "
+                + "the stone streams {} at once and a Member {} (eds.stream.max.downloads, eds.stream.max.downloads.per.member)."), false, System::nanoTime);
+    }
+
+    StreamLimit(final Texts texts, final boolean timed, final LongSupplier clock) {
+        this.texts = texts;
+        this.timed = timed;
+        this.clock = clock;
     }
 
     /**
@@ -316,18 +391,35 @@ public final class StreamLimit {
      * @throws EDSException with SERVICE_BUSY, if the Member has as many as allowed, or the stone has and the shares are even
      */
     public Place take(final long memberId, final String source, final int perStone, final int perMember, final long lifetimeSeconds) {
+        return take(memberId, source, perStone, perMember, lifetimeSeconds, null);
+    }
+
+    /**
+     * Takes a place for an answer.
+     *
+     * @param memberId         The Member who asks
+     * @param source           The source of the request, null for none
+     * @param perStone         Answers at once in the stone, 0 for any number
+     * @param perMember        Answers at once of one Member, 0 for any number
+     * @param lifetimeSeconds  After this time a place which is still taken is given back
+     * @param action           Ends the answer if its place is taken away, see {@link Place#loaded(long, Runnable)}; null if its content is loaded first
+     * @return The place, to release when nothing holds the answer any more
+     * @throws EDSException with SERVICE_BUSY, if the Member has as many as allowed, or the stone has and no place can be taken away
+     */
+    public Place take(final long memberId, final String source, final int perStone, final int perMember, final long lifetimeSeconds, final Runnable action) {
         final String from = (source != null) ? source : NO_SOURCE;
         synchronized (lock) {
-            final long now = System.nanoTime();
+            final long now = clock.getAsLong();
             sweep(now);
 
             if ((perMember > 0) && reached(memberId, perMember)) {
-                throw busy(MEMBER_BUSY, perStone, perMember);
+                throw busy(texts.memberBusy(), perStone, perMember);
             }
             if ((perStone > 0) && (places.size() >= perStone)) {
-                final Place other = fairShare(memberId, from, now);
+                final Place fair = fairShare(memberId, from, now);
+                final Place other = (fair != null) ? fair : overtime(memberId, now);
                 if (other == null) {
-                    throw busy(STONE_BUSY, perStone, perMember);
+                    throw busy(texts.stoneBusy(), perStone, perMember);
                 }
                 places.remove(other);
                 other.stop(End.GIVEN);
@@ -335,7 +427,7 @@ public final class StreamLimit {
                 summary(perStone, perMember);
             }
 
-            final Place place = new Place(memberId, from, now, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds));
+            final Place place = new Place(memberId, from, now, now + TimeUnit.SECONDS.toNanos(lifetimeSeconds), action, waitsForLoading(action) ? null : Long.valueOf(now));
             places.add(place);
             return place;
         }
@@ -350,7 +442,7 @@ public final class StreamLimit {
     public int running() {
         synchronized (lock) {
             // A place which expired is not running: a leaked one must not go on costing a write its slot.
-            sweep(System.nanoTime());
+            sweep(clock.getAsLong());
             return places.size();
         }
     }
@@ -396,6 +488,18 @@ public final class StreamLimit {
         return null;
     }
 
+    // For a Member who holds none: the oldest place which has had its time to be read. Null if there is none.
+    private Place overtime(final long memberId, final long now) {
+        final boolean asks = timed && places.stream().noneMatch(place -> place.memberId == memberId);
+
+        return asks ? places.stream().filter(place -> (place.free != null) && ((now - place.free) >= 0)).findFirst().orElse(null) : null;
+    }
+
+    // Only content is loaded behind its place; without an action nobody could end its answer yet.
+    private boolean waitsForLoading(final Runnable action) {
+        return timed && (action == null);
+    }
+
     private <K> Map<K, Integer> count(final Predicate<Place> which, final Function<Place, K> by) {
         final Map<K, Integer> counts = new HashMap<>();
         for (final Place place : places) {
@@ -419,11 +523,11 @@ public final class StreamLimit {
         return most;
     }
 
-    // Of the Member's places of the source, one whose request has ended, else the one which moved the fewest bytes a second.
+    // Of the Member's places of the source which can go to somebody else, one whose request has ended, else the one which moved the fewest bytes a second.
     private Place slowest(final String source, final long memberId, final long now) {
         Place slowest = null;
         for (final Place place : places) {
-            if (place.source.equals(source) && (place.memberId == memberId) && ((slowest == null) || place.goesBefore(slowest, now))) {
+            if ((place.free != null) && place.source.equals(source) && (place.memberId == memberId) && ((slowest == null) || place.goesBefore(slowest, now))) {
                 slowest = place;
             }
         }
@@ -441,9 +545,7 @@ public final class StreamLimit {
     private void summary(final int perStone, final int perMember) {
         final long now = System.currentTimeMillis();
         if ((now - lastSummary) >= SUMMARY_MILLIS) {
-            LOGGER.warn("{} download(s) were answered as busy, and {} place(s) went to somebody who held fewer, since the last such message; "
-                    + "the stone streams {} at once and a Member {} (eds.stream.max.downloads, eds.stream.max.downloads.per.member).",
-                    refused, given, perStone, perMember);
+            LOGGER.warn(texts.summary(), refused, given, perStone, perMember);
             refused = 0;
             given = 0;
             lastSummary = now;

@@ -52,6 +52,8 @@ public final class LockTimeout {
     public static final long DEFAULT_MILLIS = 3000;
     /** The longest wait which is taken, in milliseconds: ten minutes. */
     public static final long LARGEST_MILLIS = 600_000;
+    /** How long the end of a write of large content waits for a lock, at least: the work of hours must not be lost for a row held a few seconds. */
+    public static final long TAIL_MILLIS = 30_000;
     /** What {@link #apply(Connection, long)} answers when there is nothing to put back. */
     public static final long NOTHING_TO_RESTORE = -1;
 
@@ -135,6 +137,25 @@ public final class LockTimeout {
         if (previous >= 0) {
             setH2(connection, previous);
         }
+    }
+
+    /**
+     * Once the last byte of an upload or of a copy of large content is written, and before the first statement which waits for
+     * a row again (the hold of the Trustee row, which comes before the change of the stored bytes of the Circle), the request is
+     * told to wait long for a lock: it has written for as long as its client or the content took, and must not be rolled back,
+     * and so lost, because a short change of a trustee holds a row a few seconds. The wait for a lock at its start was the
+     * short one of a request ({@link #millis()}).
+     *
+     * @param connection The connection of the transaction
+     * @param written    What the write gave
+     * @param <T>        What a write gives
+     * @return What the write gave
+     * @throws SQLException if the database refuses
+     */
+    public static <T> T waitLongerAtTheEnd(final Connection connection, final T written) throws SQLException {
+        apply(connection, Math.max(millis(), TAIL_MILLIS));
+
+        return written;
     }
 
     private static void setH2(final Connection connection, final long millis) throws SQLException {

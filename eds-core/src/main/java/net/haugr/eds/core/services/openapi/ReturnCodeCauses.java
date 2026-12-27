@@ -76,7 +76,8 @@ final class ReturnCodeCauses {
                 + "between the start of a download and its stream, or the Data Object was changed again and again while a fetch read it; or the request changed the same data as another request at "
                 + "the same moment, and the database refused one of them (nothing was changed); or a write finds that the writes and the downloads under way "
                 + "share all the database connections which the stone allows them (eds.db.pool.size, less a reserve), or the Member has four writes under way; "
-                + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size). "
+                + "or the pool of the database had no free connection for the request within the acquisition time of 5 seconds (eds.db.pool.size); "
+                + "or a copy or a move of content was cut off, as the stone stops (nothing was changed). "
                 + "The request may be sent again shortly.");
         CAUSES.put(ReturnCode.INSUFFICIENT_STORAGE, "Storing the content, or the objects (the amount the stone counts for each), would exceed "
                 + "eds.data.max.total.size, the ceiling for all stored content.");

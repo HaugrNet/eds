@@ -341,6 +341,15 @@ final class SecretsTest extends DatabaseSetup {
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(chamberRequest("deep chamber", deepValue)).getReturnCode());
     }
 
+    /** So is one with a number the parser can't take. */
+    @Test
+    void testAKeyWithANumberOutOfRangeIsNotOfTheConvention() {
+        final ManagementBean bean = prepareManagementBean();
+        for (final String value : JsonFactoriesTest.numbersOutOfRange()) {
+            assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), bean.processCircle(chamberRequest("chamber of numbers", value)).getReturnCode());
+        }
+    }
+
     private static ProcessTrusteeRequest repair(final String circleId, final int keyVersion) {
         final ProcessTrusteeRequest repair = secretsRequest(MEMBER_1, circleId, new TrusteeSecret(MEMBER_3_ID, SECRET_3));
         repair.setKeyVersion(keyVersion);

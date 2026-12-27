@@ -160,6 +160,15 @@ final class FeatureDeclarationTest {
         assertEquals("The declaration must be a JSON object.", e.getMessage());
     }
 
+    /** The parser has exceptions of its own for such numbers: they were a 500 on PUT /features. */
+    @ParameterizedTest
+    @MethodSource("net.haugr.eds.core.JsonFactoriesTest#numbersOutOfRange")
+    void testADeclarationWithANumberOutOfRangeIsRefused(final String declaration) {
+        final VerificationException e = assertThrows(VerificationException.class, () -> FeatureDeclaration.parse(declaration, MAX));
+
+        assertEquals("The declaration must be a JSON object.", e.getMessage());
+    }
+
     @ParameterizedTest
     @MethodSource("refusedDeclarations")
     void testWhatIsRefused(final String declaration, final String because) {

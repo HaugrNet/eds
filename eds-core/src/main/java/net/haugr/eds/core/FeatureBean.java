@@ -37,6 +37,7 @@ import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.FeatureManager;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.features.FeatureEvent;
 import org.slf4j.Logger;
@@ -182,11 +183,27 @@ public class FeatureBean {
     }
 
     public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        return run(manager -> manager.entry(token, circleId, feature, entryId), EntryResponse::new);
+        return entry(token, circleId, feature, entryId, ContentGate.OPEN);
+    }
+
+    /** As {@link #entry(byte[], String, String, String)}, for who counts the large content which is loaded. */
+    public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId, final ContentGate gate) {
+        return run(manager -> {
+            manager.askBeforeLoading(gate);
+            return manager.entry(token, circleId, feature, entryId);
+        }, EntryResponse::new);
     }
 
     public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query) {
-        return run(manager -> manager.entries(token, circleId, feature, query), EntryResponse::new);
+        return entries(token, circleId, feature, query, ContentGate.OPEN);
+    }
+
+    /** As {@link #entries(byte[], String, String, EntryQuery)}, for who counts the large content which is loaded. */
+    public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query, final ContentGate gate) {
+        return run(manager -> {
+            manager.askBeforeLoading(gate);
+            return manager.entries(token, circleId, feature, query);
+        }, EntryResponse::new);
     }
 
     public EntryResponse count(final byte[] token, final String circleId, final String feature, final String kind, final Long after) {

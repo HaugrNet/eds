@@ -197,7 +197,7 @@ public final class FetchMemberManager extends AbstractManager<MemberDao, FetchMe
      * @param trustees The Trustee records
      * @return The Circles
      */
-    private List<Circle> convertCircles(final Collection<TrusteeEntity> trustees) {
+    private static List<Circle> convertCircles(final Collection<TrusteeEntity> trustees) {
         final List<Circle> circles = new ArrayList<>(trustees.size());
         for (final TrusteeEntity trustee : trustees) {
             circles.add(convert(trustee.getCircle(), null));

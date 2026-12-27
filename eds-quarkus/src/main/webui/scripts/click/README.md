@@ -20,6 +20,9 @@ eds-quarkus/src/main/webui/scripts/click/run.sh
 file in view and edit, saved, new, followed by its links, the hostile documents of
 `scripts/hostile-documents.ts` shown as text, and three widths), on a stone it claims itself.
 
+`CLICK_SCRIPT=rooms.ts run.sh` runs only what the list of rooms asks of the stone, for a person whom others put into many
+chambers (`rooms.ts`); its other persons are users of `scripts/flow`, so build those first, see the head of the file.
+
 `run.sh` starts a stone of its own for each run: `eds-quarkus/target/eds-rune.jar`,
 empty, with the in-memory database and a fresh MasterKey, on port 8091 (or
 `CLICK_STONE_PORT`), and stops it afterwards. `click.ts` can also be run alone

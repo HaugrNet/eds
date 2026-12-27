@@ -17,6 +17,8 @@
 package net.haugr.eds.core.stream;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import net.haugr.eds.core.exceptions.EDSException;
 
 /**
@@ -44,8 +46,31 @@ public final class LargeContent {
     // Only for a place which was forgotten; a slow client may read for hours.
     private static final long LIFETIME_SECONDS = TimeUnit.DAYS.toSeconds(1);
 
+    private static final AtomicReference<Supplier<ContentGate>> GATES = new AtomicReference<>();
+
     private LargeContent() {
         // Utility class, no instances.
+    }
+
+    /**
+     * Installs who gives the gate of the request at hand, which knows when its answer is over; null removes it.
+     *
+     * @param gates Gives the gate of the request at hand, or null for none
+     */
+    public static void install(final Supplier<ContentGate> gates) {
+        GATES.set(gates);
+    }
+
+    /**
+     * The gate of the request at hand.
+     *
+     * @return The gate, which is open where nobody has installed one
+     */
+    public static ContentGate gate() {
+        final Supplier<ContentGate> gates = GATES.get();
+        final ContentGate gate = (gates != null) ? gates.get() : null;
+
+        return (gate != null) ? gate : ContentGate.OPEN;
     }
 
     /**

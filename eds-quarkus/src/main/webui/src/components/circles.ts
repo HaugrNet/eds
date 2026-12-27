@@ -1,7 +1,7 @@
 import { MemberRole, TrustLevel, type Circle, type Member } from '../api';
 import { managesRoom } from '../access-rules';
 import { openNewRoomDialog } from './new-room-dialog';
-import { isChamberRoom, listedAsChamber } from '../e2e/rooms';
+import { kindListed, listedAsChamber } from '../e2e/rooms';
 import { clear, h } from '../dom';
 import { addMember, allRooms, circleOf, renameRoom, setRoomAvatar, deleteUser, hasAdministratorRole, isFirstAdministrator, listUsers, myTrustees, removeMember, roomsOf, setRole } from '../account';
 import { count, unread, watchRooms } from '../notifications';
@@ -54,6 +54,8 @@ export class EdsCircles extends HTMLElement {
   private listeners = new AbortController();
   /** What the lists were made of when last shown, to tell a change. */
   private seen = '';
+  /** The lists are to be shown although nothing changed: a load asked for it, and none was shown since. */
+  private due = false;
   private watch: number | undefined;
 
   connectedCallback(): void {
@@ -161,33 +163,41 @@ export class EdsCircles extends HTMLElement {
 
   private async fill(onlyChanged: boolean): Promise<void> {
     const generation = ++this.generation;
+    // A look which overtakes a load shows the lists in its place.
+    this.due ||= !onlyChanged;
     const [trustees, users] = await Promise.allSettled([myTrustees(), listUsers()]);
     const me = users.status === 'fulfilled' ? users.value.find((u) => u.memberId === session()?.memberId) : undefined;
     const administrator = hasAdministratorRole(me);
     const firstAdministrator = isFirstAdministrator(me);
     let everyRoom: Circle[] = [];
-    if (administrator) {
+    // The memberships don't say which rooms are chambers; the list of the rooms does, and is asked again only for a new one.
+    const unknown = trustees.status === 'fulfilled' && trustees.value.some((trustee) => !kindListed(trustee.circleId ?? ''));
+    if (administrator || unknown) {
       try {
-        everyRoom = await allRooms();
+        const listed = await allRooms();
+        everyRoom = administrator ? listed : [];
       } catch {
-        // Then only the own rooms.
+        // Then only the own rooms, and no mark at a new one until the next look.
       }
     }
     if (generation !== this.generation || this.leaving.size > 0) {
       return;
     }
-    // What the lists are made of; a failed look changes nothing by itself.
+    // What the lists are made of; a failed look changes nothing by itself. That a kind is known now is a change, also of a room:
+    // it was joined as one which may not be opened.
+    const kindOf = (circleId: string): string => (!kindListed(circleId) ? 'unknown' : listedAsChamber(circleId) ? 'chamber' : 'room');
     const seen = trustees.status === 'fulfilled' && users.status === 'fulfilled'
       ? JSON.stringify([
-        trustees.value.map((trustee) => [trustee.circleId, trustee.circleName, trustee.circleAvatar, trustee.trustLevel]),
+        trustees.value.map((trustee) => [trustee.circleId, trustee.circleName, trustee.circleAvatar, trustee.trustLevel, kindOf(trustee.circleId ?? '')]),
         everyRoom.map((circle) => [circle.circleId, circle.circleName, circle.avatar, circle.chamber]),
         users.value.map((user) => [user.memberId, user.accountName, user.avatar, user.memberRole, user.firstAdministrator]),
       ])
       : '';
-    if (onlyChanged && (seen === '' || seen === this.seen)) {
+    if (onlyChanged && (seen === '' || (seen === this.seen && !this.due))) {
       return;
     }
     this.seen = seen;
+    this.due = false;
     this.rendered.abort();
     this.rendered = new AbortController();
     this.openDetails.clear();
@@ -246,9 +256,8 @@ export class EdsCircles extends HTMLElement {
     const details = h('div', { class: 'details' });
     const li = h('li', { class: 'room' });
     const toggle = h('button', { class: 'icon disclose', 'aria-label': t('Members of {room}', { room: circle.circleName ?? '' }) }, '▸');
-    // A chamber is marked: the stone says so for every Circle it shows, a room of the member's or one an administrator sees.
-    const mark = h('span', { class: 'chamber-mark', hidden: true, title: t('A chamber: end-to-end encrypted. Only its members can read the content, with the key of the chamber on their devices.') }, t('Chamber'));
-    void isChamberRoom(circleId).then((chamber) => { mark.hidden = !chamber; }).catch(() => undefined);
+    // A chamber is marked, as the list of the rooms says. None is opened for that: their number is not the member's choice.
+    const mark = h('span', { class: 'chamber-mark', hidden: !listedAsChamber(circleId), title: t('A chamber: end-to-end encrypted. Only its members can read the content, with the key of the chamber on their devices.') }, t('Chamber'));
     const button = h('button', { class: 'circle', 'aria-current': this.selected === circleId ? 'true' : undefined },
       avatar('room', circle.avatar, circle.circleName ?? ''),
       h('span', { class: 'circle-name-text' }, circle.circleName ?? ''),

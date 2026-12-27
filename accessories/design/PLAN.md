@@ -108,14 +108,14 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.managers` | The business logic. `AbstractManager` (credentials, the claim, the Member's rights, the lock order), `AuthenticatedManager`, one manager per operation group (`ProcessMemberManager`, `ProcessCircleManager`, `ProcessTrusteeManager`, `ProcessDataManager`, `ProcessDataTypeManager`, `UploadDataManager`, `DownloadDataManager`, `FetchDataManager` and the other Fetch managers, `MediaManager` (download tokens, thumbnails), `MasterKeyManager`, `MasterKeyRotationManager`, `RotationManager`, `SanityManager`, `SettingManager`, `StatusManager`, `FeatureManager`, ...), and the guards: `ClaimCode`, `LoginDelay`, `AuthAttempts`, `RecoveryAttempts`, `StorageCeiling`, `EntrySeals`, `DownloadGrant`, `ChamberContent`, `FeatureFolder`, `ContentSizes`, `Thumbnails` |
 | `core.jce` | The crypto on the JCE: `Crypto`, `MasterKey`, `HybridKem`, `DataFormat` and `DataStreams` (the content format), `RowSeal` and `ValueSeal`, `RecoveryKeys`, `EntropyVerifier`, `PassphraseLimit` (*Crypto*) |
 | `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
-| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
+| `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `LargeContent`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
 | `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), the places of the large answers (`AnswerPlaces`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
@@ -389,7 +389,8 @@ than 200 means an EDS outcome.
 ### Responses and return codes
 
 Every response extends `EDSResponse`: `returnCode`, `returnMessage` and `ok` (true when
-`returnCode` is 200). The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
+`returnCode` is 200). The class cuts a message of more than 2000 characters
+(`Constants.MAX_RETURN_MESSAGE_LENGTH`), so no answer repeats a large input. The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
 caller can correct, 5xx an error of the stone):
 
 | Code | Name | HTTP status in resource and content endpoints | Raised when |
@@ -446,7 +447,7 @@ keeps its own response.
 
 **Errors before EDS.** What the HTTP layer answers before a request reaches an operation
 keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
-page"): malformed JSON, an invalid enum value or invalid Base64, and a missing body (400,
+page"): malformed JSON (text after the JSON value too), an invalid enum value or invalid Base64, and a missing body (400,
 `VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
 (405) and the wrong content type (415), `WARNING`. These are documented once as the shared
 responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
@@ -594,6 +595,7 @@ replaces it, an integer).
 
 - JSON is produced and read by Jackson (`quarkus-rest-jackson`), not JSON-B: the schemas describe
   the Jackson output. Responses include `ok` and null fields; unknown request fields are ignored.
+  Text after the JSON value of a request body is refused, white space aside (`TextLimitCustomizer`).
 - IDs are UUIDs in their textual form (`Constants.ID_PATTERN_REGEX`), written in lower case. An id sent in upper or
   mixed case is accepted and is the same id (*Names, ids and values*).
 - `byte[]` is Base64 (`format: byte`); credentials, keys and data too.
@@ -1235,6 +1237,64 @@ storage format. It is bound to the Circle, the Data Object and the version of th
 - Known limit: word-based passphrases are rated per character (see "PBKDF2 stays for passphrases"); the
   bundled blocklist is small.
 
+### The estimate in numbers
+
+The parts of the secret are the edges of a graph from each place to a later one; the estimate is the cheapest way from the first place to
+the last. All logarithms are to the base 2, computed as `log(x) / log(2)` in double precision; `n` is the length of the
+part, `i` the place it starts at (from 0), `v` the price of its symbols which differ from their plain form (above: 0, 1 or the
+logarithm of the sum). A part is tried at every length from the shortest on.
+
+| Part | Shortest | Bits |
+|---|---|---|
+| One symbol (its *literal*) | 1 | log of the pool: the sum of 26 (a to z), 26 (A to Z), 10 (digits), 33 (other ASCII) and 32 (all others), each if the secret has one of the kind, at least 2. A letter of a dense script: 10, and it is in no pool. Binary data: log of the number of different bytes, at least 2 |
+| A part said before (it may overlap itself) | 3 | 1 + log i + log n, + v unless it is the same symbol for symbol |
+| A sequence, step -2 to 2 between code points | 3 | literal of the first + log 5 + log n; on the plain forms + v |
+| Two such sequences taking turns | 6 | literals of the first two + 2 log 5 + log n; on the plain forms + v |
+| A part of an ordered run, forwards or backwards | 4 | log ROWS + log n + v |
+| A walk on a keyboard, whose steps repeat after p = 1, 2 or 3 | 4 | log KEYS + p log 6 + log n + v |
+| A part said before, a key to the left or the right | 3 | 1 + log 6 (three keyboards, two sides) + log i + log n + v |
+| A word of the blocklist (at least 4 symbols), or a word of the context, such as the account name (at least 3) | the word | log of the number of words of both lists, at least 2, + v, + 1 if a symbol stands for a letter, + 1 for a word of the blocklist backwards |
+| A machine's bytes: a run of any constant step | 5 | literal of the first + log 511 + log n |
+
+In binary data only symbols, repeats, sequences and sequences taking turns are looked for; it has no plain forms. A machine's bytes have
+the run of any step in place of the sequence.
+
+- **The ordered runs** (ROWS = 1086, the symbols of all runs, twice for the two directions), by their plain forms:
+
+  ```
+  1234567890 qwertyuiop asdfghjkl zxcvbnm qwertzuiop yxcvbnm azertyuiop qsdfghjklm wxcvbn pyfgcrl
+  aoeuidhtns qjkxbmwvz qwfpgjluy arstdhneio абвгдеёжзийклмнопрстуфхцчшщъыьэюя йцукенгшщзхъ
+  фывапролджэ ячсмитьбю αβγδεζηθικλμνξοπρστυφχψω אבגדהוזחטיכלמנסעפצקרשת
+  ابتثجحخدذرزسشصضطظعغفقكلمنهوي 가나다라마바사아자차카타파하 ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ ㅁㄴㅇㄹㅎㅗㅓㅏㅣ ㅋㅌㅊㅍㅠㅜㅡ
+  일이삼사오육칠팔구십백천만 하나둘셋넷다섯여섯일곱여덟아홉열 零一二三四五六七八九十百千万億 〇一二三四五六七八九十 壹贰叁肆伍陆柒捌玖拾 甲乙丙丁戊己庚辛壬癸 子丑寅卯辰巳午未申酉戌亥
+  あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン
+  いろはにほへとちりぬるをわかよたれそつねならむうゐのおくやまけふこえてあさきゆめみしゑひもせす
+  ```
+- **The keyboards of the walks** (KEYS = 131), row by row, each row half a key to the right of the one above, so that a key touches six
+  others (left, right, above, above right, below left, below). A symbol of `!@#$%^&*()_+{}|:"<>?` is on the key of the same place in
+  `1234567890-=[]\;',./`. A symbol on no key is part of no walk and of no part a key to the side.
+
+  ```
+  1234567890-= qwertyuiop[] asdfghjkl;' zxcvbnm,./
+  1234567890ß qwertzuiopü+ asdfghjklöä# yxcvbnm,.-
+  1234567890 azertyuiop qsdfghjklmù wxcvbn,;:!
+  ```
+- **Symbols which stand for letters** in the words, after the plain form: `4` `@` a, `8` b, `(` c, `3` e, `6` g, `1` `!` i, `0` o, `5` `$` s,
+  `7` `+` t, `2` z. A word with spaces is in its list without them, too.
+- **Separators.** The candidates are the symbols (by plain form) which occur at least twice, ordered by how many of their runs are as far from the
+  run before as that one was from its own, then by their number, then by their first place. The secret is rated without the first one, two and three of them, and
+  (a text only) without all its spaces and ASCII punctuation; nothing is left out of a machine's bytes. Such a rating is that of the rest, + the log of the pool of each symbol left out (26, 10, 33, 32 of the plain form,
+  10 bits for a dense one; in binary data the literal of the data, the log of the number of different bytes), + the price of the places: for
+  each symbol left out min(distance from the one before, 16) times the number m of different ones left out, + which of them it is, and these
+  numbers rated as binary data with a literal of 4 + log m. The distance of the first one is its place counted from 1.
+- **Streams.** Taken apart into s = 2 or 3 streams (every s-th symbol) the secret costs the sum of the streams + log s; a secret in which every run of a
+  symbol has a length which s divides costs what it does with the runs cut to that part, + log s. The literals are those of the whole secret.
+- **A machine's bytes** (`verifyMasterKeySource` and not UTF-8) have a literal of 8, unless the different ones are fewer than 0.7 of
+  256 (1 - (255/256)^n); then it is that of binary data. Sorted as a whole, up or down, from 16 bytes on, the source costs at most
+  1 + the sum of log((255 + k) / k) for k from 1 to its length.
+- **Part of this specification** are the files `entropy-blocklist.txt` (the words), `fixed-unicode.txt` (what is not visible, what is dense, the
+  plain forms) and `entropy-vectors.txt` (secrets with their estimates to four decimals, which every implementation must meet).
+
 ### Removed features
 
 No RSA and no signatures (no sign, verify or fetch-signature endpoints, no `eds_signatures` table, no
@@ -1751,9 +1811,10 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   downloads it from the content endpoint.
   The fetch holds no row, so another request may change the Data Object at any time after it
   was looked up. What is answered, with `data`, for the metadata alone and with `CONTENT_TOO_LARGE`,
-  is therefore read by one statement (`DataDao.findWholeObject`), as one statement sees one
+  is therefore read by one statement (`DataDao.findWholeObject`), the last one if there are several, as one statement sees one
   moment on both databases: the row, its folder, its thumbnail, the stored length and the header
-  of the content, and the content itself only if it is no longer, as stored, than content of
+  of the content, and the content itself only if it is no longer, as stored, than it is asked for: first 256 KiB,
+  and for more, once the answer has its place (*Streaming*, 8), as much as content of
   the inline limit is (`DataFormat.ciphertextLength`), so nothing longer is loaded. The statement
   joins the Trustee row of the Member: a Data Object which was deleted, or whose Circle the
   Member was taken out of, since the request found it is answered as not found
@@ -1761,10 +1822,25 @@ the web app's own CSP and preview limits are in `RUNE.md`.
   holds is compared with what the statement read of it (folder, name, Name Key, media type); if it was
   changed, it is read anew, which checks its seal, and the Data Object looked for again. Content
   in smaller chunks, which is longer as stored but within the limit, is looked for again with the
-  length it has. After five looks the fetch is answered `SERVICE_BUSY` ("The Data Object
+  length it has. After six looks the fetch is answered `SERVICE_BUSY` ("The Data Object
   was changed while it was read; try again."). A Data Object without content is answered without `data`.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
+
+### The worker threads
+
+The stone has 200 worker threads, on every machine, and makes all of them at the start:
+`quarkus.thread-pool.max-threads=200`, and `quarkus.thread-pool.core-threads` with the
+value of the first, so that an operator who changes the maximum changes both. None ends
+before the stone stops.
+
+This is for the memory, not for the speed. A thread which the pool (JBoss Threads,
+`EnhancedQueueExecutor.ThreadBody.run`) makes *for a task* runs it and then its loop from the
+same method, so a variable of that method keeps this first task until the thread ends:
+the context of the request, its body and its answer. Quarkus makes one thread at the start
+by default and the others when they are needed, so 30 large pages at once, all sent, still
+held 567 to 694 MB. A thread which is made without a task keeps nothing. Newer versions
+(3.12.0) have the same method.
 
 ### Receiving request bodies
 
@@ -1777,7 +1853,8 @@ parts, in the order a request meets them:
 | HTTP layer | `quarkus.http.limits.max-body-size` 1100M (must be at least `eds.stream.max.object.size` for the upload; every other body is limited below); header size 20K, at most 100 headers and 100 trailers (`HeadGuard`, a constant), request line 4096; idle timeout `EDS_HTTP_IDLE_TIMEOUT` (5M), read timeout `EDS_HTTP_READ_TIMEOUT` (60S) |
 | `PlainPath` (priority 1600, before `ApiHeaders`) | A path under `/api/v1` which is not in its plain form (an empty, dot or dotdot segment, `;`, `\`, a trailing dot, any `%` escape but in the two names, `/dataTypes/<name>` and `/status/keys/<label>`, where only upper-case `%HH` of what needs one is allowed, and no `.`/`..` component between `%2F`/`%5C` (a status key is refused such a label at its creation, `StatusManager.pathFlaw`; a Data Type is withdrawn through the body route); a path not starting with `/api/v1` which the router takes there, an absolute-form target) is `400` (returnCode 406) before anything is read, with a fixed text, the headers of the API, and the connection closed. So for every path which passes, `HttpUtils.normalizePath(path) == path`: the class (`BodyLimit`) and the upload test read what a proxy read, whatever it decodes or merges (`PlainPathFuzzTest` checks it over a seeded sample, with a model of a decoding proxy as the second oracle). Only `/api/v1` is checked (not Rune's pages, not the management port). A malformed escape is a bare `400` of the router before the filters, on every path; the check here is the second line. Debug log per refusal (reason, method, source; never the path), one info line per start |
 | `BodyLimit` (before the routes) | A table by method and normalized path gives every body a class (`BodyClass`); the default, for what no entry names (a body on GET/HEAD/DELETE/OPTIONS, an unknown path), is the smallest. **Pre-authentication** (`login`, `logout`, `authenticated`, `version`, `masterKey`): 64 KiB. **JSON** (every other operation with a body, `updateMember` among them): 1 MiB; a thumbnail (`PUT /data/{id}/thumbnail`) 262144 bytes, in the JSON pool. **Large** (`addData`, `updateData`, `POST /data`, `PUT /data/{id}`, `setSecrets` and `PUT /circles/{id}/secrets`, the entries of the features): `max(16 MiB, Base64(eds.data.max.inline.size) + 1 MiB)`. The content upload (`PUT /data/{id}/content`, told by the normalized path) is exempt; with the head of its answer the stream of its body is taken off the request (`addHeadersEndHandler`, `request.handler(null)`), so what still comes is thrown away and not collected. A `Content-Length` over the limit of the class is `413` before anything is read, with a text for the class; a chunked body is `411` ("A request body needs a Content-Length."); a request with neither has no body. The refusal closes the connection |
-| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives, a second line behind the check of the length: past the limit it is answered `413`, not received further and the connection closed. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/4, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 8, 32 and 88 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes are held until the response ends (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
+| `BodyReceiver` (pre-matching filter) | Collects the body in memory on the event loop. It must be complete within the time of its class, 10 s (pre-authentication), 60 s (JSON) or 130 s (large), constants (`408`: "The request body did not arrive within N seconds."), and keep a pace as well: 10 s of grace, then `eds.stream.min.bytes.per.second` on average (1024 B/s where that is 0); a body which falls behind is answered `408` and the connection closed. The pace is an average, so the time in all is what ends a body which sent all but a byte at once (522 s for 16 MiB; a silent connection ends at the 5 minutes of the idle timeout). It is counted as it arrives, a second line behind the check of the length: past the limit it is answered `413`, not received further and the connection closed. A source may hold at most its share of each pool: a quarter of the pool of the pre-authentication bodies and of the JSON bodies, a half of the pool of the large bodies, and at least two bodies of the largest size of the pool. The bodies of a class hold at most the pool of the class (`BodyGate`: budget `max(heap/8, 32 MiB)`, a sixteenth for the pre-authentication class, a quarter for JSON, the rest, and at least two large bodies, for the large class: 4, 16 and 44 MiB at 512 MiB) as the bytes arrive, and give back exactly what they took to their own pool when the request ends; beyond either, `503` `SERVICE_BUSY` ("The stone cannot take this request body now: its memory for request bodies is in use, or this source has used its share of it. Try again shortly."). It answers `100 Continue` for `Expect: 100-continue`. A flood of one class stops that class while it runs, no other; the bytes count until the response ends, or, if the client leaves before, until RESTEasy is done with the request (its completion callback; a `Cleaner` finds a request which ended by an error of the memory), as the thread which works on it holds the body until then (the stone-wide stop of the pool by their lock waits is ended by the write limit, item 6 below). |
+| `TextLimitCustomizer` (the object mapper) | What the reader of JSON takes, before any login: a text of any length (the body bounds it), at most 10,000 tokens in one body (`20 * Constants.MAX_SECRETS_PER_REQUEST`) and at most 768 bytes of UTF-8 for the name of a field (a setting key has at most 256 characters). More is `400` with returnCode 406 ("The request could not be answered: Bad Request."). The reasons and the costs in heap: `SECURITY.md`, "The size of a request". |
 | `BodyCounter` (reader interceptor) | The second line: counts the bytes the JSON reader takes and answers `413` past the limit |
 
 The source is the address a request comes from (`RequestSource`, *Limits against anonymous
@@ -1911,7 +1988,9 @@ stone would fail. The stone limits them instead of reading differently:
    source the same holds between its Members. The place is revoked: the stream which
    holds it fails at its next read or write, or at once if it waits in one, with
    "The stream was ended: the stone streamed all it allows, and its place went to
-   somebody who held fewer." Only when the shares are even is the request refused.
+   somebody who held fewer." An upload, and a download of which no byte was sent yet, are
+   answered `503` `SERVICE_BUSY` with that text; a download under way is cut short.
+   Only when the shares are even is the request refused.
 3. **A write timeout** (`eds.stream.write.timeout.seconds`, 60): a write or flush of the
    response which the client doesn't take in that time is ended (`WriteDeadline`
    interrupts the writing thread, which Quarkus REST turns into an `IOException`; it is
@@ -1951,6 +2030,35 @@ stone would fail. The stone limits them instead of reading differently:
    the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
    and a lock helper of a DAO which was given it refuses to run for a write which
    was not counted. A starved pool is answered `SERVICE_BUSY` (`ConflictFailures.isStarved`).
+7. **Places of the large answers** (`AnswerPlaces`, `StreamLimit.ANSWERS`). A worker which writes a
+   JSON answer waits without a deadline while more than 64 KiB of it is unread, so clients which do not
+   read could take all workers. An answer over 48 KiB (`AnswerSize`) to an operation which only reads
+   takes one of 32 places, 6 for a Member, in a response filter, when it is ready and before it is
+   written; without one it is `SERVICE_BUSY` (503 for a GET, 200 with the code for a JSON operation), and
+   nobody waits for a place. The Member is told by the core (`RequestFacts`) when the credential was right;
+   a status key is of nobody. The shares are those of point 2; as nothing is told of the bytes, the oldest
+   place goes. The worker can't see that its place went, so the place has an action which closes the connection from the front
+   of the pipeline, on its event loop, if this answer has not ended: that wakes the worker, and a request which
+   waits on the connection (`OneAtATime`) never begins. The action runs under the lock of `StreamLimit`,
+   so it only hands over and takes no lock. **The place is given back when Quarkus REST is done with the request**
+   (its completion callback, on the thread which wrote the answer), also after a failure or when the
+   client has left; not at the end of the request as Vert.x tells it, which comes at the close of the
+   connection too, while the worker still holds the answer. A place which was forgotten ends after a day.
+   The answer to a write is never refused, as the write is done and would be repeated; for `POST /settings`,
+   which reads and writes, the service marks a request with changes.
+8. **Places of the answers with large content** (`LargeContent`, `StreamLimit.CONTENT`). An answer with more than
+   256 KiB of content as stored (a page of entries or one entry over REST, `POST /data/fetchData`) takes one before the content is loaded, and then none of
+   point 7. The managers measure first: the statement which reads the content reads none over 256 KiB, the manager
+   tells the stored bytes to the `ContentGate` of the request, which takes the place or refuses (`SERVICE_BUSY`),
+   and a second statement measures and reads it all anew. The gate is open where no
+   answer is written (tests, the jobs, and the socket, which has budgets of its own). There are as many places as fit
+   into a third of the heap at 48 MiB each, or 4.7 times `eds.data.max.inline.size` if that is more, at least 2 and at most
+   32, half of them (at least one) for a Member; worked out at each take, as the setting can change. The shares are those of point 2,
+   with two rules more. A place whose content is still being loaded is never taken away, as nothing could free its memory. And
+   a Member who holds none gets the oldest place whose time is over, 60 seconds and one for each 64 KiB
+   stored, from when the answer is ready to be written; so readers who do not read can't keep all places by holding one each, and who takes about
+   70 KB/s always finishes. The end of a place, and its return, are as in point 7: also a client who leaves while the content is
+   loaded gives it back only when the worker is done.
 
 What this doesn't do: Members who together keep all places with streams at the pace,
 from as many accounts and sources as they have, deny others downloads and uploads (not
@@ -2077,13 +2185,17 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
-  authors, entries and content each in one query (`findMemberNames`,
-  `findEntryExternalIds`, `DataDao.findEntryPageContent`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries). The content is measured and
-  loaded by the same statement (`DataDao.findEntryPageContent`): the sum of the stored lengths
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
+  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
+  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  (the statements of a page do not grow with the number of entries). The page is chosen, and its content
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
+  whatever is written meanwhile; one entry by itself is read the same way, without the bound of a page
+  (`FeatureDao.findEntryWithContent`). That statement is sent with a bound of 256 KiB; only a page or an entry with more is asked for a
+  second time, once the answer has its place (*Streaming*, 8), and what is given is all from that last statement. An entry which grew
+  between the two is looked for once more, then it is `SERVICE_BUSY`. The sum of the stored lengths
   of the parts of the entries of the page (`part_length`, as the stored bytes of a Circle are
-  counted) is a derived table which the content joins only while it is within
+  counted) is a derived table which the content joins only while it is within the bound of the statement, at most
   `Constants.MAX_ENTRY_PAGE_BYTES` (16 MiB), so what is loaded is what was measured, from one
   snapshot at READ COMMITTED, and a page over the bound loads none of its content and is
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
@@ -2092,9 +2204,10 @@ Connections are held for as short a time as the work allows:
   large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
   where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
-  large repeats that work. Concurrent listings are not bounded by this: each may hold up to
-  16 MiB of stored content, in several copies, roughly four times (the stored parts, the
-  decrypted content, its Base64 and the body or frame written from it).
+  large repeats that work. Concurrent listings over REST are bounded by the places of the answers with large content
+  (*Streaming*, 8): each may hold up to
+  16 MiB of stored content, in several copies, roughly three to four times (the stored parts, the
+  decrypted content, its Base64 and the body written from it). Listings on the socket are not bounded by them.
 - **The Circle key before the lock**: add, change, remove and close of entries unwrap the
   Circle key (ECDH and ML-KEM) before `lockCircle`; under the lock the Trustee is
   refreshed and the key unwrapped again only if its key ID changed. An offer to the
@@ -2398,8 +2511,8 @@ final release, never a release candidate; one with breaking changes gets an upgr
   groups (`stonetls`, on a clone of the default transport, so the proxy of the environment and HTTP/2
   stay); an `https:` MasterKey source is read with TLS 1.3 as a minimum. With
   `client-negotiated` the stone does not start on a JDK which has no post-quantum group at all;
-  `TlsGroupCheck` (with `JdkGroups`) logs which of the configured groups the JDK really offers and warns
-  when one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
+  `TlsGroupCheck` (with `JdkGroups`) logs which groups the JDK really offers, of those the HTTP layer sets
+  (the configured ones, and all three hybrids in front of a list without one), and warns when a configured one is dropped. A browser which offers `X25519MLKEM768` gets it; one which does not gets classical P-384.
 - **Headers of every API answer** (`ApiHeaders`, errors of the HTTP layer included, but
   not the socket upgrade; `PlainPath`, in front of it, sets them on its own 400), where the endpoint set none: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options:
@@ -2782,8 +2895,10 @@ entries as `Entry`. The stone knows nothing of what a feature is for.
 message sent as several frames is at most 256 Ki characters in all, 64 Ki before AUTH, counted
 by the endpoint, and over it the connection is closed with **1009**); fields
 which don't apply are omitted; `ref`, chosen by the client (at most 256 characters), is returned
-in the answer to the frame. A frame which isn't a JSON object or has no known `type` is answered
-`VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). The
+in the answer to the frame. A frame which isn't a JSON object, or holds a number the parser can't
+take (more than 1100 characters, or a huge exponent), or has no known `type` is answered
+`VERIFICATION_WARNING` ("The frame must be a JSON object." / "The frame has no known type."). What follows
+the JSON object of a frame is ignored, as in a feature declaration and the settings of a Member; only a request body is refused for it. The
 Origin isn't checked: a cross-site page can't use a browser's connection without the token.
 
 **Connecting and AUTH.**
@@ -2961,7 +3076,8 @@ an entry holds (a client may encrypt it before the stone gets it).
 Rules of a kind: `add` (required: `READ`, `WRITE` or `ADMIN`, the trust level to add); `change`,
 `remove`, `close` (each a list of `author`, `adders` (everyone who may add) and `administrators`;
 empty or absent: nobody); `keep` (`all`, the default; `member` one entry per Member, a new one
-replaces the old and keeps its ID and gets a new position; `member-about` one per Member about each
+replaces the old and keeps its ID and gets a new position, and is refused if it would make the entry
+about itself, through what it is about; `member-about` one per Member about each
 entry, which needs `about`; `age:<seconds>`; `count:<number>`, the newest); `about` (the kind an
 entry of this kind is about, which must be declared; such an entry names the other when it is added
 and goes when the other is removed; a chain of `about` is at most 16 kinds deep and never comes
@@ -3200,9 +3316,14 @@ whole. The kinds stay below 0x40 because the keys of the transaction locks below
 0x45 in the top byte, so no claim is ever one of them. In `pg_locks` such a lock has
 `objsubid` 1, the high 32 bits of the key in `classid` and the low 32 bits in `objid`. It holds a connection of its
 own (taken on a thread without a transaction, so a request's connection is not used) as
-long as it is held, and goes with the connection if the stone dies. A stone holds at most
+long as it is held, and goes with the connection if the stone dies. A host which dies without a word closes no
+connection, so the session of a claim has a short keepalive (`tcp_keepalives_idle` 60 s, `tcp_keepalives_interval` 15 s,
+`tcp_keepalives_count` 8, set after the lock was taken): the database ends it, and the claim with it, after 3 minutes, not
+after the 2 hours an operating system waits by itself. A connection which goes back to the pool lets go of the lock
+first, then of the name, and gets the keepalive of its session back. A stone holds at most
 4 claims at once, of which rotations at most 3 (one place is kept for the sanity job and the MasterKey job, so a Member who keeps rotations going can't keep the housekeeping out); the database has 20 s to answer that a claim was taken, and each
-statement of a claim has 10 s, otherwise the work is left to be offered again. A session
+statement of a claim has 10 s, otherwise the work is left to be offered again. The waits of a rotation for the locks of rows are not bounded by the lock
+timeout of a request but by its transaction, at most `eds.stream.transaction.timeout.seconds`. A session
 which holds a claim has the application name `eds-claim`. Because anybody who can
 connect to the database can take such a lock, a claim which is refused every time for two
 hours is *overdue*: counted in the status (`claimsOverdue`), and the holder of the lock
@@ -3467,7 +3588,9 @@ the stone is locked).
 - **No raw error page.** A failure which no endpoint caught is answered with the EDS answer
   by `FailureMapper` (a JAX-RS `ExceptionMapper<Throwable>`): a conflict as `SERVICE_BUSY`,
   a failure of EDS with its Return Code, anything else as `ERROR` (500) with a reference
-  which the log has with the details; the HTTP status is that of the Return Code. The
+  which the log has with the details; the HTTP status is that of the Return Code. A client
+  which closed its connection with an answer unread, or left a download, is no failure of the
+  stone, and any client can do it as often as it likes: it is logged at DEBUG only. The
   answers of the HTTP layer itself (an unknown path, a body which is not JSON or does not
   fit the request, a body which is missing, a query value which is not a number, a method
   or a media type which is not taken) keep their status and headers and are given the EDS
@@ -3653,6 +3776,9 @@ the last a transaction takes the classes below; a class which the request does n
    taken only by a request which adds to the counted total (stored bytes, and objects), for the last check of the storage ceiling. The claim of a
    fresh stone takes the same rows (`lockForTheFirstAccount`), but nothing else then.
 
+A read of large content asks for its place (*Streaming*, 8) within its transaction, which holds no row but those which the prune
+of a listing deleted. The lock of `StreamLimit` is held for a moment, no statement is sent under it, and nobody waits for a place.
+
 **Invitations.** Grants are deleted under the lock of their Circle by the start of a rotation, a removal, a
 demotion, a leaving and the delete of the Circle; under the row of the invited account alone by its acceptance,
 renewal, removal and deletion. The start holds them while it takes the Trustee rows, so whoever waits for a grant
@@ -3740,15 +3866,18 @@ which it then finds is taken after the row of the object, and a thumbnail writer
 row and waits for the object's row may deadlock with it. The database ends one of them (answered busy,
 503), nothing is damaged, and a retry works.
 
-**Removing entries.** The removal of a feature, a prune of entries and the sweep of the entries of those who left
-(`RotationManager.removeLeft`, one batch of at most 100 in a transaction of its own, so one group) take the order
-as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
+**Removing entries.** The removal of a feature, the removal of an entry with what is about it, a prune of entries and
+the sweep of the entries of those who left (`RotationManager.removeLeft`, one batch of at most 100 in a transaction
+of its own, so one group) take the order as it stands (`FeatureDao.deleteEntriesOf`, `deleteEntries`): the content rows in the order of their IDs (3), the
 rows of the Data Objects (4), then the stored bytes taken down by the sum of the parts (6), and the rows deleted
-last. The removal of a feature does it in the same statements for any number of entries; a prune does it in
-groups of 500, holds the stored bytes until the last group and writes them once, so no group locks content rows
+last. The removal of a feature does it in the same statements for any number of entries; the removal of an entry and
+a prune (both `FeatureManager.removeAll`) do it in groups of 500, hold the stored bytes until the last group and write them once, so no group locks content rows
 after the stored bytes. An add which prunes has written the stored bytes of its own new content before (6 before
 3; the narrow window of the upload above). A listing of a feature takes the Circle (2) only when an entry is past
-its age and the feature is on, and reads the Trustee, the feature and the Circle Secret again under it.
+its age and the feature is on. Under it, it reads again the Trustee, the feature, its declaration with the ages, the
+entry which the page is to be about and the Circle Secret, and prunes and reads the page by those. A feature which was
+switched off or removed meanwhile, or an entry in `about` which is gone or past its age by then, is answered as not
+found (404); a feature which became read-only is read, and nothing is deleted.
 
 **The delete of a Circle** locks the Circle, then all its content rows, then all its Data Objects and folders
 (exclusive, so it waits for a key share too; `CommonDao.lockRowsOfCircle`), and only then deletes the

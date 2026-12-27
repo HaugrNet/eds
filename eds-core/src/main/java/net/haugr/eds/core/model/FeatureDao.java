@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ArrayList;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -32,6 +33,7 @@ import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.model.entities.MemberEntity;
 import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.FeatureEntity;
+import org.hibernate.jpa.HibernateHints;
 
 /**
  * <p>Data access for the features (FEATURES.md): the features a stone offers, the
@@ -46,9 +48,28 @@ public final class FeatureDao extends DataDao {
     // statement: read one by one afterwards, an entry which was removed
     // meanwhile would have lost them (EntityNotFoundException).
     private static final String ENTRIES = "select e from EntryEntity e join fetch e.metadata join fetch e.circleFeature";
-    private static final String ENTRIES_OF_FEATURE = ENTRIES + " where e.circleFeature = :feature";
+    private static final String OF_FEATURE = " where e.circleFeature = :feature";
+    private static final String ENTRIES_OF_FEATURE = ENTRIES + OF_FEATURE;
+    // Entries and their content as they are at one moment, in one statement, which sees one snapshot of the database: it chooses the
+    // entries (the conditions and the order come between the two texts, the order again at the end), measures the stored length of
+    // their content (the sum of the part_length column, as it is for the stored bytes of a Circle), and reads both. The left join
+    // gives the content only while the sum is within the bound.
+    private static final String CHOSEN = "with page as (select e.id as entryId, e.metadata.id as objectId from EntryEntity e";
+    private static final String WITH_CONTENT = """
+             limit :limit),
+            total as (select coalesce(sum(p.length), 0) as stored
+                      from DataEntity x join x.parts p where x.metadata.id in (select q.objectId from page q))
+            select t.stored, e, d
+            from page q
+            join EntryEntity e on e.id = q.entryId
+            join fetch e.metadata
+            join fetch e.circleFeature
+            cross join total t
+            left join DataEntity d on d.metadata.id = q.objectId and t.stored <= :maximum
+            left join fetch d.parts""";
     private static final String FIND_OWN_ENTRY = ENTRIES_OF_FEATURE + " and e.kind = :kind and e.ownerTag in :owners order by e.position desc";
     private static final String FIND_OWN_ENTRY_ABOUT = ENTRIES_OF_FEATURE + " and e.kind = :kind and e.ownerTag in :owners and e.aboutId = :about order by e.position desc";
+    private static final String BY_EXTERNAL_ID = " and e.metadata.externalId = :id";
     private static final String FEATURE = "feature";
     private static final String ABOUT = "about";
     /** The most ids in one statement, so the bind parameters of a statement are never near the limit of a database. */
@@ -145,7 +166,7 @@ public final class FeatureDao extends DataDao {
      * @return The entry, or null if there is none, or it is expired
      */
     public EntryEntity findEntry(final CircleFeatureEntity circleFeature, final String externalId, final Map<String, LocalDateTime> cutoffs) {
-        final StringBuilder jpql = new StringBuilder(ENTRIES_OF_FEATURE).append(" and e.metadata.externalId = :id");
+        final StringBuilder jpql = new StringBuilder(ENTRIES_OF_FEATURE).append(BY_EXTERNAL_ID);
         notExpired(jpql, cutoffs);
         final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class)
                 .setParameter(FEATURE, circleFeature)
@@ -207,7 +228,103 @@ public final class FeatureDao extends DataDao {
     }
 
     /**
-     * A page of the entries of a feature in a Circle.
+     * Entries and their content, as both were at one moment; neither of them if the content is more than was asked for.
+     *
+     * @param entries The entries, in their order
+     * @param content The content of each which has any, by the internal ID of its Metadata
+     * @param stored  The stored length of all the content together, also if it was not read
+     */
+    public record EntriesWithContent(List<EntryEntity> entries, Map<Long, DataEntity> content, long stored) {
+    }
+
+    /**
+     * An entry by its external ID, as {@link #findEntry}, with its content: both as they were at one moment, whatever is
+     * written meanwhile. The stored length of the content is measured by the same statement, which reads the content only if
+     * it is within the bound. Everything is read only: see {@link #letGo}.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param externalId    External ID of the entry
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired; empty for none
+     * @param maximum       The most stored bytes of content to read
+     * @return The entry with its content, or none if there is none, or it is expired, or its content is over the bound
+     */
+    public EntriesWithContent findEntryWithContent(final CircleFeatureEntity circleFeature, final String externalId, final Map<String, LocalDateTime> cutoffs,
+                                                   final long maximum) {
+        final StringBuilder jpql = new StringBuilder(CHOSEN).append(OF_FEATURE).append(BY_EXTERNAL_ID);
+        notExpired(jpql, cutoffs);
+        // There is one entry at most; a limit in a query within a query needs an order.
+        final TypedQuery<Object[]> query = entityManager.createQuery(jpql.append(" order by e.id").append(WITH_CONTENT).toString(), Object[].class)
+                .setParameter(FEATURE, circleFeature)
+                .setParameter("id", externalId);
+        bind(query, cutoffs);
+
+        return withContent(query, 1, maximum);
+    }
+
+    /**
+     * A page of the entries of a feature in a Circle, as {@link #findEntries}, with their content: both as they were at one
+     * moment, whatever is written meanwhile. The stored length of all the content together is measured by the same
+     * statement, which reads the content only if the length is within the bound. Everything is read only: see {@link #letGo}.
+     *
+     * @param circleFeature The feature of the Circle
+     * @param filter        The kind, name, positions and order asked for
+     * @param aboutId       Only entries about this entry (internal ID), or null
+     * @param limit         The most entries to return
+     * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired and not given; empty for none
+     * @param maximum       The most stored bytes of content to read
+     * @return The entries with their content, or none if the content of the page is over the bound
+     */
+    public EntriesWithContent findEntryPage(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit,
+                                            final Map<String, LocalDateTime> cutoffs, final long maximum) {
+        final String order = order(filter);
+        final StringBuilder jpql = new StringBuilder(CHOSEN).append(conditions(filter, aboutId, cutoffs)).append(order).append(WITH_CONTENT).append(order);
+        final TypedQuery<Object[]> query = entityManager.createQuery(jpql.toString(), Object[].class);
+        bind(query, circleFeature, filter, aboutId, cutoffs);
+
+        return withContent(query, limit, maximum);
+    }
+
+    private EntriesWithContent withContent(final TypedQuery<Object[]> query, final int limit, final long maximum) {
+        // A row for each part of a content, all with the same entry and content; the parts are put together by Hibernate.
+        final Map<Long, EntryEntity> entries = new LinkedHashMap<>();
+        final Map<Long, DataEntity> content = new HashMap<>();
+        long stored = 0;
+        for (final Object[] row : query
+                .setParameter("limit", limit)
+                .setParameter("maximum", maximum)
+                .setHint(HibernateHints.HINT_READ_ONLY, true)
+                .getResultList()) {
+            stored = ((Number) row[0]).longValue();
+            final EntryEntity entry = (EntryEntity) row[1];
+            entries.putIfAbsent(entry.getId(), entry);
+            if (row[2] instanceof DataEntity data) {
+                content.put(entry.getMetadata().getId(), data);
+            }
+        }
+        final EntriesWithContent found = new EntriesWithContent(List.copyOf(entries.values()), content, stored);
+        if (stored > maximum) {
+            // Else the entries of a later look would be these, and not as they are stored then.
+            letGo(found);
+        }
+
+        return (stored > maximum) ? new EntriesWithContent(List.of(), Map.of(), stored) : found;
+    }
+
+    /**
+     * Takes entries which were read with their content out of the persistence context, with their Metadata: they were read
+     * only, which saves a second copy of the content, and a change of one which stayed would not be written, without a word.
+     * The type of the Data Object and the row of the key which came along stay, read only; nothing writes them with entries.
+     *
+     * @param found The entries, which have no change which isn't written yet
+     */
+    public void letGo(final EntriesWithContent found) {
+        detach(found.content().values());
+        detach(found.entries());
+        detach(found.entries().stream().map(EntryEntity::getMetadata).toList());
+    }
+
+    /**
+     * A page of the entries of a feature in a Circle, without their content.
      *
      * @param circleFeature The feature of the Circle
      * @param filter     The kind, name, positions and order asked for
@@ -217,48 +334,59 @@ public final class FeatureDao extends DataDao {
      * @return The entries
      */
     public List<EntryEntity> findEntries(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit, final Map<String, LocalDateTime> cutoffs) {
-        final String kind = filter.kind();
-        final String namePrefix = filter.namePrefix();
-        final Long after = filter.after();
-        final Long before = filter.before();
-        final StringBuilder jpql = new StringBuilder(ENTRIES_OF_FEATURE);
-        if (kind != null) {
+        final StringBuilder jpql = new StringBuilder(ENTRIES).append(conditions(filter, aboutId, cutoffs)).append(order(filter));
+        final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class);
+        bind(query, circleFeature, filter, aboutId, cutoffs);
+
+        return query.setMaxResults(limit).getResultList();
+    }
+
+    /** What a page of entries is chosen by; {@link #bind(TypedQuery, CircleFeatureEntity, EntryQuery, Long, Map)} gives the values. */
+    private static String conditions(final EntryQuery filter, final Long aboutId, final Map<String, LocalDateTime> cutoffs) {
+        final StringBuilder jpql = new StringBuilder(OF_FEATURE);
+        if (filter.kind() != null) {
             jpql.append(" and e.kind = :kind");
         }
         if (aboutId != null) {
             jpql.append(" and e.aboutId = :about");
         }
-        if (namePrefix != null) {
+        if (filter.namePrefix() != null) {
             jpql.append(" and e.metadata.name like :name escape '!'");
         }
-        if (after != null) {
+        if (filter.after() != null) {
             jpql.append(" and e.position > :after");
         }
-        if (before != null) {
+        if (filter.before() != null) {
             jpql.append(" and e.position < :before");
         }
         notExpired(jpql, cutoffs);
-        jpql.append(" order by e.position ").append(filter.oldestFirst() ? "asc" : "desc");
 
-        final TypedQuery<EntryEntity> query = entityManager.createQuery(jpql.toString(), EntryEntity.class).setParameter(FEATURE, circleFeature);
-        if (kind != null) {
-            query.setParameter("kind", kind);
+        return jpql.toString();
+    }
+
+    private static String order(final EntryQuery filter) {
+        return " order by e.position " + (filter.oldestFirst() ? "asc" : "desc");
+    }
+
+    private static void bind(final TypedQuery<?> query, final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId,
+                             final Map<String, LocalDateTime> cutoffs) {
+        query.setParameter(FEATURE, circleFeature);
+        if (filter.kind() != null) {
+            query.setParameter("kind", filter.kind());
         }
         if (aboutId != null) {
             query.setParameter(ABOUT, aboutId);
         }
-        if (namePrefix != null) {
-            query.setParameter("name", namePrefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + '%');
+        if (filter.namePrefix() != null) {
+            query.setParameter("name", filter.namePrefix().replace("!", "!!").replace("%", "!%").replace("_", "!_") + '%');
         }
-        if (after != null) {
-            query.setParameter("after", after);
+        if (filter.after() != null) {
+            query.setParameter("after", filter.after());
         }
-        if (before != null) {
-            query.setParameter("before", before);
+        if (filter.before() != null) {
+            query.setParameter("before", filter.before());
         }
         bind(query, cutoffs);
-
-        return query.setMaxResults(limit).getResultList();
     }
 
     /**

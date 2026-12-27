@@ -138,7 +138,7 @@ final class BodyGate {
     }
 
     /**
-     * The gate for a heap: the budget, a quarter of the heap and at least two bodies of the smallest large limit,
+     * The gate for a heap: the budget, an eighth of the heap and at least two bodies of the smallest large limit,
      * is shared by the pools, a sixteenth for the requests before the authentication and a quarter for the
      * other JSON requests; the large bodies have the rest, and at least two bodies of their limit, so on a heap
      * so small that the rest is less, the pools together are more than the budget.
@@ -156,14 +156,15 @@ final class BodyGate {
     }
 
     /**
-     * The bytes all bodies may hold at once: a quarter of the heap, and at least two bodies of the smallest
-     * large limit.
+     * The bytes all bodies may hold at once: an eighth of the heap, and at least two bodies of the smallest
+     * large limit. Not more, as a body costs more than its bytes while it is parsed: up to seven times for one long
+     * text, with the body itself (measured).
      *
      * @param maxMemory The heap, in bytes
      * @return Bytes
      */
     static long budget(final long maxMemory) {
-        return Math.max(maxMemory / 4, 2 * BodyCounter.MIN_LIMIT);
+        return Math.max(maxMemory / 8, 2 * BodyCounter.MIN_LIMIT);
     }
 
     /** The bytes of all pools. */

@@ -7,10 +7,12 @@
  *
  * Also remembered: which rooms are chambers. A stone which later presents
  * one of them without its mark doesn't get plain content from this device.
+ * And which rooms the Member entered: Rune opens no other chamber by itself.
  */
 const DATABASE = 'rune-keys';
 const STORE = 'accounts';
 const CHAMBERS = 'rune.chambers.';
+const ENTERED = 'rune.entered.';
 
 function database(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -101,23 +103,42 @@ export function acceptKey(memberId: string, otherId: string, publicKey: string):
   }
 }
 
-/** The rooms this device has seen as chambers, for a Member. */
-export function knownChambers(memberId: string): Set<string> {
+function keptRooms(key: string): Set<string> {
   try {
-    return new Set(JSON.parse(localStorage.getItem(CHAMBERS + memberId) ?? '[]') as string[]);
+    return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as string[]);
   } catch {
     return new Set();
   }
 }
 
-export function rememberChamber(memberId: string, circleId: string): void {
-  const known = knownChambers(memberId);
-  if (!known.has(circleId)) {
-    known.add(circleId);
+/** Adds to what is kept, in one step: two tabs share it. */
+function keepRooms(key: string, circleIds: string[]): void {
+  const kept = keptRooms(key);
+  const before = kept.size;
+  circleIds.forEach((circleId) => kept.add(circleId));
+  if (kept.size > before) {
     try {
-      localStorage.setItem(CHAMBERS + memberId, JSON.stringify([...known]));
+      localStorage.setItem(key, JSON.stringify([...kept]));
     } catch {
       // Without storage, the device forgets with the page.
     }
   }
+}
+
+/** The rooms this device has seen as chambers, for a Member. */
+export function knownChambers(memberId: string): Set<string> {
+  return keptRooms(CHAMBERS + memberId);
+}
+
+export function rememberChambers(memberId: string, circleIds: string[]): void {
+  keepRooms(CHAMBERS + memberId, circleIds);
+}
+
+/** The rooms a Member has entered, as this device knows it. */
+export function enteredRooms(memberId: string): Set<string> {
+  return keptRooms(ENTERED + memberId);
+}
+
+export function rememberEntered(memberId: string, circleId: string): void {
+  keepRooms(ENTERED + memberId, [circleId]);
 }

@@ -76,7 +76,7 @@ final class PostgresRotationLockTest {
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", url,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
-                "jakarta.persistence.jdbc.password", login.getProperty("password")));
+                "jakarta.persistence.jdbc.password", login.getProperty("password", "")));
              EntityManager em = factory.createEntityManager();
              Connection other = database.getConnection()) {
             other.setAutoCommit(false);

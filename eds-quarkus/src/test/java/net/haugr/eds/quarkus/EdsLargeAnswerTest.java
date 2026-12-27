@@ -37,8 +37,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.net.URL;
@@ -48,10 +46,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -65,7 +60,8 @@ import org.junit.jupiter.api.Test;
  * waits while more of the connection is unread than the HTTP layer holds: so
  * as many unread large answers as there are workers leave the stone without
  * any. The answers to the writes of entries are too small for that, whatever
- * the entry holds, on a stone with eight workers here.</p>
+ * the entry holds, and so are the refusals, whatever was sent, on a stone
+ * with eight workers here.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -77,12 +73,9 @@ final class EdsLargeAnswerTest {
     private static final int WORKERS = 8;
     private static final int CONNECTIONS = WORKERS + 4;
     private static final int LARGE_CONTENT = 8_000_000;
-    // So small that what lies between the stone and the client never takes a whole large answer.
-    private static final int RECEIVE_BUFFER = 4096;
-    // The method of the HTTP layer in which a worker waits for room in the connection.
-    private static final String WAITING_METHOD = "awaitWriteable";
     private static final Duration ANSWER_TIMEOUT = Duration.ofSeconds(20);
     private static final String DONE = "HTTP/1.1 200";
+    private static final String REFUSED = "HTTP/1.1 406";
     /** The largest answer to a write of an entry. */
     private static final int LARGEST_ANSWER = 48 * 1024;
 
@@ -164,33 +157,53 @@ final class EdsLargeAnswerTest {
     }
 
     @Test
-    void testUnreadAnswersToTheWritesOfLargeEntriesLeaveTheWorkersFree() throws IOException, InterruptedException {
+    void testUnreadAnswersToTheWritesOfLargeEntriesLeaveTheWorkersFree() throws IOException, InterruptedException, GeneralSecurityException {
         try (EntryRoom room = new EntryRoom("unread-writer", "unread");
              HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             final String content = EntryRoom.content(LARGE_CONTENT);
             final String id = room.note(content).extract().path("entries[0].entryId");
 
-            try (Unread unread = new Unread()) {
-                sendUnread(unread, write(room, "POST", "", "{\"kind\": \"note\", \"content\": \"" + content + "\"}"));
+            try (UnreadAnswers unread = new UnreadAnswers(plain)) {
+                unread.send(write(room, "POST", "", "{\"kind\": \"note\", \"content\": \"" + content + "\"}"));
                 for (int i = 1; i < CONNECTIONS; i++) {
-                    sendUnread(unread, write(room, "PUT", '/' + id, "{\"name\": \"unread " + i + "\"}"));
+                    unread.send(write(room, "PUT", '/' + id, "{\"name\": \"unread " + i + "\"}"));
                 }
 
-                final HttpRequest login = HttpRequest.newBuilder(URI.create(plain + "api/v1/members/login")).timeout(ANSWER_TIMEOUT)
-                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(room.loginBody())).build();
-                assertEquals(200, client.send(login, HttpResponse.BodyHandlers.discarding()).statusCode());
-                assertEquals(0, waitingWorkers());
+                assertALoginIsAnswered(client, room);
                 // Each of the writes was done, and none was refused.
-                unread.assertDone(CONNECTIONS);
+                assertAnswered(unread, DONE);
             }
         }
     }
 
-    /** Sends a write once the one before has begun to be answered, as a Member may have only some at once; nothing is read. */
-    private static void sendUnread(final Unread unread, final String request) throws IOException {
-        unread.send(request);
-        // Or no worker is left which could answer.
-        BodyTestSupport.waitFor(() -> unread.isLastAnswered() || (waitingWorkers() >= WORKERS));
+    /** What a refusal names could be as long as the request. */
+    @Test
+    void testUnreadRefusalsOfLargeWritesLeaveTheWorkersFree() throws IOException, InterruptedException, GeneralSecurityException {
+        try (EntryRoom room = new EntryRoom("unread-refused", "unreadrefused");
+             HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+             UnreadAnswers unread = new UnreadAnswers(plain)) {
+            final String text = "x".repeat(LARGE_CONTENT);
+            for (int i = 0; i < CONNECTIONS; i++) {
+                unread.send(write(room, "POST", "", "{\"kind\": \"" + text + "\", \"content\": \"\"}"));
+            }
+
+            assertALoginIsAnswered(client, room);
+            assertAnswered(unread, REFUSED);
+        }
+    }
+
+    private void assertALoginIsAnswered(final HttpClient client, final EntryRoom room) throws IOException, InterruptedException {
+        final HttpRequest login = HttpRequest.newBuilder(URI.create(plain + "api/v1/members/login")).timeout(ANSWER_TIMEOUT)
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(room.loginBody())).build();
+        assertEquals(200, client.send(login, HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(0, UnreadAnswers.waitingWorkers());
+    }
+
+    /** Each of the requests has an answer with this status. */
+    private static void assertAnswered(final UnreadAnswers unread, final String status) throws IOException {
+        for (int i = 0; i < CONNECTIONS; i++) {
+            assertEquals(status, unread.status(i), "answer " + i);
+        }
     }
 
     @Test
@@ -212,14 +225,14 @@ final class EdsLargeAnswerTest {
     }
 
     private boolean isMoreThanTheConnectionTakes(final boolean tls, final int size) throws IOException, GeneralSecurityException {
-        BodyTestSupport.waitFor(() -> waitingWorkers() == 0);
+        BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 0);
         answers.forget();
         final URL stone = tls ? secure : plain;
         final SocketFactory sockets = tls ? TlsListenerTest.trusting().getSocketFactory() : SocketFactory.getDefault();
         try (Socket socket = sockets.createSocket(stone.getHost(), stone.getPort())) {
             socket.getOutputStream().write(("POST /api/v1/version HTTP/1.1\r\nHost: " + stone.getAuthority() + "\r\n" + HeldAnswers.HEADER + ": yes\r\n"
                     + SizedAnswerFilter.HEADER + ": " + size + "\r\nContent-Length: 0\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-            BodyTestSupport.waitFor(() -> answers.isWritten() || (waitingWorkers() > 0));
+            BodyTestSupport.waitFor(() -> answers.isWritten() || (UnreadAnswers.waitingWorkers() > 0));
             return !answers.isWritten() || answers.isFull();
         }
     }
@@ -227,51 +240,5 @@ final class EdsLargeAnswerTest {
     private String write(final EntryRoom room, final String method, final String path, final String body) {
         return method + " /api/v1" + room.entries() + path + " HTTP/1.1\r\nHost: " + plain.getAuthority() + "\r\nAuthorization: Bearer " + room.session()
                 + "\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
-    }
-
-    /** The workers which wait in the HTTP layer for a client to read. */
-    private static long waitingWorkers() {
-        return Thread.getAllStackTraces().values().stream()
-                .filter(stack -> Arrays.stream(stack).anyMatch(frame -> WAITING_METHOD.equals(frame.getMethodName()))
-                        && Arrays.stream(stack).anyMatch(frame -> "wait".equals(frame.getMethodName())))
-                .count();
-    }
-
-    /** Connections on which a request is sent and no answer is read, until all of them are closed. */
-    private final class Unread implements AutoCloseable {
-
-        private final List<Socket> sockets = new ArrayList<>();
-
-        void send(final String request) throws IOException {
-            sockets.add(SocketFactory.getDefault().createSocket());
-            sockets.getLast().setReceiveBufferSize(RECEIVE_BUFFER);
-            sockets.getLast().setSoTimeout(BodyTestSupport.READ_TIMEOUT_MILLIS);
-            sockets.getLast().connect(new InetSocketAddress(plain.getHost(), plain.getPort()));
-            sockets.getLast().getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
-        }
-
-        /** Whether something of the last answer has come; it is not read. */
-        boolean isLastAnswered() {
-            try {
-                return sockets.getLast().getInputStream().available() > 0;
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-
-        void assertDone(final int expected) throws IOException {
-            assertEquals(expected, sockets.size());
-            for (final Socket socket : sockets) {
-                assertEquals(DONE, new String(socket.getInputStream().readNBytes(DONE.length()), StandardCharsets.US_ASCII));
-            }
-        }
-
-        @Override
-        public void close() throws IOException {
-            final Iterator<Socket> open = sockets.iterator();
-            while (open.hasNext()) {
-                open.next().close();
-            }
-        }
     }
 }

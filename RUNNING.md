@@ -19,7 +19,7 @@ build EDS, Rune and Tolk, and to control the EDS container:
 ./eds.sh start [stone] [--masterkey] | stop [--remove] | restart
 ./eds.sh status | logs
 ./eds.sh fitnesse start | fitnesse stop
-./eds.sh masterkey generate [--force | --next] | masterkey load | masterkey rotate | masterkey finish
+./eds.sh masterkey generate [--force | --next] | masterkey load [--next] | masterkey rotate | masterkey finish
 ./eds.sh install [--remove] | completion
 ```
 
@@ -89,7 +89,11 @@ This produces the following files:
 
 The SBOM files are attached to the build, so they will also be installed or
 deployed together with the other artifacts when running ```mvn install -Psbom```
-or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included.
+or ```mvn deploy -Psbom -Prelease```. Test scoped dependencies are not included. What is
+in the JAR must therefore not have the scope of a test in ```eds-quarkus/pom.xml```:
+```./eds.sh build --sbom``` compares the aggregated SBOM with the JAR with Rune, and
+fails if a library which names itself in the JAR (by its ```pom.properties```), H2, the PostgreSQL driver or
+Hibernate is not listed with its version. Other libraries without that file (Caffeine, for example) are not checked.
 
 Note, the plugin needs online access to Maven repositories, so it is skipped
 when Maven runs in offline mode (```-o```).
@@ -348,6 +352,7 @@ with `hibernate.type.java_time_use_direct_jdbc` named. It is expected.
 | `EDS_TLS_CERT`, `EDS_TLS_KEY` | (none) | The certificate (the certificate first, then its chain, in one file) and its key (PKCS#8 or `EC PRIVATE KEY`, not encrypted), as files; with them, EDS serves HTTPS, and every answer over it carries `Strict-Transport-Security` (a year). **TLS 1.3 only, with `TLS_AES_256_GCM_SHA384` and the key exchange groups `SecP384r1MLKEM1024`, `X25519MLKEM768` and `secp384r1`**, see "TLS settings of the stone". The certificate should have an EC key on P-384; one with an RSA or P-256 key is served but warned about at the start and by `stone check`. Both or none: one of the two stops the start; empty is as none. Both given only in a file of `quarkus.config.locations` stops the start too (see "Run" above). Without them the stone is plain HTTP, for a quick start, the tests, or behind a proxy which does the TLS. The keys `quarkus.http.ssl.certificate.*` are not used (the stone stops at the start if one is set) |
 | `quarkus.http.ssl-port` | 8443 | HTTPS port |
 | `quarkus.http.http2` / `QUARKUS_HTTP_HTTP2` | `false` | Leave it: the stone speaks HTTP/1.1 only, on the ports 8080 and 8443, and does not start if this is switched on. A client which offers HTTP/2 as well is served over HTTP/1.1; a proxy may speak HTTP/2 to its clients and speaks HTTP/1.1 to the stone |
+| `quarkus.thread-pool.max-threads` / `QUARKUS_THREAD_POOL_MAX_THREADS` | 200 | The worker threads, which answer the requests. All are made at the start and none ends, as a thread which is made for a request keeps this request and its answer in memory for as long as it lives. To change the number, change this one alone: `quarkus.thread-pool.core-threads`, how many are made at the start, follows it. Leave `core-threads` and `quarkus.thread-pool.prefill` as they are: with fewer at the start than the most, the stone starts without a word, and a few large answers at once can then fill the heap. The numbers of the streams and of the waiting requests (16 and 64) are chosen for 200 |
 | `QUARKUS_TLS_STONE_PROTOCOLS`, `_CIPHER_SUITES`, `_KEY_EXCHANGE_GROUPS` | `TLSv1.3`, `TLS_AES_256_GCM_SHA384`, `SecP384r1MLKEM1024,X25519MLKEM768,secp384r1` | The TLS settings of the stone's own listener (`quarkus.tls.stone.*`, the TLS configuration `stone`), which only touch the server; the connections of the stone to PostgreSQL or a MasterKey source are not changed by them. `X25519MLKEM768` is the post-quantum hybrid the browsers of today offer (a 256-bit class group, outside the baseline, in the default since 2.0; remove it from the list to go back to the baseline groups only). `QUARKUS_TLS_STONE_PQC_ENFORCEMENT_POLICY` (default `client-negotiated`) can be set to `relaxed` if the stone does not start on a JDK without a hybrid group, see "TLS settings of the stone". See "TLS settings of the stone" |
 | `EDS_INSECURE_REQUESTS` | `redirect` with a certificate, otherwise `enabled` | Plain HTTP beside HTTPS: `redirect` sends it to HTTPS (status 308), `enabled` answers it as before (credentials and sessions then cross the network readable), `disabled` opens no plain application port (8080); the management interface at 127.0.0.1:9000 is separate and stays. `redirect` and `disabled` need a certificate: `disabled` without one stops the start with "EDS_INSECURE_REQUESTS=disabled needs a TLS certificate (EDS_TLS_CERT and EDS_TLS_KEY): without one the stone would serve nothing." (no plain HTTP and no HTTPS leaves nothing to serve). Read from the environment, a system property, a `.env` file in the working directory of the process, `config/application.properties` or `application.properties`; **not from a file given by `quarkus.config.locations`**: the stone then stops with "EDS_INSECURE_REQUESTS=disabled would not close the plain port: the HTTP layer has quarkus.http.insecure-requests=<value or (not set)>. Set EDS_INSECURE_REQUESTS in the environment, in a .env file in the working directory of the process (that is where it is read from, not beside the JAR), in config/application.properties there or in application.properties; a file given by quarkus.config.locations is not read in time for it. If QUARKUS_HTTP_INSECURE_REQUESTS is set, remove it or set it to disabled." An explicit `QUARKUS_HTTP_INSECURE_REQUESTS` which is not `disabled` contradicts `disabled` and stops the start in the same way |
 | `EDS_PUBLIC_HOST` | (none) | Where `redirect` sends to: the name of the stone as the users reach it, with `:port` unless it is 443, e.g. `stone.example.com:8443`. Never the `Host` header of the request, which the client chooses. With a certificate and no public host, plain HTTP is refused with 426, as there is nowhere to send it. A client uses the HTTPS address: a plain-HTTP request is redirected only after its body (a passphrase) was sent in the clear. Only a host name or an address, no scheme and no path; anything else stops the start |
@@ -416,25 +421,65 @@ The size of a request body:
   105 KiB/s from the first second to arrive within 130 seconds; content which a
   slower link sends goes with `PUT /data/{dataId}/content`, which has no such time.
   The bodies of a class hold at most the pool of the class: a sixteenth, a
-  quarter and the rest of a budget of a quarter of the heap (at least 32 MiB),
-  8, 32 and 88 MiB at `-Xmx512m`, the large pool at least two large bodies. One
+  quarter and the rest of a budget of an eighth of the heap (at least 32 MiB),
+  4, 16 and 44 MiB at `-Xmx512m`, the large pool at least two large bodies. One
   source (see `EDS_TRUSTED_PROXIES`) holds at most its share of each pool, in bytes: a
   quarter of the first two and half of the large one, but never less than two bodies
   of the largest class of the pool (so two inline uploads of the full size fit, and a third
-  large body of any size is then answered `503` while they are held) (2, 8 and 44 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
-  128 m, 1, 4 and 32 at 256 m, 4, 16 and 88 at 1 g). At the largest inline size, 64 MiB, a large body is
-  87 MiB and the floor of the large pool is 173 MiB, so give the stone a heap of at least 1 GiB
-  when `eds.data.max.inline.size` is raised that far. The stone does not count the bodies of a source, only
+  large body of any size is then answered `503` while they are held) (1, 4 and 32 MiB at `-Xmx512m`; 0.5, 2 and 32 MiB at
+  128 m and 256 m, 2, 8 and 44 at 1 g, 4, 16 and 88 at 2 g). A body costs up to seven times its bytes
+  while it is parsed, before the login is checked, so the heap must fit the largest inline content,
+  as the large pool always holds two such bodies:
+
+  | Heap (`-Xmx`) | `eds.data.max.inline.size` at most |
+  |---|---|
+  | 512 MB | 15 MiB (the default is 10) |
+  | 1 GB | 32 MiB |
+  | 2 GB | 64 MiB, the largest there is |
+
+  The stone does not check this. A heap of less than 512 MB is not recommended: there a few large
+  bodies, which need no account, can fill it. At 512 MB one source can hold so much of the large pool
+  that an inline content of more than about 8 MiB of anybody else is answered `503` meanwhile. The stone does not count the bodies of a source, only
   their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
   `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
-  (128 m) to 3.4 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
+  (128 m) to 1.7 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
   source answered `503` for as long as it sends (`SECURITY.md`, "The size of a request"). A flood of one class is
   answered `503` for that class while it runs, and does not touch the others: one of
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
   class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
   of the large class inline content, secrets and entries. So clients which send their bodies slowly hold no
-  thread of the stone. The bytes of a request are held until its response ends.
+  thread of the stone. The bytes of a request count until its response ends, or, if its client
+  left before, until the thread which works on it is done.
   Reserving the large class for the authenticated is a candidate for 2.1.
+
+#### The heap
+
+An answer with more than 256 KiB of content (a page of entries, one entry, `POST /data/fetchData`) costs up to
+4.7 times its content while it is loaded. So the stone gives only as many at once as fit into a third of the heap, and
+answers the others `503` (`SERVICE_BUSY`, `fetchData` with the code only) before anything is loaded:
+
+| Heap (`-Xmx`) | At once, with `eds.data.max.inline.size` of 10 MiB | For a Member | At the largest inline limit for the heap (table above) |
+|---|---|---|---|
+| 512 MB | 3 | 1 | 2 (15 MiB), 1 for a Member |
+| 1 GB | 7 | 3 | 2 (32 MiB), 1 for a Member |
+| 2 GB | 14 | 7 | 2 (64 MiB), 1 for a Member |
+
+There are always 2: with an inline limit above those they can take more than a third (64 MiB at 1 GB: 600 MiB). Lists without large
+content, uploads and downloads do not need these places. **Give a stone with several Members at least 1 GB**: at 512 MB a Member reads one large content at a time.
+
+What the stone holds has a limit for each kind, but not for all of them together, and they do not fit into the heap if all are full in the
+same moment (calculated, in MB, with the default settings):
+
+| At most | 512 MB | 1 GB |
+|---|---|---|
+| Bodies of requests, while they are parsed (7 times their bytes) | 448 | 896 |
+| Answers with large content | 151 | 352 |
+| Unsent frames of the sockets (two bytes for a character) | 268 | 268 |
+| Copies of inline content | 350 | 350 |
+| Uploads and downloads | 200 | 200 |
+| Requests which wait | 32 | 64 |
+
+The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes), so a container needs more than its `-Xmx`.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -768,8 +813,8 @@ server (a file or a URL read at the start) for the days of the replacement: the 
 not mind. A group which keeps its MasterKey off the server (off the server, held by the operator, who gives it to a
 locked stone over HTTPS with `masterkey load`) gives the next MasterKey over HTTPS too: the MasterKey request (`POST /masterKey`) takes
 an optional `nextSecret` (Base64, as `secret`) beside the `secret`, never beside a `url`, on a locked or an unlocked stone, and the stone
-keeps it in memory only. `masterkey load` gives the current MasterKey only: a request with both is made by hand, with any
-client of `POST /masterKey`. Nothing is stored, logged or put on disk; it is gone at a restart, at the take-over, and when the stone locks itself.
+keeps it in memory only. `./eds.sh masterkey load --next` (`stone masterkey load --next`) sends both files, the MasterKey file and the
+`.next` one beside it, through stdin; `masterkey load` alone sends the current MasterKey only. Any client of `POST /masterKey` can do it too. Nothing is stored, logged or put on disk; it is gone at a restart, at the take-over, and when the stone locks itself.
 
 1. Make the new MasterKey once and give **the same** `nextSecret` to every stone of the database, with the current
    secret and the Stone Administrator's passphrase, before step 3 (which asks for the replacement as above; the
@@ -788,7 +833,7 @@ client of `POST /masterKey`. Nothing is stored, logged or put on disk; it is gon
 A stone which was **not** started with the new source can't open what is sealed with it: when it meets such a value, or is told that the new MasterKey is current, it locks itself and
 says so in the log, and in the answer of every request ("EDS is locked"); after the take-over, restart it with the new source as `EDS_MASTERKEY_URL` (or give it with the MasterKey request);
 while the replacement runs, restart it with **both** sources, or give a stone without sources both keys in one request (`secret` and `nextSecret`), as the lock forgets the next
-MasterKey too. With the current key alone (`masterkey load`) it refuses, or locks itself again at the first value of the new version. A stone
+MasterKey too. With the current key alone (`masterkey load` without `--next`) it refuses, or locks itself again at the first value of the new version. A stone
 which is **down** while the replacement runs needs, when it starts, the sources of what the database uses: both while the replacement runs, the new one alone after it is done.
 Only one replacement runs at a time; a second is refused while the first runs or has not let go of the old MasterKey. A row which fails its seal, or a value of
 which doesn't open where it is (a setting which was put in or deleted with SQL too), is never sealed anew: the job seals the others, names the row in the log
@@ -1004,11 +1049,12 @@ What it leaves, written down as limits:
 - **The owner's login ends the guesser's delay** when both come from the same source (an
   accepted passphrase forgets the name for that source).
 - **Waiting uses threads.** A request which waits holds a worker thread of the stone: up to
-  16 of one source (its share) and 64 in all. The worker pool of Quarkus, which the stone
-  does not change, has at most the larger of 200 and 8 threads per processor (200 on a box
-  with 2 processors, checked in Quarkus 3.40), and threads are made when they are needed,
-  so these 64 and the at most 16 streams leave the other requests their threads; the waiting
-  requests do not stop the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
+  16 of one source (its share) and 64 in all. The stone has 200 worker threads, all made at
+  the start (`quarkus.thread-pool.max-threads`, see "Properties"), so these 64, the at
+  most 16 streams and the at most 64 large answers whose client does not read (32 for lists, 6 of
+  them for a Member, and at most 32 for content, see "The heap") leave the other requests their
+  threads; the waiting requests do not stop
+  the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
   request, or one whose account row failed, which waits, also holds the database
   connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
 - **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of
@@ -1467,7 +1513,8 @@ safe copy of it.
 read-only into the container and sets `EDS_MASTERKEY_URL` to it. `masterkey load`
 (for a locked EDS: an unlocked one takes only its own secret, and refuses another)
 asks for the Stone Administrator's account name and passphrase (or takes
-`EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); on a new EDS, the name and the
+`EDS_ADMIN_ACCOUNT` and `EDS_ADMIN_PASSPHRASE`); with `--next` it sends the next MasterKey too (see "Replacing the
+MasterKey"); on a new EDS, the name and the
 passphrase given become those of the Stone Administrator (see below), and the
 passphrase must meet the floor of an account (see "The passphrase floor"); the MasterKey secret
 needs an estimated 128 bits (e.g. 20 random characters or 16 random bytes). The secret, the
@@ -1896,8 +1943,8 @@ The stone's own listener (`EDS_TLS_CERT` set) speaks TLS 1.3 only, as the baseli
 This is the TLS configuration `stone` (`quarkus.tls.stone.*`, selected by `quarkus.http.tls-configuration-name`), with `pqc-enforcement-policy=client-negotiated`: the
 post-quantum groups are offered and the stone falls back to P-384 for a client without one (never `strict`, which leaves only the post-quantum groups and refuses P-384).
 Each setting can be overridden with `QUARKUS_TLS_STONE_PROTOCOLS`, `QUARKUS_TLS_STONE_CIPHER_SUITES` and `QUARKUS_TLS_STONE_KEY_EXCHANGE_GROUPS`. Quarkus 3.40.2.1 (read in the source, and verified by starting the stone:
-a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override, and a list
-without `secp384r1` then refuses classical clients); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
+a list without any post-quantum group name gets all three (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) put in front of it under `client-negotiated` (so do not rely on "refused" for a hybrid after an override; a list
+without `secp384r1` refuses the clients which offer that group alone: with the list `x25519` a client of X25519 is served); a group name the JDK does not know is dropped without any message (a typo is silent); with `relaxed` the groups are applied too, though Quarkus logs that they are "ignored". The
 settings are for the server only: the stone's connections to PostgreSQL are not touched (the TLS side of PostgreSQL is its own: `ssl_min_protocol_version = 'TLSv1.3'` from PostgreSQL 12, not verified here), and
 the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (a server of TLS 1.2 only is refused) and leaves the groups to the JDK.
 
@@ -1912,7 +1959,8 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
   ends within 30 days; nothing watches it later and there is no item of the health checks for it. What signs the certificate is the authority's choice and is not looked at.
   Do not set `jdk.tls.server.SignatureSchemes`: with a certificate of another key type every handshake then fails while the stone starts.
 - **The start-up line and the failure:** the stone logs once at the start (`TlsGroupCheck`) `TLS key exchange groups offered: ...; post-quantum: ... (pqc-enforcement-policy ...)`, as a warning if no
-  post-quantum group is offered or a configured group is not (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). Quarkus has a failure of its own, in the
+  post-quantum group is offered or the JDK lacks a configured one (the JDK's own list does not show it: it keeps an unknown name; the stone asks the JDK with a client hello of one group). The line names the groups which are really set. If these
+  are other groups than the configured ones, for the policy (`client-negotiated` puts the hybrids in front of a list without one, `strict` leaves only the hybrids), it says so and names the configured ones; that alone is no warning. Quarkus has a failure of its own, in the
   HTTP server start: with `client-negotiated` or `strict` it checks that the JDK's default named groups hold at least one of `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, else the OpenSSL engine
   (netty-tcnative; the stone's JAR carries no native library of it, so there is none), else **the stone does not start**: `PQC enforcement policy CLIENT_NEGOTIATED requires X25519MLKEM768 but neither JDK nor OpenSSL support it`
   (Vert.x 4.5.38 `SSLHelper.resolveEngineOptions`, `JdkSSLEngineOptions.isPqcAvailable`). The container needs no OpenSSL 3.5 for this: there is no engine to fall back to. A JDK 25 which has the groups in the default list
@@ -2129,7 +2177,9 @@ any stone, as everything a socket is told reaches it from whichever stone made t
 change. A socket is closed when its stone stops, and its client connects again.
 
 **A stone which dies** takes its claims with it: a claim is held by a database
-connection, and goes when the connection does. A rotation it was running isn't ended;
+connection, and goes when the connection does: at once if the stone or its host shuts down or the process is killed, and
+after 3 minutes if the host is gone without a word (its power, its network), which the database finds out with
+the keepalive of TCP. A rotation it was running isn't ended;
 it is continued from what the database holds when a Trustee of the Circle makes their
 next request on any stone, which hands the secrets over again (see *Rotating Circle Secrets*). The other stones forget it after 15 seconds without
 its message of life, and the people it showed as present with it.
@@ -2381,6 +2431,27 @@ Whichever proxy it is:
   1100 MiB for the content upload (`quarkus.http.limits.max-body-size`), as in step 8.
 - **Never pass on port 9000** (health).
 
+### The name in the `Host` header
+
+A stone started with `java -jar` which listens on the loopback only (`QUARKUS_HTTP_HOST=127.0.0.1`, `localhost` or
+`[::1]`) takes only requests whose `Host` is one of these three names. Any other, also the public name which a proxy
+passes on, is answered with a bare 400, a WebSocket too. So name the public host, without a port, and those which are
+used on the host itself:
+
+```
+QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS=stone.example.com,localhost,127.0.0.1
+```
+
+Add `[::1]` if something calls the stone by it: with the setting only the listed names are taken. The case and the port of
+the header do not matter. Do not switch the check off instead: it keeps out web pages which reach
+the stone through a browser on the same computer, under a name of their own (`SECURITY.md`, "The name of the stone").
+
+A stone which listens on every address (the default of `java -jar`) checks no name; with the setting it checks there
+too, which is worth having. Do not set `quarkus.http.host-validation.require-localhost=true` beside it: the stone then
+does not start. The management port is not touched: it has a setting of its own (`quarkus.management.host-validation.allowed-hosts`),
+and takes the three names of the loopback as it comes. Tried with `java -jar` on `127.0.0.1` and on every address, not in
+the container; `eds.sh` passes the setting on only from its configuration file, not from the environment.
+
 ### What the limits mean with and without trust
 
 | Limit | Proxy not listed: every client is one source | Proxy listed: each client is a source |
@@ -2389,12 +2460,14 @@ Whichever proxy it is:
 | Delay of wrong passphrases | one delay for each account name, for all clients together | for each account name and client |
 | Bytes of the bodies under way | all clients share one share of each pool (a quarter of the small pools, half of the large one, at least two bodies of the largest class), then `503` | a share for each client |
 | Places of the streams | all clients are one source in the shares by source; the shares by Member work within it | shared out by client, then by Member |
+| Places of the large answers (over 48 KiB) | all clients are one source in the shares by source; the 6 of a Member and the shares by Member work within it | shared out by client, then by Member |
+| Places of the answers with content over 256 KiB ("The heap") | all clients are one source in the shares by source; the half of a Member and the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
 | Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
 
-The pools of the bodies (the pre-authentication one 64 KiB per body, in all 8 MiB at
-`-Xmx512m`, with 10 seconds; JSON 1 MiB, 32 MiB, 60 seconds; large 16 MiB, 88 MiB, 130 seconds) are
+The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
+`-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
 for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `SECURITY.md`, "The
 size of a request".
 
@@ -2453,7 +2526,8 @@ List the proxy address seen by the stone in `EDS_TRUSTED_PROXIES`, as described 
    List it in `EDS_TRUSTED_PROXIES`, and restart the stone. Do not list a range wider than the proxies.
 2. Does the proxy write the client address at the end of `X-Forwarded-For`? Send a request
    from a known address and check in the proxy's own log what it sent.
-3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came.
+3. WebSocket upgrade for `/api/v1/socket` passed on; `Authorization` and `Host` as they came (a stone on the
+   loopback must know the name: [the `Host` header](#the-name-in-the-host-header)).
 4. Idle timeouts above 5 minutes, or reconnects accepted; request time long enough for the largest file.
 5. Headers received completely, with a deadline; bodies received whole, with a `Content-Length`,
    except `PUT .../content`, which streams.

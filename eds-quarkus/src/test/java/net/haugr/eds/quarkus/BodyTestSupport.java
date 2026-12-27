@@ -142,9 +142,12 @@ final class BodyTestSupport {
 
     static void waitFor(final BooleanSupplier condition) {
         final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (!condition.getAsBoolean() && (System.nanoTime() < until)) {
+        // Asked no second time once it is reached: it may be over a moment later.
+        boolean reached = condition.getAsBoolean();
+        while (!reached && (System.nanoTime() < until)) {
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+            reached = condition.getAsBoolean();
         }
-        assertTrue(condition.getAsBoolean(), "Not reached within " + WAIT_SECONDS + " seconds.");
+        assertTrue(reached, "Not reached within " + WAIT_SECONDS + " seconds.");
     }
 }

@@ -21,7 +21,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
 import java.io.IOException;
-import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.VersionResponse;
 import org.jboss.resteasy.reactive.server.ServerResponseFilter;
 
 /**
@@ -36,6 +36,8 @@ public class SizedAnswerFilter {
 
     /** The header with the number of bytes. */
     static final String HEADER = "X-Eds-Test-Size";
+    // Before the filters of the stone which look at the size.
+    private static final int PRIORITY = 6500;
 
     private final ObjectMapper mapper;
 
@@ -56,12 +58,19 @@ public class SizedAnswerFilter {
      * @param response The response, whose entity is replaced
      * @throws IOException If the answer can't be written
      */
-    @ServerResponseFilter
+    @ServerResponseFilter(priority = PRIORITY)
     public void size(final ContainerRequestContext request, final ContainerResponseContext response) throws IOException {
         final String size = request.getHeaderString(HEADER);
         if (size != null) {
-            final int rest = mapper.writeValueAsBytes(new EDSResponse("")).length;
-            response.setEntity(new EDSResponse("x".repeat(Integer.parseInt(size) - rest)));
+            final int rest = mapper.writeValueAsBytes(answer("")).length;
+            response.setEntity(answer("x".repeat(Integer.parseInt(size) - rest)));
         }
+    }
+
+    /** The message of an answer is bounded, so the text is in another field. */
+    private static VersionResponse answer(final String text) {
+        final VersionResponse answer = new VersionResponse();
+        answer.setVersion(text);
+        return answer;
     }
 }

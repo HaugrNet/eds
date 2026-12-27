@@ -27,7 +27,9 @@ import net.haugr.eds.api.common.Constants;
  * <p>Whether an answer is small: a worker which writes a small answer never
  * waits for the client to read it, as the connection takes all of it at once.
  * Vert.x lets a worker wait when 64 KiB are unread; the limit leaves room for
- * the head of the answer and for what TLS adds.</p>
+ * the head of the answer and for what TLS adds. It holds because a connection
+ * has one answer at a time: the next request on it begins only when the answer
+ * before is out ({@link OneAtATime}).</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

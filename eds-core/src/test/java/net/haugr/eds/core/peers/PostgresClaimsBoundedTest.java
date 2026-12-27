@@ -266,7 +266,7 @@ final class PostgresClaimsBoundedTest {
             assertNotNull(claim);
         }
 
-        // The lock, the name of the session, the unlock and the reset of the name.
+        // The lock, the name and the keepalive of the session, the unlock and the reset of both.
         assertEquals(4, database.statements.size(), database.statements.toString());
         assertEquals(4, database.timeouts.size());
         assertTrue(database.timeouts.stream().allMatch(seconds -> (seconds > 0) && (seconds <= 30)), database.timeouts.toString());

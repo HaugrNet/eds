@@ -1,0 +1,239 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.quarkus;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.quarkus.runtime.StartupEvent;
+import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.net.impl.ConnectionBase;
+import io.vertx.ext.web.RoutingContext;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.container.ContainerResponseContext;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.core.exceptions.EDSException;
+import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.source.RequestFacts;
+import net.haugr.eds.core.source.RequestSource;
+import net.haugr.eds.core.stream.ContentGate;
+import net.haugr.eds.core.stream.LargeContent;
+import net.haugr.eds.core.stream.StreamLimit;
+import org.jboss.resteasy.reactive.server.ServerResponseFilter;
+import org.jboss.resteasy.reactive.server.SimpleResourceInfo;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
+import org.jboss.resteasy.reactive.server.core.ResteasyReactiveRequestContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * <p>Gives a large answer to a read a place ({@link StreamLimit#ANSWERS}), so that clients which do not read their answers never
+ * take all workers: a worker which writes one waits without a deadline while more of it is unread than the connection takes. What
+ * is not large ({@link AnswerSize}) never makes a worker wait, and needs none.</p>
+ *
+ * <p>An answer with large content has a place before its content is loaded ({@link LargeContent}), as it takes much memory: the
+ * core asks for it then ({@link ContentGate}), and here the answer only becomes one which can go to somebody else.</p>
+ *
+ * <p>Without a place the read is answered as busy, and the client asks again. The answer to a write is let through as it is,
+ * however large: the write is done, and a client which is told busy would repeat it. The answers to the writes of entries are kept
+ * small by {@link AnswerFilter}; what is left are changes of the settings and of the status keys.</p>
+ *
+ * <p>Either place is given back when RESTEasy is done with the request, on the thread which loaded and wrote the answer, however
+ * that ended. Not when the request has ended: that is told at the close of the connection too, while the worker still holds the
+ * answer and its thread.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+@ApplicationScoped
+public class AnswerPlaces {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AnswerPlaces.class);
+    // After the filter which leaves out what is large of an entry, and before the one which counts the answers for the status.
+    private static final int PRIORITY = 5500;
+    private static final int PLACES = 32;
+    private static final int PLACES_OF_A_MEMBER = 6;
+    // Only for a place which was forgotten; a slow client may read for hours.
+    private static final long LIFETIME_SECONDS = TimeUnit.DAYS.toSeconds(1);
+
+    // The name the gate of a request is kept under, with the request.
+    private static final String CONTENT = "eds.answer.content";
+
+    private final ObjectMapper mapper;
+    private final AtomicReference<Places> places = new AtomicReference<>(new Places(PLACES, PLACES_OF_A_MEMBER));
+
+    /** How many places there are. */
+    private record Places(int ofTheStone, int ofAMember) {
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param mapper The object mapper of the stone, which writes the answers
+     */
+    @Inject
+    public AnswerPlaces(final ObjectMapper mapper) {
+        this.mapper = mapper;
+    }
+
+    /** At the start: the core asks for the places of the answers with large content here. */
+    void start(@Observes final StartupEvent event) {
+        LargeContent.install(AnswerPlaces::contentGate);
+    }
+
+    /** The gate of the request at hand, null without one. */
+    static ContentGate contentGate() {
+        final RoutingContext context = SourceFilter.context();
+        ContentPlace gate = null;
+        if (context != null) {
+            gate = context.get(CONTENT);
+            if (gate == null) {
+                gate = new ContentPlace(context);
+                context.put(CONTENT, gate);
+            }
+        }
+
+        return gate;
+    }
+
+    /** The place of an answer with large content, which the worker of its request takes and nobody else sees. */
+    private static final class ContentPlace implements ContentGate {
+
+        private final RoutingContext context;
+        private StreamLimit.Place place = null;
+        private long stored = 0;
+
+        private ContentPlace(final RoutingContext context) {
+            this.context = context;
+        }
+
+        @Override
+        public void loading(final long memberId, final long storedBytes) {
+            stored = storedBytes;
+            if (place == null) {
+                final StreamLimit.Place taken = LargeContent.take(memberId, context.get(RequestSource.PARAMETER), Settings.getInstance().getDataMaxInlineSize());
+                CurrentRequestManager.get().registerCompletionCallback(_ -> taken.release());
+                place = taken;
+            }
+        }
+
+        /** The answer is ready to be written, if it has a place: whether it has. */
+        private boolean isWritten() {
+            if (place != null) {
+                place.loaded(stored, closer(context));
+            }
+
+            return place != null;
+        }
+    }
+
+    /**
+     * Sets how many places there are, for the tests.
+     *
+     * @param ofTheStone Places in all
+     * @param ofAMember  Places of a Member
+     */
+    void places(final int ofTheStone, final int ofAMember) {
+        places.set(new Places(ofTheStone, ofAMember));
+    }
+
+    /**
+     * Takes the place for a large answer to a read, or answers it as busy.
+     *
+     * @param request   The request
+     * @param response  The response
+     * @param operation The method which answered; without a name if none did, and then the answer is small
+     */
+    @ServerResponseFilter(priority = PRIORITY)
+    public void place(final ContainerRequestContext request, final ContainerResponseContext response, final SimpleResourceInfo operation) {
+        final String method = operation.getMethodName();
+        if ((method != null) && (response.getEntity() instanceof EDSResponse answer)) {
+            // Not from the request, which is a wrapper within a filter of the responses.
+            final ResteasyReactiveRequestContext handled = CurrentRequestManager.get();
+            final RoutingContext context = handled.serverRequest().unwrap(RoutingContext.class);
+            final RequestFacts facts = context.get(RequestFacts.PARAMETER);
+            final ContentPlace content = context.get(CONTENT);
+            final boolean placed = (content != null) && content.isWritten();
+            if (!placed && isRead(method, facts.isChanging()) && AnswerSize.isLarge(mapper, answer)) {
+                final Places now = places.get();
+                try {
+                    final StreamLimit.Place place = StreamLimit.ANSWERS.take(facts.memberId(), context.get(RequestSource.PARAMETER), now.ofTheStone(), now.ofAMember(),
+                            LIFETIME_SECONDS, closer(context));
+                    handled.registerCompletionCallback(_ -> place.release());
+                } catch (EDSException e) {
+                    refuse(request, response, e);
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether an operation only reads, so that its answer may be refused.
+     *
+     * @param method   The name of the method of the service
+     * @param changing Whether the request was told to change something, for a method which does both
+     * @return True for a read
+     */
+    static boolean isRead(final String method, final boolean changing) {
+        return method.startsWith("get") || method.startsWith("fetch") || method.equals("sanitized") || (method.equals("settings") && !changing);
+    }
+
+    // As every refusal: with the status for the operations which answer with one, and else only with the code.
+    private static void refuse(final ContainerRequestContext request, final ContainerResponseContext response, final EDSException busy) {
+        response.setEntity(new EDSResponse(busy.getReturnCode(), busy.getMessage()));
+        if (HttpMethod.GET.equals(request.getMethod())) {
+            response.setStatus(busy.getReturnCode().getHttpCode());
+        }
+    }
+
+    /**
+     * What ends an answer whose place is taken away: it closes the connection, which wakes the worker. It only hands that to the
+     * thread of the connection, as it is called with the lock of the limit held, and the end of an answer holds the lock of the
+     * connection when its place is given back. There it looks whether this answer has ended: the connection may have the next.
+     */
+    static Runnable closer(final RoutingContext context) {
+        final HttpServerResponse answer = context.response();
+        final Channel channel = ((ConnectionBase) context.request().connection()).channel();
+
+        return () -> {
+            try {
+                channel.eventLoop().execute(() -> {
+                    if (!answer.ended()) {
+                        closeFromTheFront(channel);
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                LOGGER.debug("The stone has stopped, and its connections are closed.", e);
+            }
+        };
+    }
+
+    // From the end of the pipeline the close would wait behind the bytes which the client does not take.
+    private static void closeFromTheFront(final Channel channel) {
+        final ChannelHandlerContext first = channel.pipeline().firstContext();
+        if (first != null) {
+            first.close();
+        }
+    }
+}

@@ -112,6 +112,11 @@ mistyped rule is never silently no rule.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
   up to 16 levels). That it is closed is noted by the stone, like author and time.
+  **Entries which are about each other** in a cycle can only be from an older stone (see "Position"). The entry itself is not
+  among those it is about, so one which is closed there is opened as any other, if its kind is declared and its `close` names
+  the Member. An entry of a cycle leaves it when it is added again about another one (`keep: member`), or it is removed:
+  one removal takes 17 entries, the entry and 16 levels, so a longer cycle is broken by the first, and what is left is removed by a
+  further one. A cycle which nobody touches stays.
   **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
   while anything about it, as deep as the removal goes, is closed**, so a closed entry
   does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
@@ -202,7 +207,10 @@ mistyped rule is never silently no rule.
 - **Position**: counted per feature and Circle from 1 under the lock of the Circle. An
   entry which replaces its Member's old one (`member`, `member-about`) keeps its ID, takes a
   new position, is about the entry the new one names (under `member` that may differ from the old) and is
-  announced as changed.
+  announced as changed. A replacement which would make the entry about itself, through what it is
+  about, is refused (`ILLEGAL_ACTION`): no declaration has such a cycle, but entries stored under one declaration can be about each
+  other the other way round in the next. The stone follows the chain upwards from the new entry to its end, under the
+  lock of the Circle, however long it is (chains stored under several declarations can have more than 16 entries).
 - **Names**: an entry may be given a name (1 to 75 characters, the stone's name rule,
   `SECURITY.md`, "Names, invitations and Circle Administrators"), unique in the feature and Circle ignoring case; without one the
   stone makes a unique one. Names starting with the same text can be listed together
@@ -214,9 +222,10 @@ mistyped rule is never silently no rule.
 - **The bytes of a page**: a listing page with the content is bounded by the bytes of it too. The content of the entries
   of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
   (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
-  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone measures the page and loads its
-  content with one statement, so the page which is measured is the page which is loaded, whatever is written meanwhile
-  (one snapshot at READ COMMITTED). Above the bound the statement loads none of the content, and the stone refuses
+  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone chooses the entries of the page,
+  measures their content and loads both with one statement (for content over 256 KiB with a second one, which does it all anew, once the answer has its place), so the page which is measured is the page which is loaded,
+  whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name and the content it
+  had at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
   the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
   stored; ask for fewer entries, or without the content."), over REST and on the socket alike, before any of its
   content is decrypted or encoded. The socket's own count of a page it was given, against what one connection may hold,
@@ -228,8 +237,8 @@ mistyped rule is never silently no rule.
   content is not bounded by it. A refused listing is rolled back as a whole, so it does not complete a prune it
   began: entries past their age which it found are deleted by the next listing which is answered, and a page which
   stays too large repeats that work each time it is asked; the remedy is fewer entries or no content. The bound is of one
-  page: listings which run at the same time are not bounded together, each may hold up to 16 MiB of stored content in several
-  copies. 200 entries of 80000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
+  page. How many answers with more than 256 KiB of content are given at once over REST follows from the heap: above it a read is
+  answered `SERVICE_BUSY` before its content is loaded (`PLAN.md`, Streaming, 8), and is repeated after a second. 200 entries of 80000 bytes are within the bound, and no kind which is shipped allows more than 70000, so the shipped
   features never meet it; a declaration with a larger `size` is accepted as before, and its clients must page by
   the size of what they store (a kind of 2 MiB is read 7 entries at a time). An entry whose content alone is more
   than the bound (possible only where `eds.data.max.inline.size` is raised above 16 MiB) is not given by any page
@@ -241,7 +250,9 @@ mistyped rule is never silently no rule.
   not deleted (a `READONLY` feature hides them), until the
   feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
   no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
-  it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
+  it (and is answered busy after the lock timeout); under the lock the feature, its declaration and the entry named in
+  `about` are read anew, and the ages of that declaration, taken at one time, decide what is deleted and what the page shows (a
+  feature which was switched off or removed meanwhile is answered as one which isn't switched on); with no free write slot it deletes nothing and
   still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
@@ -267,9 +278,11 @@ mistyped rule is never silently no rule.
 | no Session, or the Session is not valid | `AUTHENTICATION_WARNING` (401) |
 | feature unknown to the stone; not switched on (or `OFF`) in the Circle; no such entry in it | `IDENTIFICATION_WARNING` (404), "The feature 'x' isn't switched on in the Circle." |
 | a write while `READONLY` | `ILLEGAL_ACTION` (405), "The feature 'x' is read-only in the Circle." |
-| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'." |
+| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'."; without a `kind`, "An entry of the feature 'x' needs a kind, and none is given."; if the `kind` is no name at all, "The feature 'x' declares no such kind, as what is given is not the name of one." |
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
+| an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
+| an add whose own prune (`age`, `count`) would take the new entry too, as that is about an older one of its kind, through others; only entries stored under an earlier declaration can be so. Nothing is pruned then, and nothing announced | `ILLEGAL_ACTION` (405), "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: remove the older one first, or add the entry about another." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
@@ -310,7 +323,8 @@ it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `mem
 `content`.
 
 **What the answer to a write leaves out** (`AnswerFilter`). A worker of the stone writes an answer, and waits while the
-client does not read it, so the answers to add, change, close, open and remove are always small, under every load:
+client does not read it, so the answers to add, change, close, open and remove are at most 48 KiB, whatever was sent
+and whether the write is done or refused; a connection has one of them at a time (`OneAtATime`):
 
 - A `content` of more than 16384 characters of Base64 is null in the answer to an add, a change, a close or an opening,
   whether the request carried it or not; the rest of the entry is there. **Null does not mean empty.** The client reads
@@ -318,6 +332,9 @@ client does not read it, so the answers to add, change, close, open and remove a
   a null back as `""`: in a change null keeps the content, and `""` empties the entry.
 - `entries` is null in the answer to a remove which would be over 48 KiB: never an empty and never a shorter list. The
   entries are removed all the same.
+- A refusal has no entries, and its message at most 2000 characters, as every message which `EDSResponse` carries. (The
+  socket passes these on; the refusals of its own, `SocketHub` and `SocketCodec`, have no bound but are fixed texts.) A
+  `kind` which is not a name and an `about` which is not an ID are not repeated in it.
 
 The answers of the socket (`DONE`) keep the content; its announcements leave a long one out by the same limit.
 
@@ -437,7 +454,7 @@ only some of a Circle may read. Everyone in a Circle reads all its entries.
 
 ### Tests
 
-`FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, listing, states,
+`FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, cycles, listing, states,
 data requests, what the database shows, events), `EntrySealsTest`, `FeatureFolderTest`,
 `CalendarRulesTest` and `FeatureConventionsTest` (the shipped declarations, run against
 Rune's files; skipped without Rune's sources) in eds-core; `LeaverEntriesTest` (what goes when a Member
@@ -701,7 +718,7 @@ as a Member may have several devices.
 | `leave` | a device leaving | the room, or the other Member | | it left the call; a direct call ends |
 | `decline` | the Member called | the caller | | a direct call is not taken |
 | `taken` | the device which took a direct call | its own Member | | the other devices stop ringing |
-| `probe` | a device which joined the room on the socket | the room | | is a room call going on? |
+| `probe` | a device which joined the room on the socket; in a chamber its Member has not entered yet, when it is entered | the room | | is a room call going on? |
 | `ongoing` | every device in the room call | the Member who asked | `media`, `peers`: how many | yes |
 
 - **Who offers**: of two devices in a call, the one whose `peer` is the smaller text sends the

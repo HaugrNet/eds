@@ -351,8 +351,9 @@ export async function tendChamber(circleId: string): Promise<Tended> {
 
 /**
  * The memberships of the logged-in member, with their access. Not GET
- * /circles: with the default setting eds.show.all.circles, that lists every
- * Circle in EDS. They come without the secrets (`fetchMemberships`).
+ * /circles: with the setting eds.show.all.circles, that lists every
+ * Circle in EDS. They come without the secrets (`fetchMemberships`), and
+ * without the kinds of the Circles, which `allRooms` notes.
  */
 export async function myTrustees(): Promise<Trustee[]> {
   return fetchMemberships();
@@ -363,7 +364,7 @@ export async function myRooms(): Promise<Circle[]> {
   return (await myTrustees()).map(circleOf);
 }
 
-/** A room of the memberships: the kind is as the lists of Circles said (see `noteCircles`), which the badge asks `isChamberRoom` about anyway. */
+/** A room of the memberships: the kind is as the lists of Circles said (see `noteCircles`); whoever writes asks `roomState`. */
 export function circleOf(trustee: Trustee): Circle {
   return { circleId: trustee.circleId, circleName: trustee.circleName, avatar: trustee.circleAvatar, chamber: listedAsChamber(trustee.circleId ?? '') };
 }
@@ -399,7 +400,7 @@ export async function renameRoom(circleId: string, name: string): Promise<void> 
   document.dispatchEvent(new CustomEvent('room-renamed'));
 }
 
-/** Every room in EDS; for every administrator, who reads them. */
+/** The rooms the stone lists, with their kinds, which are noted: every room for an administrator, at least the own ones for the others. */
 export async function allRooms(): Promise<Circle[]> {
   const circles = (await api.circles.getCircles()).circles ?? [];
   noteCircles(circles);

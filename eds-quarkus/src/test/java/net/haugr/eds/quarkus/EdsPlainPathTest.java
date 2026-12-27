@@ -36,11 +36,18 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.jce.MasterKey;
+import net.haugr.eds.core.managers.MasterKeyManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +66,7 @@ final class EdsPlainPathTest {
     private static final String TEXT = "The path of the request is not written in its plain form";
     private static final String UPLOAD = "314572800";
     private static final String API = Constants.REST_API;
+    private static final String FORGED = "forged-line";
 
     @TestHTTPResource("/")
     URL root;
@@ -112,6 +120,69 @@ final class EdsPlainPathTest {
             // No echo of the path.
             assertFalse(answer.contains("content%"), answer);
             assertFalse(answer.contains("./content"), answer);
+        }
+    }
+
+    /**
+     * A locked stone refuses a download before it looks at the form of the ID, and writes the ID into its log. Nobody can write a
+     * line of his own with it: an ID with a line break, or any other escape, is refused before the download is asked for.
+     */
+    @Test
+    void testNoLineBreakOfAPathReachesTheLogOfALockedStone() throws Exception {
+        final String token = "Authorization: Bearer " + Base64.getEncoder().encodeToString(FORGED.getBytes(StandardCharsets.UTF_8)) + "\r\n";
+        final String secret = Base64.getEncoder().encodeToString(MasterKey.readMasterKeySecretFromUrl(System.getProperty(MasterKeyManager.MASTERKEY_URL_PROPERTY)));
+        try (Lines lines = Lines.listening()) {
+            MasterKey.getInstance().lock();
+            // The line is written, with what is in the place of the ID.
+            final String plain = closed("GET", API + "/data/" + FORGED + "/content", token);
+            assertTrue(plain.startsWith("HTTP/1.1 " + ReturnCode.CRYPTO_ERROR.getHttpCode()), plain);
+            assertEquals(1, lines.with("of the Data Object " + FORGED + " answered with"), lines.told::toString);
+            lines.told.clear();
+
+            for (final String escape : new String[] { "%0A", "%0a", "%0D%0A", "%0D", "%C2%85", "%E2%80%A8", "%1B" }) {
+                for (final String target : new String[] { API + "/data/x" + escape + FORGED + "/content", "/%61pi/v1/data/x" + escape + FORGED + "/content" }) {
+                    assertRefused(closed("GET", target, token), target);
+                }
+            }
+            // The query may hold one; it is no part of what is logged.
+            closed("GET", API + "/data/x/content?token=x%0A" + FORGED, "");
+            assertEquals(0, lines.with(FORGED), lines.told::toString);
+        } finally {
+            given().contentType(ContentType.JSON)
+                    .body("{\"accountName\": \"admin\", \"credential\": \"" + ADMIN_CREDENTIAL + "\", \"secret\": \"" + secret + "\"}")
+                    .when().post("/masterKey").then().statusCode(200).body("returnCode", equalTo(200));
+        }
+        assertTrue(MasterKey.getInstance().isUnlocked());
+    }
+
+    /** What the stone logs, from {@link #listening()} until it is closed. */
+    private static final class Lines extends Handler implements AutoCloseable {
+
+        private final List<String> told = new CopyOnWriteArrayList<>();
+
+        static Lines listening() {
+            final Lines lines = new Lines();
+            Logger.getLogger("").addHandler(lines);
+            return lines;
+        }
+
+        long with(final String text) {
+            return told.stream().filter(line -> line.contains(text)).count();
+        }
+
+        @Override
+        public void publish(final LogRecord entry) {
+            told.add(entry.getLoggerName() + ": " + entry.getMessage());
+        }
+
+        @Override
+        public void flush() {
+            // Nothing is held.
+        }
+
+        @Override
+        public void close() {
+            Logger.getLogger("").removeHandler(this);
         }
     }
 

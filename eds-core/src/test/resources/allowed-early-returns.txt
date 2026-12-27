@@ -129,7 +129,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#addEntry
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#authorHasLeft
 2	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#content
-1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#contentSecret
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#freeName
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#name
 1	eds-core/src/main/java/net/haugr/eds/core/managers/FeatureManager.java#pruneExpired

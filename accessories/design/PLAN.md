@@ -3930,6 +3930,10 @@ key row is deleted between the statement which read the Trustee and the one whic
 answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "A row which fails"); the loaders
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
 PostgreSQL): `holdTrusteeIfThere` and `MasterKeyRotationManager.Table`.
+A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
+it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
+those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a
+request, and the entry is opened with the new secret. Only what opens with none of them raises an alarm.
 
 Every operation which locks, and what it checks again once it holds the lock:
 

@@ -597,7 +597,7 @@ CREATE TABLE eds_data (
   metadata_id      BIGINT  NOT NULL,
   key_id           BIGINT  NOT NULL,
   checksum         VARCHAR(256) NOT NULL,
-  sanity_status    VARCHAR(256) DEFAULT 'Ok' NOT NULL,
+  sanity_status    VARCHAR(256) DEFAULT 'OK' NOT NULL,
   sanity_checked   TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   altered          TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
   added            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,

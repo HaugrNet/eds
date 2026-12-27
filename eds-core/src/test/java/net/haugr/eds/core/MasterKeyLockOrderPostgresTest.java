@@ -39,6 +39,7 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.ProcessDataRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.managers.MasterKeyRotationManager.StaleRow;
@@ -103,6 +104,76 @@ final class MasterKeyLockOrderPostgresTest extends AbstractCommittedRequestsTest
         final String circleId = newCircle("Circle of the root which logs in", newMember(name), TrustLevel.ADMIN);
         final ProcessMemberResponse login = beside(em -> ok(send(em, invitation(name, "guest of the root", circleId))), false, () -> send(member(name, Action.LOGIN, request -> { })));
         assertTrue(login.isOk(), login.getReturnMessage());
+    }
+
+    /** A Member who invites its own account names the root of its chain. The answer is a refusal, as the account is in the Circle. */
+    @Test
+    void testTwoInvitationsOfTheOwnAccountAtOnce() throws Exception {
+        final String name = "invites itself";
+        final String memberId = newMember(name);
+        final String circleId = newCircle("Circle of " + name, memberId, TrustLevel.ADMIN);
+        final String refused = "The Member is already a trustee of the requested Circle.";
+        assertAnsweredAtOnce(refused, invitation(name, name, circleId), invitation(name, name, circleId), memberId);
+    }
+
+    @Test
+    void testTwoMembersInviteTheOneWhoInvitedThemAtOnce() throws Exception {
+        final String root = newMember("root of both");
+        assertAnsweredAtOnce("ok", invitation("first guest", "root of both", circleOfTheGuest("first guest", root)),
+                invitation("second guest", "root of both", circleOfTheGuest("second guest", root)), root);
+    }
+
+    @Test
+    void testTwoChainsInviteTheRootOfEachOtherAtOnce() throws Exception {
+        final String one = newMember("root of one");
+        final String other = newMember("root of the other");
+        assertAnsweredAtOnce("ok", invitation("guest of one", "root of the other", circleOfTheGuest("guest of one", one)),
+                invitation("guest of the other", "root of one", circleOfTheGuest("guest of the other", other)), one, other);
+    }
+
+    /** A root which was deleted leaves the row of the inviter as that of the chain, and its ID is the one to order by. */
+    @Test
+    void testAnInviterWhoseRootIsGoneAndAnOlderMemberInviteEachOtherAtOnce() throws Exception {
+        final String root = newMember("root which goes");
+        final String older = newMember("older than the guest");
+        final String circleOfTheOlder = newCircle("Circle of the older", older, TrustLevel.ADMIN);
+        final String circleOfTheGuest = circleOfTheGuest("guest of nobody", root);
+        final String guest = inTransaction(em -> new CommonDao(em).findMemberByName("guest of nobody").getExternalId());
+        ok(send(member(Constants.ADMIN_ACCOUNT, Action.DELETE, request -> request.setMemberId(root))));
+        assertAnsweredAtOnce("ok", invitation("guest of nobody", "older than the guest", circleOfTheGuest),
+                invitation("older than the guest", "guest of nobody", circleOfTheOlder), older, guest);
+    }
+
+    /** A new Member in the chain of the root, who administers a new Circle; the ID of the Circle. */
+    private String circleOfTheGuest(final String name, final String root) {
+        final String guest = newMember(name);
+        inTransaction(em -> {
+            final CommonDao dao = new CommonDao(em);
+            dao.find(MemberEntity.class, guest).setInvitedBy(dao.find(MemberEntity.class, root).getId());
+            return guest;
+        });
+
+        return newCircle("Circle of " + name, guest, TrustLevel.ADMIN);
+    }
+
+    /**
+     * Two requests at the same moment. Somebody holds the Members meanwhile, shared, so both requests come as far as they
+     * can without the lock of a row for themselves before the first of them ends.
+     */
+    private void assertAnsweredAtOnce(final String answer, final ProcessMemberRequest first, final ProcessMemberRequest second, final String... held) throws Exception {
+        try (ExecutorService executor = Executors.newFixedThreadPool(2); Connection holder = database().dataSource().getConnection()) {
+            for (final String memberId : held) {
+                lock(holder, "SELECT id FROM eds_members WHERE id = ? FOR SHARE", idOf(MemberEntity.class, memberId));
+            }
+            final Future<String> one = executor.submit(answer(em -> send(em, first)));
+            BlockedSessions.awaitStrict(database(), 1, one);
+            final Future<String> other = executor.submit(answer(em -> send(em, second)));
+            BlockedSessions.awaitStrict(database(), 2, one, other);
+            holder.rollback();
+
+            assertEquals(answer, one.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(answer, other.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
     }
 
     /** The end of an upload holds its Trustee row, which the delete of the Circle removes and the job seals anew. */

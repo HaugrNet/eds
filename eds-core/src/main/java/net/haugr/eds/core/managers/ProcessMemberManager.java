@@ -289,7 +289,7 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             // Without a Circle, the role ADMIN allowed it: held, and read anew, before the row of the name.
             confirmAdministratorRole();
         }
-        final MemberEntity held = holdAccountNamed(memberName, inviter != null);
+        final MemberEntity held = holdAccountNamed(memberName, inviter != null, administrator);
         lockTheChain(administrator);
         if (inviter != null) {
             // The lock of the Circle is the one a rotation takes to start, so whether a rotation is under
@@ -491,11 +491,12 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
      * and the Circle; one which expires later is not locked, and is asked
      * again in {@link #inviteLocked}.
      *
-     * @param memberName The name invited
-     * @param intoCircle Whether the invitation is into a Circle
+     * @param memberName    The name invited
+     * @param intoCircle    Whether the invitation is into a Circle
+     * @param administrator Whether the inviter is an administrator
      * @return The account of the name, held, or null if the name had none
      */
-    private MemberEntity holdAccountNamed(final String memberName, final boolean intoCircle) {
+    private MemberEntity holdAccountNamed(final String memberName, final boolean intoCircle, final boolean administrator) {
         final MemberEntity exact = dao.findMemberByName(memberName);
         final MemberEntity named = (exact != null) ? exact : dao.findMemberBySkeleton(memberName);
         if (named == null) {
@@ -511,12 +512,29 @@ public final class ProcessMemberManager extends AbstractManager<MemberDao, Proce
             }
             return null;
         }
-        if (intoCircle && (exact != null) && dao.holdMemberIfThere(named)) {
+        if (intoCircle && (exact != null) && holdBesideTheChain(named, administrator)) {
             return named;
         }
         dao.detach(named);
 
         return null;
+    }
+
+    /**
+     * Holds the account named. The row of the chain is taken before it if its ID is the lower one, so two invitations
+     * which name the root of each other's chain wait in one direction; and also if it is the same row, as two
+     * requests which both hold a row and then want it alone wait for each other.
+     */
+    private boolean holdBesideTheChain(final MemberEntity named, final boolean administrator) {
+        if (limited(administrator)) {
+            final long root = chainRoot();
+            final long chain = (dao.find(MemberEntity.class, root) != null) ? root : member.getId();
+            if (chain <= named.getId()) {
+                lockTheChain(false);
+            }
+        }
+
+        return dao.holdMemberIfThere(named);
     }
 
     private static boolean hasExpiredInvitation(final MemberEntity account) {

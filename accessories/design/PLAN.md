@@ -3720,8 +3720,10 @@ the last a transaction takes the classes below; a class which the request does n
 1. **The Member rows.** The requesting Member's own row (shared, for a request which the role `ADMIN` may
    authorize; an invitation without a Circle takes it first, the Circle path takes no hold on it), then the
    expired invitation of the name (exclusive, the renewal only, found by the name or its skeleton), then, for an invitation by a Member without the role `ADMIN` while an invitation
-   limit is on, the row of the Member at the root of the chain of invitations (`CommonDao.lockChainRootIfThere`; taken after the
-   hold on the account of the name and before the Circle: `ProcessMemberManager.lockTheChain`), then the
+   limit is on, the row of the Member at the root of the chain of invitations (`CommonDao.lockChainRootIfThere`; taken
+   before the Circle: `ProcessMemberManager.lockTheChain`; it and the hold on the account of the name, for an invitation of an
+   account, in the order of their IDs, and where they are one row the lock comes first, as two requests which hold a row
+   and then want it alone wait for each other: `holdBesideTheChain`), then the
    row of another Member it changes or deletes, and the row of every Member to whose
    public key it wraps a Circle Secret (shared, read anew). The rotation of a Member's keys locks the row
    before it reads the Member's Trustee rows, so it either came first and the new key is read, or it waits for
@@ -3916,7 +3918,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `ProcessTrusteeManager` set secrets of several (`alterSecrets`) | Circle, own Trustee row (shared); then each named Trustee row (`lockOneOfManyTrustees`), before the first is changed | Trustee level ADMIN (`lockedOwnTrustee`); every named Trustee read anew under its lock; the Circle read anew and the key version checked (`checkKeyVersion`); all or none are set |
 | `ProcessTrusteeManager` alter, remove another | own Member (shared), Circle, target Trustee (`lockTrusteeIfThere`); an alter with a `secret` by the Stone Administrator who is a Trustee then also its own Trustee row (not an ordered pair of Trustee rows: another administrator holds its row at `stillAdministratorOf`), then the invitation rows of the Circle (deleted, last; for alter only on a demotion) | the mark, or the Trustee row; the target read anew; the last Administrator counted anew |
 | `ProcessTrusteeManager` leave | Circle, own Trustee row (`lockTrusteeIfThere`), then the invitation rows of the Circle (deleted, last) | the last Trustee and the last Administrator counted anew |
-| `ProcessMemberManager` invite into a Circle | an account of the name (shared), for a non-administrator while an invitation limit is on the Member at the root of its chain (`lockChainRootIfThere`), Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
+| `ProcessMemberManager` invite into a Circle | an account of the name (shared) and, for a non-administrator while an invitation limit is on, the Member at the root of its chain (`lockChainRootIfThere`), the lower ID first, Circle, inviter's Trustee row | Trustee level ADMIN; the name read anew: an account which wasn't one before the Circle (made, or its invitation accepted, meanwhile) is answered busy |
 | `ProcessMemberManager` accept an invitation | the account | the invitation read anew; the Circle Secrets wrapped to the account's new keys under its row |
 | `ProcessMemberManager` invite without a Circle, create | own Member (shared) | role ADMIN |
 | `ProcessMemberManager` delete another | own Member (shared), the Member, its Circles, then the invitation rows of each of its Circles (deleted) | the mark (refused before any lookup for every other Member); the Member read anew (the last Trustee) |

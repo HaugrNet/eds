@@ -394,8 +394,7 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         // the rows of the Data Objects and folders, which this adds to and holds a key share of. With the content held, the row
         // of the Data Object is read anew: the name and the media type below are those committed with the content which is copied.
         final SourceContent locked = lockSourceAndReadAnew(oldMetadataEntity);
-        // The name it has, unless the request gives it another: the way out of a name which is taken in the target.
-        final String name = (request.getDataName() != null) ? trimmedName(request.getDataName()) : oldMetadataEntity.getName();
+        final String name = nameInTarget(request, oldMetadataEntity);
         // A name which is taken in the target folder is refused as ADD refuses it.
         checkNameIsFree(name, folder.getId());
         // The Name Key is made with a key of the Circle, so the old one is
@@ -454,6 +453,11 @@ public final class ProcessDataManager extends AbstractManager<DataDao, ProcessDa
         }
 
         return metadataEntity.getExternalId();
+    }
+
+    /** The name the Data Object has, unless the request gives it another: the way out of a name which is taken in the target. */
+    private static String nameInTarget(final ProcessDataRequest request, final MetadataEntity source) {
+        return (request.getDataName() != null) ? trimmedName(request.getDataName()) : source.getName();
     }
 
     /** The content row of a Data Object, held, and the key row of the secret it is on. */

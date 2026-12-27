@@ -34,10 +34,10 @@ public enum StandardSetting {
     HASH_ALGORITHM("eds.crypto.hash.algorithm", "SHA_512"),
     EDS_LOCALE("eds.system.locale", "EN"),
     // Members only see the Circles they are in, unless set to true.
-    SHOW_CIRCLES("eds.show.all.circles", "false"),
+    SHOW_CIRCLES("eds.show.all.circles", Switch.OFF),
     // Members only see the Circles they share with another Member, unless
     // set to true, which shows every Circle of every Member.
-    SHOW_TRUSTEES("eds.show.trustees", "false"),
+    SHOW_TRUSTEES("eds.show.trustees", Switch.OFF),
     SANITY_STARTUP("eds.sanity.check.startup", "true"),
     SANITY_INTERVAL("eds.sanity.check.interval.days", "180"),
     SESSION_TIMEOUT("eds.session.timeout.minutes", "480"),
@@ -74,7 +74,7 @@ public enum StandardSetting {
     // Whether replacing the declaration of a feature needs the passphrase of
     // the Stone Administrator in the request, as it reaches the entries of
     // every Circle which has the feature (SECURITY.md). Off: a Session is enough.
-    AUTH_ACTS_NEED_PASSPHRASE("eds.auth.acts.need.passphrase", "false"),
+    AUTH_ACTS_NEED_PASSPHRASE("eds.auth.acts.need.passphrase", Switch.OFF),
     // Lifetime of a download token for one Data Object (PLAN.md, L5), at
     // most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),
@@ -173,5 +173,10 @@ public enum StandardSetting {
         }
 
         return found;
+    }
+
+    /** What the settings which are off by default have in common; the constants above can't use one of the enum itself. */
+    private static final class Switch {
+        private static final String OFF = "false";
     }
 }

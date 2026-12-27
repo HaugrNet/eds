@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.responses.ProcessDataResponse;
@@ -75,9 +74,8 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testTheStartReadsNoContent() {
         prepareInvalidData();
         final AtomicBoolean read = new AtomicBoolean(false);
-        final EntityManager watched = acting("data.findChecksum", false, () -> read.set(true));
 
-        prepareStartupBean("true", new SanitizerBean(watched, settings));
+        prepareStartupBean("true", new SanitizerBean(acting("data.findChecksum", false, () -> read.set(true)), settings));
 
         assertFalse(read.get());
         assertEquals(6, prepareSanityManager().findNextBatch(100, 0L).size());

@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.ReturnCode;
@@ -117,8 +118,9 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
         // While the secret is rotated, all content of the Circle is on the previous or the current one; counted on
         // the keys, by their index, not by a join through all Metadata of the Circle, and both at once, as the
         // rotation moves the objects from one to the other meanwhile.
-        final List<KeyEntity> rotated = new ArrayList<>(retiring.values());
-        retiring.keySet().stream().filter(active::containsKey).map(active::get).forEach(rotated::add);
+        final List<KeyEntity> rotated = Stream.concat(
+                retiring.values().stream(),
+                retiring.keySet().stream().filter(active::containsKey).map(active::get)).toList();
         final Map<Long, Long> counts = dao.countDataOnKeys(rotated);
         for (int i = 0; i < entities.size(); i++) {
             final CircleEntity entity = entities.get(i);

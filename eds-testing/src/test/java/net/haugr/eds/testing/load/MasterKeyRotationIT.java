@@ -143,6 +143,14 @@ final class MasterKeyRotationIT {
     private static final String TAMPER = "UPDATE eds_trustees SET trust_level = 'ADMIN' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
     private static final String RESTORE = "UPDATE eds_trustees SET trust_level = 'WRITE' WHERE member_id = (SELECT id FROM eds_members WHERE name_lower = 'bob')";
 
+    // A name of the most equal letters an account may have: PostgreSQL stores it compressed once the row is long, and takes it for changed when it is written again.
+    private static final String CLARA = "c".repeat(75);
+    private static final String FREE_ROWS = "SELECT COUNT(*) FROM (SELECT id FROM %s WHERE %s FOR UPDATE SKIP LOCKED) free";
+
+    /** The table of a row which is held during the replacement, and which row it is. */
+    private record Held(String table, String where) {
+    }
+
     private final HttpClient client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofSeconds(10)).build();
     private final List<TestStone> stones = new ArrayList<>();
     private final List<Path> files = new ArrayList<>();
@@ -531,7 +539,7 @@ final class MasterKeyRotationIT {
         joined(onB);
         took("Populated: members, a Circle with data, an entry feature, an invitation, logins and sockets on both stones");
 
-        rotateUnderLoad(workers);
+        rotateBesideHolds(workers);
         took("The replacement is done and the old MasterKey is retired");
 
         verifyTheTakeOver(workers, aliceOld, bobOld, invitation, new Wire[] { onA, onB }, new TestStone[] { one, two });
@@ -603,6 +611,46 @@ final class MasterKeyRotationIT {
         final String token = json(expect(request(a, null, POST, "/members/inviteMember", body), "invite")).path("invitation").asText();
         assertFalse(token.isEmpty(), "the invitation has a token");
         return token;
+    }
+
+    /**
+     * The replacement while a Member and a folder are held as whoever refers to them with a foreign key holds them (an open
+     * login, a copy into the folder): nobody else works on the two rows, whose names are stored compressed, and the job passes the holds.
+     */
+    private void rotateBesideHolds(final List<Worker> workers) throws Exception {
+        createMember(a, CLARA);
+        final StringBuilder vault = new StringBuilder();
+        RANDOM.ints(1950, 'a', 'z' + 1).forEach(letter -> vault.append((char) letter));
+        expect(request(a, null, POST, "/members/updateMember", withPassphrase(CLARA).put("vault", vault.toString())), "store the vault");
+        final StringBuilder name = new StringBuilder("\u9999".repeat(200));
+        for (int i = 0; i < 312; i++) {
+            name.append((char) ('\u4E00' + (i * 7)));
+        }
+        final String clara = login(a, CLARA, PASSPHRASE);
+        final String ownCircle = post(a, clara, "/circles", object().put("circleName", "Held"), CIRCLE_ID);
+        final String folderId = post(a, clara, "/data", object().put(CIRCLE_ID, ownCircle).put("dataName", name.toString()).put("typeName", "folder"), "dataId");
+        final String member = "name_lower = '" + CLARA + '\'';
+        final List<Held> rows = List.of(new Held("eds_members", member), new Held("eds_metadata", "external_id = '" + folderId + '\''));
+        for (final Held row : rows) {
+            assertNotNull(text("SELECT pg_column_compression(name_lower) FROM " + row.table() + " WHERE " + row.where()), "the name is stored compressed in " + row.table());
+        }
+
+        try (Connection holder = database(); Statement hold = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            for (final Held row : rows) {
+                hold.execute("SELECT id FROM " + row.table() + " WHERE " + row.where() + " FOR KEY SHARE");
+            }
+            rotateUnderLoad(workers);
+            for (final Held row : rows) {
+                assertEquals(0L, scalar(String.format(FREE_ROWS, row.table(), row.where())), "the row is held to the end in " + row.table());
+                assertEquals(1L, scalar("SELECT COUNT(*) FROM " + row.table() + " WHERE " + row.where() + " AND row_mac LIKE '1.2.%'"), "it is sealed anew in " + row.table());
+            }
+            holder.rollback();
+        }
+        // The stone loads both rows, which checks their seals.
+        final String again = login(b, CLARA, PASSPHRASE);
+        expect(request(b, again, GET, CIRCLES_PATH + ownCircle, null), "the Circle of the held folder");
+        expect(request(b, again, GET, DATA_PATH + folderId, null), "the held folder");
     }
 
     /**

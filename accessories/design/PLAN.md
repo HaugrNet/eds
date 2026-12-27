@@ -3967,7 +3967,7 @@ The job which replaces the MasterKey must come to its end, so it has a turn (`Tu
 
 `LockSiteGuardTest` lists who takes these locks and who doesn't pass, and in the PostgreSQL tests a function in the
 place of the advisory lock (`turnstile-guard.sql`) fails a request which wrote or locked the row first. What waits for
-the job, and the job for it, is in `TurnstilePostgresTest` and `MasterKeyHeldRowPostgresTest`.
+the job, and the job for it, is in `TurnstilePostgresTest`, `MasterKeyHeldRowPostgresTest` and `HoldsUnderLoadPostgresTest`.
 
 ### Further rules of the order
 

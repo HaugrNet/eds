@@ -349,6 +349,50 @@ final class NamesAndRulesTest extends DatabaseSetup {
         assertTrue(deleted.isOk(), deleted.getReturnMessage());
     }
 
+    @Test
+    void testARefusedDeletionNamesTheFirstCirclesAndCountsTheOthers() {
+        for (int i = 1; i <= 5; i++) {
+            createCircle("0 circle " + i);
+        }
+        final String five = "The Member 'member4' is the last Member of '0 circle 1', '0 circle 2', '0 circle 3', '0 circle 4', '0 circle 5'";
+        final String rest = ", whose data nobody could read again. Delete these Circles or add another Member to them first.";
+        assertRefusedDeletion(five + rest);
+
+        createCircle("0 circle 6");
+        createCircle("0 circle 7");
+        assertRefusedDeletion(five + " and 2 more" + rest);
+    }
+
+    private void createCircle(final String name) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_4);
+        request.setAction(Action.CREATE);
+        request.setCircleName(name);
+        final ProcessCircleResponse response = prepareManagementBean().processCircle(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+    }
+
+    private void assertRefusedDeletion(final String message) {
+        final ProcessMemberRequest delete = prepareRequest(ProcessMemberRequest.class, Constants.ADMIN_ACCOUNT);
+        delete.setAction(Action.DELETE);
+        delete.setMemberId(MEMBER_4_ID);
+        final ProcessMemberResponse refused = prepareManagementBean().processMember(delete);
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals(message, refused.getReturnMessage());
+    }
+
+    /** A name which is only looked up isn't checked, so the message would repeat all of it. */
+    @Test
+    void testTheRefusalOfALongNameIsCut() {
+        final ProcessDataTypeRequest request = prepareRequest(ProcessDataTypeRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setAction(Action.DELETE);
+        request.setTypeName("x".repeat(1_000_000));
+
+        final ProcessDataTypeResponse refused = prepareShareBean().processDataType(request);
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode());
+        assertEquals(2000, refused.getReturnMessage().length());
+        assertTrue(refused.getReturnMessage().startsWith("No records were found with the name 'xxx"));
+    }
+
     // =========================================================================
     // The work of an unknown name
     // =========================================================================

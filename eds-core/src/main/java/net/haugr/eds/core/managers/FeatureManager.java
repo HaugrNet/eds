@@ -49,6 +49,7 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.FeatureResponse;
 import net.haugr.eds.core.enums.Permission;
 import net.haugr.eds.core.exceptions.AuthorizationException;
+import net.haugr.eds.core.exceptions.CryptoException;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.IllegalActionException;
 import net.haugr.eds.core.exceptions.VerificationException;
@@ -107,8 +108,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     private final List<FeatureEvent> events = new ArrayList<>();
     /** The Trustee row the request reads with, for content on a retiring secret. */
     private TrusteeEntity reader = null;
+    /** The key row of the Circle Secret which the request reads with. */
+    private long currentKeyId = 0;
     /** The retiring Circle Secret of the reader, while it is rotated; unwrapped once. */
     private SecretEDSKey retiring = null;
+    /** The Circle Secret of a rotation which began after the reader was read; looked for once. */
+    private SecretEDSKey next = null;
+    private boolean lookedForNext = false;
 
     public FeatureManager(final Settings settings, final EntityManager entityManager) {
         super(settings, new FeatureDao(entityManager));
@@ -617,11 +623,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         verifyRequest(request(token), Permission.FETCH_DATA);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
+        // The secret first, as for a page: a rotation which ends before the entry is opened takes the retiring one from the Trustee.
+        final SecretEDSKey circleSecret = circleSecret(trustee);
         final FeatureDao.EntriesWithContent found = dao.findEntryWithContent(circleFeature, entryId, expiry(circleFeature));
         refuseUnknown(found.entries().isEmpty(), entryId);
 
         final EntryResponse response = new EntryResponse();
-        response.addEntry(convert(found, circleId, circleSecret(trustee)).getFirst());
+        response.addEntry(convert(found, circleId, circleSecret).getFirst());
 
         return response;
     }
@@ -772,9 +780,15 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     }
 
     private static FeatureDeclaration.Kind kind(final CircleFeatureEntity circleFeature, final String name) {
+        final String feature = featureNamed(circleFeature.getFeature().getName());
+        throwConditionalNullException(name,
+                ReturnCode.VERIFICATION_WARNING, "An entry of the feature '" + circleFeature.getFeature().getName() + "' needs a kind, and none is given.");
+        // What isn't a name can be of any length, and is not repeated.
+        throwConditionalException(!FeatureDeclaration.isName(name),
+                ReturnCode.VERIFICATION_WARNING, feature + " declares no such kind, as what is given is not the name of one.");
         final FeatureDeclaration.Kind kind = declaration(circleFeature).kind(name);
         throwConditionalNullException(kind,
-                ReturnCode.VERIFICATION_WARNING, featureNamed(circleFeature.getFeature().getName()) + " declares no kind '" + name + "'.");
+                ReturnCode.VERIFICATION_WARNING, feature + " declares no kind '" + name + "'.");
 
         return kind;
     }
@@ -818,6 +832,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         throwConditionalNullException(aboutId,
                 ReturnCode.VERIFICATION_WARNING, entryOfKind(kind) + " is about an entry of the kind '" + kind.about() + "', which is missing.");
+        throwConditionalException(!Constants.ID_PATTERN.matcher(aboutId).matches(),
+                ReturnCode.IDENTIFICATION_WARNING, "What a new entry is about must be given as the ID of an entry.");
         final EntryEntity about = entry(circleFeature, aboutId);
         throwConditionalException(!Objects.equals(kind.about(), about.getKind()),
                 ReturnCode.VERIFICATION_WARNING, entryOfKind(kind) + " is about an entry of the kind '" + kind.about() + "', not '" + about.getKind() + "'.");
@@ -1206,10 +1222,17 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee) {
+        readBy(trustee);
+        return unwrapCircleKey(trustee);
+    }
+
+    private void readBy(final TrusteeEntity trustee) {
         refreshTrustee(trustee);
         reader = trustee;
+        currentKeyId = trustee.getKey().getId();
         retiring = null;
-        return unwrapCircleKey(trustee);
+        next = null;
+        lookedForNext = false;
     }
 
     /** The Circle Secret unwrapped before the Circle is locked, and the key row it is of. */
@@ -1239,9 +1262,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The current Circle Secret
      */
     private SecretEDSKey circleSecret(final TrusteeEntity trustee, final Early early) {
-        refreshTrustee(trustee);
-        reader = trustee;
-        retiring = null;
+        readBy(trustee);
         return (trustee.getKey().getId() == early.keyId()) ? early.secret() : unwrapCircleKey(trustee);
     }
 
@@ -1253,15 +1274,23 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         return retiring;
     }
 
-    /** The secret an entry's content is stored with: the current one, or the retiring one while it is rotated. */
-    private SecretEDSKey contentSecret(final SecretEDSKey circleSecret, final DataEntity data) {
-        final long keyId = data.getKey().getId();
-        if ((reader == null) || Objects.equals(reader.getKey().getId(), keyId)) {
-            return circleSecret;
+    /**
+     * The secret of an entry which isn't sealed with the one the request reads with: the retiring one, or, if there is none, that of a
+     * rotation which began since, and has moved the entry already. The Trustee row is read again for that, once in a request.
+     */
+    private SecretEDSKey otherSecret() {
+        final SecretEDSKey previous = (next == null) ? retiringSecret() : null;
+        if ((previous == null) && (reader != null) && !lookedForNext) {
+            lookedForNext = true;
+            refreshTrustee(reader);
+            next = (reader.getKey().getId() != currentKeyId) ? unwrapCircleKey(reader) : null;
         }
-        return ((reader.getPreviousKey() != null) && Objects.equals(reader.getPreviousKey().getId(), keyId))
-                ? retiringSecret()
-                : unwrapCircleKey(reader, keyId);
+        return (previous != null) ? previous : next;
+    }
+
+    /** The secret an entry's content is stored with, or null if the Trustee has it no longer, or not yet. */
+    private SecretEDSKey contentSecret(final SecretEDSKey circleSecret, final DataEntity data) {
+        return ((reader == null) || (data.getKey().getId() == currentKeyId)) ? circleSecret : otherSecret();
     }
 
     /**
@@ -1304,7 +1333,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
                 .map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
         final List<String> authors = new ArrayList<>(entities.size());
         for (final EntryEntity entity : entities) {
-            authors.add(EntrySeals.openAuthor(circleSecret, this::retiringSecret, circleId, entity));
+            authors.add(EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entity));
         }
         final Map<String, String> names = dao.findMemberNames(authors.stream().filter(Objects::nonNull).collect(Collectors.toSet()));
 
@@ -1338,8 +1367,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** The decrypted content, Base64; null if it can't be read. */
     private String content(final SecretEDSKey circleSecret, final DataEntity data, final MetadataEntity metadata) {
+        // Not in the try: a Member who is found removed from the Circle as the Trustee is read again is refused, which is no damage.
+        final SecretEDSKey secret = contentSecret(circleSecret, data);
         try {
-            final byte[] content = DataFormat.decrypt(contentSecret(circleSecret, data), dataContext(data), data.getData());
+            if (secret == null) {
+                throw new CryptoException("The Circle Secret of the entry is not available.");
+            }
+            final byte[] content = DataFormat.decrypt(secret, dataContext(data), data.getData());
             final String encoded = Base64.getEncoder().encodeToString(content);
             Arrays.fill(content, (byte) 0);
             return encoded;

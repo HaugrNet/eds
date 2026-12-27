@@ -479,7 +479,7 @@ same moment (calculated, in MB, with the default settings):
 | Uploads and downloads | 200 | 200 |
 | Requests which wait | 32 | 64 |
 
-The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes), so a container needs more than its `-Xmx`.
+The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes, the compiled code), so a container needs more than its `-Xmx`: with `-Xmx512m` and 4 Members who fetched 80 objects of 10 MiB at once, the process held up to 1,159 MB, about 650 MB beside the heap. Give a container at least 1 GB more than the heap. This was measured with 512 MB only and is no upper limit.
 
 The streaming settings are EDS settings, changed with the settings request:
 

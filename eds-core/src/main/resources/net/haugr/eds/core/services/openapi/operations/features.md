@@ -249,7 +249,7 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle, or isn't among those who may remove an entry of the kind.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, or the entry isn't one of it.
-- ILLEGAL_ACTION: Nobody may remove an entry of the kind, the feature is read-only in the Circle, or the entry, or one it is about, is closed.
+- ILLEGAL_ACTION: Nobody may remove an entry of the kind, the feature is read-only in the Circle, the entry, or one it is about, is closed, or an entry about it, as deep as the removal goes, is closed and has to be opened first.
 
 Removes an entry, and with it the entries which are about it. Returns what was
 removed, without content, the entry itself last. Who may is a rule of the kind; beyond it, an

@@ -662,6 +662,27 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    @Test
+    void testAListingWhichWaitedWhileARotationWasBegunReadsWhatIsUnderTheNewSecret() throws Exception {
+        inACircleOfItsOwn("agesrotated", ruled -> {
+            declare(ruled, kept("tick", "age:3600"), "'note': {" + PLAIN + "}");
+            turn(ruled, "tick", null);
+            final String old = turn(ruled, "note", null);
+            ageNotes(ruled, 1);
+            final List<String> fresh = new ArrayList<>();
+
+            final EntryResponse page = rotated(ruled.circleId(), handoff -> pageAfter(em -> {
+                new RotationManager(settings, em, null).begin(handoff);
+                fresh.addAll(idsOf(new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("note", "fresh"))));
+            }, ruled, EntryQuery.all()));
+
+            // The one is under the new Circle Secret, which the listing can't have read before it waited, the other still under the retiring one.
+            assertEquals(List.of(fresh.getFirst(), old), idsOf(page));
+            assertEquals(List.of("fresh", "note"), textsOf(page));
+            assertEquals(List.of(MEMBER_1_ID, MEMBER_1_ID), page.getEntries().stream().map(Entry::getMemberId).toList(), "the authors, which are sealed with the secret");
+        });
+    }
+
     private CircleFeatureResponse turnTo(final EntityManager em, final Ruled ruled, final FeatureState state) {
         return accepted(new FeatureBean(em, settings).setCircleFeature(ruled.owner(), ruled.circleId(), ruled.feature(), state));
     }
@@ -802,8 +823,16 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** The texts of the entries, the newest first. */
     private List<String> notes(final Ruled ruled) {
-        return accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all())))
-                .getEntries().stream().map(entry -> new String(Base64.getDecoder().decode(entry.getContent()), StandardCharsets.UTF_8)).toList();
+        return textsOf(accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all()))));
+    }
+
+    /** The text of each entry; one whose content can't be read is told as such. */
+    private static List<String> textsOf(final EntryResponse response) {
+        return response.getEntries().stream().map(AbstractFeatureRaceTest::textOf).toList();
+    }
+
+    private static String textOf(final Entry entry) {
+        return (entry.getContent() != null) ? new String(Base64.getDecoder().decode(entry.getContent()), StandardCharsets.UTF_8) : "(no content)";
     }
 
     // =========================================================================
@@ -1112,6 +1141,16 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /** Begins the rotation of the Circle Secret, as the job does, with the secrets an administrator's request hands over. */
     private RotationManager.Rotation rotationOf(final String circleId) {
+        return rotated(circleId, handoff -> inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff)));
+    }
+
+    /** What a test does with the secrets of a rotation which was asked for, and which it begins. */
+    @FunctionalInterface
+    private interface RotationTest<T, E extends Exception> {
+        T run(CircleRotations.Handoff handoff) throws E;
+    }
+
+    private <T, E extends Exception> T rotated(final String circleId, final RotationTest<T, E> test) throws E {
         inOwnTransaction(em -> {
             askable(em, circleId);
             return null;
@@ -1125,7 +1164,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
         assertNotNull(handoff, "The request should have handed the secrets over.");
         try {
-            return inOwnTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+            return test.run(handoff);
         } finally {
             CircleRotations.finished(handoff);
             CircleRotations.forget(circle);

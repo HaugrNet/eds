@@ -949,6 +949,26 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     @Test
+    void testTheClosedEntryOfAMemberIsNotReplaced() {
+        final FeatureBean features = features();
+        declare(features, kind("spot", ", \"keep\": \"member\""));
+        final String spot = turn(features, "spot", null);
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, true).isOk());
+
+        final EntryResponse refused = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("spot", null, "moved", "moved"));
+
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The entry is closed.", refused.getReturnMessage());
+        final Entry kept = turnOf(features, spot);
+        assertEquals("spot", text(kept));
+        assertEquals(1L, kept.getPosition());
+        // Opened again, it is.
+        assertTrue(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, spot, false).isOk());
+        assertEquals(spot, turn(features, "spot", null));
+        assertEquals(2L, turnOf(features, spot).getPosition());
+    }
+
+    @Test
     void testAnEntryOpenedAgainWorksAsBefore() {
         final FeatureBean features = features();
         on(features);

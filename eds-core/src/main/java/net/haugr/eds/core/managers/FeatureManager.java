@@ -1026,7 +1026,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /**
      * Removes the entries with what is about them, {@link #MAX_DEPTH} levels deep, in a few statements for all of
-     * them. Each entry is told as removed once, the deepest first, so before the one it is about.
+     * them. Each entry is told as removed once, the deepest level first. For one root that is before the entry it is
+     * about; of several, as a prune has them, one root can be about an entry below another, and is told after it.
      *
      * @return The entries which were removed, without their content
      */

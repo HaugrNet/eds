@@ -2286,6 +2286,10 @@ Connections are held for as short a time as the work allows:
     (the default), so a ceiling below what is stored cuts nothing off. A checked object counts its stored length and
     `SchemaManager.OBJECT_BYTES`, one which could not be checked the latter only. It is looked at before each object, so a run checks at least
     one. If `percent * runs < 100`, with the runs which the frequency makes within the age, each run logs a WARN with the percentage it takes.
+  - *Settings changed during a run:* what is due is decided by one date, taken when the run begins (`SanityManager.findDueDate`), so nothing a run has
+    checked is due again in it. The limit (percentage, ceiling) and the transaction timeout are taken once too; `eds.stream.read.batch.size` is read for each object.
+    The age is asked before each object: at 0 the run ends as one which has ended, not as a failed one, those it knew as not checkable stay remembered, and
+    `moreUncheckable` is not cleared by it. `dueObjects` is then counted with the date of the run, else with the age set at its end; `enabled` is as set at its end.
   - *Objects which can't be checked* (`UncheckableObjects`) are remembered in memory, at most 1000, the one tried longest ago first. A run first goes through what is due and leaves
     them out, and then tries those it knew at its begin, once each, whatever their age. While there are any, the first part ends at half
     the limit; each part tries at least one object. One which fails again raises the alarm; one whose check ends by an exception nobody

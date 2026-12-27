@@ -222,11 +222,11 @@ final class SanityGapTest extends DatabaseSetup {
         final long third = addObject("third", false);
         final SanityManager manager = new SanityManager(settings, entityManager);
 
-        final List<DueObject> all = manager.findNextBatch(100, DueObject.FRONT);
-        assertEquals(List.of(first, second, third), manager.findNextBatch(100, DueObject.FRONT).stream().map(DueObject::id).toList());
-        assertEquals(List.of(second, third), manager.findNextBatch(100, all.get(0)).stream().map(DueObject::id).toList());
-        assertEquals(List.of(all.get(2)), manager.findNextBatch(1, all.get(1)));
-        assertTrue(manager.findNextBatch(100, all.get(2)).isEmpty());
+        final List<DueObject> all = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT);
+        assertEquals(List.of(first, second, third), manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).stream().map(DueObject::id).toList());
+        assertEquals(List.of(second, third), manager.findNextBatch(manager.findDueDate(), 100, all.get(0)).stream().map(DueObject::id).toList());
+        assertEquals(List.of(all.get(2)), manager.findNextBatch(manager.findDueDate(), 1, all.get(1)));
+        assertTrue(manager.findNextBatch(manager.findDueDate(), 100, all.get(2)).isEmpty());
     }
 
     /**

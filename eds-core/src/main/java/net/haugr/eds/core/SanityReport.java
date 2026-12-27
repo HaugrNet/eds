@@ -35,11 +35,11 @@ public final class SanityReport {
      * What a run which ended found.
      *
      * @param ended       When the run ended, or null if none has
-     * @param enabled     Whether the Data Objects are checked
+     * @param enabled     Whether the checks were switched on when it ended
      * @param checked     How many Data Objects the run checked
      * @param flawed      How many of them it found damaged
      * @param unresolved  How many it could not check, or which were changed meanwhile
-     * @param due         How many were still due for a check when it ended
+     * @param due         How many were still due for a check when it ended; if the checks were switched off meanwhile, how many the run left
      * @param oldestCheck When the one of them all which was checked the longest ago was, or null if there is none
      */
     public record Run(LocalDateTime ended, boolean enabled, long checked, long flawed, long unresolved, long due, LocalDateTime oldestCheck) {

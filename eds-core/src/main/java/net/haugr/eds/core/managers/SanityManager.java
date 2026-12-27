@@ -100,7 +100,7 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
         final int percent = settings.getSanityMaxPercent();
         final int days = settings.getSanityInterval();
         final int runs = settings.getSanityFrequency().runsWithin(days);
-        if (((long) percent * runs) < ALL_PERCENT) {
+        if ((days > 0) && (((long) percent * runs) < ALL_PERCENT)) {
             LOGGER.warn("A sanity run reads at most {} % of the storage capacity, and {} runs are made in {} days: a full stone is not checked within that time. "
                     + "Raise eds.sanity.check.max.percent to at least {}, or let the check run more often.", percent, runs, days, Math.ceilDiv(ALL_PERCENT, runs));
         }
@@ -140,12 +140,13 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
     /**
      * How many Data Objects are due for a check.
      *
-     * @return The number, 0 if the checks are switched off
+     * @param dueDate The date from {@link #findDueDate()}
+     * @return The number, 0 without a date
      */
-    public long countDue() {
-        return isEnabled() ? (Long) dao.createNamedQuery("data.countDueForSanityCheck")
+    public long countDue(final LocalDateTime dueDate) {
+        return (dueDate != null) ? (Long) dao.createNamedQuery("data.countDueForSanityCheck")
                 .setParameter(STATUS, SanityStatus.OK)
-                .setParameter("date", dueDate())
+                .setParameter("date", dueDate)
                 .getSingleResult() : 0L;
     }
 
@@ -161,8 +162,17 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                 .getSingleResult();
     }
 
-    private LocalDateTime dueDate() {
-        return Utilities.newDate().minusDays(settings.getSanityInterval());
+    /**
+     * A Data Object is due if it was last checked at this date or before it.
+     * A run asks once, when it begins: with a later date, what it has just
+     * checked could be due again.
+     *
+     * @return The date, or null if the checks are switched off
+     */
+    public LocalDateTime findDueDate() {
+        final int days = settings.getSanityInterval();
+
+        return (days > 0) ? Utilities.newDate().minusDays(days) : null;
     }
 
     /**
@@ -171,14 +181,15 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      * one it passed, so an object which could not be resolved (and keeps its
      * date) does not stop the ones behind it from being checked.
      *
+     * @param dueDate    The date from {@link #findDueDate()}
      * @param maxResults Most Data Objects to return
      * @param after      Only the ones behind this one
      * @return The Data Objects
      */
-    public List<DueObject> findNextBatch(final int maxResults, final DueObject after) {
+    public List<DueObject> findNextBatch(final LocalDateTime dueDate, final int maxResults, final DueObject after) {
         final Query query = dao.createNamedQuery("data.findIdsForSanityCheck")
                 .setParameter(STATUS, SanityStatus.OK)
-                .setParameter("date", dueDate())
+                .setParameter("date", dueDate)
                 .setParameter("lastChecked", after.checked())
                 .setParameter("lastId", after.id())
                 .setMaxResults(maxResults);

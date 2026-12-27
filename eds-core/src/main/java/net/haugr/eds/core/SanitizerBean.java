@@ -22,6 +22,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
+import java.time.LocalDateTime;
 import java.util.List;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
@@ -176,11 +177,13 @@ public class SanitizerBean {
 
     private void runChecks() {
         final int timeout = settings.getStreamTransactionTimeout();
-        final boolean enabled = manager.isEnabled();
-        final Counts counts = enabled ? checkAll(timeout) : new Counts();
+        final LocalDateTime dueDate = manager.findDueDate();
+        final Counts counts = (dueDate != null) ? checkAll(timeout, dueDate) : new Counts();
         SanityReport.uncheckable(uncheckable.alarms(), uncheckable.hasMore());
-        final SanityReport.Run run = StreamTransaction.run(userTransaction, timeout, () -> new SanityReport.Run(Utilities.newDate(), enabled,
-                counts.checked, counts.flawed, counts.unresolved, manager.countDue(), manager.findOldestCheck()));
+        // By the age which is set now; a run which was switched off tells what it left.
+        final LocalDateTime dueNow = manager.findDueDate();
+        final SanityReport.Run run = StreamTransaction.run(userTransaction, timeout, () -> new SanityReport.Run(Utilities.newDate(), dueNow != null,
+                counts.checked, counts.flawed, counts.unresolved, manager.countDue((dueNow != null) ? dueNow : dueDate), manager.findOldestCheck()));
 
         // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
         // Asked after the checks: the marks of this run are in the count, and would be added a second time if it were asked before them.
@@ -216,28 +219,33 @@ public class SanitizerBean {
      *
      * <p>Each part tries at least one, and ends at its limit, or after
      * {@link #MAX_TRANSACTION_FAILURES_IN_A_ROW} transactions in a row which
-     * failed.</p>
+     * failed. If the checks are switched off, both end after the Data Object
+     * which is being read.</p>
      *
      * @param timeout Timeout of each transaction, in seconds
+     * @param dueDate What was last checked at this date or before it is due, for the whole run
      * @return How many were checked, how many of them had a flaw, and how many could not be resolved
      */
-    private Counts checkAll(final int timeout) {
+    private Counts checkAll(final int timeout, final LocalDateTime dueDate) {
         final Counts counts = new Counts();
         final long limit = StreamTransaction.run(userTransaction, timeout, manager::findRunLimit);
         final List<Long> earlier = uncheckable.runBegins();
 
         final Part first = new Part(counts, earlier.isEmpty() ? limit : (limit / 2));
-        uncheckable.dueEnded(checkDue(timeout, first));
+        uncheckable.dueEnded(checkDue(timeout, dueDate, first));
         first.tellFailures();
 
         final Part second = new Part(counts, limit);
         for (final Long id : earlier) {
-            if (second.goesOn()) {
+            if (goesOn(second)) {
                 tryOne(id, timeout, second);
             }
         }
         second.tellFailures();
         uncheckable.runEnded();
+        if (counts.switchedOff) {
+            LOGGER.info("The sanity check was switched off while it ran, so the run ended; the Data Objects not yet tried are left.");
+        }
 
         return counts;
     }
@@ -248,20 +256,27 @@ public class SanitizerBean {
      *
      * @return Whether it came to the end of them
      */
-    private boolean checkDue(final int timeout, final Part part) {
-        List<DueObject> batch = nextBatch(timeout, uncheckable.place());
-        while (!batch.isEmpty() && part.goesOn()) {
+    private boolean checkDue(final int timeout, final LocalDateTime dueDate, final Part part) {
+        List<DueObject> batch = nextBatch(timeout, dueDate, uncheckable.place());
+        while (!batch.isEmpty() && goesOn(part)) {
             for (final DueObject due : batch) {
-                if (part.goesOn() && !uncheckable.holds(due.id())) {
+                if (goesOn(part) && !uncheckable.holds(due.id())) {
                     uncheckable.tries(due);
                     tryOne(due.id(), timeout, part);
                 }
             }
             // Asked before the next batch is: a part which stopped for its failures must not meet a failing database there.
-            batch = part.goesOn() ? nextBatch(timeout, batch.getLast()) : batch;
+            batch = goesOn(part) ? nextBatch(timeout, dueDate, batch.getLast()) : batch;
         }
 
         return batch.isEmpty();
+    }
+
+    /** Once it has seen that the checks are switched off, the run doesn't go on, also if they are switched on again: it would pass over what it has skipped. */
+    private boolean goesOn(final Part part) {
+        part.counts.switchedOff |= !manager.isEnabled();
+
+        return !part.counts.switchedOff && part.goesOn();
     }
 
     /**
@@ -316,8 +331,8 @@ public class SanitizerBean {
         return attempt;
     }
 
-    private List<DueObject> nextBatch(final int timeout, final DueObject after) {
-        return StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(batchSize, after));
+    private List<DueObject> nextBatch(final int timeout, final LocalDateTime dueDate, final DueObject after) {
+        return StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(dueDate, batchSize, after));
     }
 
     /** How the check of one Data Object ended. */
@@ -332,6 +347,7 @@ public class SanitizerBean {
         private long unresolved = 0;
         /** Counted as the storage capacity is: the stored length and an amount for each Data Object. */
         private long bytes = 0;
+        private boolean switchedOff = false;
     }
 
     /** One of the two parts of a run. Both add to the same counts, and each has its own failures in a row. */

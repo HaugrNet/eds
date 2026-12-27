@@ -31,8 +31,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.responses.ProcessDataResponse;
@@ -51,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>What a run of the sanity check reads, and in which order: the Data
@@ -73,6 +76,8 @@ final class SanityRunTest extends DatabaseSetup {
     private final Set<Long> failing = new HashSet<>();
     /** The check of these ends by what nobody expects. */
     private final Set<Long> broken = new HashSet<>();
+    /** What happens while these are read. */
+    private final Map<Long, Runnable> meanwhile = new HashMap<>();
     private final List<Long> tried = new ArrayList<>();
     private final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
     private final Settings mine = newSettings();
@@ -111,7 +116,7 @@ final class SanityRunTest extends DatabaseSetup {
         new SanitizerBean(manager(), mine, transaction, 2).sanitize();
 
         assertEquals(ids, tried);
-        assertEquals(List.of(), manager().findNextBatch(10, DueObject.FRONT));
+        assertEquals(List.of(), manager().findNextBatch(manager().findDueDate(), 10, DueObject.FRONT));
     }
 
     @Test
@@ -211,6 +216,78 @@ final class SanityRunTest extends DatabaseSetup {
         mine.set(StandardSetting.SANITY_INTERVAL, "0");
         bean(10).sanitize();
         assertEquals(0, SanityReport.current().run().due(), "nothing is due if the checks are switched off");
+    }
+
+    @Test
+    void testARunEndsWhenTheCheckIsSwitchedOff() {
+        final List<Long> ids = add(1, 5);
+        meanwhile.put(ids.get(3), () -> mine.set(StandardSetting.SANITY_INTERVAL, "0"));
+        final SanitizerBean bean = bean(10);
+
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            bean.sanitize();
+            assertEquals(1, log.infos().stream().filter(line -> line.contains("switched off while it ran")).count());
+        }
+        assertEquals(ids.subList(0, 4), tried);
+        assertFalse(SanityReport.current().enabled());
+        assertFalse(SanityReport.current().checkFailed());
+        assertEquals(4, SanityReport.current().checked());
+        assertEquals(1, SanityReport.current().run().due(), "what the run left is told");
+
+        mine.set(StandardSetting.SANITY_INTERVAL, "180");
+        bean.sanitize();
+        assertEquals(ids, tried);
+        assertTrue(SanityReport.current().enabled());
+        assertEquals(0, SanityReport.current().run().due());
+    }
+
+    @Test
+    void testARememberedObjectIsKeptWhenTheCheckIsSwitchedOff() {
+        final long remembered = add(1, 1).getFirst();
+        failing.add(remembered);
+        final SanitizerBean bean = bean(10);
+        bean.sanitize();
+        final long other = add(2, 1).getFirst();
+        meanwhile.put(other, () -> mine.set(StandardSetting.SANITY_INTERVAL, "0"));
+
+        bean.sanitize();
+        assertEquals(List.of(remembered, other), tried);
+
+        mine.set(StandardSetting.SANITY_INTERVAL, "180");
+        bean.sanitize();
+        assertEquals(List.of(remembered, other, remembered), tried);
+        assertAlarm(1, false);
+    }
+
+    @Test
+    void testAnAgeWhichIsMadeShorterCountsFromTheNextRun() {
+        final List<Long> ids = add(1, 6);
+        final long younger = ids.getLast();
+        setChecked(younger, Utilities.newDate().minusDays(10));
+        meanwhile.put(ids.getFirst(), () -> mine.set(StandardSetting.SANITY_INTERVAL, "1"));
+        final SanitizerBean bean = bean(10);
+
+        bean.sanitize();
+        assertEquals(ids.subList(0, 5), tried);
+        assertEquals(1, SanityReport.current().run().due(), "by the age which is set now");
+
+        bean.sanitize();
+        assertEquals(ids, tried);
+        assertEquals(0, SanityReport.current().run().due());
+    }
+
+    /** As if it were switched off just after the run began. */
+    @ParameterizedTest
+    @ValueSource(strings = {"hourly", "nightly", "monday"})
+    void testTheLimitCanBeAskedForWhileTheCheckIsSwitchedOff(final String frequency) {
+        mine.set(StandardSetting.SANITY_FREQUENCY, frequency);
+        mine.set(StandardSetting.SANITY_INTERVAL, "0");
+        mine.set(StandardSetting.SANITY_MAX_PERCENT, "50");
+
+        try (LogCapture log = LogCapture.of(SanityManager.class)) {
+            assertEquals(SchemaManager.TEST_SYSTEM_BYTES / 100 * 50, manager().findRunLimit());
+            assertEquals(List.of(), log.warnings());
+        }
     }
 
     /** Those which fail are left out by the next run until it has seen the others, and an object fails twice before it raises the alarm. */
@@ -533,7 +610,10 @@ final class SanityRunTest extends DatabaseSetup {
     }
 
     private void read(final Long id) {
+        // A run which goes round and round must fail the test, and not run on.
+        assertTrue(tried.size() < 100, "the run doesn't end");
         tried.add(id);
+        meanwhile.getOrDefault(id, () -> { }).run();
         if (failing.contains(id)) {
             transaction.setRollbackOnly();
             throw new IllegalStateException("The read ran into the timeout.");

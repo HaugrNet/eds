@@ -81,7 +81,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareStartupBean("true", new SanitizerBean(watched, settings));
 
         assertFalse(read.get());
-        assertEquals(6, prepareSanityManager().findNextBatch(100, DueObject.FRONT).size());
+        assertEquals(6, prepareSanityManager().findNextBatch(prepareSanityManager().findDueDate(), 100, DueObject.FRONT).size());
     }
 
     /** What was marked before the start is known when it has ended, and without a check: that is switched off here. */
@@ -143,14 +143,14 @@ final class SanitizerBeanTest extends DatabaseSetup {
         prepareInvalidData();
 
         // Check that there is nothing to scan/check at first
-        final List<DueObject> idsBefore = manager.findNextBatch(100, DueObject.FRONT);
+        final List<DueObject> idsBefore = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT);
         assertEquals(6, idsBefore.size());
 
         // Run the actual sanitizing
         bean.sanitize();
 
         // Finally, verify that all records have been sanitized.
-        final List<DueObject> idsAfter = manager.findNextBatch(100, DueObject.FRONT);
+        final List<DueObject> idsAfter = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT);
         assertTrue(idsAfter.isEmpty());
     }
 
@@ -319,13 +319,13 @@ final class SanitizerBeanTest extends DatabaseSetup {
     void testSanitizeCanBeSwitchedOffAndLimited() {
         final SanityManager manager = prepareSanityManager();
         prepareInvalidData();
-        final int due = manager.findNextBatch(100, DueObject.FRONT).size();
+        final int due = manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size();
         assertTrue(due > 2);
 
         final Settings off = newSettings();
         off.set(StandardSetting.SANITY_INTERVAL.getKey(), "0");
         new SanitizerBean(entityManager, off).sanitize();
-        assertEquals(due, manager.findNextBatch(100, DueObject.FRONT).size());
+        assertEquals(due, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
         assertFalse(SanityReport.current().enabled());
 
         final Settings limited = newSettings();
@@ -333,7 +333,7 @@ final class SanitizerBeanTest extends DatabaseSetup {
         limited.set(StandardSetting.SANITY_MAX_PERCENT.getKey(), "1");
         new SanitizerBean(entityManager, limited).sanitize();
         assertEquals(1, SanityReport.current().checked());
-        assertEquals(due - 1, manager.findNextBatch(100, DueObject.FRONT).size());
+        assertEquals(due - 1, manager.findNextBatch(manager.findDueDate(), 100, DueObject.FRONT).size());
     }
 
     // =========================================================================

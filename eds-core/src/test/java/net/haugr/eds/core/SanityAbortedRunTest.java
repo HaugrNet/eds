@@ -17,7 +17,9 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
 import java.lang.reflect.InvocationTargetException;
@@ -86,6 +88,52 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         bean.sanitize();
         assertEquals(2, SanityReport.current().failedTotal());
         assertEquals(0, SanityReport.current().checked());
+    }
+
+    /** Whether the content is sound isn't known after a run which was broken off, and a count doesn't say it either. */
+    @Test
+    void testARunWhichWasBrokenOffIsToldUntilTheNextOneWhichEnds() {
+        cleanRun();
+        addDamaged("one");
+        final SanitizerBean bean = prepareBean(acting(MARK_QUERY, false, transaction::failingBegin), 1);
+        assertFalse(SanityReport.current().checkFailed());
+
+        assertThrows(EDSException.class, bean::sanitize);
+        assertTrue(SanityReport.current().checkFailed());
+        assertTrue(SanityReport.current().failedKnown(), "no count was tried, so none failed");
+
+        bean.recount();
+        assertTrue(SanityReport.current().checkFailed(), "a count reads no content");
+        assertEquals(1, SanityReport.current().failedTotal());
+
+        SanityReport.contentFailed();
+        assertTrue(SanityReport.current().checkFailed(), "nor does a mark of a read take it back");
+
+        bean.sanitize();
+        assertFalse(SanityReport.current().checkFailed());
+        assertEquals(1, SanityReport.current().failedTotal());
+    }
+
+    /** The last count of a run fails, or the one of the start: the number is not known, and the marks which are counted meanwhile are kept. */
+    @Test
+    void testACountWhichFailsIsToldUntilTheNextOneWhichSucceeds() {
+        cleanRun();
+        final SanitizerBean bean = prepareBeanWithAFailingCount();
+
+        assertThrows(IllegalStateException.class, bean::sanitize);
+        assertFalse(SanityReport.current().failedKnown());
+        SanityReport.contentFailed();
+        assertFalse(SanityReport.current().failedKnown());
+        assertEquals(1, SanityReport.current().failedTotal());
+
+        prepareBean(acting(COUNT_QUERY, true, SanityReport::contentFailed), ONE_BATCH).recount();
+        assertTrue(SanityReport.current().failedKnown());
+        assertEquals(1, SanityReport.current().failedTotal(), "the mark made while it counted, and not the one before");
+
+        prepareBeanWithAFailingCount().recount();
+        assertFalse(SanityReport.current().failedKnown());
+        bean.sanitize();
+        assertTrue(SanityReport.current().failedKnown());
     }
 
     @Test

@@ -250,7 +250,7 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   below the pool of database connections (30).
 - A sanity check reads and verifies stored objects: a job runs every hour and checks, per
   run, at most 1000 objects which were not checked within the last 180 days (both are
-  settings), and once at startup if `eds.sanity.check.startup` is true.
+  settings), and once in the background after each start if `eds.sanity.check.startup` is true.
 
 ### 7.4 Features
 

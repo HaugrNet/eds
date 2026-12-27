@@ -37,8 +37,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Startup Bean for EDS, which prepares and verifies the database, loads
- * the settings, and, if requested, runs an initial EDS Sanity check. The
- * regular (hourly) Sanity checks are scheduled by the runtime.</p>
+ * the settings, and counts the Data Objects which are marked as failed. The
+ * Sanity checks, also the one after the start, are scheduled by the runtime.</p>
  *
  * <p>If a {@link SchemaManager} is given, the startup first creates the EDS
  * schema, if it is missing, so an empty database (with only the database,
@@ -110,7 +110,8 @@ public class StartupBean {
 
     /**
      * <p>Starts EDS: prepares the database (if a SchemaManager is given),
-     * verifies it, loads the Settings, and starts the Sanity checks.</p>
+     * verifies it, loads the Settings, and counts the Data Objects which are
+     * marked as failed. It reads no content.</p>
      *
      * <p>EDS is only reported ready, if the outcome is {@link Outcome#READY}.
      * The outcome {@link Outcome#UNREACHABLE} means that the database could
@@ -137,11 +138,8 @@ public class StartupBean {
         LOGGER.info("Initialize the Settings.");
         initializeSettings();
 
-        // If requested, run an initial Sanity check now. The regular checks
-        // are scheduled by the runtime (see SanitizerSchedule in eds-quarkus).
-        if (settings.hasSanityStartup()) {
-            runSanitizing();
-        }
+        // Only counted, so the health is right at once: the content is checked after the start (see SanitizerSchedule in eds-quarkus).
+        sanitizerBean.recount();
 
         return Outcome.READY;
     }
@@ -205,10 +203,5 @@ public class StartupBean {
                 settings.set(entity.getName(), entity.getSetting());
             }
         }
-    }
-
-    public void runSanitizing() {
-        LOGGER.info("Starting initial Sanitizing check.");
-        sanitizerBean.sanitize();
     }
 }

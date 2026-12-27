@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.persistence.EntityManager;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.responses.ProcessDataResponse;
@@ -41,6 +42,7 @@ import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Assertions;
 import java.io.ByteArrayInputStream;
 import net.haugr.eds.core.model.Checksum;
@@ -68,22 +70,34 @@ final class SanitizerBeanTest extends DatabaseSetup {
         assertNotNull(bean);
     }
 
+    /** The check after the start is asked for, and the start itself leaves it to the schedule: it doesn't wait for a disk full of content. */
     @Test
-    void testStartupBeanWithSanitizeCheck() {
-        final String runSanitizeAtStartup = "true";
+    void testTheStartReadsNoContent() {
         prepareInvalidData();
-        prepareStartupBean(runSanitizeAtStartup);
+        final AtomicBoolean read = new AtomicBoolean(false);
+        final EntityManager watched = acting("data.findChecksum", false, () -> read.set(true));
 
-        assertTrue(prepareSanityManager().findNextBatch(100, 0L).isEmpty());
+        prepareStartupBean("true", new SanitizerBean(watched, settings));
+
+        assertFalse(read.get());
+        assertEquals(6, prepareSanityManager().findNextBatch(100, 0L).size());
     }
 
+    /** What was marked before the start is known when it has ended, and without a check: that is switched off here. */
     @Test
-    void testStartupBeanWithoutSanitizeCheck() {
-        final String runSanitizeAtStartup = "false";
+    void testTheStartCountsTheMarkedObjects() {
         prepareInvalidData();
-        prepareStartupBean(runSanitizeAtStartup);
+        prepareSanitizeBean().sanitize();
+        final long marked = prepareSanityManager().countFailed();
+        assertEquals(4, marked);
+        // The report of a stone which has just been started: the count of before is gone.
+        SanityReport.counted(0, SanityReport.marks());
+        SanityReport.countFailed();
 
-        assertEquals(6, prepareSanityManager().findNextBatch(100, 0L).size());
+        prepareStartupBean("false");
+
+        assertEquals(marked, SanityReport.current().failedTotal());
+        assertTrue(SanityReport.current().failedKnown());
     }
 
     @Test
@@ -106,20 +120,6 @@ final class SanitizerBeanTest extends DatabaseSetup {
 
         final StartupBean bean = prepareStartupBean("true");
         Assertions.assertFalse(getBeanSettings(bean).isReady());
-    }
-
-    @Test
-    void testStartupBeanSanitizing() {
-        prepareInvalidData();
-        final SanityManager manager = prepareSanityManager();
-        final List<Long> idsBefore = manager.findNextBatch(100, 0L);
-
-        final StartupBean bean = prepareStartupBean("false");
-        bean.runSanitizing();
-
-        final List<Long> idsAfter = manager.findNextBatch(100, 0L);
-        assertFalse(idsBefore.isEmpty());
-        assertTrue(idsAfter.isEmpty());
     }
 
     @Test
@@ -339,10 +339,14 @@ final class SanitizerBeanTest extends DatabaseSetup {
     // =========================================================================
 
     private StartupBean prepareStartupBean(final String sanityAtStartup) {
+        return prepareStartupBean(sanityAtStartup, prepareSanitizeBean());
+    }
+
+    private StartupBean prepareStartupBean(final String sanityAtStartup, final SanitizerBean sanitizerBean) {
         final Settings newSettings = newSettings();
         newSettings.set(StandardSetting.SANITY_STARTUP.getKey(), sanityAtStartup);
 
-        final StartupBean bean = new StartupBean(entityManager, prepareSanitizeBean(), newSettings);
+        final StartupBean bean = new StartupBean(entityManager, sanitizerBean, newSettings);
 
         // The Bean is updating the Settings via the DB, so we need to alter
         // the content of the DB to reflect this. As the content has not yet

@@ -44,7 +44,7 @@ final class SettingDescriptions {
         DESCRIPTIONS.put(StandardSetting.SHOW_TRUSTEES, "If true, Members can see all Circles of another Member, not only the shared ones. "
                 + "As any Member can list all Members, every account then sees every Circle of the stone and who is in it, "
                 + "though not its data; for small groups where everybody knows everybody.");
-        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, the sanity check runs when EDS starts.");
+        DESCRIPTIONS.put(StandardSetting.SANITY_STARTUP, "If true, a sanity check runs in the background after each start of EDS.");
         DESCRIPTIONS.put(StandardSetting.SANITY_INTERVAL, "Days between sanity checks of a Data Object, 0 to 3650; 0 switches the checks off.");
         DESCRIPTIONS.put(StandardSetting.SESSION_TIMEOUT, "Lifetime of a session, in minutes, 5 to 10080 (a week).");
         DESCRIPTIONS.put(StandardSetting.SESSION_MAX_PER_MEMBER, "Sessions a Member may have at a time, 1 to 1000, one per login; a further login ends the one that expires first.");

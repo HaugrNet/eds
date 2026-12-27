@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.quarkus;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.io.BufferedInputStream;
@@ -31,6 +32,7 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import javax.net.SocketFactory;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
@@ -73,8 +75,8 @@ final class UnreadAnswers implements AutoCloseable {
     }
 
     private void connect() throws IOException, GeneralSecurityException {
-        final Socket connection = new Socket();
-        connections.add(connection);
+        connections.add(SocketFactory.getDefault().createSocket());
+        final Socket connection = connections.getLast();
         connection.setReceiveBufferSize(RECEIVE_BUFFER);
         connection.setSoTimeout(BodyTestSupport.READ_TIMEOUT_MILLIS);
         connection.connect(new InetSocketAddress(stone.getHost(), stone.getPort()));
@@ -95,6 +97,11 @@ final class UnreadAnswers implements AutoCloseable {
     /** The first line of an answer up to its status; the rest stays unread. */
     String status(final int index) throws IOException {
         return new String(inputs.get(index).readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
+    }
+
+    /** Reads more of an answer, whose connection stays open. */
+    void read(final int index, final int bytes) throws IOException {
+        assertEquals(bytes, inputs.get(index).readNBytes(bytes).length);
     }
 
     /** What comes on a connection until the stone closes it. */

@@ -171,13 +171,8 @@ final class EdsAnswerPlacesTest {
              EntryRoom other = new EntryRoom("places-waker", "placeso");
              UnreadAnswers unread = new UnreadAnswers(stone)) {
             note(room, EntryRoom.content(10));
-            for (int i = 1; i <= 2; i++) {
-                unread.sendOnly(list(stone, room, LARGE, slow));
-                BodyTestSupport.waitFor(HoldingResponseFilter::isDone);
-                HoldingResponseFilter.letGo();
-                assertEquals(0, UnreadAnswers.waitingWorkers());
-                assertEquals(i, StreamLimit.ANSWERS.running());
-            }
+            sendAndFinish(unread, list(stone, room, LARGE, slow), 1);
+            sendAndFinish(unread, list(stone, room, LARGE, slow), 2);
             final AtomicBoolean collected = new AtomicBoolean();
             BodyReceiver.CLEANER.register(new Object(), () -> collected.set(true));
             BodyTestSupport.waitFor(() -> {
@@ -189,9 +184,24 @@ final class EdsAnswerPlacesTest {
             assertEquals(LARGE, sized(other, LARGE).then().statusCode(200).extract().asByteArray().length);
 
             assertCut(unread, room, StreamLimit.ANSWERS);
+            // The other is read to its end, on a connection which stays open, and the client of one more leaves.
+            unread.read(1, LARGE);
+            assertNoPlaceIsTaken();
+            sendAndFinish(unread, list(stone, room, LARGE, slow), 1);
+            unread.leave();
+            assertNoPlaceIsTaken();
         } finally {
             HoldingResponseFilter.letGo();
         }
+    }
+
+    // The worker is done before the thread of the connection takes anything, and so many places are held then.
+    private static void sendAndFinish(final UnreadAnswers unread, final String request, final int held) throws IOException, GeneralSecurityException {
+        unread.sendOnly(request);
+        BodyTestSupport.waitFor(HoldingResponseFilter::isDone);
+        HoldingResponseFilter.letGo();
+        assertEquals(0, UnreadAnswers.waitingWorkers());
+        assertEquals(held, StreamLimit.ANSWERS.running());
     }
 
     /** The same for the places of the answers with large content, whose holder is asked while the other places are being loaded. */

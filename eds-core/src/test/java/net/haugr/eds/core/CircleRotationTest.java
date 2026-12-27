@@ -1484,6 +1484,41 @@ final class CircleRotationTest extends DatabaseSetup {
         }
     }
 
+    /** A sound object which is still left beside a failed one is worth another round, which re-encrypts it. */
+    @Test
+    void testAJobWithASoundObjectLeftBesideAFailedOneRunsAnotherRound() {
+        final String room = room("testAJobWithASoundObjectLeftBesideAFailedOneRunsAnotherRound");
+        final Stored failed = add(MEMBER_1, room, "failed", 1000);
+        final Stored sound = add(MEMBER_1, room, "sound", 1000);
+        dataEntity(failed.dataId()).setSanityStatus(SanityStatus.FAILED);
+        entityManager.flush();
+        mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), "100");
+        final CircleRotations.Handoff handoff = asked(room);
+        final ConnectionSource readers = () -> {
+            throw new IllegalStateException("The reader stops, for the test.");
+        };
+        final AtomicInteger pauses = new AtomicInteger();
+
+        try {
+            new RotationBean(entityManager, null, readers, mine, null) {
+                @Override
+                void pauseBeforeAnotherRound() {
+                    pauses.incrementAndGet();
+                    // From now on the content is read without the reader.
+                    mine.set(StandardSetting.DATA_MAX_INLINE_SIZE.getKey(), StandardSetting.DATA_MAX_INLINE_SIZE.getValue());
+                }
+            }.rotate(handoff);
+            entityManager.flush();
+            entityManager.clear();
+
+            assertEquals(1, pauses.get());
+            assertEquals(Status.ACTIVE, dataEntity(sound.dataId()).getKey().getStatus());
+            assertEquals(Status.RETIRING, dataEntity(failed.dataId()).getKey().getStatus());
+        } finally {
+            CircleRotations.forget(handoff.circleId());
+        }
+    }
+
     /** The end which fails is tried again in the next round, and only the last one is worth a warning. */
     @Test
     void testTheCauseOfAnEndWhichFailsIsAWarningInTheLastRound() {

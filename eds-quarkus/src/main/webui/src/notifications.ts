@@ -1,7 +1,9 @@
 import type { Circle } from './api';
 import type { ChatMessage } from './chat';
 import { chat } from './chat';
+import { kindListed } from './e2e/rooms';
 import { session } from './session';
+import { socket } from './socket';
 import { t } from './i18n';
 
 /**
@@ -9,7 +11,8 @@ import { t } from './i18n';
  *
  * Rune joins all rooms of the member on the chat connection, so new
  * messages arrive from every room. A room's count comes from EDS when
- * joining (messages after the read marker), grows with each new message
+ * joining (messages after the read marker), and again when the keys changed
+ * or the connection was lost and the rooms are shown anew; it grows with each new message
  * from someone else while the member doesn't look at that room, and drops
  * to 0 when the room is marked read. The tab title shows the total.
  *
@@ -89,12 +92,33 @@ export async function setLevel(value: NotificationLevel): Promise<boolean> {
   return true;
 }
 
-/** Joins all rooms of the member, for their unread counts and new messages. */
+/** The rooms whose unread messages were counted, and which count that was: one begun before `countAnew` is not taken. */
+const counted = new Set<string>();
+let counting = 0;
+
+/** All rooms are counted again the next time they are watched: what was read may be known only now, or messages were missed. */
+export function countAnew(): void {
+  counting++;
+  counted.clear();
+}
+
+/** Joins the rooms of the member, for their unread counts and new messages; one which is joined and counted is left as it is. It is counted once its kind is known and the own marker can be read. */
 export async function watchRooms(rooms: Circle[]): Promise<void> {
-  for (const room of rooms) {
-    if (room.circleId) {
-      names.set(room.circleId, room.circleName ?? '');
-      chat.join(room.circleId).then((n) => setCount(room.circleId as string, n)).catch(() => undefined);
+  const run = counting;
+  for (const { circleId, circleName } of rooms) {
+    if (circleId) {
+      names.set(circleId, circleName ?? '');
+      if (!counted.has(circleId) || !socket.hasJoined(circleId)) {
+        const known = kindListed(circleId);
+        chat.join(circleId).then((n) => {
+          if (run === counting) {
+            if (known && !chat.markerUnreadable(circleId)) {
+              counted.add(circleId);
+            }
+            setCount(circleId, n);
+          }
+        }).catch(() => undefined);
+      }
     }
   }
 }
@@ -126,6 +150,12 @@ export function startNotifications(openRoomById: (circleId: string) => void): vo
       void notify(message, circleId, openRoomById);
     }
   });
+  chat.addEventListener('state', (event) => {
+    if (!(event as CustomEvent<boolean>).detail) {
+      countAnew();
+    }
+  });
+  chat.addEventListener('feature', (event) => counted.delete((event as CustomEvent<{ circleId: string }>).detail.circleId));
   // A click on a notification shown by the service worker opens its room.
   navigator.serviceWorker?.addEventListener('message', (event) => {
     if (event.data?.type === 'open-room' && typeof event.data.circleId === 'string') {

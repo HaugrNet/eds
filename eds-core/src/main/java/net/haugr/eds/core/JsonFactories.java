@@ -44,6 +44,7 @@ public final class JsonFactories {
     private static final JsonReaderFactory READERS = PROVIDER.createReaderFactory(Map.of());
 
     private static final String TOO_DEEP = "The JSON is nested too deeply.";
+    private static final String NUMBER = "A number of the JSON is out of range.";
 
     private JsonFactories() {
         // Only the factories.
@@ -52,20 +53,24 @@ public final class JsonFactories {
     /**
      * Reads a JSON object from untrusted text. The parser (Parsson) refuses a
      * document nested more than about 1000 levels with a plain
-     * {@code RuntimeException}, not a {@code JsonException}: that one, and
-     * only that one, is made a {@code JsonException} here, so the callers'
-     * catch of {@code JsonException} answers it as any other text which is not
+     * {@code RuntimeException}, a number of more than 1100 characters with an
+     * {@code UnsupportedOperationException} and one with a huge exponent with a
+     * {@code NumberFormatException}, none of them a {@code JsonException}: these,
+     * and only these, are made a {@code JsonException} here, so the callers'
+     * catch of {@code JsonException} answers them as any other text which is not
      * JSON. Any other exception, a null text (a bug of the caller) too, is
      * not changed.
      *
      * @param text The text, not null
      * @return The object
-     * @throws JsonException if the text is not a JSON object, or nested too deeply
+     * @throws JsonException if the text is not a JSON object, nested too deeply, or has a number out of range
      * @throws IllegalStateException if the text is JSON, but not an object
      */
     public static JsonObject readObject(final String text) {
         try (JsonReader reader = READERS.createReader(new StringReader(text))) {
             return reader.readObject();
+        } catch (NumberFormatException | UnsupportedOperationException e) {
+            throw new JsonException(NUMBER, e);
         } catch (RuntimeException e) {
             if (e.getClass() == RuntimeException.class) {
                 throw new JsonException(TOO_DEEP, e);

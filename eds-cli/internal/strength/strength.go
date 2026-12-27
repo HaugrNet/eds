@@ -601,9 +601,11 @@ func addShiftedRepeats(cost []float64, w *view, i int) {
 	}
 }
 
+// shiftedLength: both symbols of a pair must be on a key, as the place to the
+// left of the first key is -1, as is the one of a symbol which is on none.
 func shiftedLength(places []int, j, i, shift int) int {
 	matched := 0
-	for i+matched < len(places) && places[j+matched] >= 0 && places[i+matched] == places[j+matched]+shift {
+	for i+matched < len(places) && places[j+matched] >= 0 && places[i+matched] >= 0 && places[i+matched] == places[j+matched]+shift {
 		matched++
 	}
 	return matched

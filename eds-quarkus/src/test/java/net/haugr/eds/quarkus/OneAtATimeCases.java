@@ -166,6 +166,35 @@ abstract class OneAtATimeCases {
         assertEquals("", untilClosed((invalid + "\r\n").repeat(3)));
     }
 
+    /** The rest of the body is thrown away after the answer, the next request in the same bytes is not. */
+    @Test
+    void testTheNextRequestInOneWriteWithARefusedUploadIsServed() throws Exception {
+        final String upload = head("PUT", "/data/00000000-0000-0000-0000-000000000001/content") + "Content-Type: application/octet-stream\r\nContent-Length: ";
+        // In one read of the network with the next request, and in several.
+        for (final int size : new int[] {10, 200_000}) {
+            final String answers = untilClosed(upload + size + END_OF_HEAD + "x".repeat(size) + version() + LAST);
+            assertTrue(answers.startsWith("HTTP/1.1 401 ") && answers.contains("HTTP/1.1 200 "), answers);
+        }
+    }
+
+    /** It is refused before its end, and still not before the answer under way. */
+    @Test
+    void testAHeadWithTooManyHeadersWaitsForItsRefusal() throws Exception {
+        final String tooMany = version() + "X: y\r\n".repeat(100);
+        try (Socket socket = connected();
+             InputStream in = new BufferedInputStream(socket.getInputStream())) {
+            send(socket, version() + HeldRequests.HELD + "\r\n");
+            final HeldRequests.Held first = requests.next();
+            send(socket, tooMany);
+            BodyTestSupport.waitFor(() -> first.received().get() >= tooMany.length());
+            first.release();
+
+            served(in);
+            final String refused = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(refused.startsWith("HTTP/1.1 431 "), refused);
+        }
+    }
+
     /** The HTTP layer throws away what comes behind the last request of a connection, and does not release it. */
     @Test
     void testWhatComesBehindTheLastRequestIsGivenBack() throws Exception {

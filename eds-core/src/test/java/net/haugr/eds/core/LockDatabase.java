@@ -168,7 +168,7 @@ interface LockDatabase {
                 "jakarta.persistence.jdbc.driver", "org.postgresql.Driver",
                 "jakarta.persistence.jdbc.url", named,
                 "jakarta.persistence.jdbc.user", login.getProperty("user"),
-                "jakarta.persistence.jdbc.password", login.getProperty("password"),
+                "jakarta.persistence.jdbc.password", login.getProperty("password", ""),
                 "jakarta.persistence.schema-generation.database.action", "none",
                 "hibernate.connection.pool_size", POOL_SIZE));
         return new LockDatabase() {

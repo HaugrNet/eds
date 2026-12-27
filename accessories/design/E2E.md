@@ -257,7 +257,8 @@ beside this one without the stone noticing.
 - **A Member's secret** holds the current room key wrapped for that Member, either to their public
   key or, until they have one, under the invite secret. The binding (Circle, Member, version) is
   authenticated.
-- **A device remembers** which rooms are chambers. If the stone later presents such a room as a room,
+- **A device remembers** which rooms are chambers: those it opened, made or joined, and those a list of the stone named as
+  such. If the stone later presents such a room as a room,
   or as a chamber without its shared value, the client refuses to write to it instead of sending plain content.
   Rune also refuses on any disagreement of the flag and the shared value (`RUNE.md`).
 

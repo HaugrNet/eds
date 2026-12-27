@@ -10,14 +10,14 @@ import { friendly } from '../../src/messages';
 import { protectName } from '../../src/e2e/names';
 import { protectBlob, revealBlob } from '../../src/e2e/files';
 import {
-  acceptInvitation, addMember, allRooms, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, repairRoom, setAccess, setRole, tendChamber,
+  acceptInvitation, addMember, allRooms, changePassphrase, createRoom, createUser, deleteUnfinished, deleteUser, finishUnfinished, inviteToRoom, isUnfinished, listMembers, listUsers, mustChoosePassphrase, myAccount, myRooms, myTrustees, removeMember, renameRoom, repairRoom, setAccess, setRole, tendChamber,
 } from '../../src/account';
 import { managesRoom, mayChangeStone } from '../../src/access-rules';
 import { chat, offerChat, type ChatMessage, type ChatReceipt } from '../../src/chat';
 import { newAcceptProgress } from '../../src/invitation';
 import { invitationFragment, parseInvitationFragment } from '../../src/e2e/convention';
 import { createKeys, fingerprintOf, forgetKeys, keyState, loadKeys, ownFingerprint, unlockKeys } from '../../src/e2e/identity';
-import { forgetRooms, isChamberRoom, memberKeyState, protect, roomState } from '../../src/e2e/rooms';
+import { forgetRooms, forgetSession, isChamberRoom, memberKeyState, noteEntered, protect, roomState } from '../../src/e2e/rooms';
 import { fromB64u } from '../../src/e2e/bytes';
 import { acceptKey } from '../../src/e2e/device';
 import { addEntry, allEntries, changeEntry, decodeEntry, offeredFeatures, offerFeature, removeFeature, roomFeatures, switchFeature } from '../../src/features/features';
@@ -42,8 +42,9 @@ chat.addEventListener('message', (event) => messages.push((event as CustomEvent<
 chat.addEventListener('edited', (event) => edited.push((event as CustomEvent<ChatMessage>).detail));
 chat.addEventListener('deleted', (event) => deleted.push((event as CustomEvent<{ messageId: string }>).detail.messageId));
 chat.addEventListener('receipt', (event) => {
-  const { receipt } = (event as CustomEvent<{ receipt: ChatReceipt }>).detail;
+  const { circleId, receipt } = (event as CustomEvent<{ circleId: string; receipt: ChatReceipt }>).detail;
   receipts.set(receipt.accountName ?? '', receipt);
+  receipts.set(`${circleId} ${receipt.accountName ?? ''}`, receipt);
 });
 chat.addEventListener('typing', (event) => typing.push((event as CustomEvent<{ accountName: string }>).detail.accountName));
 chat.addEventListener('left', (event) => left.push((event as CustomEvent<{ circleId: string }>).detail.circleId));
@@ -299,6 +300,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   },
   rooms: async () => (await myRooms()).map((room) => room.circleName).sort(),
   roomId: async (name: string) => (await myRooms()).find((room) => room.circleName === name)?.circleId,
+  renameRoom: (circleId: string, name: string) => renameRoom(circleId, name),
   roomKind: async (circleId: string) => {
     forgetRooms(circleId);
     const state = await roomState(circleId);
@@ -321,6 +323,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
     faults.rewrite = spec.rewrite;
   },
   // What Rune would send to the stone for the content of a room: its first four bytes, as text. A chamber never gives plain bytes: it is refused.
+  nameTry: (circleId: string, name: string) => protectName(circleId, name),
   protectTry: async (circleId: string) => new TextDecoder('latin1').decode((await protect(circleId, '', new TextEncoder().encode('plain words'))).slice(0, 4)),
   // The unfinished chamber: whether Rune offers it, the retry of the first secret (false if the key is no longer in memory), the deletion.
   isUnfinished: (circleId: string) => isUnfinished(circleId),
@@ -332,7 +335,7 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   listRooms: async () => (await allRooms()).length,
   chamberRoom: async (circleId: string) => isChamberRoom(circleId),
   // What the logout does with what was opened and made in the session.
-  forget: async () => forgetRooms(),
+  forget: async () => forgetSession(),
   // A link of an invitation into a room, with an invite secret in it, as the link of a chamber has: the stone says room.
   withSecret: async (fragment: string) => {
     const invitation = parseInvitationFragment(fragment);
@@ -420,7 +423,17 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   createKeys: () => createKeys(),
   unlock: (recoveryKey: string) => unlockKeys(recoveryKey),
   fingerprint: () => ownFingerprint(),
-  join: (circleId: string) => chat.join(circleId),
+  // The user enters the room, as when it is chosen in the app. And the join of every room at the login, which nobody chose.
+  join: (circleId: string) => {
+    noteEntered(circleId);
+    return chat.join(circleId);
+  },
+  joinUnasked: (circleId: string) => chat.join(circleId),
+  joined: async (circleId: string) => socket.hasJoined(circleId),
+  // The room is left while it is being joined again, so the answer to that comes after the leaving.
+  leaveAtRejoin: async (circleId: string) => {
+    await Promise.all([socket.rejoin(), socket.leave(circleId)]);
+  },
   chatState: async (circleId: string) => chat.state(circleId),
   send: async (circleId: string, text: string, replyTo?: string) => shown(await chat.send(circleId, text, undefined, replyTo)),
   history: async (circleId: string) => (await chat.history(circleId)).map(shown),
@@ -430,6 +443,10 @@ const ops: Record<string, (...args: any[]) => Promise<unknown>> = {
   waitDeleted: (messageId: string) => until(`the deletion of ${messageId}`, () => deleted.includes(messageId)),
   waitReceipt: async (name: string, read: number) =>
     until(`a marker of ${name} at ${read}`, () => ((receipts.get(name)?.readPosition ?? 0) >= read ? receipts.get(name) : undefined)),
+  waitReceived: async (circleId: string, name: string, position: number) => {
+    const of = `${circleId} ${name}`;
+    return until(`a marker of ${name} in ${circleId} received ${position}`, () => ((receipts.get(of)?.receivedPosition ?? 0) >= position ? receipts.get(of) : undefined));
+  },
   waitTyping: (name: string) => until(`${name} typing`, () => typing.includes(name)),
   waitLeft: (circleId: string) => until(`leaving ${circleId}`, () => left.includes(circleId)),
   react: (circleId: string, messageId: string, reaction: string) => chat.react(circleId, messageId, reaction),

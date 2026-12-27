@@ -31,8 +31,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Constants;
@@ -76,6 +79,7 @@ final class FeaturesTest extends DatabaseSetup {
     private static final String BOARD = "board";
     private static final String PHOTO = "photo";
     private static final String THREAD = "thread";
+    private static final String TURNS = "turns";
     private static final String THREAD_DECLARATION = """
             {"feature": "thread", "version": 1, "kinds": {
               "topic": {"add": "WRITE", "close": ["administrators"], "size": 100},
@@ -1345,7 +1349,8 @@ final class FeaturesTest extends DatabaseSetup {
         final FeatureBean features = features();
         final byte[] administrator = session(Constants.ADMIN_ACCOUNT);
         final String aged = "{\"feature\": \"aged\", \"version\": 1, \"kinds\": {\"note\": {\"add\": \"WRITE\", \"keep\": \"age:9223372036854775807\", \"size\": 10}}}";
-        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, \"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
+        final String circle = "{\"feature\": \"circle\", \"version\": 1, \"kinds\": {\"a\": {\"add\": \"WRITE\", \"about\": \"b\", \"size\": 10}, "
+                + "\"b\": {\"add\": \"WRITE\", \"about\": \"a\", \"size\": 10}}}";
 
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "aged", aged).getReturnCode());
         assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), features.putFeature(administrator, "circle", circle).getReturnCode());
@@ -1528,6 +1533,212 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // Cycles: no declaration has one, the entries stored under two could
+    // =========================================================================
+
+    @Test
+    void testAnEntryIsNotMovedUnderOneWhichIsAboutIt() {
+        final FeatureBean features = features();
+        declare(features, kind("plan", ""), kind("step", about("plan")));
+        final String plan = turn(features, "plan", null);
+        final String step = turn(features, "step", plan);
+        declare(features, kind("plan", movedUnder("step")), kind("step", ""));
+        final Entry before = turnOf(features, plan);
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("plan", step, "moved", "moved")));
+
+        // Nothing of it is written: the transaction of the test is not rolled back by the refusal.
+        entityManager.flush();
+        entityManager.clear();
+        final Entry after = turnOf(features, plan);
+        assertNull(after.getAbout());
+        assertEquals(before.getPosition(), after.getPosition());
+        assertEquals(before.getName(), after.getName());
+        assertEquals("plan", text(after));
+    }
+
+    @Test
+    void testAnEntryIsNotMovedUnderOneWhichIsAboutItThroughAThird() {
+        final FeatureBean features = features();
+        declare(features, kind("plan", ""), kind("step", about("plan")), kind("note", about("step")));
+        final String plan = turn(features, "plan", null);
+        final String note = turn(features, "note", turn(features, "step", plan));
+        declare(features, kind("plan", movedUnder("note")), kind("step", ""), kind("note", about("step")));
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("plan", note, null, "moved")));
+        assertNull(turnOf(features, plan).getAbout());
+    }
+
+    @Test
+    void testAnEntryIsNotMovedUnderTheEndOfAChainLongerThanADeclarationAllows() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+
+        assertRefusedAsCycle(features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body("k0", chain.getLast(), null, "moved")));
+        assertNull(turnOf(features, chain.getFirst()).getAbout());
+    }
+
+    @Test
+    void testAnEntryIsAboutAClosedOneSixteenLevelsAboveIt() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+        entity(chain.get(chain.size() - 1 - FeatureDeclaration.MAX_ABOUT_DEPTH)).setClosed(Boolean.TRUE);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast(), true));
+        assertRefusedAsAboutAClosedOne(features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast()));
+    }
+
+    @Test
+    void testAnOldCycleOfMoreThanARemovalTakesIsRemovedByTwo() {
+        final FeatureBean features = features();
+        final List<String> chain = chain(features);
+        link(chain.getFirst(), chain.getLast());
+
+        final EntryResponse removed = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getFirst());
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        assertEquals(chain.subList(0, chain.size() - 1).reversed(), removed.getEntries().stream().map(Entry::getEntryId).toList());
+        // The one which is left is about an entry which is gone, so nothing is about itself.
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertNull(turnOf(features, chain.getLast()).getAbout());
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+
+        final EntryResponse rest = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, chain.getLast());
+        assertTrue(rest.isOk(), rest.getReturnMessage());
+        assertEquals(0L, count(Sql.COUNT_ENTRIES));
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    @Test
+    void testAnEntryOfAnOldCycleIsOpenedAndMovedOutOfIt() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final byte[] author = session(MEMBER_2);
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), true).isOk());
+
+        final EntryResponse opened = features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), false);
+        assertTrue(opened.isOk(), opened.getReturnMessage());
+        assertFalse(turnOf(features, cycle.plan()).getClosed());
+
+        // About a new entry, the plan leaves the cycle, and there is none any more: the way back is refused.
+        final String other = turn(features, "step", null);
+        assertEquals(cycle.plan(), turn(features, "plan", other));
+        assertEquals(other, turnOf(features, cycle.plan()).getAbout());
+        assertEquals(cycle.plan(), turnOf(features, cycle.step()).getAbout());
+        assertRefusedAsCycle(features.addEntry(author, CIRCLE_1_ID, TURNS, body("plan", cycle.step(), null, "back")));
+    }
+
+    @Test
+    void testAnEntryUnderAnotherClosedOneIsNotOpened() {
+        final FeatureBean features = features();
+        final byte[] author = session(MEMBER_2);
+        declare(features, kind("plan", ""), kind("step", about("plan")), kind("note", about("step")));
+        final String plan = turn(features, "plan", null);
+        final String step = turn(features, "step", plan);
+        final String note = turn(features, "note", step);
+        for (final String entry : List.of(note, step, plan)) {
+            assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, entry, true).isOk());
+        }
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, step, false));
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, note, false));
+        // From above, each is opened.
+        for (final String entry : List.of(plan, step, note)) {
+            final EntryResponse opened = features.closeEntry(author, CIRCLE_1_ID, TURNS, entry, false);
+            assertTrue(opened.isOk(), opened.getReturnMessage());
+        }
+    }
+
+    @Test
+    void testAnEntryOfAnOldCycleUnderAnotherClosedOneIsNotOpened() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final byte[] author = session(MEMBER_2);
+        assertTrue(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), true).isOk());
+
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.step(), true));
+        // Both closed, as no request leaves them: each stands in the way of the other.
+        entity(cycle.step()).setClosed(Boolean.TRUE);
+        entityManager.flush();
+        entityManager.clear();
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.step(), false));
+        assertRefusedAsAboutAClosedOne(features.closeEntry(author, CIRCLE_1_ID, TURNS, cycle.plan(), false));
+    }
+
+    @Test
+    void testAnAddUnderAnOldCycleIsDone() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final String under = turn(features, "note", cycle.plan());
+
+        // A new entry, and the same one moved to another parent under the cycle and back.
+        final String mark = turn(features, "mark", under);
+        final String other = turn(features, "note", cycle.plan());
+        assertEquals(mark, turn(features, "mark", other));
+        assertEquals(other, turnOf(features, mark).getAbout());
+        assertEquals(mark, turn(features, "mark", under));
+    }
+
+    @Test
+    void testAnAddAboutTheSameEntryIsDoneInAnOldCycleToo() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+        final long before = turnOf(features, cycle.plan()).getPosition();
+
+        assertEquals(cycle.plan(), turn(features, "plan", cycle.step()));
+
+        final Entry replaced = turnOf(features, cycle.plan());
+        assertEquals(cycle.step(), replaced.getAbout());
+        assertTrue(replaced.getPosition() > before);
+    }
+
+    @Test
+    void testAnOldCycleIsPruned() {
+        final FeatureBean features = features();
+        oldCycle(features);
+        declare(features, kind("plan", movedUnder("step")), kind("step", ", \"keep\": \"count:1\""));
+
+        final String newest = turn(features, "step", null);
+
+        assertEquals(1L, count(Sql.COUNT_ENTRIES));
+        assertNull(turnOf(features, newest).getAbout());
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    @Test
+    void testOnlyWhoMayRemovesAnEntryOfAnOldCycle() {
+        final FeatureBean features = features();
+        final OldCycle cycle = oldCycle(features);
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), features.removeEntry(session(MEMBER_1), CIRCLE_1_ID, TURNS, cycle.plan()).getReturnCode());
+        assertEquals(2L, count(Sql.COUNT_ENTRIES));
+    }
+
+    @Test
+    void testAnOldCycleIsRemovedWithWhatIsAboutIt() {
+        final List<FeatureEvent> events = new ArrayList<>();
+        final FeatureBean features = new FeatureBean(entityManager, settings, events::add);
+        final OldCycle cycle = oldCycle(features);
+        final String beside = turn(features, "note", cycle.plan());
+        entityManager.flush();
+        entityManager.clear();
+        events.clear();
+
+        final EntryResponse removed = features.removeEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, cycle.plan());
+
+        assertTrue(removed.isOk(), removed.getReturnMessage());
+        final List<String> told = removed.getEntries().stream().map(Entry::getEntryId).toList();
+        assertEquals(3, told.size());
+        assertEquals(Set.of(cycle.plan(), cycle.step(), beside), Set.copyOf(told));
+        assertTrue(told.indexOf(beside) < told.indexOf(cycle.plan()), "what is about an entry is told before it");
+        assertEquals(told, events.stream().filter(event -> event.change() == FeatureEvent.Change.REMOVED).map(event -> event.entry().getEntryId()).toList());
+        assertEquals(3, events.size());
+        assertEquals(0L, count(Sql.COUNT_ENTRIES));
+        assertEquals(count(Sql.PARTS_OF_CIRCLE, CIRCLE_1_ID), count(Sql.STORED_BYTES_OF_CIRCLE, CIRCLE_1_ID));
+    }
+
+    // =========================================================================
     // Internal helper methods
     // =========================================================================
 
@@ -1589,6 +1800,94 @@ final class FeaturesTest extends DatabaseSetup {
         entityManager.clear();
     }
 
+    /** A plan and a step which are about each other, as an older stone let them become. */
+    private record OldCycle(String plan, String step) {}
+
+    /** Member2's plan is about their step; the link the other way is written past the rules, with a right seal. */
+    private OldCycle oldCycle(final FeatureBean features) {
+        declare(features, kind("plan", movedUnder("step")), kind("step", ""), kind("note", about("plan")), kind("mark", movedUnder("note")));
+        final String step = turn(features, "step", null);
+        final String plan = turn(features, "plan", step);
+        link(step, plan);
+
+        return new OldCycle(plan, step);
+    }
+
+    /**
+     * Eighteen entries, each about the one before: two more than one declaration lets a chain have, so they are
+     * stored under two. At last the first kind is one which moves, under the last.
+     */
+    private List<String> chain(final FeatureBean features) {
+        final int length = FeatureDeclaration.MAX_ABOUT_DEPTH + 2;
+        final List<String> chain = new ArrayList<>();
+        while (chain.size() < length) {
+            // The kind of the last entry is declared again, about nothing.
+            final int first = Math.max(0, chain.size() - 1);
+            final int end = Math.min(length, first + FeatureDeclaration.MAX_ABOUT_DEPTH);
+            declare(features, IntStream.range(first, end).mapToObj(i -> kind("k" + i, (i > first) ? about("k" + (i - 1)) : "")).toArray(String[]::new));
+            for (int i = chain.size(); i < end; i++) {
+                chain.add(turn(features, "k" + i, chain.isEmpty() ? null : chain.getLast()));
+            }
+        }
+        final String last = "k" + (length - 1);
+        declare(features, kind("k0", movedUnder(last)), kind(last, ""));
+
+        return chain;
+    }
+
+    /** The declaration of the feature is replaced by one of these kinds. */
+    private void declare(final FeatureBean features, final String... kinds) {
+        final FeatureResponse declared = features.putFeature(session(Constants.ADMIN_ACCOUNT), TURNS,
+                "{\"feature\": \"turns\", \"version\": 1, \"kinds\": {" + String.join(", ", kinds) + "}}");
+        assertTrue(declared.isOk(), declared.getReturnMessage());
+        final CircleFeatureResponse on = features.setCircleFeature(session(MEMBER_1), CIRCLE_1_ID, TURNS, FeatureState.ON);
+        assertTrue(on.isOk(), on.getReturnMessage());
+    }
+
+    private static String kind(final String name, final String rules) {
+        return '"' + name + "\": {\"add\": \"WRITE\", \"remove\": [\"author\"], \"close\": [\"author\"], \"size\": 100" + rules + '}';
+    }
+
+    private static String about(final String kind) {
+        return ", \"about\": \"" + kind + '"';
+    }
+
+    /** The one entry of a Member, which each add moves under the entry it names. */
+    private static String movedUnder(final String kind) {
+        return about(kind) + ", \"keep\": \"member\"";
+    }
+
+    /** An entry of member2, with its kind as its content. */
+    private String turn(final FeatureBean features, final String kind, final String about) {
+        final EntryResponse added = features.addEntry(session(MEMBER_2), CIRCLE_1_ID, TURNS, body(kind, about, null, kind));
+        assertTrue(added.isOk(), added.getReturnMessage());
+
+        return added.getEntries().getFirst().getEntryId();
+    }
+
+    private Entry turnOf(final FeatureBean features, final String entryId) {
+        final EntryResponse read = features.entry(session(MEMBER_3), CIRCLE_1_ID, TURNS, entryId);
+        assertTrue(read.isOk(), read.getReturnMessage());
+
+        return read.getEntries().getFirst();
+    }
+
+    private void link(final String entryId, final String aboutId) {
+        entity(entryId).setAboutId(entity(aboutId).getId());
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private static void assertRefusedAsCycle(final EntryResponse response) {
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("The entry would be about itself, through what it is about.", response.getReturnMessage());
+    }
+
+    private static void assertRefusedAsAboutAClosedOne(final EntryResponse response) {
+        assertEquals(ReturnCode.ILLEGAL_ACTION.getCode(), response.getReturnCode(), response.getReturnMessage());
+        assertEquals("The entry is about a closed one.", response.getReturnMessage());
+    }
+
     private static EntryRequest body(final String kind, final String about, final String name, final String text) {
         final EntryRequest body = new EntryRequest();
         body.setKind(kind);
@@ -1629,8 +1928,12 @@ final class FeaturesTest extends DatabaseSetup {
     }
 
     private EntryEntity entity(final Entry entry) {
+        return entity(entry.getEntryId());
+    }
+
+    private EntryEntity entity(final String entryId) {
         return entityManager.createQuery("select e from EntryEntity e where e.metadata.externalId = :id", EntryEntity.class)
-                .setParameter("id", entry.getEntryId()).getSingleResult();
+                .setParameter("id", entryId).getSingleResult();
     }
 
     private DataEntity data(final Entry entry) {
@@ -1642,7 +1945,8 @@ final class FeaturesTest extends DatabaseSetup {
     private enum Sql {
         COUNT_CIRCLE_FEATURES, COUNT_BOARDS,
         FEATURE_FOLDER, COUNT_ENTRIES,
-        COUNT_METADATA_BY_ID, STORED_BYTES_OF_ENTRIES
+        COUNT_METADATA_BY_ID, STORED_BYTES_OF_ENTRIES,
+        STORED_BYTES_OF_CIRCLE, PARTS_OF_CIRCLE
     }
 
     private static String sql(final Sql statement) {
@@ -1654,6 +1958,9 @@ final class FeaturesTest extends DatabaseSetup {
             case COUNT_METADATA_BY_ID -> "SELECT COUNT(*) FROM eds_metadata WHERE id = ?";
             case STORED_BYTES_OF_ENTRIES -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id"
                     + " JOIN eds_entries e ON e.metadata_id = d.metadata_id";
+            case STORED_BYTES_OF_CIRCLE -> "SELECT s.stored_bytes FROM eds_circle_storage s JOIN eds_circles c ON c.id = s.circle_id WHERE c.external_id = ?";
+            case PARTS_OF_CIRCLE -> "SELECT COALESCE(SUM(p.part_length), 0) FROM eds_data_parts p JOIN eds_data d ON d.id = p.data_id"
+                    + " JOIN eds_metadata m ON m.id = d.metadata_id JOIN eds_circles c ON c.id = m.circle_id WHERE c.external_id = ?";
         };
     }
 

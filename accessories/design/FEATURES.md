@@ -112,6 +112,11 @@ mistyped rule is never silently no rule.
 - **A closed entry** cannot be changed or removed, nothing new can be about it, and what
   is about it cannot be changed or removed either (the stone follows the chain of `about`
   up to 16 levels). That it is closed is noted by the stone, like author and time.
+  **Entries which are about each other** in a cycle can only be from an older stone (see "Position"). The entry itself is not
+  among those it is about, so one which is closed there is opened as any other, if its kind is declared and its `close` names
+  the Member. An entry of a cycle leaves it when it is added again about another one (`keep: member`), or it is removed:
+  one removal takes 17 entries, the entry and 16 levels, so a longer cycle is broken by the first, and what is left is removed by a
+  further one. A cycle which nobody touches stays.
   **Removing an entry refuses (`ILLEGAL_ACTION`, "An entry about this one is closed; open it first.")
   while anything about it, as deep as the removal goes, is closed**, so a closed entry
   does not go with its open parent; the check is before anything is removed. It asks the database once for each entry
@@ -202,7 +207,10 @@ mistyped rule is never silently no rule.
 - **Position**: counted per feature and Circle from 1 under the lock of the Circle. An
   entry which replaces its Member's old one (`member`, `member-about`) keeps its ID, takes a
   new position, is about the entry the new one names (under `member` that may differ from the old) and is
-  announced as changed.
+  announced as changed. A replacement which would make the entry about itself, through what it is
+  about, is refused (`ILLEGAL_ACTION`): no declaration has such a cycle, but entries stored under one declaration can be about each
+  other the other way round in the next. The stone follows the chain upwards from the new entry to its end, under the
+  lock of the Circle, however long it is (chains stored under several declarations can have more than 16 entries).
 - **Names**: an entry may be given a name (1 to 75 characters, the stone's name rule,
   `SECURITY.md`, "Names, invitations and Circle Administrators"), unique in the feature and Circle ignoring case; without one the
   stone makes a unique one. Names starting with the same text can be listed together
@@ -241,7 +249,9 @@ mistyped rule is never silently no rule.
   not deleted (a `READONLY` feature hides them), until the
   feature is `ON` and written or listed. A listing which finds nothing past its age is a read and takes
   no lock; one which finds something takes the lock of the Circle, as a write does, and may wait for
-  it (and is answered busy after the lock timeout); with no free write slot it deletes nothing and
+  it (and is answered busy after the lock timeout); under the lock the feature, its declaration and the entry named in
+  `about` are read anew, and the ages of that declaration, taken at one time, decide what is deleted and what the page shows (a
+  feature which was switched off or removed meanwhile is answered as one which isn't switched on); with no free write slot it deletes nothing and
   still shows the right page. Removing an entry, also by keeping, removes what is about it, deepest first,
   each announced as removed. `member` and `member-about` replace the Member's old entry.
 - **The data requests** (`/data`) may read a feature's folder and entries (a listing shows
@@ -270,6 +280,7 @@ mistyped rule is never silently no rule.
 | the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'." |
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
+| an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
@@ -437,7 +448,7 @@ only some of a Circle may read. Everyone in a Circle reads all its entries.
 
 ### Tests
 
-`FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, listing, states,
+`FeatureDeclarationTest`, `FeaturesTest` (rules, ways of keeping, closing, cycles, listing, states,
 data requests, what the database shows, events), `EntrySealsTest`, `FeatureFolderTest`,
 `CalendarRulesTest` and `FeatureConventionsTest` (the shipped declarations, run against
 Rune's files; skipped without Rune's sources) in eds-core; `LeaverEntriesTest` (what goes when a Member
@@ -701,7 +712,7 @@ as a Member may have several devices.
 | `leave` | a device leaving | the room, or the other Member | | it left the call; a direct call ends |
 | `decline` | the Member called | the caller | | a direct call is not taken |
 | `taken` | the device which took a direct call | its own Member | | the other devices stop ringing |
-| `probe` | a device which joined the room on the socket | the room | | is a room call going on? |
+| `probe` | a device which joined the room on the socket; in a chamber its Member has not entered yet, when it is entered | the room | | is a room call going on? |
 | `ongoing` | every device in the room call | the Member who asked | `media`, `peers`: how many | yes |
 
 - **Who offers**: of two devices in a call, the one whose `peer` is the smaller text sends the

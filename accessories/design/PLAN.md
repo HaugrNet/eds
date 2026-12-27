@@ -110,12 +110,12 @@ settings and variables, the database setup and the operation of a stone are in `
 | `core.model`, `core.model.entities` | The database: the entities, the DAOs (`CommonDao`, `MemberDao`, `TrusteeDao`, `DataDao`, `FeatureDao`, `RotationDao`, `SanityDao`), `EncryptedDataStore` (content in parts), `Settings`, `SchemaManager`, `SchemaMigrations`, `RowResealer`, `SettingsSeal`, `LockTimeout`, `ConnectionSource`, `Checksum`, `Origins`, `SqlScript`; in `core.model.entities` also `Sealed`, `RowSealListener`, `RowSealAlarm`, `CaseFolding`, `DataPart`; the schema `META-INF/eds-schema.sql` |
 | `core.stream` | Ranges (`ByteRange`), the prepared download (`ContentDownload`), `StreamLimit`, `WriteLimit`, `WriteDeadline`, `PacedInput`, `PoolSize`, `RateFloor`, `ContentStreamer`, `ContentCopier`, the policy for serving untrusted content (*Streaming*) |
 | `core.socket` | The WebSocket `/api/v1/socket` and its hub, codec and limits before AUTH (*Clients API*, `FEATURES.md`) |
-| `core.features` | Declarations of features and their rules, queries, events |
+| `core.features` | Declarations of features and their rules, queries, events; what is told of an entry with a long content (`EntryContent`) |
 | `core.rotation` | The rotation of Circle Secrets and of the MasterKey: the jobs and what a request hands them |
 | `core.peers` | The channel between stones which share a database (*Several stones on one database*) |
 | `core.source`, `core.status` | The source of a request (address, trusted proxies); the status of the stone (`StatusCollector`) |
 | `core.enums`, `core.exceptions` | `Permission`, `StandardSetting` and the others; `EDSException` and its subclasses, each with its `ReturnCode` |
-| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
+| `quarkus` | `DatabaseSelection`, `DatabaseProducer`, `DatabaseStartup`, `DatabaseHealthCheck`, `SanityHealthCheck`, `PeerStartup`, the transport (`TransportPolicy`, `SecureTransport`, `PlainHttpSelection`, `TlsKeySelection`, `TlsCertificateCheck`, `TlsGroupCheck`, `JdkGroups`), the limit on the number of headers (`HeadGuard`, `HeadGuardStart`), one request at a time on a connection (`OneAtATime`), `HostGuard`, `PlainPath`, `ApiHeaders`, the request bodies (`BodyLimit`, `BodyReceiver`, `BodyGate`, `BodyClass`, `BodyPool`, `BodyDeadline`), `SpecificationRoute` (the contract), `SourceFilter`, the answers to the writes of entries (`AnswerFilter`, `AnswerSize`), `AssetCache`, `SanitizerSchedule`, `StatusSchedule`, `RotationRunner`, `MasterKeyRotationRunner`, `SocketWorkProducer` |
 
 ### How a request travels
 
@@ -389,7 +389,8 @@ than 200 means an EDS outcome.
 ### Responses and return codes
 
 Every response extends `EDSResponse`: `returnCode`, `returnMessage` and `ok` (true when
-`returnCode` is 200). The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
+`returnCode` is 200). The class cuts a message of more than 2000 characters
+(`Constants.MAX_RETURN_MESSAGE_LENGTH`), so no answer repeats a large input. The codes (`ReturnCode`; the classes are 2xx success, 4xx a warning the
 caller can correct, 5xx an error of the stone):
 
 | Code | Name | HTTP status in resource and content endpoints | Raised when |
@@ -560,7 +561,7 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 | `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
-| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare` |
+| `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare`. The answer to an add, a change or a close leaves out (null) a content of more than 16384 characters, the one to a delete its whole list if it would be over 48 KiB (`AnswerFilter`; FEATURES.md, "What the answer to a write leaves out") |
 
 **Administration**
 
@@ -2154,20 +2155,22 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
-  authors, entries and content each in one query (`findMemberNames`,
-  `findEntryExternalIds`, `DataDao.findEntryPageContent`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries). The content is measured and
-  loaded by the same statement (`DataDao.findEntryPageContent`): the sum of the stored lengths
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
+  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
+  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  (the statements of a page do not grow with the number of entries). The page is chosen, and its content
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
+  whatever is written meanwhile; one entry by itself is read the same way, without the bound
+  (`FeatureDao.findEntryWithContent`). The sum of the stored lengths
   of the parts of the entries of the page (`part_length`, as the stored bytes of a Circle are
   counted) is a derived table which the content joins only while it is within
   `Constants.MAX_ENTRY_PAGE_BYTES` (16 MiB), so what is loaded is what was measured, from one
   snapshot at READ COMMITTED, and a page over the bound loads none of its content and is
   refused with `CONTENT_TOO_LARGE` (FEATURES.md, "The bytes of a page"). The memory of a
   listing is bounded by that and not by 200 times the largest kind. The bound is of a listing
-  page: a page without the content is not bounded by it, and one entry, or the answer of an add or a
-  change, can be as large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
-  where the setting is raised to its most). A refused listing is rolled back as a whole: the
+  page: a page without the content is not bounded by it, and one entry which is read by itself can be as
+  large as its kind (at most `eds.data.max.inline.size` when it was declared: 10 MiB, 64 MiB
+  where the setting is raised to its most); the answers to writes are small (`AnswerFilter`). A refused listing is rolled back as a whole: the
   prune of entries past their age which it began is not completed, and a page which stays too
   large repeats that work. Concurrent listings are not bounded by this: each may hold up to
   16 MiB of stored content, in several copies, roughly four times (the stored parts, the
@@ -3905,6 +3908,11 @@ answered `SERVICE_BUSY` with one INFO line and no alarm (*Authenticated rows*, "
 which lock rows read the keys without a join (a lock on the nullable side of an outer join is refused by
 PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees` and the two queries of
 `MasterKeyRotationManager.Table` (a batch, and one row).
+
+A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
+it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
+those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a
+request, and the entry is opened with the new secret. Only what opens with none of them raises an alarm.
 
 Every operation which locks, and what it checks again once it holds the lock:
 

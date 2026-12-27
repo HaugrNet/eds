@@ -45,7 +45,8 @@ public final class EntryResponse extends EDSResponse {
     private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The entries. */
-    @Schema(description = "The entries.")
+    @Schema(description = "The entries. In the answer to a delete of the resource API it is null if the answer would be over 48 KiB. "
+            + "Null does not mean empty: the entries are removed all the same.")
     @JsonbProperty(value = Constants.FIELD_ENTRIES)
     @JsonbNillable
     private List<Entry> entries = new ArrayList<>(0);

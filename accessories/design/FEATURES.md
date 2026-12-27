@@ -222,9 +222,10 @@ mistyped rule is never silently no rule.
 - **The bytes of a page**: a listing page with the content is bounded by the bytes of it too. The content of the entries
   of one page may be at most 16 MiB (16777216 bytes, `Constants.MAX_ENTRY_PAGE_BYTES`), counted as it is stored
   (a constant of the stone, not a setting; encrypted: more than the content itself by 44 bytes and by 16 for each 64 KiB of it, begun ones included), not as the
-  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone measures the page and loads its
-  content with one statement, so the page which is measured is the page which is loaded, whatever is written meanwhile
-  (one snapshot at READ COMMITTED). Above the bound the statement loads none of the content, and the stone refuses
+  Base64 text which is given; Base64 makes that about 22.4 million characters. The stone chooses the entries of the page,
+  measures their content and loads both with one statement, so the page which is measured is the page which is loaded,
+  whatever is written meanwhile (one snapshot at READ COMMITTED), and an entry is given with the name and the content it
+  had at its position; so is an entry which is read by itself. Above the bound the statement loads none of the content, and the stone refuses
   the page as a whole (`CONTENT_TOO_LARGE`, 413, "The page is too large: its content is more than 16 MiB as it is
   stored; ask for fewer entries, or without the content."), over REST and on the socket alike, before any of its
   content is decrypted or encoded. The socket's own count of a page it was given, against what one connection may hold,
@@ -232,7 +233,7 @@ mistyped rule is never silently no rule.
   an answer holds every entry which was asked for, each with its content, or it is the refusal, so a client which pages by
   "a page with fewer entries than the limit is the last" stays right. A client which is refused asks for fewer entries,
   or for the page without the content (which has no bound of bytes) and reads the entries one by one. The bound is of a
-  listing page: one entry, and the answer of an add or a change, can be as large as its kind, and a page without the
+  listing page: one entry which is read by itself can be as large as its kind, and a page without the
   content is not bounded by it. A refused listing is rolled back as a whole, so it does not complete a prune it
   began: entries past their age which it found are deleted by the next listing which is answered, and a page which
   stays too large repeats that work each time it is asked; the remedy is fewer entries or no content. The bound is of one
@@ -277,10 +278,11 @@ mistyped rule is never silently no rule.
 | no Session, or the Session is not valid | `AUTHENTICATION_WARNING` (401) |
 | feature unknown to the stone; not switched on (or `OFF`) in the Circle; no such entry in it | `IDENTIFICATION_WARNING` (404), "The feature 'x' isn't switched on in the Circle." |
 | a write while `READONLY` | `ILLEGAL_ACTION` (405), "The feature 'x' is read-only in the Circle." |
-| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'." |
+| the declaration declares no such kind | `VERIFICATION_WARNING` (406), "The feature 'x' declares no kind 'y'."; without a `kind`, "An entry of the feature 'x' needs a kind, and none is given."; if the `kind` is no name at all, "The feature 'x' declares no such kind, as what is given is not the name of one." |
 | the trust level is too low to add; not one of those the rule names | `AUTHORIZATION_WARNING` (403) |
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
 | an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
+| an add whose own prune (`age`, `count`) would take the new entry too, as that is about an older one of its kind, through others; only entries stored under an earlier declaration can be so. Nothing is pruned then, and nothing announced | `ILLEGAL_ACTION` (405), "The entry is about an older one of its kind, through others, which the kind no longer keeps, and would be removed with it: remove the older one first, or add the entry about another." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
@@ -319,6 +321,22 @@ An entry in the answer is: `entryId` (its Data Object ID, so the content downloa
 it), `circleId`, `feature`, `kind`, `position`, `about` (entry ID), `name`, `memberId` and
 `accountName` of the author (null if the account is gone), `added`, `changed`, `closed`,
 `content`.
+
+**What the answer to a write leaves out** (`AnswerFilter`). A worker of the stone writes an answer, and waits while the
+client does not read it, so the answers to add, change, close, open and remove are at most 48 KiB, whatever was sent
+and whether the write is done or refused; a connection has one of them at a time (`OneAtATime`):
+
+- A `content` of more than 16384 characters of Base64 is null in the answer to an add, a change, a close or an opening,
+  whether the request carried it or not; the rest of the entry is there. **Null does not mean empty.** The client reads
+  the entry with `GET .../entries/{entryId}`; a null there means that the stone cannot read the content. It never writes such
+  a null back as `""`: in a change null keeps the content, and `""` empties the entry.
+- `entries` is null in the answer to a remove which would be over 48 KiB: never an empty and never a shorter list. The
+  entries are removed all the same.
+- A refusal has no entries, and its message at most 2000 characters, as every message which `EDSResponse` carries. (The
+  socket passes these on; the refusals of its own, `SocketHub` and `SocketCodec`, have no bound but are fixed texts.) A
+  `kind` which is not a name and an `about` which is not an ID are not repeated in it.
+
+The answers of the socket (`DONE`) keep the content; its announcements leave a long one out by the same limit.
 
 The kind of an entry is set when it is added and never changes: the body of a change names `name` and `content` only, and a `kind` in it is
 ignored, the answer being a success.

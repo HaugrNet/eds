@@ -62,17 +62,23 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
+import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.AbstractManager;
@@ -310,6 +316,51 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertEquals(AbstractManager.NO_LONGER_PERMITTED, refused.getReturnMessage());
+    }
+
+    /** The secrets of a Circle are set for everybody named or for nobody: a Trustee who is removed after it was found is missed when its row is locked. */
+    @Test
+    void testNoSecretIsSetIfATrusteeNamedIsRemovedMeanwhile() {
+        final String circle = createCircle("secrets race");
+        final ProcessTrusteeRequest join = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        join.setAction(Action.ADD);
+        join.setCircleId(circle);
+        join.setMemberId(MEMBER_2_ID);
+        join.setTrustLevel(TrustLevel.WRITE);
+        assertTrue(inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(join)).isOk());
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.SECRETS);
+        request.setCircleId(circle);
+        request.setSecrets(List.of(secret(MEMBER_1_ID), secret(MEMBER_2_ID)));
+
+        final ProcessTrusteeResponse refused = overtaken(em -> prepareManagementBean(em, settings).processTrustee(request),
+                new Moment(TRUSTEE_OF_BOTH, () -> { }),
+                new Moment(TRUSTEE_OF_BOTH, () -> { }),
+                new Moment(LOCK_OF_TRUSTEE, () -> removeTrustee(circle, MEMBER_2)));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The requested Trustee could not be found.", refused.getReturnMessage());
+        final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        fetch.setCircleId(circle);
+        final FetchTrusteeResponse left = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchTrustees(fetch));
+        assertEquals(1, left.getTrustees().size());
+        assertNull(left.getTrustees().getFirst().getSecret());
+    }
+
+    private static TrusteeSecret secret(final String memberId) {
+        final TrusteeSecret secret = new TrusteeSecret();
+        secret.setMemberId(memberId);
+        secret.setSecret("the secret of " + memberId);
+
+        return secret;
+    }
+
+    private static void removeTrustee(final String circleId, final String member) {
+        try {
+            update(LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED, single(LockSql.CIRCLE_ROW, circleId), member);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // =========================================================================
@@ -810,6 +861,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     private static final Predicate<String> LOOKUP = sql -> sql.contains("eds_metadata") && sql.contains("eds_trustees");
     /** The check of the Trustee row, which follows the lookup before anything else of the Data Object is read. */
     private static final Predicate<String> MEMBERSHIP = sql -> sql.contains("eds_trustees") && !sql.contains("eds_metadata");
+    // The Trustee of a Circle and a Member, each named by its external ID; then the lock of one row by its ID.
+    private static final Predicate<String> TRUSTEE_OF_BOTH = MEMBERSHIP.and(sql -> sql.split("external_id=\\?", -1).length == 3);
+    private static final Predicate<String> LOCK_OF_TRUSTEE = MEMBERSHIP.and(sql -> sql.contains(" for "));
     /** A statement which looks at the stored parts of the content, from Hibernate or from the store of the content. */
     private static final Predicate<String> PARTS = sql -> sql.contains("eds_data_parts");
     /** A read of the row of a Data Object or folder, and of nothing of its content. */

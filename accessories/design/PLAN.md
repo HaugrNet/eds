@@ -2154,11 +2154,13 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way, with its
-  authors, entries and content each in one query (`findMemberNames`,
-  `findEntryExternalIds`, `DataDao.findEntryPageContent`), content loaded read-only and detached
-  (the statements of a page do not grow with the number of entries). The content is measured and
-  loaded by the same statement (`DataDao.findEntryPageContent`): the sum of the stored lengths
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
+  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
+  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  (the statements of a page do not grow with the number of entries). The page is chosen, and its content
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
+  whatever is written meanwhile; one entry by itself is read the same way, without the bound
+  (`FeatureDao.findEntryWithContent`). The sum of the stored lengths
   of the parts of the entries of the page (`part_length`, as the stored bytes of a Circle are
   counted) is a derived table which the content joins only while it is within
   `Constants.MAX_ENTRY_PAGE_BYTES` (16 MiB), so what is loaded is what was measured, from one

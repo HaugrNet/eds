@@ -184,7 +184,7 @@ permission: FETCH_DATA
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, `about` isn't an entry of it, or the name is used already.
 - VERIFICATION_WARNING: The kind isn't declared, the content is missing or not Base64, the name is too long, or `about` doesn't fit the kind; or, in a chamber, the content is shorter than 70 bytes or does not begin with the header of the convention (`EDSE`): the content of a chamber is sealed by its client. The same for the entry which a Member's own entry is replaced by.
 - CONTENT_TOO_LARGE: The content is larger than the kind allows.
-- ILLEGAL_ACTION: The feature is read-only in the Circle, the entry would be about a closed one, or the Member's own entry, which the new one replaces, would be about itself, through what it is about.
+- ILLEGAL_ACTION: The feature is read-only in the Circle, the entry would be about a closed one, or the Member's own entry, which the new one replaces, would be about itself, through what it is about; or the new entry is about one, itself or through others, which the kind no longer keeps, so that it would be removed at once with it: remove the older entry first, or add the new one about another.
 - INSUFFICIENT_STORAGE: The content and the amount counted for the new entry (or for the hidden folder of a feature which is switched on) would exceed `eds.data.max.total.size`, the ceiling for all stored content and objects. The Member's own entry which the new one replaces is given back, so one which isn't longer is always taken.
 
 **Fields:**
@@ -261,7 +261,7 @@ permission: FETCH_DATA
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't a Trustee of the Circle, or isn't among those who may remove an entry of the kind.
 - IDENTIFICATION_WARNING: The feature isn't switched on in the Circle, or the entry isn't one of it.
-- ILLEGAL_ACTION: Nobody may remove an entry of the kind, the feature is read-only in the Circle, or the entry, or one it is about, is closed.
+- ILLEGAL_ACTION: Nobody may remove an entry of the kind, the feature is read-only in the Circle, the entry, or one it is about, is closed, or an entry about it, as deep as the removal goes, is closed and has to be opened first.
 
 Removes an entry, and with it the entries which are about it. Returns what was
 removed, without content, the entry itself last. Who may is a rule of the kind; beyond it, an

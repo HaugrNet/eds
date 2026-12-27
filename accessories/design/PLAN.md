@@ -2043,7 +2043,9 @@ stone would fail. The stone limits them instead of reading differently:
    so it only hands over and takes no lock. **The place is given back when Quarkus REST is done with the request**
    (its completion callback, on the thread which wrote the answer), also after a failure or when the
    client has left; not at the end of the request as Vert.x tells it, which comes at the close of the
-   connection too, while the worker still holds the answer. A place which was forgotten ends after a day.
+   connection too, while the worker still holds the answer. If an error (no memory) ends the work without the
+   callback, it is given back when the garbage collection finds the request, as the bytes of a body are (`BodyReceiver.CLEANER`);
+   so the action of the place holds the request weakly. After a day a place ends in any case.
    The answer to a write is never refused, as the write is done and would be repeated; for `POST /settings`,
    which reads and writes, the service marks a request with changes.
 8. **Places of the answers with large content** (`LargeContent`, `StreamLimit.CONTENT`). An answer with more than

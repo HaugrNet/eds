@@ -19,8 +19,8 @@ package net.haugr.eds.quarkus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.EventLoop;
 import io.quarkus.runtime.StartupEvent;
-import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.ext.web.RoutingContext;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -29,6 +29,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -61,7 +62,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Either place is given back when RESTEasy is done with the request, on the thread which loaded and wrote the answer, however
  * that ended. Not when the request has ended: that is told at the close of the connection too, while the worker still holds the
- * answer and its thread.</p>
+ * answer and its thread. If an error (no memory) ends the work without a word, the place is given back when the request is
+ * garbage, and with it the answer.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -133,7 +135,7 @@ public class AnswerPlaces {
             stored = storedBytes;
             if (place == null) {
                 final StreamLimit.Place taken = LargeContent.take(memberId, context.get(RequestSource.PARAMETER), Settings.getInstance().getDataMaxInlineSize());
-                CurrentRequestManager.get().registerCompletionCallback(_ -> taken.release());
+                releaseWith(CurrentRequestManager.get(), taken);
                 place = taken;
             }
         }
@@ -180,12 +182,18 @@ public class AnswerPlaces {
                 try {
                     final StreamLimit.Place place = StreamLimit.ANSWERS.take(facts.memberId(), context.get(RequestSource.PARAMETER), now.ofTheStone(), now.ofAMember(),
                             LIFETIME_SECONDS, closer(context));
-                    handled.registerCompletionCallback(_ -> place.release());
+                    releaseWith(handled, place);
                 } catch (EDSException e) {
                     refuse(request, response, e);
                 }
             }
         }
+    }
+
+    // The one way for both kinds of places.
+    private static void releaseWith(final ResteasyReactiveRequestContext handled, final StreamLimit.Place place) {
+        handled.registerCompletionCallback(_ -> place.release());
+        BodyReceiver.CLEANER.register(handled, place::release);
     }
 
     /**
@@ -202,7 +210,8 @@ public class AnswerPlaces {
     // As every refusal: with the status for the operations which answer with one, and else only with the code.
     private static void refuse(final ContainerRequestContext request, final ContainerResponseContext response, final EDSException busy) {
         response.setEntity(new EDSResponse(busy.getReturnCode(), busy.getMessage()));
-        if (HttpMethod.GET.equals(request.getMethod())) {
+        // A GET or a HEAD; what only reads and is a POST is a JSON operation.
+        if (!HttpMethod.POST.equals(request.getMethod())) {
             response.setStatus(busy.getReturnCode().getHttpCode());
         }
     }
@@ -211,16 +220,18 @@ public class AnswerPlaces {
      * What ends an answer whose place is taken away: it closes the connection, which wakes the worker. It only hands that to the
      * thread of the connection, as it is called with the lock of the limit held, and the end of an answer holds the lock of the
      * connection when its place is given back. There it looks whether this answer has ended: the connection may have the next.
+     * It holds the request weakly, as the limit holds the place, and with it this: else no request whose end nobody told is garbage.
      */
     static Runnable closer(final RoutingContext context) {
-        final HttpServerResponse answer = context.response();
-        final Channel channel = ((ConnectionBase) context.request().connection()).channel();
+        final WeakReference<RoutingContext> request = new WeakReference<>(context);
+        final EventLoop connection = ((ConnectionBase) context.request().connection()).channel().eventLoop();
 
         return () -> {
             try {
-                channel.eventLoop().execute(() -> {
-                    if (!answer.ended()) {
-                        closeFromTheFront(channel);
+                connection.execute(() -> {
+                    final RoutingContext unread = request.get();
+                    if ((unread != null) && !unread.response().ended()) {
+                        closeFromTheFront(((ConnectionBase) unread.request().connection()).channel());
                     }
                 });
             } catch (RejectedExecutionException e) {

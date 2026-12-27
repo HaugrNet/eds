@@ -40,6 +40,7 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import net.haugr.eds.api.common.Constants;
@@ -120,6 +121,7 @@ final class EdsAnswerPlacesTest {
             sized(room, LARGE).then().statusCode(503)
                     .body("returnCode", equalTo(ReturnCode.SERVICE_BUSY.getCode()))
                     .body("returnMessage", equalTo("You have as many large answers under way as are allowed at once, try again shortly."));
+            room.request().header(SizedAnswerFilter.HEADER, LARGE).when().head(room.entries() + SMALL).then().statusCode(503);
             // What is small needs no place, and another Member has places of his own.
             sized(room, LARGEST_WITHOUT_A_PLACE).then().statusCode(200);
             assertEquals(LARGE, sized(other, LARGE).then().statusCode(200).extract().asByteArray().length);
@@ -180,6 +182,46 @@ final class EdsAnswerPlacesTest {
         } finally {
             others.forEach(StreamLimit.Place::release);
         }
+    }
+
+    /**
+     * Whoever holds no place gets the one of an answer whose time to be read is over, and that time comes from the stored bytes. So
+     * that nobody has to wait for it here, the bytes are given as a number below zero, with which the time was over an hour ago.
+     */
+    @Test
+    void testTheTimeToReadAnAnswerComesFromItsStoredBytes() throws IOException, GeneralSecurityException {
+        final long overForAnHour = -TimeUnit.HOURS.toSeconds(1) * 64 * 1024;
+        try (EntryRoom room = new EntryRoom("places-late", "placesl");
+             EntryRoom other = new EntryRoom("places-later", "placesm")) {
+            final String content = EntryRoom.content(LARGE);
+            final String held = note(room, content);
+            final String asked = other.entries() + '/' + note(other, content);
+
+            assertEquals(503, statusWhileAllAreHeld(room, held, other, asked));
+
+            LargeContent.install(() -> {
+                final ContentGate gate = AnswerPlaces.contentGate();
+                return (memberId, _) -> gate.loading(memberId, overForAnHour);
+            });
+            assertEquals(200, statusWhileAllAreHeld(room, held, other, asked));
+        }
+    }
+
+    // One place is held by an answer which is not read, and the others by Members who load.
+    private int statusWhileAllAreHeld(final EntryRoom room, final String held, final EntryRoom other, final String asked) throws IOException, GeneralSecurityException {
+        final List<StreamLimit.Place> others = allPlacesOfContent();
+        final int status;
+        try (UnreadAnswers unread = new UnreadAnswers(plain)) {
+            others.removeFirst().release();
+            unread.send(read(plain, room, held, ""));
+            BodyTestSupport.waitFor(() -> UnreadAnswers.waitingWorkers() == 1);
+            status = other.request().when().get(asked).statusCode();
+        } finally {
+            others.forEach(StreamLimit.Place::release);
+        }
+        assertNoPlaceIsTaken();
+
+        return status;
     }
 
     /** With every place for large content taken, whoever asks for it is told so before it is loaded; everything else goes on, large lists too. */
@@ -261,7 +303,32 @@ final class EdsAnswerPlacesTest {
         }
     }
 
+    /**
+     * The last write of an answer fails without memory, when its client has left: nobody is told then that the work is over, and
+     * the garbage collection finds that nothing holds the answer.
+     */
+    @Test
+    void testThePlaceOfAnAnswerWhichEndsWithAnErrorIsGivenBack() throws IOException, GeneralSecurityException {
+        final String breaking = HoldingResponseFilter.HOLD + ": yes\r\n" + BusyWorkerFilter.HEADER + ": " + BusyWorkerFilter.BREAK + "\r\n";
+        try (EntryRoom room = new EntryRoom("places-errors", "placesk")) {
+            final String id = note(room, EntryRoom.content(LARGE));
+            for (final String request : List.of(list(plain, room, LARGE, breaking), read(plain, room, id, breaking))) {
+                leaveWhileTheWorkerIsHeld(request, request.contains(SizedAnswerFilter.HEADER) ? StreamLimit.ANSWERS : StreamLimit.CONTENT);
+                BodyTestSupport.waitFor(() -> {
+                    System.gc();
+                    return (StreamLimit.ANSWERS.running() == 0) && (StreamLimit.CONTENT.running() == 0);
+                });
+            }
+        }
+    }
+
     private void assertKeptUntilTheWorkerIsDone(final String request, final StreamLimit limit) throws IOException, GeneralSecurityException {
+        leaveWhileTheWorkerIsHeld(request, limit);
+        assertNoPlaceIsTaken();
+    }
+
+    // The place is kept while the worker is held, which goes on at the end.
+    private void leaveWhileTheWorkerIsHeld(final String request, final StreamLimit limit) throws IOException, GeneralSecurityException {
         try (UnreadAnswers unread = new UnreadAnswers(plain)) {
             unread.sendOnly(request);
             BodyTestSupport.waitFor(HoldingResponseFilter::isHolding);
@@ -271,7 +338,6 @@ final class EdsAnswerPlacesTest {
         } finally {
             HoldingResponseFilter.letGo();
         }
-        assertNoPlaceIsTaken();
     }
 
     /** A change of the settings was done when its answer is made, so it is given whole; the same list, only read, may be refused. */

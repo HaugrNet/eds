@@ -1054,7 +1054,8 @@ What it leaves, written down as limits:
   most 16 streams and the at most 64 large answers whose client does not read (32 for lists, 6 of
   them for a Member, and at most 32 for content, see "The heap") leave the other requests their
   threads; the waiting requests do not stop
-  the stone, they only use up part of its pool for up to 5 seconds. A request of the MasterKey
+  the stone, they only use up part of its pool for up to 5 seconds. A much smaller number of worker threads
+  does not have that room: the places do not follow it. A request of the MasterKey
   request, or one whose account row failed, which waits, also holds the database
   connection it has read with (`EDS_DB_POOL_SIZE`, 30 by default); the login does not.
 - **The longest answer to a wrong passphrase** is about 7 seconds: up to 2 seconds of

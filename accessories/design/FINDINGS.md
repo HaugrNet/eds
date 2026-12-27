@@ -281,6 +281,34 @@ Owner decisions waiting (until the owner answers, the stated default holds):
 - **`rm` where nobody can be asked (R9-TOLK-4).** Need `--yes`? Default: unchanged.
 - **A stone or proxy which stalls (R9-TOLK-7).** Accept as proposed: a stone which sends pings and stops reading, or a proxy which stalls, can hang Tolk (WebSocket writes have no deadline, the CONNECT to a proxy has none, the paging loops trust the stone). Default: accepted; the old row is in the old file (see top).
 
+## After the release
+
+Old, harmless points which the reviews of other changes came across (Low or Info; owner, 2026-12-26: kept apart from the open rows, looked at after the release). They were seen by reading unless a figure is given, and none of them has been checked a second time.
+
+**Backend**
+- One damaged secret of a Trustee makes the list of members of that Circle fail for its administrators; Rune can't repair it.
+- A head of 19,000 folded lines of one character (57 KB) costs 47 ms of processor time.
+- The management port has no limit of its own on headers (documented).
+- `TlsGroupCheck` says "classical only" when the list of groups is empty.
+- The day of the status keeps steps which lie in the future after the clock was set back.
+- A listing with `about` X can delete X in the prune of the same request; the text of `GET` for entries doesn't name the 404 for an `about` past its age.
+- The column default of `eds_data.sanity_status` is `Ok`, the constant is `OK`.
+
+**Rune**
+- `accept.ts` shows raw text of the generated client; the same at a connection lost while joining.
+- When the answer of `createKeys` is lost, the user isn't told what happened to the keys.
+- Messages missed while the stone was down aren't counted, and a room whose join fails at the reconnect stays silent.
+- A room isn't joined when the first connection fails, until the list of rooms changes.
+- A join which is cut off after the login can't be resumed; a change of the address with an invitation loads the page again.
+- An unread message which was deleted counts until the page is loaded again.
+- An unread file holds a second open file of the stone for each connection.
+- The help says "Checks the stored data when EDS starts.", which is no longer the whole truth once R12-START-1b is in.
+
+**Tests**
+- Rune's check V42 (`documents-merge-checks.ts`) has a time limit of 500 ms, which fails on a busy computer (537 ms, measured).
+- After `EdsSlowReaderTest` the stone of the test waits 30 s to stop.
+- Three lines over 200 characters in `PostgresLockModeTest` and `PostgresRotationLockTest`.
+
 ## Several stones (EDS 2.1)
 
 Owner, 2026-12-22: EDS 2.0 is for one stone per database; several stones on one database are a feature of EDS 2.1 with a ticket of its own. The rows below matter only with more than one stone. They are not part of the 2.0 list and are kept here, with their ratings as they were, as input for that feature. Rows of the 2.0 list which have a part for several stones as well: R18-MK-3, R15-DATA-3, and single notes of R18-INFO-2 and R13-INFO-1.

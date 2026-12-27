@@ -67,7 +67,8 @@ import org.junit.jupiter.api.Test;
 /**
  * <p>Requests of every kind which change what a holder of a Member or Trustee
  * row relies on, the rotations of the Circles and the job which replaces the
- * MasterKey, all at once for {@link #SECONDS} seconds, while others hold such
+ * MasterKey, all at once for {@link #SECONDS} seconds, and longer on a busy
+ * computer until {@link #ENOUGH} holds were compared, while others hold such
  * rows and compare. It is a net for what nobody thought of; that each guard
  * works is shown one by one in {@link HeldRowsPostgresTest}. It runs only with a
  * PostgreSQL test database ({@link StoreTestDatabases}), as in -Pit.</p>
@@ -83,6 +84,7 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int SECONDS = 15;
+    private static final int SECONDS_AT_MOST = 90;
     private static final int REQUESTS = 6;
     private static final int HOLDERS = 4;
     /** Fewer holds which were compared than this prove nothing. */
@@ -119,18 +121,18 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
         loadTheNextMasterKey();
         CircleRotations.install(offered::add);
         try (ExecutorService executor = Executors.newFixedThreadPool(REQUESTS + HOLDERS + 2)) {
-            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(SECONDS);
+            final long start = System.nanoTime();
             final List<Future<?>> all = new ArrayList<>();
-            all.add(executor.submit(() -> repeat(until, this::rotate)));
-            all.add(executor.submit(() -> repeat(until, this::sealAnew)));
+            all.add(executor.submit(() -> repeat(start, this::rotate)));
+            all.add(executor.submit(() -> repeat(start, this::sealAnew)));
             for (int i = 0; i < REQUESTS; i++) {
-                all.add(executor.submit(() -> repeat(until, this::sendAny)));
+                all.add(executor.submit(() -> repeat(start, this::sendAny)));
             }
             for (int i = 0; i < HOLDERS; i++) {
-                all.add(executor.submit(() -> repeat(until, this::holdAndCompare)));
+                all.add(executor.submit(() -> repeat(start, this::holdAndCompare)));
             }
             for (final Future<?> each : all) {
-                each.get(SECONDS + (long) WAIT_SECONDS, TimeUnit.SECONDS);
+                each.get(SECONDS_AT_MOST + (long) WAIT_SECONDS, TimeUnit.SECONDS);
             }
         } finally {
             CircleRotations.install(null);
@@ -169,10 +171,14 @@ final class HoldsUnderLoadPostgresTest extends AbstractCommittedRequestsTest {
         });
     }
 
-    private void repeat(final long until, final Runnable step) {
-        while (System.nanoTime() < until) {
+    private void repeat(final long start, final Runnable step) {
+        while (goesOn(System.nanoTime() - start)) {
             step.run();
         }
+    }
+
+    private boolean goesOn(final long nanos) {
+        return (nanos < TimeUnit.SECONDS.toNanos(SECONDS)) || ((compared.get() < ENOUGH) && (nanos < TimeUnit.SECONDS.toNanos(SECONDS_AT_MOST)));
     }
 
     private static <T> T any(final List<T> list) {

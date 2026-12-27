@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.LogCapture;
@@ -30,6 +31,7 @@ import net.haugr.eds.core.ShareBean;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentDownload;
 import net.haugr.eds.core.stream.ContentStreamer.ClientAbortException;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -105,14 +107,77 @@ final class CommonServiceLogTest {
         }
     }
 
+    /** What the HTTP layer throws for an answer whose client closed the connection, or whose connection failed: every client can cause it, so it is no error. */
+    @Test
+    void testAnAnswerWhichAClosedConnectionDoesNotTakeIsNoError() {
+        final Throwable[] unread = {
+                new IOException("Failed to write", new IOException("Connection has been closed")),
+                new IOException("Failed to write", new IOException(new IOException("Broken pipe"))),
+                new IOException(new IOException("Failed to write", new IOException("Connection has been closed"))),
+        };
+        for (final Throwable failure : unread) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(failure, "POST /x");
+
+                assertThat(log.errors()).isEmpty();
+                assertThat(log.warnings()).isEmpty();
+                assertThat(answer.getReturnMessage()).isEqualTo(CommonService.DOWNLOAD_ENDED);
+            }
+        }
+    }
+
     @Test
     void testAnyOtherFailureOfAStreamIsStillAnError() {
-        for (final Throwable failure : new Throwable[] { new IOException("Broken pipe"), new IllegalStateException(new IOException("The database failed.")) }) {
+        final Throwable[] failures = {
+                new IOException("Broken pipe"),
+                new IllegalStateException(new IOException("The database failed.")),
+                // A write which failed for another reason than the connection.
+                new IOException("Failed to write", new IllegalStateException("Response has already been written")),
+                new IOException("Failed to write"),
+                // The thread which waited to write was interrupted, or an error of the JVM or its libraries ended the write.
+                new IOException("Failed to write", new InterruptedIOException("Interrupted while waiting for data to be written")),
+                new IOException("Failed to write", new IOException(new OutOfMemoryError("Direct memory"))),
+        };
+        for (final Throwable failure : failures) {
             try (LogCapture log = LogCapture.of(CommonService.class)) {
                 final EDSResponse answer = CommonService.failed(failure, "GET /x");
 
                 assertThat(log.errors()).singleElement().asString().contains("with error (reference ");
                 assertThat(answer.getReturnMessage()).contains("reference");
+            }
+        }
+    }
+
+    /** The causes of a failure are looked through to a limit, as a chain can have any length: what lies deeper is an error like any other. */
+    @Test
+    void testAnAbortDeepInTheCausesIsStillAnError() {
+        Throwable failure = new ClientAbortException(new IOException("Broken pipe"));
+        for (int i = 0; i < 20; i++) {
+            failure = new IllegalStateException("wrapped", failure);
+        }
+        try (LogCapture log = LogCapture.of(CommonService.class)) {
+            final EDSResponse answer = CommonService.failed(failure, "GET /x");
+
+            assertThat(log.errors()).singleElement().asString().contains("with error (reference ");
+            assertThat(answer.getReturnMessage()).contains("reference");
+        }
+    }
+
+    /** The place of a download went to another request before its first byte: the client is told to try again, and the limit logs how many there were. */
+    @Test
+    void testADownloadWhichLostItsPlaceIsAnsweredAsBusy() {
+        final Throwable[] revocations = {
+                new ClientAbortException(new StreamLimit.Revoked()),
+                new IllegalStateException("wrapped", new ClientAbortException(new StreamLimit.Revoked(new IOException("Interrupted")))),
+        };
+        for (final Throwable revocation : revocations) {
+            try (LogCapture log = LogCapture.of(CommonService.class)) {
+                final EDSResponse answer = CommonService.failed(revocation, "GET /x");
+
+                assertEquals(ReturnCode.SERVICE_BUSY.getCode(), answer.getReturnCode());
+                assertEquals(StreamLimit.REVOKED, answer.getReturnMessage());
+                assertThat(log.errors()).isEmpty();
+                assertThat(log.warnings()).isEmpty();
             }
         }
     }

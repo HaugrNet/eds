@@ -18,6 +18,7 @@ package net.haugr.eds.core.peers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -143,6 +144,41 @@ final class PostgresClaimsTest {
             final Claims.Claim taken = other.tryClaim(KIND, 104);
             assertNotNull(taken, "the lock is let go of before the connection goes back");
             taken.close();
+        }
+    }
+
+    /** The database asks often after the host of a stone which holds a claim, and after the claim as often as before: the pool keeps the session. */
+    @Test
+    void testTheKeepaliveOfTheSessionOfAClaimIsShortAndIsPutBackWithTheConnection() throws SQLException {
+        final DataSource database = database();
+        try (Connection physical = database.getConnection();
+             Connection pooled = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] { Connection.class },
+                     (_, method, args) -> "close".equals(method.getName()) ? null : method.invoke(physical, args))) {
+            final PostgresClaims pooling = new PostgresClaims(() -> pooled);
+            final List<String> before = session(physical);
+
+            try (Claims.Claim claim = pooling.tryClaim(KIND, 105)) {
+                assertNotNull(claim);
+                assertEquals(List.of(PostgresClaims.CLAIM_NAME, "60", "15", "8"), session(physical));
+            }
+
+            assertNotEquals("60", before.get(1), "the test would prove nothing");
+            final List<String> after = session(physical);
+            assertEquals(before.subList(1, 4), after.subList(1, 4), "the keepalive goes back to the pool as it was");
+            // The name the driver gave the session is set, not its default, so it ends as an empty one: only the claim's must not stay.
+            assertNotEquals(PostgresClaims.CLAIM_NAME, after.getFirst());
+        }
+    }
+
+    /** The name of the session and its keepalive (idle, interval, count), as the session itself sees them. */
+    private static List<String> session(final Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT current_setting('application_name'), "
+                + "current_setting('tcp_keepalives_idle'), current_setting('tcp_keepalives_interval'), current_setting('tcp_keepalives_count')");
+             ResultSet result = statement.executeQuery()) {
+            final boolean found = result.next();
+            assertTrue(found);
+
+            return List.of(result.getString(1), result.getString(2), result.getString(3), result.getString(4));
         }
     }
 

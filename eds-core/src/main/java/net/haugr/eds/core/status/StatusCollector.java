@@ -23,15 +23,15 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
@@ -62,12 +62,14 @@ public final class StatusCollector {
     public static final int RECENT_SAMPLES = 720;
     /** The seconds of one step of the day. */
     public static final long DAY_STEP_SECONDS = 300;
-    /** The steps of the day which are kept: 24 hours. */
+    /** The steps of the day which are kept: 24 hours, the step which is being filled among them. */
     public static final int DAY_STEPS = 288;
+    /** The seconds until an inventory which failed is tried again, whatever the interval is. */
+    private static final long INVENTORY_RETRY_SECONDS = 60;
     /** The samples of the inventory which are kept. */
     public static final int INVENTORY_SAMPLES = 720;
 
-    private static final StatusCollector INSTANCE = new StatusCollector();
+    private static final StatusCollector INSTANCE = new StatusCollector(Utilities::newDate);
     private static final double NANOS_PER_MILLI = 1_000_000.0;
     // The names of the values of a sample, as the status gives them.
     private static final String KEY_REQUESTS = "requests";
@@ -86,25 +88,19 @@ public final class StatusCollector {
     private static final String KEY_MEMORY_USED = "memoryUsed";
     private static final String KEY_THREADS = "threads";
 
-    // What the requests of the current step add up to.
-    private final LongAdder requests = new LongAdder();
-    private final LongAdder failed = new LongAdder();
-    private final LongAdder bytesIn = new LongAdder();
     // The account recovery codes which were refused since the start, a number as the rest of the status.
     private final LongAdder recoveryRefused = new LongAdder();
-    // How many of the refused recovery codes the samples have told already; the total is kept for what asks for it.
-    private long recoveryReported = 0;
-    private final LongAdder bytesOut = new LongAdder();
-    private final LongAdder requestNanos = new LongAdder();
-    private final AtomicLong longestNanos = new AtomicLong();
-    // A private lock, so no other code can hold the lock of the collector.
+    // The lock of what is counted, which every request takes: only additions and the exchange of the counts are done within it.
+    private final Object countLock = new Object();
+    private Counts counts = new Counts();
+    // The lock of the series. Private, as the one above, so no other code can hold a lock of the collector.
     private final Object lock = new Object();
-    private final Set<Long> accounts = ConcurrentHashMap.newKeySet();
 
     private final Deque<StatusSample> recent = new ArrayDeque<>();
     private final Deque<StatusSample> day = new ArrayDeque<>();
     private final Deque<StatusSample> inventory = new ArrayDeque<>();
-    private final LocalDateTime started = Utilities.newDate();
+    private final Supplier<LocalDateTime> clock;
+    private final LocalDateTime started;
 
     private long loadSequence = 0;
     private long inventorySequence = 0;
@@ -112,6 +108,8 @@ public final class StatusCollector {
     private long inventoryInterval = 0;
     private long lastLoadNanos = 0;
     private long lastInventoryNanos = 0;
+    // Whether the last try of the inventory failed: the next one is then not a matter of the interval.
+    private boolean inventoryRetry = false;
     private long lastProcessorNanos = -1;
     private long lastProcessorAt = 0;
     private volatile double databaseMillis = Double.NaN;
@@ -119,8 +117,19 @@ public final class StatusCollector {
     private final AtomicReference<IntSupplier> claimsOverdue = new AtomicReference<>(() -> 0);
     private Step step = null;
 
-    private StatusCollector() {
-        // A singleton, like the Settings.
+    private StatusCollector(final Supplier<LocalDateTime> clock) {
+        this.clock = clock;
+        this.started = clock.get();
+    }
+
+    /**
+     * A collector of its own for a test, with a clock; the stone has one only, like the Settings.
+     *
+     * @param clock Gives the time, in UTC
+     * @return A new collector
+     */
+    static StatusCollector withClock(final Supplier<LocalDateTime> clock) {
+        return new StatusCollector(clock);
     }
 
     /**
@@ -145,19 +154,8 @@ public final class StatusCollector {
      * @param out     Bytes sent with its answer, as far as known
      */
     public void request(final long nanos, final boolean failure, final long in, final long out) {
-        requests.increment();
-        if (failure) {
-            failed.increment();
-        }
-        if (in > 0) {
-            bytesIn.add(in);
-        }
-        if (out > 0) {
-            bytesOut.add(out);
-        }
-        if (nanos > 0) {
-            requestNanos.add(nanos);
-            longestNanos.accumulateAndGet(nanos, Math::max);
+        synchronized (countLock) {
+            counts.request(nanos, failure, in, out);
         }
     }
 
@@ -166,6 +164,9 @@ public final class StatusCollector {
      */
     public void recoveryRefused() {
         recoveryRefused.increment();
+        synchronized (countLock) {
+            counts.refused();
+        }
     }
 
     /**
@@ -185,7 +186,9 @@ public final class StatusCollector {
      */
     public void active(final Long account) {
         if (account != null) {
-            accounts.add(account);
+            synchronized (countLock) {
+                counts.accounts.add(account);
+            }
         }
     }
 
@@ -223,7 +226,9 @@ public final class StatusCollector {
     // =========================================================================
 
     /**
-     * True if a sample of the load is due.
+     * True if a sample of the load is due. While the interval is 0, what was
+     * counted is dropped at each call, and so is an unfinished step when the
+     * interval changes: neither is of a step of the interval which comes next.
      *
      * @param nanos    The time, as of {@link System#nanoTime()}
      * @param interval The load interval in seconds; 0 for no gathering
@@ -231,6 +236,13 @@ public final class StatusCollector {
      */
     public boolean loadDue(final long nanos, final long interval) {
         synchronized (lock) {
+            if ((interval == 0) || ((loadInterval > 0) && (interval != loadInterval))) {
+                takeCounts();
+            }
+            if (interval == 0) {
+                // The share of the processors is that since the last sample, and never of a pause.
+                lastProcessorNanos = -1;
+            }
             if (interval != loadInterval) {
                 // The interval changed: the samples so far were of another one.
                 loadInterval = interval;
@@ -241,8 +253,19 @@ public final class StatusCollector {
         }
     }
 
+    /** What was counted since the last call, all at once: a request is in what one call gives, and in no other. */
+    private Counts takeCounts() {
+        final Counts taken;
+        synchronized (countLock) {
+            taken = counts;
+            counts = new Counts();
+        }
+        return taken;
+    }
+
     /**
-     * True if a sample of the inventory is due.
+     * True if a sample of the inventory is due: after the interval as it is
+     * now, but a minute after a try which failed.
      *
      * @param nanos    The time, as of {@link System#nanoTime()}
      * @param interval The inventory interval in seconds
@@ -251,46 +274,51 @@ public final class StatusCollector {
     public boolean inventoryDue(final long nanos, final long interval) {
         synchronized (lock) {
             inventoryInterval = interval;
-            return (lastInventoryNanos == 0) || ((nanos - lastInventoryNanos) >= (interval * 1_000_000_000L));
+            final long wait = inventoryRetry ? INVENTORY_RETRY_SECONDS : interval;
+            return (lastInventoryNanos == 0) || ((nanos - lastInventoryNanos) >= (wait * 1_000_000_000L));
         }
     }
 
     /**
      * Takes a sample of the load: what the requests since the last one add
-     * up to, and how the process and its host are doing now.
+     * up to, and how the process and its host are doing now. What asks the
+     * JVM or others is done before the lock is taken, so nobody who reads the
+     * series waits for it either.
      *
      * @param nanos The time, as of {@link System#nanoTime()}
      * @return The sample
      */
     public StatusSample sampleLoad(final long nanos) {
-        synchronized (lock) {
-            final long count = requests.sumThenReset();
-            final long nanosSum = requestNanos.sumThenReset();
-            final int active = accounts.size();
-            accounts.clear();
+        final Map<String, Double> values = new LinkedHashMap<>();
+        values.put(KEY_CONNECTIONS, (double) connections.get().getAsInt());
+        values.put(KEY_CLAIMS_OVERDUE, (double) claimsOverdue.get().getAsInt());
+        final int processors = Runtime.getRuntime().availableProcessors();
+        values.put("processors", (double) processors);
+        // The JDK answers with an Optional; it is not kept.
+        final Duration used = ProcessHandle.current().info().totalCpuDuration().orElse(null);
+        final double systemLoad = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+        if (systemLoad >= 0) {
+            values.put(KEY_SYSTEM_LOAD, systemLoad);
+        }
+        final Runtime runtime = Runtime.getRuntime();
+        values.put(KEY_MEMORY_USED, (double) (runtime.totalMemory() - runtime.freeMemory()));
+        values.put("memoryMax", (double) runtime.maxMemory());
+        values.put(KEY_THREADS, (double) ManagementFactory.getThreadMXBean().getThreadCount());
 
-            final Map<String, Double> values = new LinkedHashMap<>();
-            values.put(KEY_REQUESTS, (double) count);
-            values.put(KEY_FAILED, (double) failed.sumThenReset());
-            values.put(KEY_BYTES_IN, (double) bytesIn.sumThenReset());
-            values.put(KEY_BYTES_OUT, (double) bytesOut.sumThenReset());
-            final long refused = recoveryRefused.sum();
-            values.put(KEY_RECOVERY_REFUSED, (double) (refused - recoveryReported));
-            recoveryReported = refused;
-            values.put(KEY_REQUEST_MILLIS, (count > 0) ? (nanosSum / NANOS_PER_MILLI / count) : 0.0);
-            values.put(KEY_REQUEST_MILLIS_MAX, longestNanos.getAndSet(0) / NANOS_PER_MILLI);
+        synchronized (lock) {
+            final Counts taken = takeCounts();
+            values.put(KEY_REQUESTS, (double) taken.requests);
+            values.put(KEY_FAILED, (double) taken.failed);
+            values.put(KEY_BYTES_IN, (double) taken.bytesIn);
+            values.put(KEY_BYTES_OUT, (double) taken.bytesOut);
+            values.put(KEY_RECOVERY_REFUSED, (double) taken.recoveryRefused);
+            values.put(KEY_REQUEST_MILLIS, (taken.requests > 0) ? (taken.nanos / NANOS_PER_MILLI / taken.requests) : 0.0);
+            values.put(KEY_REQUEST_MILLIS_MAX, taken.longestNanos / NANOS_PER_MILLI);
+            values.put(KEY_ACCOUNTS, (double) taken.accounts.size());
             final double database = databaseMillis;
             if (!Double.isNaN(database)) {
                 values.put(KEY_DATABASE_MILLIS, database);
             }
-            values.put(KEY_ACCOUNTS, (double) active);
-            values.put(KEY_CONNECTIONS, (double) connections.get().getAsInt());
-            values.put(KEY_CLAIMS_OVERDUE, (double) claimsOverdue.get().getAsInt());
-
-            final int processors = Runtime.getRuntime().availableProcessors();
-            values.put("processors", (double) processors);
-            // The JDK answers with an Optional; it is not kept.
-            final Duration used = ProcessHandle.current().info().totalCpuDuration().orElse(null);
             if (used != null) {
                 // The share of all processors which the stone's own process
                 // used since the last sample: 1 would be all of them.
@@ -301,18 +329,10 @@ public final class StatusCollector {
                 lastProcessorNanos = now;
                 lastProcessorAt = nanos;
             }
-            final double systemLoad = ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
-            if (systemLoad >= 0) {
-                values.put(KEY_SYSTEM_LOAD, systemLoad);
-            }
-            final Runtime runtime = Runtime.getRuntime();
-            values.put(KEY_MEMORY_USED, (double) (runtime.totalMemory() - runtime.freeMemory()));
-            values.put("memoryMax", (double) runtime.maxMemory());
-            values.put(KEY_THREADS, (double) ManagementFactory.getThreadMXBean().getThreadCount());
 
             final StatusSample sample = new StatusSample();
             sample.setSequence(++loadSequence);
-            sample.setTime(Utilities.newDate());
+            sample.setTime(clock.get());
             sample.setValues(values);
             recent.addLast(sample);
             while (recent.size() > RECENT_SAMPLES) {
@@ -335,13 +355,14 @@ public final class StatusCollector {
         synchronized (lock) {
             final StatusSample sample = new StatusSample();
             sample.setSequence(++inventorySequence);
-            sample.setTime(Utilities.newDate());
+            sample.setTime(clock.get());
             sample.setValues(values);
             inventory.addLast(sample);
             while (inventory.size() > INVENTORY_SAMPLES) {
                 inventory.removeFirst();
             }
             lastInventoryNanos = nanos;
+            inventoryRetry = false;
         }
     }
 
@@ -352,7 +373,8 @@ public final class StatusCollector {
      */
     public void inventoryFailed(final long nanos) {
         synchronized (lock) {
-            lastInventoryNanos = nanos - Math.max(0, (inventoryInterval - 60)) * 1_000_000_000L;
+            lastInventoryNanos = nanos;
+            inventoryRetry = true;
         }
     }
 
@@ -384,7 +406,8 @@ public final class StatusCollector {
 
     /**
      * The load of the last 24 hours in steps, with the step which is still
-     * being filled as the last.
+     * being filled as the last. A step of before is not told, however few
+     * samples came since.
      *
      * @return The series
      */
@@ -392,6 +415,7 @@ public final class StatusCollector {
         synchronized (lock) {
             final StatusSeries series = new StatusSeries();
             series.setInterval(DAY_STEP_SECONDS);
+            dropOldSteps(stepOf(clock.get()));
             final List<StatusSample> samples = new ArrayList<>(day);
             if (step != null) {
                 samples.add(step.sample());
@@ -438,15 +462,8 @@ public final class StatusCollector {
      */
     public void reset() {
         synchronized (lock) {
-            requests.reset();
-            failed.reset();
-            bytesIn.reset();
-            bytesOut.reset();
             recoveryRefused.reset();
-            recoveryReported = 0;
-            requestNanos.reset();
-            longestNanos.set(0);
-            accounts.clear();
+            takeCounts();
             recent.clear();
             day.clear();
             inventory.clear();
@@ -456,6 +473,7 @@ public final class StatusCollector {
             inventoryInterval = 0;
             lastLoadNanos = 0;
             lastInventoryNanos = 0;
+            inventoryRetry = false;
             lastProcessorNanos = -1;
             databaseMillis = Double.NaN;
             connections.set(() -> 0);
@@ -469,7 +487,7 @@ public final class StatusCollector {
 
     /** Adds a sample of the load to the step of the day it falls into. */
     private void fold(final StatusSample sample) {
-        final long key = sample.getTime().toEpochSecond(ZoneOffset.UTC) / DAY_STEP_SECONDS;
+        final long key = stepOf(sample.getTime());
         if ((step != null) && (step.key != key)) {
             day.addLast(step.sample());
             while (day.size() > DAY_STEPS) {
@@ -481,6 +499,46 @@ public final class StatusCollector {
             step = new Step(key);
         }
         step.add(sample.getValues());
+        dropOldSteps(key);
+    }
+
+    private static long stepOf(final LocalDateTime time) {
+        return time.toEpochSecond(ZoneOffset.UTC) / DAY_STEP_SECONDS;
+    }
+
+    /** Drops the steps which began a day or more before the present one, the unfinished one too: after a pause none of the samples may be of the last 24 hours. */
+    private void dropOldSteps(final long present) {
+        final long oldest = present - DAY_STEPS + 1;
+        day.removeIf(sample -> sample.getSequence() < oldest);
+        if ((step != null) && (step.key < oldest)) {
+            step = null;
+        }
+    }
+
+    /** What is counted between two samples. Guarded by the lock of the counts until it is taken; then only the taker has it. */
+    private static final class Counts {
+
+        private final Set<Long> accounts = new HashSet<>();
+        private long requests = 0;
+        private long failed = 0;
+        private long bytesIn = 0;
+        private long bytesOut = 0;
+        private long recoveryRefused = 0;
+        private long nanos = 0;
+        private long longestNanos = 0;
+
+        private void request(final long time, final boolean failure, final long in, final long out) {
+            requests++;
+            failed += failure ? 1 : 0;
+            bytesIn += Math.max(0, in);
+            bytesOut += Math.max(0, out);
+            nanos += Math.max(0, time);
+            longestNanos = Math.max(longestNanos, time);
+        }
+
+        private void refused() {
+            recoveryRefused++;
+        }
     }
 
     /**

@@ -21,14 +21,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
+import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.api.dtos.StatusSample;
 import net.haugr.eds.api.dtos.StatusSeries;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The gathering for the status of a stone (STATUS.md): what is counted,
@@ -40,6 +48,7 @@ import org.junit.jupiter.api.TestReporter;
 final class StatusCollectorTest {
 
     private static final long SECOND = 1_000_000_000L;
+    private static final LocalDateTime NOON = LocalDateTime.of(2026, 12, 24, 12, 0);
     private final StatusCollector collector = StatusCollector.getInstance();
 
     @BeforeEach
@@ -167,6 +176,193 @@ final class StatusCollectorTest {
         assertEquals(3L, collector.sampleLoad(7 * SECOND).getSequence());
     }
 
+    /** While the gathering is off nothing is kept of the requests, so the first sample after it is on again tells nothing of the time between. */
+    @Test
+    void testNothingIsKeptWhileTheLoadIsSwitchedOff() {
+        collector.loadDue(SECOND, 5);
+        collector.sampleLoad(SECOND);
+        countOne(7L);
+        assertFalse(collector.loadDue(2 * SECOND, 0));
+        countOne(9L);
+        assertFalse(collector.loadDue(3 * SECOND, 0));
+
+        assertTrue(collector.loadDue(4 * SECOND, 5));
+        final Map<String, Double> first = collector.sampleLoad(4 * SECOND).getValues();
+        assertNothingCounted(first);
+        // The processor time of the pause is no part of the sample either.
+        assertFalse(first.containsKey("processShare"));
+        // The total of the refused codes is of the time since the start.
+        assertEquals(2, collector.recoveryRefusedTotal());
+        countOne(11L);
+        assertEquals(1.0, collector.sampleLoad(9 * SECOND).getValues().get("requests"));
+    }
+
+    /** The first sample of another interval tells nothing of the old one, which may have been an hour. */
+    @Test
+    void testAnotherIntervalDropsTheUnfinishedStep() {
+        collector.loadDue(SECOND, 3600);
+        collector.sampleLoad(SECOND);
+        countOne(7L);
+
+        assertTrue(collector.loadDue(1000 * SECOND, 5));
+        assertNothingCounted(collector.sampleLoad(1000 * SECOND).getValues());
+    }
+
+    /** While requests are counted samples are taken: each sample agrees with itself, and all of them together tell every request and every account once. */
+    @Test
+    void testEveryRequestIsToldInOneSample() throws InterruptedException {
+        final int count = 200_000;
+        final StatusCollector raced = StatusCollector.withClock(Utilities::newDate);
+        final Thread writer = Thread.ofPlatform().start(() -> {
+            for (long i = 0; i < count; i++) {
+                raced.request(10_000_000, true, 20, 30);
+                raced.active(i);
+            }
+        });
+        double requests = 0;
+        double millis = 0;
+        double accounts = 0;
+        long nanos = SECOND;
+        boolean last;
+        do {
+            // Looked at before the sample: the one after the end of the writer has the rest.
+            last = !writer.isAlive();
+            final Map<String, Double> values = raced.sampleLoad(nanos++).getValues();
+            final double told = values.get("requests");
+            assertEquals(told, values.get("failed"), 0.0);
+            assertEquals(20 * told, values.get("bytesIn"), 0.0);
+            assertEquals(30 * told, values.get("bytesOut"), 0.0);
+            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillis"), 0.001);
+            assertEquals((told > 0) ? 10.0 : 0.0, values.get("requestMillisMax"), 0.0);
+            requests += told;
+            millis += told * values.get("requestMillis");
+            accounts += values.get("accounts");
+        } while (!last);
+        writer.join();
+
+        assertEquals(count, requests, 0.0);
+        assertEquals(10.0 * count, millis, 1.0);
+        assertEquals(count, accounts, 0.0);
+    }
+
+    /** The accounts alone: none is lost between the count of them and the clearing. */
+    @Test
+    void testEveryActiveAccountIsToldInOneSample() throws InterruptedException {
+        final int count = 200_000;
+        final StatusCollector raced = StatusCollector.withClock(Utilities::newDate);
+        final Thread writer = Thread.ofPlatform().start(() -> LongStream.range(0, count).forEach(raced::active));
+        double accounts = 0;
+        long nanos = SECOND;
+        boolean last;
+        do {
+            last = !writer.isAlive();
+            accounts += raced.sampleLoad(nanos++).getValues().get("accounts");
+        } while (!last);
+        writer.join();
+
+        assertEquals(count, accounts, 0.0);
+    }
+
+    /** What a sample asks of others is asked without a lock: meanwhile a request is counted, and the load is read. */
+    @Test
+    void testNobodyWaitsForWhatASampleMeasures() {
+        final StatusCollector asked = StatusCollector.withClock(Utilities::newDate);
+        final AtomicBoolean waited = new AtomicBoolean(true);
+        final AtomicReference<Object> load = new AtomicReference<>();
+        asked.connections(() -> {
+            final Thread request = Thread.ofPlatform().start(() -> {
+                asked.request(1, false, 1, 1);
+                asked.active(7L);
+                asked.recoveryRefused();
+                load.set(asked.load(null));
+                asked.day();
+            });
+            waited.set(!ended(request));
+            return 1;
+        });
+
+        asked.sampleLoad(SECOND);
+
+        assertFalse(waited.get(), "A request waited for the sample.");
+        assertNotNull(load.get());
+    }
+
+    // Whether the thread ends while the caller waits for it; it is only waited out if it never does.
+    private static boolean ended(final Thread thread) {
+        boolean ended;
+        try {
+            ended = thread.join(Duration.ofSeconds(10));
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            ended = false;
+        }
+        return ended;
+    }
+
+    private void countOne(final long account) {
+        collector.request(2_000_000, true, 100, 200);
+        collector.active(account);
+        collector.recoveryRefused();
+    }
+
+    private static void assertNothingCounted(final Map<String, Double> values) {
+        for (final String name : List.of("requests", "failed", "bytesIn", "bytesOut", "recoveryRefused", "requestMillis", "requestMillisMax", "accounts")) {
+            assertEquals(0.0, values.get(name), name);
+        }
+    }
+
+    /** The day is 24 hours, not 288 samples: with one an hour, those of the last 24 hours are told. */
+    @Test
+    void testTheDayIsTwentyFourHoursHoweverFewTheSamples() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector hourly = StatusCollector.withClock(now::get);
+        for (int hour = 0; hour <= 48; hour++) {
+            now.set(NOON.plusHours(hour));
+            hourly.sampleLoad((hour + 1) * SECOND);
+        }
+
+        final List<StatusSample> day = hourly.day().getSamples();
+        assertEquals(24, day.size());
+        assertEquals(NOON.plusHours(25), day.getFirst().getTime());
+        assertEquals(NOON.plusHours(48), day.getLast().getTime());
+    }
+
+    /** After a pause of the gathering a read tells no step which is older than a day, the one being filled neither. */
+    @Test
+    void testTheDayForgetsWhatIsOlderDuringAPause() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector paused = StatusCollector.withClock(now::get);
+        paused.sampleLoad(SECOND);
+        now.set(NOON.plusHours(1));
+        paused.sampleLoad(2 * SECOND);
+
+        now.set(NOON.plusHours(23));
+        assertEquals(2, paused.day().getSamples().size());
+        now.set(NOON.plusHours(24));
+        assertEquals(List.of(NOON.plusHours(1)), paused.day().getSamples().stream().map(StatusSample::getTime).toList());
+        now.set(NOON.plusHours(25));
+        assertTrue(paused.day().getSamples().isEmpty());
+
+        // The next sample begins the day anew.
+        paused.sampleLoad(3 * SECOND);
+        assertEquals(List.of(NOON.plusHours(25)), paused.day().getSamples().stream().map(StatusSample::getTime).toList());
+    }
+
+    /** With a sample in every step the day has 288, the one being filled among them. */
+    @Test
+    void testAFullDayHasAllItsSteps() {
+        final AtomicReference<LocalDateTime> now = new AtomicReference<>(NOON);
+        final StatusCollector full = StatusCollector.withClock(now::get);
+        for (int i = 0; i < 300; i++) {
+            now.set(NOON.plusSeconds(i * StatusCollector.DAY_STEP_SECONDS));
+            full.sampleLoad((i + 1) * SECOND);
+        }
+
+        final List<StatusSample> day = full.day().getSamples();
+        assertEquals(StatusCollector.DAY_STEPS, day.size());
+        assertEquals(now.get(), day.getLast().getTime());
+    }
+
     @Test
     void testTheDayAddsUpItsSamples() {
         collector.loadDue(SECOND, 1);
@@ -289,6 +485,33 @@ final class StatusCollectorTest {
         assertEquals(2, collector.inventory(true).getSamples().size());
         assertEquals(1.0, collector.inventory(true).getSamples().getFirst().getValues().get("files"));
         assertNotNull(collector.started());
+    }
+
+    /** The minute until the next try after a failure is no matter of the interval, which may be changed meanwhile, to a longer or a shorter one. */
+    @ParameterizedTest
+    @CsvSource({ "60, 3600", "3600, 60", "3600, 3600", "60, 60" })
+    void testAFailedInventoryIsTriedAgainAfterAMinuteWhateverTheIntervalBecomes(final long before, final long after) {
+        assertTrue(collector.inventoryDue(SECOND, before));
+        collector.inventoryFailed(SECOND);
+
+        assertFalse(collector.inventoryDue(2 * SECOND, after));
+        assertFalse(collector.inventoryDue(60 * SECOND, after));
+        assertTrue(collector.inventoryDue(61 * SECOND, after));
+
+        // From the next success on the interval counts again.
+        collector.sampleInventory(61 * SECOND, Map.of());
+        assertFalse(collector.inventoryDue((60 + after) * SECOND, after));
+        assertTrue(collector.inventoryDue((61 + after) * SECOND, after));
+    }
+
+    @Test
+    void testAResetForgetsTheTryAfterAFailure() {
+        collector.inventoryFailed(SECOND);
+        collector.reset();
+
+        assertTrue(collector.inventoryDue(2 * SECOND, 3600));
+        collector.sampleInventory(2 * SECOND, Map.of());
+        assertFalse(collector.inventoryDue(62 * SECOND, 3600));
     }
 
     @Test

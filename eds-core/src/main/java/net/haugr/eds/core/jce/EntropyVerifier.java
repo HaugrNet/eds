@@ -786,9 +786,10 @@ public final class EntropyVerifier {
         }
     }
 
+    /** Both symbols of a pair must be on a key: the place to the left of the first key is -1, as is the one of a symbol which is on none. */
     private static int shiftedLength(final int[] keys, final int j, final int i, final int shift) {
         int matched = 0;
-        while ((i + matched < keys.length) && (keys[j + matched] >= 0) && (keys[i + matched] == keys[j + matched] + shift)) {
+        while ((i + matched < keys.length) && (keys[j + matched] >= 0) && (keys[i + matched] >= 0) && (keys[i + matched] == keys[j + matched] + shift)) {
             matched++;
         }
 

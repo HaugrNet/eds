@@ -52,6 +52,10 @@ zyxwvutsrqponmlkjihg	-	15	64	11.3443	INSUFFICIENT_ENTROPY
 !QAZ2wsx#EDC4rfv%TGB	-	15	64	37.0656	INSUFFICIENT_ENTROPY
 qazwsxedcrfvtgbyhnujm	-	15	64	23.4412	INSUFFICIENT_ENTROPY
 qwertzuiopasdfghjklmnbvcxy	-	15	64	36.6694	INSUFFICIENT_ENTROPY
+# Symbols on no key are no repeat a key to the side of the first key of a row (1, or shifted !)
+\u{B63E}\u{D5A2}\u{B306}\u{C78A}\u{BF2D}\u{CD55}\u{D56E}\u{C5F7}\u{B0F8}\u{B900}\u{B246}\u{C437}\u{D288}\u{AEDA}\u{D269}\u{C997}	-	15	64	160.0000	-
+1111111111111111\u{B63E}\u{D5A2}\u{B306}\u{C78A}\u{BF2D}\u{CD55}\u{D56E}\u{C5F7}\u{B0F8}\u{B900}\u{B246}\u{C437}\u{D288}\u{AEDA}\u{D269}\u{C997}	-	15	64	168.2288	-
+!!!!!!!!!!!!!!!!\u{B63E}\u{D5A2}\u{B306}\u{C78A}\u{BF2D}\u{CD55}\u{D56E}\u{C5F7}\u{B0F8}\u{B900}\u{B246}\u{C437}\u{D288}\u{AEDA}\u{D269}\u{C997}	-	15	64	169.9513	-
 # Repeats and the length
 Tr0ub4dor&3Tr0ub4dor&3	-	15	64	80.1873	TOO_SHORT
 Tr0ub4dor&3 Tr0ub4dor&3	-	15	64	86.8827	TOO_SHORT

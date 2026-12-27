@@ -40,6 +40,7 @@ import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.jce.Crypto;
@@ -641,12 +642,22 @@ final class RowSealAttackTest extends DatabaseSetup {
     void testTheFailuresAreLoggedOnceAndWithoutValues() {
         final ManagementBean bean = prepareManagementBean();
         final byte[] session = sessionOf(bean, MEMBER_3);
-        sql(SET_LEVEL, memberId(MEMBER_3), CIRCLE_1);
+        // A Trustee row of its own: the alarm keeps the rows it has told of for a minute, and other tests of the JVM break the row of a Circle of the test data.
+        final ProcessCircleRequest create = prepareSessionRequest(ProcessCircleRequest.class, session);
+        create.setAction(Action.CREATE);
+        create.setCircleName("told of once");
+        final ProcessCircleResponse created = bean.processCircle(create);
+        assertTrue(created.isOk(), created.getReturnMessage());
+        entityManager.flush();
+        sql("UPDATE eds_trustees SET trust_level = 'READ' WHERE member_id = ? AND circle_id = (SELECT id FROM eds_circles WHERE external_id = ?)",
+                memberId(MEMBER_3), created.getCircleId());
+        final FetchTrusteeRequest request = prepareSessionRequest(FetchTrusteeRequest.class, session);
+        request.setCircleId(created.getCircleId());
         final long before = RowSealAlarm.failures();
 
         try (LogCapture log = LogCapture.of(RowSealAlarm.class)) {
             for (int i = 0; i < 50; i++) {
-                assertIntegrity(bean.fetchTrustees(fetchTrustees(session)));
+                assertIntegrity(bean.fetchTrustees(request));
             }
             assertEquals(50, RowSealAlarm.failures() - before);
             // The status tells the number.
@@ -654,7 +665,7 @@ final class RowSealAttackTest extends DatabaseSetup {
             assertEquals(1, log.errors().size(), log.errors().toString());
             final String line = log.errors().getFirst();
             assertTrue(line.startsWith("row seal mismatch table=eds_trustees key="), line);
-            assertFalse(line.contains("ADMIN"));
+            assertFalse(line.contains("ADMIN") || line.contains("READ"), line);
             assertFalse(line.contains("1."));
         }
     }

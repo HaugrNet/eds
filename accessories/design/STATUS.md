@@ -45,7 +45,9 @@ administrator needs.
 
 A value outside the range is refused with `SETTING_WARNING`. The settings are changed at run time by
 the Stone Administrator through the settings API; a changed load interval starts the recent load anew,
-as its samples were of another step.
+as its samples were of another step, and drops what was counted since the last sample. While the
+gathering is off nothing which was counted is kept, so the first sample after it is on again tells
+nothing of the time between.
 
 ## Who may ask
 
@@ -118,7 +120,7 @@ Sampled at the load interval, from memory and the JDK only; the numbers (`values
 | `connections` | open socket connections |
 | `claimsOverdue` | claims of one-stone-at-a-time work (rotations, the sanity job) refused to this stone for two hours by a session of the database (`PLAN.md`, "Several stones on one database"); 0 on one stone |
 | `processors` | processors available |
-| `processShare` | share of all processors the stone's own process used since the last sample (0 to 1); absent where the JDK does not give it |
+| `processShare` | share of all processors the stone's own process used since the last sample (0 to 1); absent where the JDK does not give it, and in the first sample after a start or after the gathering was off |
 | `systemLoad` | the host's load average; absent where unknown |
 | `memoryUsed`, `memoryMax`, `threads` | JVM memory used and its limit, thread count |
 
@@ -132,13 +134,16 @@ filled) last, with the step's start as its time and its number as its sequence. 
 (`requests`, `failed`, `bytesIn`, `bytesOut`, `recoveryRefused`); `requestMillis` is the request-weighted average and
 `requestMillisMax` the peak; `databaseMillis`, `processShare` and `systemLoad` are averaged and their peak
 is `<name>Max`; `accounts`, `connections`, `claimsOverdue`, `memoryUsed` and `threads` are the highest in
-the step; `samples` counts the samples folded into the step.
+the step; `samples` counts the samples folded into the step. A step without a sample (a long load
+interval, or the gathering switched off) is missing, and one which began more than a day ago is never
+told: there are fewer than 288 then.
 
 ### Inventory
 
 Gathered when the stone has prepared its database (not before: the startup may still be creating tables;
 the wait is logged once at INFO) and then at the inventory interval, so its first sample may be older than
-a setting change; a failed gathering is tried again after a minute. The status says how old it is by the
+a setting change; a failed gathering is tried again after a minute, whatever the interval is or
+becomes meanwhile. The status says how old it is by the
 sample's time.
 
 | Name | From |
@@ -174,8 +179,12 @@ The inventory's history is what lets a client estimate when a stone reaches its 
 ## How it is gathered
 
 - `StatusFilter` (a JAX-RS filter of the REST API) counts every request: count, failure, time, bytes.
+  `GET /openapi.json`, which is answered before JAX-RS, counts itself (`SpecificationRoute`) when it is begun, with its bytes and
+  no time: how long a client takes to read it says nothing about the stone.
   Active accounts are noted where a request is authenticated. Counting a request and taking a sample of the
-  load are small enough to be negligible at a step of one second.
+  load are small enough to be negligible at a step of one second. A request is counted, and a sample takes
+  the counts, under a short lock of their own, so all of a request is in one sample; the process and its
+  host are measured outside of it, and no request waits for that.
 - `StatusCollector` (a singleton in eds-core, `status`) keeps the counters and the three series;
   `StatusBean.tick()` decides what is due and is called once a second by `StatusSchedule` (eds-quarkus,
   `@Scheduled` every second, skipping a run while the previous one is still going). A load interval of 0

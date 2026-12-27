@@ -23,6 +23,8 @@ import net.haugr.eds.api.TestUtilities;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.dtos.TrusteeSecret;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -219,5 +221,18 @@ final class ProcessTrusteeRequestTest {
         request.setSecrets(java.util.List.of(new net.haugr.eds.api.dtos.TrusteeSecret(memberId, "a"),
                 new net.haugr.eds.api.dtos.TrusteeSecret(memberId.toUpperCase(java.util.Locale.ROOT), "b")));
         assertEquals("The secret of a Member may be given once only.", request.validate().get(Constants.FIELD_SECRETS));
+    }
+
+    /** An entry without a Member, and one which is missing, are told as such. */
+    @Test
+    void testSecretsRefuseAnEntryWithoutAMember() {
+        final ProcessTrusteeRequest request = secretsRequest();
+        final TrusteeSecret nobody = new TrusteeSecret();
+        nobody.setSecret("a");
+        request.setSecrets(Arrays.asList(nobody, nobody));
+        assertEquals("Every secret needs a valid Member Id.", request.validate().get(Constants.FIELD_SECRETS));
+
+        request.setSecrets(Arrays.asList(new TrusteeSecret(UUID.randomUUID().toString(), "a"), null));
+        assertEquals("An entry of the secrets is missing.", request.validate().get(Constants.FIELD_SECRETS));
     }
 }

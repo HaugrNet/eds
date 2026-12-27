@@ -99,17 +99,21 @@ export class SocketClient extends EventTarget {
   /** Joins a room; resolves with its features and their state. */
   async join(circleId: string): Promise<CircleFeature[]> {
     await this.connect();
-    const features = await this.enter(circleId);
-    this.joined.add(circleId);
-    return features;
+    return this.enter(circleId, true);
   }
 
-  /** Joins on the stone, shown as online or not as the person chose, and notes what the answer tells. */
-  private async enter(circleId: string): Promise<CircleFeature[]> {
+  /**
+   * Joins on the stone, shown as online or not as the person chose, and notes what the answer tells. With `add` the room is one
+   * of the joined from then on, before `joined` is told; joined again it is not added, as it may have been left meanwhile.
+   */
+  private async enter(circleId: string, add = false): Promise<CircleFeature[]> {
     const answer = await this.request({ type: SocketFrameType.Join, circleId, unseen: showMe() ? undefined : true });
     const features = answer.features ?? [];
     this.features.set(circleId, features);
     setPresent(circleId, answer.present ?? []);
+    if (add) {
+      this.joined.add(circleId);
+    }
     this.dispatchEvent(new CustomEvent('joined', { detail: { circleId } }));
     return features;
   }

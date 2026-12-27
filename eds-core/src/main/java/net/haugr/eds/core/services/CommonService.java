@@ -16,8 +16,11 @@
  */
 package net.haugr.eds.core.services;
 
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -28,6 +31,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.core.exceptions.UnexpectedError;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.stream.ContentStreamer;
+import net.haugr.eds.core.stream.StreamLimit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,8 +48,10 @@ final class CommonService {
     public static final String CONSUMES = MediaType.APPLICATION_JSON;
     public static final String PRODUCES = MediaType.APPLICATION_JSON;
     private static final int MAX_CAUSES = 12;
-    /** The answer to a download which the client left, was too slow for or lost its place in; nobody reads it. */
+    /** The answer to a client which left, or was too slow for a download; nobody reads it. */
     static final String DOWNLOAD_ENDED = "The download was ended.";
+    // What the HTTP layer says of an answer it can't write; it has no type of its own for it.
+    private static final String WRITE_FAILED = "Failed to write";
     private static final String BEARER = "Bearer ";
     /** Name of the OpenAPI security scheme of the session-based endpoints. */
     public static final String SESSION_SCHEME = "session";
@@ -190,8 +196,10 @@ final class CommonService {
 
     /**
      * <p>The EDS answer to a request which failed with an exception, which is
-     * logged: a client which left a download, was too slow for it or lost its
-     * place ({@code ClientAbortException}, anywhere in the causes) is no fault
+     * logged: a download whose place went to another request
+     * ({@code StreamLimit.Revoked}, anywhere in the causes) is answered as busy, which its client reads
+     * if no byte of the content was sent yet, and logged at DEBUG, as the limit sums them up; a client which left a download or was too slow for it
+     * ({@code ClientAbortException}), or closed its connection with an answer unread, is no fault
      * of the stone, logged at DEBUG without a reference; a conflict with another request (the database rolled it back),
      * or a pool of the database with no free connection, is answered as busy ({@code SERVICE_BUSY}, try again shortly), a value
      * which the database can't store as refused ({@code VERIFICATION_WARNING}),
@@ -205,7 +213,10 @@ final class CommonService {
     static EDSResponse failed(final Throwable failure, final String what) {
         final EDSResponse response;
         final String busy = ConflictFailures.busyMessage(failure);
-        if (isClientGone(failure)) {
+        if (isCausedBy(failure, StreamLimit.Revoked.class::isInstance)) {
+            LOGGER.debug("{} and its place went to another request.", what, failure);
+            response = new EDSResponse(ReturnCode.SERVICE_BUSY, StreamLimit.REVOKED);
+        } else if (isCausedBy(failure, CommonService::isClientGone)) {
             LOGGER.debug("{} and the client ended it.", what, failure);
             response = new EDSResponse(ReturnCode.ERROR, DOWNLOAD_ENDED);
         } else if (ConflictFailures.isUnstorable(failure)) {
@@ -228,15 +239,35 @@ final class CommonService {
         return response;
     }
 
-    private static boolean isClientGone(final Throwable failure) {
+    private static boolean isCausedBy(final Throwable failure, final Predicate<Throwable> sought) {
         Throwable cause = failure;
-        for (int depth = 0; (cause != null) && (depth < MAX_CAUSES); depth++) {
-            if (cause instanceof ContentStreamer.ClientAbortException) {
-                return true;
-            }
+        boolean found = false;
+        for (int depth = 0; !found && (cause != null) && (depth < MAX_CAUSES); depth++) {
+            found = sought.test(cause);
             cause = cause.getCause();
         }
-        return false;
+        return found;
+    }
+
+    /**
+     * A download which its client ended, or an answer which the HTTP layer
+     * could not write as the connection failed or was closed. That one is an
+     * {@code IOException} with a fixed text, whose cause is an
+     * {@code IOException} too; with any other cause the stone is at fault.
+     */
+    private static boolean isClientGone(final Throwable cause) {
+        return (cause instanceof ContentStreamer.ClientAbortException)
+                || ((cause instanceof IOException) && WRITE_FAILED.equals(cause.getMessage()) && isOfTheConnection(cause.getCause()));
+    }
+
+    /**
+     * What ended the write was the connection: not the interruption of the
+     * thread which waited in it, nor an {@code Error} (no memory for the
+     * buffers, say), which the HTTP layer wraps in an {@code IOException} too
+     * and tells nobody else.
+     */
+    private static boolean isOfTheConnection(final Throwable cause) {
+        return (cause instanceof IOException) && !(cause instanceof InterruptedIOException) && !(cause.getCause() instanceof Error);
     }
 
     /**

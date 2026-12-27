@@ -119,8 +119,9 @@ final class BodyGateTest {
         final long large = BodyCounter.MIN_LIMIT;
         // heap, then the share of PRE_AUTH, JSON and LARGE (MiB; 0.5 is written in KiB below). The floors are 2 x 64 KiB,
         // 2 x 1 MiB and 2 x 16 MiB, and a source holds at most a quarter of the small pools and half of the large one.
-        final long[][] expected = { { 128, 512, 2 * 1024, 32 * 1024 }, { 256, 1024, 4 * 1024, 32 * 1024 }, { 512, 2048, 8 * 1024, 44 * 1024 },
-                { 1024, 4096, 16 * 1024, 88 * 1024 } };
+        final long[][] expected = { { 128, 512, 2 * 1024, 32 * 1024 }, { 256, 512, 2 * 1024, 32 * 1024 }, { 512, 1024, 4 * 1024, 32 * 1024 },
+                { 1024, 2048, 8 * 1024, 44 * 1024 }, { 2048, 4096, 16 * 1024, 88 * 1024 },
+                { 4096, 8192, 32 * 1024, 176 * 1024 } };
         for (final long[] row : expected) {
             final BodyGate gate = BodyGate.forHeap(row[0] * MIB, large);
             assertEquals(row[1] * 1024, gate.share(BodyPool.PRE_AUTH), row[0] + " MiB, before the authentication");
@@ -301,8 +302,8 @@ final class BodyGateTest {
     }
 
     @Test
-    void testTheBudgetIsAQuarterOfTheHeapAndAtLeastTwoBodies() {
-        assertEquals(512L * 1024 * 1024, BodyGate.budget(2048L * 1024 * 1024));
+    void testTheBudgetIsAnEighthOfTheHeapAndAtLeastTwoBodies() {
+        assertEquals(256L * 1024 * 1024, BodyGate.budget(2048L * 1024 * 1024));
         assertEquals(2 * BodyCounter.MIN_LIMIT, BodyGate.budget(64L * 1024 * 1024));
     }
 
@@ -310,9 +311,9 @@ final class BodyGateTest {
     void testThePoolsShareTheBudgetAndTheLargeOneHoldsTwoLargeBodies() {
         final long mib = 1024L * 1024;
         final long large = BodyCounter.MIN_LIMIT;
-        // heap: pre-AUTH, JSON, LARGE (MiB). The three add up to the budget, a quarter of the heap, and the large pool
-        // has at least two large bodies; on a heap of 128 MiB the three are more than the budget (42 against 32).
-        final long[][] expected = { { 128, 2, 8, 32 }, { 256, 4, 16, 44 }, { 512, 8, 32, 88 }, { 2048, 32, 128, 352 } };
+        // heap: pre-AUTH, JSON, LARGE (MiB). The three add up to the budget, an eighth of the heap, and the large pool
+        // has at least two large bodies; on a heap of 128 or 256 MiB the three are more than the budget (42 against 32).
+        final long[][] expected = { { 128, 2, 8, 32 }, { 256, 2, 8, 32 }, { 512, 4, 16, 44 }, { 1024, 8, 32, 88 }, { 2048, 16, 64, 176 } };
         for (final long[] row : expected) {
             final BodyGate gate = BodyGate.forHeap(row[0] * mib, large);
             assertEquals(row[1] * mib, gate.budget(BodyPool.PRE_AUTH), row[0] + " MiB");

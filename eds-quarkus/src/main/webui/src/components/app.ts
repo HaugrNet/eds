@@ -3,11 +3,11 @@ import { session } from '../session';
 import { chat, offerChat, type ChatMessage } from '../chat';
 import { forgetKeys, KEYS_CHANGED, loadKeys, type KeyState } from '../e2e/identity';
 import { offerHomeScreenHint } from '../device-wiring';
-import { forgetRooms, isChamberRoom } from '../e2e/rooms';
+import { forgetRooms, forgetSession, isChamberRoom, noteEntered } from '../e2e/rooms';
 import { h } from '../dom';
 import { accessIn, hasAdministratorRole, myAccount, tendChamber } from '../account';
 import { mayChangeStone, roleOf } from '../access-rules';
-import { forgetRoom, startNotifications } from '../notifications';
+import { countAnew, forgetRoom, startNotifications } from '../notifications';
 import { restoreDownloads } from '../downloads';
 import { brandMark } from './brand';
 import { openMembersDialog } from './members-dialog';
@@ -145,6 +145,7 @@ export class EdsApp extends HTMLElement {
     this.addEventListener('room-select', (event) => {
       const circle = (event as CustomEvent<Circle>).detail;
       this.circle = circle;
+      noteEntered(circle.circleId ?? '');
       this.showTitle(circle);
       this.members.hidden = false;
       this.features.hidden = false;
@@ -232,6 +233,8 @@ export class EdsApp extends HTMLElement {
     document.addEventListener(KEYS_CHANGED, (event) => {
       offerHomeScreenHint((event as CustomEvent<KeyState>).detail);
       forgetRooms();
+      // A room joined without the keys could not read the own receipt, so its count is read again.
+      countAnew();
       void this.circlesPane.load();
       if (this.circle) {
         void this.chatPane.show(this.circle);
@@ -379,7 +382,7 @@ export class EdsApp extends HTMLElement {
     clearNotices();
     chat.close();
     forgetTokens();
-    forgetRooms();
+    forgetSession();
     forgetKeys();
     stopReporting();
   }

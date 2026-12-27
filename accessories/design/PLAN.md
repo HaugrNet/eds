@@ -4117,7 +4117,9 @@ tampered row does not stop it.
 The replacement of the MasterKey walks the table too, and it is the largest sealed table (every
 folder, object, thumbnail and entry), so a take-over takes longer in proportion to the
 number of objects: a read of each row without a lock to count what is left each round, and one
-`UPDATE` of each row to seal it. The rows are loaded with their Circle and type; after each
+`UPDATE` of each row to seal it. The count reads the rows of a table with all they refer to in one
+statement, as a rotation (from its begin to its end) or a deletion which commits between two would take
+away what the rows of the first refer to, and the job would stop. The rows are loaded with their Circle and type; after each
 batch the persistence context is cleared, so a batch which spans many Circles reads up to one
 Circle row more for each row (and checks it, which is a second HMAC). The job reads the batch
 with `PESSIMISTIC_WRITE` and `SKIP LOCKED` on the metadata alone (`PostgresRotationLockTest`

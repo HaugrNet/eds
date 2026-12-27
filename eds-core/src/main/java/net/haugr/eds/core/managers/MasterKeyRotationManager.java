@@ -25,6 +25,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.Utilities;
@@ -88,20 +90,22 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     /** The tables which hold values or seals under the MasterKey, in the order the job takes them. */
     public enum Table {
         MEMBERS("MemberEntity"),
-        TRUSTEES("TrusteeEntity"),
-        INVITATIONS("InvitationEntity"),
+        TRUSTEES("TrusteeEntity", "e.member", "e.circle", "e.key", "e.previousKey"),
+        INVITATIONS("InvitationEntity", "e.member", "e.circle", "e.key"),
         CIRCLES("CircleEntity"),
         KEYS("KeyEntity"),
         FEATURES("FeatureEntity"),
-        CIRCLE_FEATURES("CircleFeatureEntity"),
-        METADATA("MetadataEntity"),
-        ENTRIES("EntryEntity"),
+        CIRCLE_FEATURES("CircleFeatureEntity", "e.circle", "e.feature"),
+        METADATA("MetadataEntity", "e.circle", "e.type"),
+        ENTRIES("EntryEntity", "e.metadata m", "m.circle", "m.type", "e.circleFeature f", "f.circle", "f.feature"),
         SETTINGS("SettingEntity");
 
         private final String entity;
+        private final String references;
 
-        Table(final String entity) {
+        Table(final String entity, final String... references) {
             this.entity = entity;
+            this.references = Stream.of(references).map(" left join fetch "::concat).collect(Collectors.joining());
         }
 
         // No join fetch of the keys of a Trustee here: the step locks the rows (PESSIMISTIC_WRITE), and
@@ -110,7 +114,17 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
             return "select e from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";
         }
 
-        // One row, on the entity alone, for the same reason; find() would read first and lock with a second statement.
+        // For a read without a lock: the rows with all they refer to, in one statement. A rotation of a Circle or a deletion which
+        // commits between two statements would take away what the rows of the first refer to. An outer join leaves out no row.
+        private String queryWhole() {
+            return "select e from " + entity + " e" + references + " where e.id > :" + AFTER + " order by e.id asc";
+        }
+
+        private String queryId() {
+            return "select e.id from " + entity + " e where e.id > :" + AFTER + " order by e.id asc";
+        }
+
+        // One row, on the entity alone, for the same reason as the first; find() would read first and lock with a second statement.
         private String queryOne() {
             return "select e from " + entity + " e where e.id = :" + ID;
         }
@@ -444,14 +458,12 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
 
     /** The first row after the given one, without a lock, if there is one: the last of a batch which was all skipped. */
     private long lastIdAfter(final Table table, final long after) {
-        final List<? extends EDSEntity> rows = entityManager.createQuery(table.query(), EDSEntity.class)
+        final List<Long> ids = entityManager.createQuery(table.queryId(), Long.class)
                 .setParameter(AFTER, after)
                 .setMaxResults(1)
                 .getResultList();
-        final long last = rows.isEmpty() ? -1 : rows.getFirst().getId();
-        entityManager.clear();
 
-        return last;
+        return ids.isEmpty() ? -1 : ids.getFirst();
     }
 
     /**
@@ -512,7 +524,7 @@ public final class MasterKeyRotationManager extends AbstractManager<CommonDao, M
     private static final int STALE_BATCH = 500;
 
     private List<? extends EDSEntity> batch(final Table table, final long after, final int limit) {
-        return entityManager.createQuery(table.query(), EDSEntity.class).setParameter(AFTER, after).setMaxResults(limit).getResultList();
+        return entityManager.createQuery(table.queryWhole(), EDSEntity.class).setParameter(AFTER, after).setMaxResults(limit).getResultList();
     }
 
     /**

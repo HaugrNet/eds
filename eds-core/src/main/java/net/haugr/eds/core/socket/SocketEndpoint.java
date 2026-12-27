@@ -206,6 +206,13 @@ public class SocketEndpoint {
         }
 
         @Override
+        public void send(final String part, final boolean last) throws IOException {
+            if (session.isOpen()) {
+                session.getBasicRemote().sendText(part, last);
+            }
+        }
+
+        @Override
         public void close(final int code, final String reason) {
             try {
                 if (session.isOpen()) {

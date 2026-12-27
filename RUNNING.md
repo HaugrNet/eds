@@ -2464,7 +2464,7 @@ the container; `eds.sh` passes the setting on only from its configuration file, 
 | Places of the answers with content over 256 KiB ("The heap") | all clients are one source in the shares by source; the half of a Member and the shares by Member work within it | shared out by client, then by Member |
 | WebSockets waiting for AUTH | 8 for all clients | 8 for each client |
 | WebSockets of one Member after AUTH | 16 for each stone | 16 for each stone |
-| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters | the same |
+| Unsent frames of all sockets | an eighth of the heap, at least a quarter up to 128 Mi characters (two for each character of a text with one outside Latin-1) | the same |
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are

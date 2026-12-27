@@ -21,6 +21,7 @@ import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonReaderFactory;
+import jakarta.json.JsonWriterFactory;
 import jakarta.json.spi.JsonProvider;
 import java.io.StringReader;
 import java.util.Map;
@@ -42,6 +43,9 @@ public final class JsonFactories {
     public static final JsonBuilderFactory BUILDERS = PROVIDER.createBuilderFactory(Map.of());
 
     private static final JsonReaderFactory READERS = PROVIDER.createReaderFactory(Map.of());
+
+    /** Makes the writers of JSON objects. */
+    public static final JsonWriterFactory WRITERS = PROVIDER.createWriterFactory(Map.of());
 
     private static final String TOO_DEEP = "The JSON is nested too deeply.";
     private static final String NUMBER = "A number of the JSON is out of range.";

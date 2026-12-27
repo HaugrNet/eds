@@ -24,6 +24,8 @@ import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
+import jakarta.json.JsonWriter;
+import java.io.Writer;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.SocketFrameType;
@@ -102,6 +104,22 @@ public final class SocketCodec {
      * @return The frame as JSON
      */
     public static String write(final SocketFrame frame) {
+        return object(frame).toString();
+    }
+
+    /**
+     * Writes a frame which the stone sends to a Writer, without a text of the whole frame. The Writer is closed, also after a failure.
+     *
+     * @param frame  The frame
+     * @param target Where the JSON goes
+     */
+    static void write(final SocketFrame frame, final Writer target) {
+        try (JsonWriter writer = JsonFactories.WRITERS.createWriter(target)) {
+            writer.writeObject(object(frame));
+        }
+    }
+
+    private static JsonObject object(final SocketFrame frame) {
         final JsonObjectBuilder builder = JsonFactories.BUILDERS.createObjectBuilder();
         builder.add(Constants.FIELD_TYPE, frame.getType().name());
         add(builder, Constants.FIELD_REF, frame.getRef());
@@ -142,7 +160,7 @@ public final class SocketCodec {
         }
         add(builder, Constants.FIELD_RETURN_MESSAGE, frame.getReturnMessage());
 
-        return builder.build().toString();
+        return builder.build();
     }
 
     private static JsonObjectBuilder feature(final CircleFeature feature) {

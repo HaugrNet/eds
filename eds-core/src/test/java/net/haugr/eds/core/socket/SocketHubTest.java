@@ -2444,6 +2444,7 @@ final class SocketHubTest extends DatabaseSetup {
         private final boolean reads;
         private final boolean fails;
         private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        private final StringBuilder parts = new StringBuilder();
         private final CountDownLatch sending = new CountDownLatch(1);
         private final CountDownLatch closed = new CountDownLatch(1);
         private final AtomicInteger code = new AtomicInteger();
@@ -2539,6 +2540,16 @@ final class SocketHubTest extends DatabaseSetup {
         @Override
         public String source() {
             return source;
+        }
+
+        @Override
+        public void send(final String part, final boolean last) throws IOException {
+            // Only the sender of the connection comes here.
+            parts.append(part);
+            if (last) {
+                send(parts.toString());
+                parts.setLength(0);
+            }
         }
 
         @Override

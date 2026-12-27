@@ -180,7 +180,8 @@ the `type` from `SocketFrameType`), with entries as the schema `Entry`. Each mes
 a JSON object, in one text frame of at most 256 KiB or in several frames of at most 256 Ki
 characters in all (64 Ki characters before AUTH); a longer message closes the connection
 (1009). Fields which don't apply are omitted, and `ref`, chosen by the client, is returned
-in the answer to the frame.
+in the answer to the frame. EDS may send a message in several frames too, and does so for
+a large page; browsers and the usual libraries put them together.
 
 1. The first frame must be `AUTH`, with the session as `token` (Base64), within 5
    seconds; EDS answers `READY` with the Member. Browsers can't send an
@@ -210,7 +211,10 @@ in the answer to the frame.
    A `LIST` with the content whose entries have more than 16 MiB of it as stored (or
    whose page is more than one connection may hold) is answered with `ERROR` and the
    code 413 (`CONTENT_TOO_LARGE`), and nothing is left out: ask for fewer entries
-   (`limit`), or without the content (`bare`).
+   (`limit`), or without the content (`bare`). A `LIST` or a `GET` with large content (more
+   than 256 KiB as stored) can be answered with `ERROR` and `SERVICE_BUSY` (503), when as
+   many of them are under way as EDS allows, over the socket and the operations together:
+   the connection stays open, ask again shortly.
    A connection may change 100 entries at once, and 20 more each second; one more
    is answered with `SERVICE_BUSY` (503).
    An entry whose content doesn't fit a frame is written with the Features operations.

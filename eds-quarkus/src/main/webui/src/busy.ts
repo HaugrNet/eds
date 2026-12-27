@@ -73,6 +73,28 @@ export function realPause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** The stone answered a frame of the socket as busy. */
+export class StoneBusy extends Error {}
+
+/** The frames which only read: they are sent again when the stone is busy. Every other one is shown to its user, as a write is. */
+const READING = ['LIST', 'GET'];
+
+/** Sends a frame of the socket, and one which only reads again while the stone answers busy, as often and with the pauses as a request. */
+export async function repeatingFrame<T>(type: string, send: () => Promise<T>, pause: Pause = realPause, random: () => number = Math.random): Promise<T> {
+  let repeat = 0;
+  for (;;) {
+    try {
+      return await send();
+    } catch (error) {
+      if (!(error instanceof StoneBusy) || !READING.includes(type) || repeat === table.repeats) {
+        throw error;
+      }
+    }
+    repeat++;
+    await pause(repeatDelay(repeat, random()));
+  }
+}
+
 const plain: Fetch = (input, init) => fetch(input, init);
 
 function urlOf(input: RequestInfo | URL): string {

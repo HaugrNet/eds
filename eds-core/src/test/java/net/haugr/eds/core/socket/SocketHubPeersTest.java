@@ -416,6 +416,11 @@ final class SocketHubPeersTest extends DatabaseSetup {
         }
 
         @Override
+        public void send(final String part, final boolean last) {
+            throw new UnsupportedOperationException("No answer of these tests is sent in parts.");
+        }
+
+        @Override
         public void send(final String text) {
             frames.add(text);
             if (stubborn) {

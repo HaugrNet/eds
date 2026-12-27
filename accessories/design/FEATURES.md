@@ -126,7 +126,10 @@ mistyped rule is never silently no rule.
   entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
   its parent back until the kind is declared again.
 - **The Stone Administrator** adds, replaces and removes declarations (`PUT` and `DELETE
-  /features/{feature}`) and so decides what the stone offers. The stone ships none: the
+  /features/{feature}`) and so decides what the stone offers. A Session is enough for all of it by
+  default. With the setting `eds.auth.acts.need.passphrase` on, replacing a declaration needs the
+  passphrase, which the JSON operation `POST /features/declareFeature` takes; the `PUT` then adds a
+  new feature only (`SECURITY.md`, "What replacing a feature reaches"). The stone ships none: the
   clients bring their declarations. Rune owns the seven (`eds-quarkus/src/main/webui/src/features/declarations/*.json`:
   chat, calendar, plans, tickets, location, calls, documents) and offers them to a Stone Administrator, who installs
   them. Tolk keeps copies of five (chat, calendar, plans, location, calls) and offers only those; it has none of
@@ -282,6 +285,7 @@ mistyped rule is never silently no rule.
 | the rule names nobody; the entry is closed or about a closed one | `ILLEGAL_ACTION` (405) |
 | an add which replaces the Member's entry and would make it about itself | `ILLEGAL_ACTION` (405), "The entry would be about itself, through what it is about." |
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
+| a declaration would be replaced with a Session while `eds.auth.acts.need.passphrase` is on | `VERIFICATION_WARNING` (406), "It is only permitted to replace the declaration of a feature when authenticating with Passphrase." |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
 | a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
 | a listing page with its content, whose content is over 16 MiB as stored; a page which is too large for a connection of the socket | `CONTENT_TOO_LARGE` (413), "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content." (the socket's own count: "The page is too large; ask for fewer entries, or without the content."); ask for fewer entries, or without the content |
@@ -296,13 +300,14 @@ Return codes are the classification (400 warnings, 500 errors) plus the number o
 
 ### The API
 
-Resource API only (no POST twins), the Session in `Authorization: Bearer <token>`; the
+Resource API only (no POST twins but `declareFeature`), the Session in `Authorization: Bearer <token>`; the
 contract and its texts are the OpenAPI documentation (tag "Features").
 
 | Operation | Endpoint | Who |
 |---|---|---|
 | list the features of the stone | `GET /features` | every Member |
 | add or replace one | `PUT /features/{feature}`, body `{ "declaration": "<JSON as text>" }`; the name in the path must be the declaration's; 406 for a name which is reserved (`file`, `thumbnail`, `name`) or a feature `calls` with a kind `signal` | Stone Administrator |
+| add or replace one with the credentials in the body, so also with the passphrase | `POST /features/declareFeature`, body `{ accountName, credential, credentialType, feature, declaration }`; HTTP 200 with the outcome in `returnCode` | Stone Administrator |
 | remove one | `DELETE /features/{feature}` | Stone Administrator |
 | list the features of a Circle | `GET /circles/{circleId}/features` | every Trustee |
 | switch | `PUT /circles/{circleId}/features/{feature}`, body `{ "state": "ON" \| "READONLY" \| "OFF" }` | Circle Administrator |

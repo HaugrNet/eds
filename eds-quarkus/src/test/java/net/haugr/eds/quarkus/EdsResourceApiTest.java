@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.response.ValidatableResponse;
 import io.restassured.specification.RequestSpecification;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,7 @@ final class EdsResourceApiTest {
     private static final String MEMBER_CREDENTIAL = encode("resource member pjvgr.yxupm-37i23.8kq4h_9s");
     private static final String MESSAGE = "returnMessage";
     private static final String NEEDS_PASSPHRASE = "authenticating with Passphrase";
+    private static final String GUARDED = "guarded";
     private static final String UNKNOWN_ID = "4c5bc2c6-0fa5-4c3a-9d1e-1a2b3c4d5e6f";
 
     @BeforeEach
@@ -99,6 +101,76 @@ final class EdsResourceApiTest {
         PassphraseActs.deleteCircle("resource-owner", MEMBER_CREDENTIAL, targetId);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, otherId);
         PassphraseActs.deleteMember("admin", ADMIN_CREDENTIAL, ownerId);
+    }
+
+    /**
+     * Replacing the declaration of a feature can ask for the passphrase, which only the JSON operation carries: it
+     * answers 200 with the outcome in returnCode, the resource form the HTTP status.
+     */
+    @Test
+    void testReplacingAFeatureCanAskForThePassphrase() {
+        final int asksForThePassphrase = ReturnCode.VERIFICATION_WARNING.getHttpCode();
+        final String admin = login("admin", ADMIN_CREDENTIAL);
+        try {
+            passphraseForActs("true");
+
+            // A new feature is offered with the Session; replacing it is refused, by both forms.
+            as(admin).body(declaration(1)).when().put("/features/{feature}", GUARDED).then().statusCode(200);
+            as(admin).body(declaration(2)).when().put("/features/{feature}", GUARDED)
+                    .then().statusCode(asksForThePassphrase).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+            declareFeature("\"credentialType\": \"SESSION\", \"credential\": \"%s\"".formatted(admin), 2)
+                    .body("returnCode", equalTo(asksForThePassphrase)).body(MESSAGE, containsString(NEEDS_PASSPHRASE));
+
+            // A wrong passphrase is the answer of a wrong login, and the Session stays good.
+            declareFeature("\"accountName\": \"admin\", \"credential\": \"%s\"".formatted(encode("not the passphrase")), 2)
+                    .body("returnCode", equalTo(ReturnCode.AUTHENTICATION_WARNING.getCode()));
+            as(admin).when().get("/features").then().statusCode(200).body(versionOf(GUARDED), equalTo(1));
+
+            // The resource form takes no credentials from the body.
+            given().contentType(ContentType.JSON).body("""
+                            {"accountName": "admin", "credential": "%s", "declaration": "{}"}
+                            """.formatted(ADMIN_CREDENTIAL)).when().put("/features/{feature}", GUARDED)
+                    .then().statusCode(ReturnCode.AUTHENTICATION_WARNING.getHttpCode());
+
+            // The passphrase replaces it.
+            declareFeature("\"accountName\": \"admin\", \"credential\": \"%s\"".formatted(ADMIN_CREDENTIAL), 2)
+                    .body("returnCode", equalTo(200)).body("features[0].version", equalTo(2));
+            as(admin).when().get("/features").then().statusCode(200).body(versionOf(GUARDED), equalTo(2));
+
+            // Without the name it is refused as an invalid request, without a body as every JSON operation is.
+            given().contentType(ContentType.JSON).body("""
+                            {"accountName": "admin", "credential": "%s"}
+                            """.formatted(ADMIN_CREDENTIAL)).when().post("/features/declareFeature")
+                    .then().statusCode(200).body("returnCode", equalTo(ReturnCode.VERIFICATION_WARNING.getCode()));
+            given().contentType(ContentType.JSON).when().post("/features/declareFeature").then().statusCode(400);
+        } finally {
+            passphraseForActs("false");
+            as(admin).when().delete("/features/{feature}", GUARDED);
+        }
+    }
+
+    private static void passphraseForActs(final String value) {
+        given().contentType(ContentType.JSON).body("""
+                        {"accountName": "admin", "credential": "%s", "settings": {"eds.auth.acts.need.passphrase": "%s"}}
+                        """.formatted(ADMIN_CREDENTIAL, value)).when().post("/settings")
+                .then().statusCode(200).body("returnCode", equalTo(200)).body("settings['eds.auth.acts.need.passphrase']", equalTo(value));
+    }
+
+    private static ValidatableResponse declareFeature(final String credentials, final int version) {
+        return given().contentType(ContentType.JSON)
+                .body("{" + credentials + ", \"feature\": \"" + GUARDED + "\", " + declaration(version).substring(1))
+                .when().post("/features/declareFeature")
+                .then().statusCode(200);
+    }
+
+    /** The body with the declaration of the feature. */
+    private static String declaration(final int version) {
+        return "{\"declaration\": " + quoted("{\"feature\": \"" + GUARDED + "\", \"version\": " + version
+                + ", \"kinds\": {\"note\": {\"add\": \"WRITE\", \"size\": 100}}}") + "}";
+    }
+
+    private static String versionOf(final String feature) {
+        return "features.find { it.name == '" + feature + "' }.version";
     }
 
     /** Members: read (GET), and the role (the JSON operation with the passphrase). */

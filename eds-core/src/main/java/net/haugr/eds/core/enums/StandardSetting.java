@@ -71,6 +71,10 @@ public enum StandardSetting {
     // holds at most, in percent, at least one place: so one source can't take
     // them all (PassphraseLimit).
     AUTH_SOURCE_SHARE_PERCENT("eds.auth.source.share.percent", "25"),
+    // Whether replacing the declaration of a feature needs the passphrase of
+    // the Stone Administrator in the request, as it reaches the entries of
+    // every Circle which has the feature (SECURITY.md). Off: a Session is enough.
+    AUTH_ACTS_NEED_PASSPHRASE("eds.auth.acts.need.passphrase", "false"),
     // Lifetime of a download token for one Data Object (PLAN.md, L5), at
     // most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),

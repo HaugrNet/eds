@@ -410,6 +410,8 @@ public final class Constants {
     public static final String REST_STATUS_KEYS = "/keys";
     /** REST endpoint for the features of the stone. */
     public static final String REST_FEATURES_BASE = "/features";
+    /** REST endpoint for declaring a feature with the credentials in the body. */
+    public static final String REST_FEATURES_DECLARE = "/declareFeature";
 
     /** Field :: Vault, a Member's own opaque text (E2E.md). */
     public static final String FIELD_VAULT = "vault";

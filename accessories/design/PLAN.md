@@ -557,7 +557,8 @@ Resource: `GET/POST /data`, `GET/PUT/DELETE /data/{dataId}` (`GET` never returns
 
 | Operation | Needs | Notes |
 |---|---|---|
-| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed |
+| `GET /features`, `PUT/DELETE /features/{feature}` | any Member reads; only the Stone Administrator changes | the stone's declarations; one in use by a Circle can't be removed; with `eds.auth.acts.need.passphrase` on, the `PUT` adds and doesn't replace (406) |
+| `POST /features/declareFeature` | only the Stone Administrator | as the `PUT`, with the credentials in the body, so it can carry the passphrase; a JSON operation (HTTP 200, the outcome in `returnCode`) |
 | `GET /circles/{circleId}/features` | `READ` | the Circle's features and their state (`ON`, `READONLY`, `OFF`) |
 | `PUT/DELETE /circles/{circleId}/features/{feature}` | `ADMIN` in the Circle | sets the state (the first time the hidden folder `.<feature>` is made); deletes the feature with its entries, in one request |
 | `GET/POST .../features/{feature}/entries`, `GET .../count`, `GET/PUT/DELETE .../entries/{entryId}`, `PUT .../entries/{entryId}/closed` | `READ`, and the rules of the kind | listing by `kind`, `about`, `name`, `after`, `before`, `oldestFirst`, `limit` (at most 200; with the content, at most 16 MiB of it as stored in a page, else refused with 413), `bare` |
@@ -2670,6 +2671,7 @@ its settings until the next message, gap or start.
 | `eds.auth.concurrent.passphrases` | `0` (half the processors) | 0 to 1024 | Passphrases checked at once |
 | `eds.auth.passphrase.wait.millis` | `2000` | 0 to 60000 | Wait for a place before answering busy |
 | `eds.auth.source.share.percent` | `25` | 1 to 100 | Share of those places one source holds at most (at least one) |
+| `eds.auth.acts.need.passphrase` | `false` | `true`, `false` | Replacing the declaration of a feature needs the passphrase in the request |
 | `eds.download.token.lifetime.minutes` | `60` | 1 to 1440 | Download token (at most the rest of the session) |
 | `eds.invitation.timeout.hours` | `168` | 1 to 720 | Invitation lifetime |
 | `eds.invitation.max.pending` | `20` | 0 to 10000 | Pending invitations of new names per chain; 0: no limit |
@@ -2729,8 +2731,8 @@ scheme `session`), and answers with the HTTP status of the return code. Operatio
 
 Operations of the JSON API without a resource form: `version`, `authenticated`, `login`,
 `logout`, `createMember`, `inviteMember`, `updateMember`, `alterMember`, `deleteMember`,
-`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`,
-`settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
+`invalidate`, `recovery`, `rotateKeys`, `deleteCircle`, `addTrustee`, `declareFeature`
+(its `PUT` is for a Session), `settings`, `sanitized`, `masterKey`, `masterKey/rotation` (all `POST`), and `GET
 /openapi.json`. The **groups**, with their rules:
 
 - **Version** (`POST /version`): without a credential `version` and `persistent` (the product of the database and the storage
@@ -3024,7 +3026,8 @@ Rules the clients rely on; all are in the contract.
 ### Features and entries
 
 A feature is something a Circle has beside its files, a chat or a calendar. A feature is a
-**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`); the stone
+**declaration** which the Stone Administrator gives the stone (`PUT /features/{feature}`, or
+`POST /features/declareFeature` with the passphrase); the stone
 stores and guards the **entries** and enforces the rules of the declaration, and knows nothing of what
 an entry holds (a client may encrypt it before the stone gets it).
 

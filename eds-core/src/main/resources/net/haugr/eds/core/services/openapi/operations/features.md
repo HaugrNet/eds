@@ -58,7 +58,7 @@ Part of the ID-based resource API: authenticated with the `Authorization: Bearer
 permission: FETCH_CIRCLE
 - AUTHENTICATION_WARNING: The Authorization header is missing, or the session is unknown or has expired.
 - AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
-- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, a chain of `about` longer than 16 kinds or coming back to itself, or a `leave` rule on a kind which another is about, is not one), or names another feature than the path, or the name is `file`, `thumbnail` or `name`, which are reserved, or the feature `calls` has a kind `signal`, whose context is the one of the signal of a call.
+- VERIFICATION_WARNING: The declaration is missing, isn't a valid declaration (an `age` beyond ten years, a chain of `about` longer than 16 kinds or coming back to itself, or a `leave` rule on a kind which another is about, is not one), or names another feature than the path, or the name is `file`, `thumbnail` or `name`, which are reserved, or the feature `calls` has a kind `signal`, whose context is the one of the signal of a call. Or the declaration would be replaced while `eds.auth.acts.need.passphrase` is on, which needs the passphrase: `POST /features/declareFeature` takes it.
 
 Stone Administrator only. Adds a feature to those the stone offers, or replaces its
 declaration; the body has the `declaration`, a JSON object as text, see
@@ -75,7 +75,28 @@ Circle who removes the feature from the Circle deletes them with all its entries
 The data requests refuse a name starting with a dot, so no Data Object or folder of a user can meet
 the name of the feature's folder. The names of entries are not covered by that rule.
 
+With the setting `eds.auth.acts.need.passphrase` on (off by default), a Session adds a new feature
+and doesn't replace the declaration of one which the stone offers: `declareFeature` does, with the passphrase.
+
 Part of the ID-based resource API: authenticated with the `Authorization: Bearer` header, answered with the HTTP status of the `returnCode`.
+
+## POST /features/declareFeature
+permission: FETCH_CIRCLE
+- AUTHORIZATION_WARNING: The requesting Member isn't the Stone Administrator.
+- VERIFICATION_WARNING: The name of the feature is missing or too long, or the declaration is refused as `PUT /features/{feature}` refuses it. Or the declaration would be replaced with a Session while `eds.auth.acts.need.passphrase` is on: "It is only permitted to replace the declaration of a feature when authenticating with Passphrase."
+
+**Fields:**
+
+| Field | Required | Notes |
+|---|---|---|
+| `feature` | yes | The name of the feature, the one in the declaration, at most 32 characters. |
+| `declaration` | yes | The declaration, a JSON object as text, see `GET /features`. |
+
+Stone Administrator only. Adds a feature to those the stone offers, or replaces its declaration, as
+`PUT /features/{feature}` does, with the credentials in the body. It is the way to replace a
+declaration when the setting `eds.auth.acts.need.passphrase` asks for the passphrase
+(`credentialType` `PASSPHRASE`); with the setting off, the default, a Session is taken as well. A new
+feature never asks for it, as no entry is under it.
 
 ## DELETE /features/{feature}
 permission: FETCH_CIRCLE

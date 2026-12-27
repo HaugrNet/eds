@@ -46,8 +46,10 @@ somebody else lasting access, or take an account or a Circle away (`createMember
 another, `addTrustee`, and `alterTrustee` with a trust level) need the passphrase of the
 requester in the request (`credentialType` `PASSPHRASE`): they are done with the JSON API, and
 a Session is refused with `VERIFICATION_WARNING` (406). These acts have no resource form, as
-that form carries a Session only (the one `PUT /circles/{circleId}/trustees/{memberId}` is for
-the secret alone, and refuses a trust level with 406).
+that form carries a Session only (`PUT /circles/{circleId}/trustees/{memberId}` is for the
+secret alone, and refuses a trust level with 406). One more act can ask for it: with the setting
+`eds.auth.acts.need.passphrase` on (off by default), replacing the declaration of a feature needs
+the passphrase, by `declareFeature`, and `PUT /features/{feature}` refuses a replacement with 406.
 
 Credentials are checked on every request. A failed check returns the return code
 `AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets

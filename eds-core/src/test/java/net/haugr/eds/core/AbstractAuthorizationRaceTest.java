@@ -54,6 +54,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.MemberRole;
+import net.haugr.eds.api.common.RecoveryAction;
 import net.haugr.eds.api.common.ReturnCode;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.common.Utilities;
@@ -1360,6 +1361,39 @@ abstract class AbstractAuthorizationRaceTest extends DatabaseSetup {
 
         final ProcessMemberResponse keys = whileTheAccountChanges(em -> assertTrue(newPassphrase(em, account, "another").isOk()), em -> rekey(em, account.name()));
         assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), keys.getReturnCode(), keys.getReturnMessage());
+    }
+
+    @Test
+    void testARecoveryIsRefusedAfterItsCodeWasRemoved() throws Exception {
+        final Account account = ownAccount("code removed");
+        final byte[] code = inOwnTransaction(em -> recoveryCode(em, account)).getRecoveryKey();
+
+        assertRecoveryRefused(whileTheAccountChanges(em -> {
+            final ProcessMemberRequest request = prepareRequest(ProcessMemberRequest.class, account.name());
+            request.setAction(Action.RECOVER);
+            request.setRecovery(RecoveryAction.REMOVE);
+            final ProcessMemberResponse removed = prepareManagementBean(em, settings).processMember(request);
+            assertTrue(removed.isOk(), removed.getReturnMessage());
+        }, em -> recover(em, account, code)));
+    }
+
+    /** What is stored for the code now can't be opened to be compared, so it isn't the one which was checked. */
+    @Test
+    void testARecoveryIsRefusedAfterItsCodeCameToBeOneWhichDoesNotOpen() throws Exception {
+        final Account account = ownAccount("code unreadable");
+        final byte[] code = inOwnTransaction(em -> recoveryCode(em, account)).getRecoveryKey();
+
+        assertRecoveryRefused(whileTheAccountChanges(em -> {
+            final CommonDao dao = new CommonDao(em);
+            final MemberEntity member = dao.find(MemberEntity.class, account.id());
+            member.setRecoveryKey(member.getSalt());
+            dao.save(member);
+        }, em -> recover(em, account, code)));
+    }
+
+    private static void assertRecoveryRefused(final ProcessMemberResponse recovery) {
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), recovery.getReturnCode(), recovery.getReturnMessage());
+        assertEquals(AbstractManager.INVALID_RECOVERY, recovery.getReturnMessage());
     }
 
     /** The request waits for the job, which has sealed the row with the next MasterKey, and succeeds; then all of the row is sealed with the current one again. */

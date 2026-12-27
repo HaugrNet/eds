@@ -332,10 +332,11 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
      * requesting Circle administrator; for the Stone Administrator, who
      * needn't be a Trustee, at the next request of a Trustee.</p>
      *
-     * <p>Nothing is done, and the answer says so, in three cases, which are
+     * <p>Nothing is done, and the answer says so, in four cases, which are
      * read under the lock of the Circle: the rotation under way has not ended
      * (a RETIRING secret exists; the answer has the objects left and those
-     * which failed their check), the Circle is due already, or its Circle
+     * which failed their check), a rotation has started while the
+     * request waited (without counts), the Circle is due already, or its Circle
      * Secret was made less than 10 minutes ago ({@code ROTATION_COOLDOWN}). Then the due
      * date is not touched and no secret is handed over: a rotation which is
      * due, or stopped under way, goes on at the next request of a Trustee
@@ -362,16 +363,17 @@ public final class ProcessCircleManager extends AbstractManager<TrusteeDao, Proc
         holdOwnAccount();
         dao.lockCircle(entity);
         stillAdministratorOf(entity.getExternalId());
-        // The counts hold for the secret read before the lock only: if that rotation has ended meanwhile,
-        // or another has started, the old answer is the true one.
-        final KeyEntity retiringNow = (retiringBefore != null) ? rotations.findKey(entity, Status.RETIRING) : null;
-        final boolean stillRetiring = (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
+        // The counts hold for the secret read before the lock only: a rotation which started meanwhile is told without them.
+        final KeyEntity retiringNow = rotations.findKey(entity, Status.RETIRING);
+        final boolean stillRetiring = (retiringBefore != null) && (retiringNow != null) && Objects.equals(retiringBefore.getId(), retiringNow.getId());
         final LocalDateTime now = Utilities.newDate();
         final KeyEntity active = rotations.findKey(entity, Status.ACTIVE);
         final String circle = theCircle(entity).substring(4);
         final String answer;
         if (stillRetiring) {
             answer = rotationNotEnded(entity, left, failed);
+        } else if (retiringNow != null) {
+            answer = CIRCLE_SECRET_OF + circle + " is not rotated again yet: a rotation has just started. Nothing was done.";
         } else if (entity.isRotationDue(now)) {
             answer = CIRCLE_SECRET_OF + circle + " is due already: nothing was done, it is rotated at the next request of a Trustee which reads it.";
         } else if ((active != null) && active.getAdded().isAfter(now.minus(ROTATION_COOLDOWN))) {

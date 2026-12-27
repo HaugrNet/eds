@@ -75,11 +75,10 @@ Administrator, who needn't be a Trustee, at the next request of a Trustee which 
 the Circle's secret. Pending invitations into the Circle are deleted, as they are
 sealed with the old secret. The rotation is also due by itself: when a Trustee leaves
 or is removed, and `eds.circle.secret.rotation.days` after the last one.
-The request does nothing, and the answer (return code `SUCCESS`) says so, in three cases:
+The request does nothing, and the answer (return code `SUCCESS`) says so, in four cases:
 the rotation of the Circle is under way and has not ended (the answer tells the number of
-Data Objects left on the previous secret and of those which failed their check; an object
-which failed its check stays there until it is deleted, replaced or read sound again, and keeps the rotation
-from ending), the Circle is due already, or its Circle Secret was made less than 10 minutes
+Data Objects left on the previous secret and of those which failed their check; an object which failed its check stays there until it is deleted, replaced or read sound again,
+and keeps the rotation from ending), a rotation has started while the request waited, the Circle is due already, or its Circle Secret was made less than 10 minutes
 ago (`secretRotated`). The Stone Administrator is no exception. Nothing is kept for later and
 no secret is handed over: a rotation which is due, or one stopped under way, goes on at the
 next request of a Trustee which reads the Circle's secret, and a rotation which a Trustee's

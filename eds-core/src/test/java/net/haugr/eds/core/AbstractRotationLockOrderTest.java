@@ -633,13 +633,15 @@ abstract class AbstractRotationLockOrderTest extends DatabaseSetup {
 
     @Test
     void testARotateRequestWhichWaitsForARotationWhichStartedMeanwhileDoesNothing() throws Exception {
-        // The request meets the new secret, which is young: it does nothing, so it can't write back what it read before.
+        // The request meets the secret of a rotation which it had not seen before it waited: it does nothing, so it can't write back
+        // what it read before, and says why, without the numbers, which it counted before.
         checkAgainstTheStartOfARotation("rotate racing", (circleId, memberId) -> em -> {
             final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_1);
             request.setAction(Action.ROTATE);
             request.setCircleId(circleId);
             final ProcessCircleResponse response = new ManagementBean(em, null, settings, null, null).processCircle(request);
             assertTrue(response.isOk(), response.getReturnMessage());
+            assertTrue(response.getReturnMessage().contains("a rotation has just started. Nothing was done"), response.getReturnMessage());
         });
     }
 

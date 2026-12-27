@@ -80,6 +80,7 @@ final class LockSiteGuardTest extends DatabaseSetup {
         final List<Lock> locks = new ArrayList<>();
         locks.add(new Lock("lockMetadata", d -> d.lockMetadata(root)));
         locks.add(new Lock("lockObject", d -> d.lockObject(root)));
+        locks.add(new Lock("holdFolderIfThere", d -> d.holdFolderIfThere(root.getId())));
         locks.add(new Lock("lockCircle", d -> d.lockCircle(circle)));
         locks.add(new Lock("findAndLockCircle", d -> d.findAndLockCircle(circle.getId())));
         locks.add(new Lock("lockCircleIfThere", d -> d.lockCircleIfThere(circle.getId())));

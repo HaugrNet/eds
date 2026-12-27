@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.api.common.Utilities;
@@ -651,6 +652,28 @@ public class DataDao extends CommonDao {
         if (!lockMetadata(metadata)) {
             throw new EDSException(ReturnCode.IDENTIFICATION_WARNING, "The Data Object could not be found, it was deleted meanwhile.");
         }
+    }
+
+    /**
+     * Holds the row of a folder until the end of the transaction, shared ({@code FOR SHARE}; exclusive on H2, which has none), if
+     * it is still there: for a copy or a move, whose Data Object must not be left without its folder. The key share which the
+     * foreign key takes as the row is added is not enough: PostgreSQL (seen on 16 to 18) can lose it when the row of the folder is
+     * written at the same moment. A row in the folder is a Data Object row, so it is held before the Trustee rows (PLAN.md, The
+     * order of the locks), and as late as can be, as a change of the folder waits for it. What this transaction has to write
+     * is written first.
+     *
+     * @param folderId Internal ID of the folder
+     * @return Whether the folder is there, and held
+     */
+    public boolean holdFolderIfThere(final long folderId) {
+        guarded("holdFolderIfThere");
+        entityManager.flush();
+
+        return !entityManager.createQuery("select m from MetadataEntity m where m.id = :id", MetadataEntity.class)
+                .setParameter("id", folderId)
+                .setLockMode(LockModeType.PESSIMISTIC_READ)
+                .getResultList()
+                .isEmpty();
     }
 
     public long countFolderContent(final Long parentId) {

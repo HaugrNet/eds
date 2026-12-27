@@ -1758,6 +1758,21 @@ the web app's own CSP and preview limits are in `RUNE.md`.
 - `GET /data/{dataId}` returns the metadata only, with `size` (the plaintext size,
   computed from the stored length and the header, one query for a whole listing).
 
+### The worker threads
+
+The stone has 200 worker threads, on every machine, and makes all of them at the start:
+`quarkus.thread-pool.max-threads=200`, and `quarkus.thread-pool.core-threads` with the
+value of the first, so that an operator who changes the maximum changes both. None ends
+before the stone stops.
+
+This is for the memory, not for the speed. A thread which the pool (JBoss Threads,
+`EnhancedQueueExecutor.ThreadBody.run`) makes *for a task* runs it and then its loop from the
+same method, so a variable of that method keeps this first task until the thread ends:
+the context of the request, its body and its answer. Quarkus makes one thread at the start
+by default and the others when they are needed, so 30 large pages at once, all sent, still
+held 567 to 694 MB. A thread which is made without a task keeps nothing. Newer versions
+(3.12.0) have the same method.
+
 ### Receiving request bodies
 
 Every request body of the API but a content upload is received whole on the event

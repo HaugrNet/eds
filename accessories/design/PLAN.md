@@ -2193,12 +2193,12 @@ operation and the status report the ceiling in effect (`storageCeiling`).
 Connections are held for as short a time as the work allows:
 
 - **Reads without flushes**: `CommonDao.reading` runs a read with Hibernate's flush mode
-  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with their
-  content in one query (`FeatureDao.findEntryPage`), what they are about and their authors in one more
-  each (`findEntryExternalIds`, `findMemberNames`); what was read with content is read-only and detached
+  at COMMIT after one flush. `FeatureManager.entries` reads a page that way: the entries with what they are
+  about and their content in one query (`FeatureDao.findEntryPage`, without the content `findEntries`), and their authors in one
+  more (`findMemberNames`); what was read with content is read-only and detached
   (the statements of a page do not grow with the number of entries). The page is chosen, and its content
-  measured and loaded, by that one statement, so an entry is given with the content it had at its position,
-  whatever is written meanwhile; one entry by itself is read the same way, without the bound of a page
+  measured and loaded, by that one statement, so an entry is given with the content it had at its position
+  and with the ID of what it is about, also if both are removed meanwhile; one entry by itself is read the same way, without the bound of a page
   (`FeatureDao.findEntryWithContent`). That statement is sent with a bound of 256 KiB; only a page or an entry with more is asked for a
   second time, once the answer has its place (*Streaming*, 8), and what is given is all from that last statement. An entry which grew
   between the two is looked for once more, then it is `SERVICE_BUSY`. The sum of the stored lengths

@@ -693,14 +693,14 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final PageRules rules = expired ? pruneExpired(trustee, circleFeature, circleId, query, found) : found;
 
         // The page is read without a flush before each query, and with one
-        // query for the entries and their content, one for what they are about
-        // and one for their authors. A page is bounded by the number of its
+        // query for the entries, what they are about and their content, and one
+        // for their authors. A page is bounded by the number of its
         // entries and, with the content, by its stored bytes (withContent).
         final EntryResponse response = new EntryResponse();
         dao.reading(() -> query.content()
                         ? convert(withContent(maximum -> dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry(), maximum), Constants.MAX_ENTRY_PAGE_BYTES),
                                 circleId, rules.secret())
-                        : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret(), Map.of()))
+                        : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret()))
                 .forEach(response::addEntry);
 
         return response;
@@ -1150,7 +1150,8 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         }
         final List<Entry> removed = new ArrayList<>(gone.size());
         for (int from = 0; from < gone.size(); from += CONVERT_BATCH) {
-            for (final Entry entry : convert(gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH)), circleId, circleSecret, Map.of())) {
+            final List<EntryEntity> batch = gone.subList(from, Math.min(gone.size(), from + CONVERT_BATCH));
+            for (final Entry entry : convert(batch, abouts(batch), circleId, circleSecret, Map.of())) {
                 removed.add(entry);
                 events.add(new FeatureEvent(FeatureEvent.Change.REMOVED, circleId, entry.getFeature(), entry));
             }
@@ -1380,31 +1381,39 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
 
     /** An entry as the write of it is answered, with its content: under the lock of the Circle, so nothing is written meanwhile. */
     private Entry convert(final EntryEntity entity, final String circleId, final SecretEDSKey circleSecret) {
-        return convert(List.of(entity), circleId, circleSecret, dao.findDataByMetadata(List.of(entity.getMetadata()))).getFirst();
+        return convert(List.of(entity), abouts(List.of(entity)), circleId, circleSecret, dao.findDataByMetadata(List.of(entity.getMetadata()))).getFirst();
     }
 
     /** Entries which were read with their content; they leave the persistence context afterwards. */
     private List<Entry> convert(final FeatureDao.EntriesWithContent found, final String circleId, final SecretEDSKey circleSecret) {
-        final List<Entry> entries = convert(found.entries(), circleId, circleSecret, found.content());
+        final List<Entry> entries = convert(found.entries(), found.abouts(), circleId, circleSecret, found.content());
         dao.letGo(found);
 
         return entries;
     }
 
+    private List<Entry> convert(final FeatureDao.EntriesWithoutContent found, final String circleId, final SecretEDSKey circleSecret) {
+        return convert(found.entries(), found.abouts(), circleId, circleSecret, Map.of());
+    }
+
+    /** What the entries of a write are about, read by itself: under the lock of the Circle, so nothing is removed meanwhile. */
+    private Map<Long, String> abouts(final List<EntryEntity> entities) {
+        return dao.findEntryExternalIds(entities.stream().map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
+    }
+
     /**
-     * The entries as the API gives them. What they are about and their
-     * authors' names are each read with one query for all of them, not one
-     * for each entry.
+     * The entries as the API gives them. Their authors' names are read with
+     * one query for all of them, not one for each entry.
      *
      * @param entities      The entries
+     * @param abouts        The external ID of what each is about, by the internal ID of that
      * @param circleId      ID of the Circle
      * @param circleSecret  The current Circle Secret
      * @param contents      The content to give, by the internal ID of the Metadata of its entry; empty for none
      * @return The entries, in the same order
      */
-    private List<Entry> convert(final List<EntryEntity> entities, final String circleId, final SecretEDSKey circleSecret, final Map<Long, DataEntity> contents) {
-        final Map<Long, String> abouts = dao.findEntryExternalIds(entities.stream()
-                .map(EntryEntity::getAboutId).filter(Objects::nonNull).collect(Collectors.toSet()));
+    private List<Entry> convert(final List<EntryEntity> entities, final Map<Long, String> abouts, final String circleId, final SecretEDSKey circleSecret,
+                                final Map<Long, DataEntity> contents) {
         final List<String> authors = new ArrayList<>(entities.size());
         for (final EntryEntity entity : entities) {
             authors.add(EntrySeals.openAuthor(circleSecret, this::otherSecret, circleId, entity));

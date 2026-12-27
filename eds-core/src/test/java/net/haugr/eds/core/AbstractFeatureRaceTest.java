@@ -1332,6 +1332,30 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
      * The answer of a read beside a write, which is committed just before the statement of the read which names the parts of the
      * content, or just after it: before the next statement of the read, or after the read if there is none.
      */
+    /** What is read of an entry which is about another: the page, the page without the content, or the entry by itself. */
+    private enum Reading { PAGE, BARE_PAGE, ENTRY }
+
+    @ParameterizedTest
+    @EnumSource(Reading.class)
+    void testAnEntryIsReadWithWhatItIsAboutThoughBothAreRemovedMeanwhile(final Reading reading) throws Exception {
+        inACircleOfItsOwn("readabout", ruled -> {
+            declare(ruled, NOTE, "'reply': {" + PLAIN + ", 'about': 'note'}");
+            final String note = turn(ruled, "note", null);
+            final String reply = turn(ruled, "reply", note);
+
+            final EntryResponse read = readBeside("eds_entries", Moment.AFTER, () -> remove(ruled, note), features -> switch (reading) {
+                case PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all());
+                case BARE_PAGE -> features.entries(ruled.owner(), ruled.circleId(), ruled.feature(), EntryQuery.all().content(false));
+                case ENTRY -> features.entry(ruled.owner(), ruled.circleId(), ruled.feature(), reply);
+            });
+
+            assertEquals(List.of(), idsOf(list(ruled, EntryQuery.all())), "both are removed");
+            assertEquals((reading == Reading.ENTRY) ? List.of(reply) : List.of(reply, note), idsOf(read));
+            assertEquals(note, read.getEntries().getFirst().getAbout());
+            assertEquals((reading == Reading.BARE_PAGE) ? "(no content)" : "reply", textOf(read.getEntries().getFirst()));
+        });
+    }
+
     private EntryResponse readBeside(final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
         return readBeside(PARTS, moment, write, read);
     }

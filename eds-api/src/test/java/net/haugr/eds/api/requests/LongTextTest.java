@@ -30,7 +30,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -142,7 +141,7 @@ final class LongTextTest {
         final String packageName = LongTextTest.class.getPackageName();
         try (Stream<Path> files = Files.list(SOURCES.resolve(packageName.replace('.', '/')))) {
             for (final Path file : files.filter(path -> !path.endsWith("package-info.java")).sorted().toList()) {
-                final Class<?> type = Class.forName(packageName + '.' + file.getFileName().toString().replace(".java", ""));
+                final Class<?> type = Class.forName(packageName + '.' + file.toFile().getName().replace(".java", ""));
                 if (!Modifier.isAbstract(type.getModifiers())) {
                     Arrays.stream(type.getDeclaredMethods())
                             .filter(method -> method.getName().startsWith("set") && Modifier.isPublic(method.getModifiers()))
@@ -155,7 +154,7 @@ final class LongTextTest {
     }
 
     // One request for each action, or one if there are none.
-    private static Collection<Object> requests(final Class<?> type) throws ReflectiveOperationException {
+    private static List<Object> requests(final Class<?> type) throws ReflectiveOperationException {
         final List<Object> requests = new ArrayList<>();
         if (ActionRequest.class.isAssignableFrom(type)) {
             for (final Action action : Action.values()) {

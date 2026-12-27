@@ -151,9 +151,9 @@ final class PostgresClaimsTest {
     @Test
     void testTheKeepaliveOfTheSessionOfAClaimIsShortAndIsPutBackWithTheConnection() throws SQLException {
         final DataSource database = database();
-        try (Connection physical = database.getConnection()) {
-            final Connection pooled = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] { Connection.class },
-                    (_, method, args) -> "close".equals(method.getName()) ? null : method.invoke(physical, args));
+        try (Connection physical = database.getConnection();
+             Connection pooled = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] { Connection.class },
+                     (_, method, args) -> "close".equals(method.getName()) ? null : method.invoke(physical, args))) {
             final PostgresClaims pooling = new PostgresClaims(() -> pooled);
             final List<String> before = session(physical);
 

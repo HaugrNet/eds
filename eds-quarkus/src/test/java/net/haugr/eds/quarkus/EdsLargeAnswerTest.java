@@ -152,7 +152,7 @@ final class EdsLargeAnswerTest {
          */
         boolean isFull() {
             final Channel channel = connection.get();
-            return !channel.eventLoop().submit(() -> channel.isWritable()).syncUninterruptibly().getNow();
+            return !channel.eventLoop().submit(channel::isWritable).syncUninterruptibly().getNow();
         }
 
         void forget() {
@@ -283,8 +283,8 @@ final class EdsLargeAnswerTest {
 
         void assertAnswered(final int expected, final String status) throws IOException {
             assertEquals(expected, sockets.size());
-            for (final Socket socket : sockets) {
-                assertEquals(status, new String(socket.getInputStream().readNBytes(status.length()), StandardCharsets.US_ASCII));
+            for (int i = 0; i < expected; i++) {
+                assertEquals(status, new String(sockets.get(i).getInputStream().readNBytes(status.length()), StandardCharsets.US_ASCII));
             }
         }
 

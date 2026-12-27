@@ -1286,7 +1286,8 @@ final class FeaturesTest extends DatabaseSetup {
         final long[] loads = loadsOf(() -> answered[0] = features.entries(reader, CIRCLE_1_ID, ALBUM, EntryQuery.all().kind(PHOTO).limit(5)));
         final EntryResponse fewer = answered[0];
         assertEquals(List.of(13L, 12L, 11L, 10L, 9L), positions(fewer));
-        assertEquals(5, loads[0], "the entries which were loaded for the page of five");
+        // They are looked for twice: to measure their content, and to read it.
+        assertEquals(10, loads[0], "the entries which were loaded for the page of five");
         assertEquals(5, loads[1], "the content which was loaded for the page of five");
         fewer.getEntries().forEach(entry -> assertArrayEquals(photo, Base64.getDecoder().decode(entry.getContent()), "the content of the photo at " + entry.getPosition()));
         // Without the content: the page of all entries is given, and an entry is read by itself.

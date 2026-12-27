@@ -59,6 +59,7 @@ import net.haugr.eds.core.model.ConnectionSource;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.peers.SettingsSharing;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.ContentStreamer;
 import net.haugr.eds.core.stream.RateFloor;
 import net.haugr.eds.core.stream.StreamLimit;
@@ -494,6 +495,17 @@ public class ShareBean {
     }
 
     /**
+     * Fetches a Data Object as {@link #fetchData(FetchDataRequest)}, for who counts the large content which is loaded.
+     *
+     * @param request The request
+     * @param gate    Asked before large content is loaded
+     * @return The response
+     */
+    public FetchDataResponse fetchData(final FetchDataRequest request, final ContentGate gate) {
+        return fetchData(request, false, gate);
+    }
+
+    /**
      * Fetches a Data Object as {@link #fetchData(FetchDataRequest)}, but
      * optionally only its metadata, without reading its content; used by
      * {@code GET /data/{dataId}} (PLAN.md, L1).
@@ -503,10 +515,15 @@ public class ShareBean {
      * @return The response
      */
     public FetchDataResponse fetchData(final FetchDataRequest request, final boolean metadataOnly) {
+        return fetchData(request, metadataOnly, ContentGate.OPEN);
+    }
+
+    private FetchDataResponse fetchData(final FetchDataRequest request, final boolean metadataOnly, final ContentGate gate) {
         FetchDataResponse response;
 
         try {
             final FetchDataManager manager = new FetchDataManager(settings, entityManager, metadataOnly);
+            manager.askBeforeLoading(gate);
             manager.limitAttempts(authLimit);
             manager.limitWrites(writes);
             response = manager.perform(request);

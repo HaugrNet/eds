@@ -66,6 +66,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -76,6 +77,7 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.source.RequestFacts;
 import net.haugr.eds.core.status.StatusCollector;
 
 /**
@@ -138,6 +140,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private AuthAttempts attempts = null;
     /** The limit of the writes in the write path, given by the Bean; a manager which writes needs it, see {@link #enterWrite()}. */
     private WriteLimit writes = null;
+    // Asked before large content is loaded.
+    private ContentGate contentGate = ContentGate.OPEN;
     /** The slot of this request in the writes, or null if it has none (no transaction, left out, or rolled back already). */
     private WriteLimit.Token writeToken = null;
     /** The account was made by this request (claimStone), and isn't committed yet. */
@@ -494,6 +498,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // The highest count came with the account, so the pad of a refusal reads nothing in this transaction.
         final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS, found::costly);
         StatusCollector.getInstance().active(found.byName().getId());
+        RequestFacts.current().member(found.byName().getId());
         try {
             if (found.member() == null) {
                 checkMemberAccount(found.byName(), circleId);
@@ -800,6 +805,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private void checkMemberAccount(final MemberEntity memberEntity, final String circleId) {
         // For the status of the stone: how many accounts are active, not which.
         StatusCollector.getInstance().active(memberEntity.getId());
+        RequestFacts.current().member(memberEntity.getId());
         if ((circleId == null) || (memberEntity.getMemberRole() == MemberRole.ADMIN)) {
             member = memberEntity;
         } else {
@@ -1473,6 +1479,19 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     public final void limitWrites(final WriteLimit writes) {
         this.writes = writes;
         dao.guardLocks(lock -> writes.requireCounted(dao.entityManager(), lock));
+    }
+
+    /**
+     * Gives the manager whom it asks before it loads large content.
+     *
+     * @param gate Refuses the content, or counts it
+     */
+    public final void askBeforeLoading(final ContentGate gate) {
+        contentGate = gate;
+    }
+
+    final ContentGate contentGate() {
+        return contentGate;
     }
 
     /**

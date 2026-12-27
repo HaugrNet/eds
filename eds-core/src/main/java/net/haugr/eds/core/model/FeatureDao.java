@@ -26,9 +26,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ArrayList;
-import net.haugr.eds.api.common.Constants;
-import net.haugr.eds.api.common.ReturnCode;
-import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.CircleFeatureEntity;
@@ -231,24 +228,28 @@ public final class FeatureDao extends DataDao {
     }
 
     /**
-     * Entries and their content, as both were at one moment.
+     * Entries and their content, as both were at one moment; neither of them if the content is more than was asked for.
      *
      * @param entries The entries, in their order
      * @param content The content of each which has any, by the internal ID of its Metadata
+     * @param stored  The stored length of all the content together, also if it was not read
      */
-    public record EntriesWithContent(List<EntryEntity> entries, Map<Long, DataEntity> content) {
+    public record EntriesWithContent(List<EntryEntity> entries, Map<Long, DataEntity> content, long stored) {
     }
 
     /**
      * An entry by its external ID, as {@link #findEntry}, with its content: both as they were at one moment, whatever is
-     * written meanwhile. The content has no bound here. Everything is read only: see {@link #letGo}.
+     * written meanwhile. The stored length of the content is measured by the same statement, which reads the content only if
+     * it is within the bound. Everything is read only: see {@link #letGo}.
      *
      * @param circleFeature The feature of the Circle
      * @param externalId    External ID of the entry
      * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired; empty for none
-     * @return The entry with its content, or none if there is none, or it is expired
+     * @param maximum       The most stored bytes of content to read
+     * @return The entry with its content, or none if there is none, or it is expired, or its content is over the bound
      */
-    public EntriesWithContent findEntryWithContent(final CircleFeatureEntity circleFeature, final String externalId, final Map<String, LocalDateTime> cutoffs) {
+    public EntriesWithContent findEntryWithContent(final CircleFeatureEntity circleFeature, final String externalId, final Map<String, LocalDateTime> cutoffs,
+                                                   final long maximum) {
         final StringBuilder jpql = new StringBuilder(CHOSEN).append(OF_FEATURE).append(BY_EXTERNAL_ID);
         notExpired(jpql, cutoffs);
         // There is one entry at most; a limit in a query within a query needs an order.
@@ -257,31 +258,30 @@ public final class FeatureDao extends DataDao {
                 .setParameter("id", externalId);
         bind(query, cutoffs);
 
-        return withContent(query, 1, Long.MAX_VALUE);
+        return withContent(query, 1, maximum);
     }
 
     /**
      * A page of the entries of a feature in a Circle, as {@link #findEntries}, with their content: both as they were at one
      * moment, whatever is written meanwhile. The stored length of all the content together is measured by the same
-     * statement, which reads the content only if the length is within {@link Constants#MAX_ENTRY_PAGE_BYTES}: a page which
-     * is too large is refused before any of its content is read. Everything is read only: see {@link #letGo}.
+     * statement, which reads the content only if the length is within the bound. Everything is read only: see {@link #letGo}.
      *
      * @param circleFeature The feature of the Circle
      * @param filter        The kind, name, positions and order asked for
      * @param aboutId       Only entries about this entry (internal ID), or null
      * @param limit         The most entries to return
      * @param cutoffs       For each kind which is kept up to an age, the time before which its entries are expired and not given; empty for none
-     * @return The entries with their content
-     * @throws EDSException With CONTENT_TOO_LARGE if the content of the page is more than the bound
+     * @param maximum       The most stored bytes of content to read
+     * @return The entries with their content, or none if the content of the page is over the bound
      */
     public EntriesWithContent findEntryPage(final CircleFeatureEntity circleFeature, final EntryQuery filter, final Long aboutId, final int limit,
-                                            final Map<String, LocalDateTime> cutoffs) {
+                                            final Map<String, LocalDateTime> cutoffs, final long maximum) {
         final String order = order(filter);
         final StringBuilder jpql = new StringBuilder(CHOSEN).append(conditions(filter, aboutId, cutoffs)).append(order).append(WITH_CONTENT).append(order);
         final TypedQuery<Object[]> query = entityManager.createQuery(jpql.toString(), Object[].class);
         bind(query, circleFeature, filter, aboutId, cutoffs);
 
-        return withContent(query, limit, Constants.MAX_ENTRY_PAGE_BYTES);
+        return withContent(query, limit, maximum);
     }
 
     private EntriesWithContent withContent(final TypedQuery<Object[]> query, final int limit, final long maximum) {
@@ -301,14 +301,13 @@ public final class FeatureDao extends DataDao {
                 content.put(entry.getMetadata().getId(), data);
             }
         }
-        final EntriesWithContent found = new EntriesWithContent(List.copyOf(entries.values()), content);
+        final EntriesWithContent found = new EntriesWithContent(List.copyOf(entries.values()), content, stored);
         if (stored > maximum) {
+            // Else the entries of a later look would be these, and not as they are stored then.
             letGo(found);
-            throw new EDSException(ReturnCode.CONTENT_TOO_LARGE, "The page is too large: its content is more than "
-                    + (maximum / (1024 * 1024)) + " MiB as it is stored; ask for fewer entries, or without the content.");
         }
 
-        return found;
+        return (stored > maximum) ? new EntriesWithContent(List.of(), Map.of(), stored) : found;
     }
 
     /**

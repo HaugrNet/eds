@@ -13,7 +13,7 @@ This document is the security design of the stone (the backend): what EDS promis
 - Authentication and passphrase rules (the passphrase floor, the order of the checks of a login, the cost of a passphrase and unknown names, guessing at an account, a passphrase is the Member's alone, the account recovery code)
 - Names, invitations and Circle Administrators
 - Sessions; Copies, folders and visibility; Settings; Data Types
-- The size of a request; Places of the streams; Places of the writes; The storage ceiling; The socket before and after AUTH
+- The size of a request; Places of the streams; Places of the large answers; Places of the writes; The storage ceiling; The socket before and after AUTH
 - The key schedule of the MasterKey; The MasterKey source; Replacing the MasterKey; Several stones on one database
 - Safe defaults of the server
 - What the database holds, and what someone who only has the database can do
@@ -440,6 +440,16 @@ Trade-offs:
 - The lifetime of a place stays the stream transaction timeout (`eds.stream.transaction.timeout.seconds`, an hour), as the bound for a place whose response was never written. A reader which keeps exactly the slowest pace (32 KiB/s, about 118 MB in the hour) holds its place, one of the at most 16 connections of streams, and a worker for up to an hour; that is the bound, and the pace floor is its cost, not the protection (the shares are). A place whose time is over is given back and its stream ended when the next place is taken or the next write counted (`StreamLimit`); from then on it would hold its connection without being counted.
 - A Member who holds all six places, leaves one and asks again at once can be answered 503 until the left download is over (mostly one read of the database), and so can another Member while the stone is full. Rune and Tolk repeat a read which was answered 503, but not what the browser itself reads by the address of a download token (`<img>`, `<video>`): a picture which meets it stays broken and a thumbnail stays its icon until it is shown again, and a seek stops the film.
 - There is no queue for the freed places (it leaves the holders holding), and no penalty for a Member whose downloads were ended (a mobile client which loses its network would be punished).
+
+## Places of the large answers
+
+A worker which writes a JSON answer waits, without a deadline, while its client does not read and more than 64 KiB is under way. So an answer over 48 KiB to a read takes one of 32 places of the stone, 6 for a Member (`AnswerPlaces`, `PLAN.md`), with the shares by source and by Member of the streams: when all are taken, the oldest place of whoever holds most goes to somebody who holds two fewer, and the connection of the answer which had it is closed; else the read is answered `SERVICE_BUSY`. Together with the at most 32 answers with large content (below), the 16 streams and the 64 requests which wait for a passphrase that is 144 of 200 workers, so logins, small answers and writes go on. A smaller answer never makes a worker wait.
+
+The answer to a write is never refused and never cut, as the write is done and a client would repeat it. The answers about entries are small ("What the answer to a write leaves out", `FEATURES.md`); what is left are the lists after a change of the settings and of the status keys, which only the Stone Administrator can make long: a Stone Administrator who does not read them holds a worker for each connection, without a place.
+
+**Large content is loaded only with a place.** This place bounds what is held by answers which nobody reads, not what is loaded at the same moment, as the answer is ready when it takes it. An answer with content of entries or of a Data Object of more than 256 KiB, as stored, costs up to 4.7 times its content while it is loaded, so it takes another place before (`LargeContent`): the core measures the content, asks, and only then loads it. All of them together may take a third of the heap: at 512 MB, 1 GB and 2 GB 3, 7 and 14 answers at once, and 1, 3 and 7 of a Member. A read without a place is answered `SERVICE_BUSY`, with nothing loaded; nobody waits for one. They are places of their own, so large content never keeps a list from its place.
+
+What is left (Low): as many accounts as there are places, each of which asks again before the time of its place is over, keep the large reads of others busy, but not the lists, the logins, the writes and Rune. A reader slower than about 70 KB/s can be cut again and again while all places are taken; he asks for fewer entries, or takes the content of an object as a download, which goes on where it stopped. A write which closes or renames an entry with large content loads that content without a place, as do copies, which are bounded by their number. An entry larger than the inline limit of today, from before the limit was lowered, costs more than its place.
 
 ## Places of the writes
 

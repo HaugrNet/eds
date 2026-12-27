@@ -58,6 +58,7 @@ final class OperationDocumenter {
             + "`eds.db.lock.timeout`, or (for a write) the Member has four writes going at once or the writes and the downloads under way "
             + "have taken the share of the database connections which the stone allows them (`eds.db.pool.size`, less a reserve), "
             + "or the pool of the database had no free connection for it within the acquisition time of 5 seconds (`eds.db.pool.size`), "
+            + "or (for a read with an answer over 48 KiB, or with over 256 KiB of content) the stone or the Member has as many of them under way as are allowed, "
             + "and nothing was changed. Repeat the request after a second.";
     static final String BUSY = "The source of the request has " + BUSY_CAUSES;
     static final String BUSY_WITH_PASSPHRASE = "The stone is checking as many passphrases as it allows (`eds.auth.concurrent.passphrases`, "

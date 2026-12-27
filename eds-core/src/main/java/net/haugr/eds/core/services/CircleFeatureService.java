@@ -41,6 +41,7 @@ import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.core.FeatureBean;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.LargeContent;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -201,7 +202,7 @@ public class CircleFeatureService {
             @QueryParam(Constants.FIELD_CONTENT) final Boolean content) {
         return CommonService.runResourceRequest(settings, authorization, new Authentication(),
                 r -> featureBean.entries(r.getCredential(), circleId, feature, EntryQuery.all().kind(kind).about(about).namePrefix(name)
-                        .after(after).before(before).oldestFirst(oldestFirst).limit(limit).content(content)),
+                        .after(after).before(before).oldestFirst(oldestFirst).limit(limit).content(content), LargeContent.gate()),
                 "GET /circles/{circleId}/features/{feature}/entries");
     }
 
@@ -292,7 +293,7 @@ public class CircleFeatureService {
             @Parameter(description = "Name of the feature.", required = true) @PathParam("feature") final String feature,
             @Parameter(description = "ID of the entry.", required = true) @PathParam("entryId") final String entryId) {
         return CommonService.runResourceRequest(settings, authorization, new Authentication(),
-                r -> featureBean.entry(r.getCredential(), circleId, feature, entryId), "GET /circles/{circleId}/features/{feature}/entries/{entryId}");
+                r -> featureBean.entry(r.getCredential(), circleId, feature, entryId, LargeContent.gate()), "GET /circles/{circleId}/features/{feature}/entries/{entryId}");
     }
 
     /**

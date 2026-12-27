@@ -65,18 +65,24 @@ import net.haugr.eds.api.responses.EntryResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
 import net.haugr.eds.core.features.FeatureEvent;
+import net.haugr.eds.core.jce.DataFormat;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.LockTimeout;
+import net.haugr.eds.core.model.entities.DataEntity;
 import net.haugr.eds.core.model.entities.EntryEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import net.haugr.eds.core.stream.ContentGate;
+import net.haugr.eds.core.stream.LargeContent;
 import net.haugr.eds.core.stream.WriteLimit;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -297,12 +303,13 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
 
     /**
      * A page which is measured and read by two statements could be taken over the bound by a replacement which is committed between
-     * them. The listing sends one statement which touches the content, so there is no between: a statement inspector counts them, and
-     * commits a replacement before a second one would be sent. The count proves how many statements touch the content; that a page
-     * is consistent follows from there being one, as a statement sees one snapshot of the database at READ COMMITTED.
+     * them. The listing sends one statement which touches the content for a small page, and for a large one a second one, which
+     * measures and reads it all anew: a statement inspector counts them, and commits a replacement before a third one would be
+     * sent. The count proves how many statements touch the content; that a page is consistent follows from the last one giving it
+     * all, as a statement sees one snapshot of the database at READ COMMITTED.
      */
     @Test
-    void testAReplacementCommittedWhereASecondStatementWouldBeSentDoesNotChangeThePage() {
+    void testAReplacementCommittedWhereAThirdStatementWouldBeSentDoesNotChangeThePage() {
         final String circleId = albumCircle(PHOTO_BYTES);
         final byte[] owner = session(MEMBER_1);
         final int full = 7;
@@ -316,7 +323,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
             final AtomicInteger statements = new AtomicInteger();
             final EntryResponse page;
             try (Session session = own.unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
-                if (sql.toLowerCase(Locale.ROOT).contains("eds_data_parts") && (statements.incrementAndGet() == 2)) {
+                if (sql.toLowerCase(Locale.ROOT).contains("eds_data_parts") && (statements.incrementAndGet() == 3)) {
                     final EntryResponse replaced = inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, small, photo(PHOTO_BYTES)));
                     assertTrue(replaced.isOk(), replaced.getReturnMessage());
                 }
@@ -330,7 +337,7 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
                 }
             }
 
-            assertEquals(1, statements.get(), "the statements of the listing which touch the content");
+            assertEquals(2, statements.get(), "the statements of the listing which touch the content");
             assertTrue(page.isOk(), page.getReturnMessage());
             assertEquals(full + 1, page.getEntries().size());
             assertEquals(100, Base64.getDecoder().decode(page.getEntries().getFirst().getContent()).length, "the small photo, as it was when the page was read");
@@ -765,6 +772,139 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     }
 
     /** A Circle of member1, where member2 writes, with a feature of the test's own switched on, which has the one kind "note". */
+    // =========================================================================
+    // Large content is announced before it is loaded
+    // =========================================================================
+
+    private static final String LARGE_SPOT = "'spot': {'add': 'WRITE', 'change': ['author'], 'remove': ['author'], 'keep': 'member', 'size': 4000000}";
+    private static final int LARGE = 400_000;
+
+    /** Refused, nothing of the content was loaded, though it was measured. */
+    @Test
+    void testLargeContentWhichIsRefusedIsNotLoaded() {
+        final String circleId = albumCircle(MIB);
+        final byte[] owner = session(MEMBER_1);
+        final ContentGate closed = (_, _) -> {
+            throw new EDSException(ReturnCode.SERVICE_BUSY, "No place.");
+        };
+        try {
+            final String photo = addPhoto(owner, circleId, MIB);
+            assertRefusedUnloaded(ReturnCode.SERVICE_BUSY, "No place.", features -> features.entries(owner, circleId, ALBUM, EntryQuery.all(), closed));
+            assertRefusedUnloaded(ReturnCode.SERVICE_BUSY, "No place.", features -> features.entry(owner, circleId, ALBUM, photo, closed));
+        } finally {
+            removeAlbum(circleId);
+        }
+    }
+
+    private void assertRefusedUnloaded(final ReturnCode code, final String message, final Function<FeatureBean, EntryResponse> read) {
+        final Statistics statistics = own.unwrap(SessionFactory.class).getStatistics();
+        final boolean enabled = statistics.isStatisticsEnabled();
+        statistics.clear();
+        statistics.setStatisticsEnabled(true);
+        try {
+            final EntryResponse refused = inOwnTransaction(em -> read.apply(new FeatureBean(em, settings, null, albumLimit)));
+            assertEquals(code.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+            assertEquals(message, refused.getReturnMessage());
+            assertEquals(0, statistics.getEntityStatistics(DataEntity.class.getName()).getLoadCount(), "the content which was loaded");
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+    }
+
+    /** 256 KiB as they are stored are the most which is read without asking, by the one statement which measures it. */
+    @Test
+    void testOnlyContentOverTheBoundIsAnnouncedWithItsStoredBytes() {
+        final String circleId = albumCircle(MIB);
+        final byte[] owner = session(MEMBER_1);
+        final List<Long> asked = new ArrayList<>();
+        final ContentGate gate = (_, stored) -> asked.add(stored);
+        try {
+            addPhoto(owner, circleId, 1000);
+            final long rest = LargeContent.WITHOUT_A_PLACE - storedBytesOfAlbum(circleId);
+            final int bytes = Math.toIntExact(rest - (DataFormat.ciphertextLength(rest, DataFormat.DEFAULT_CHUNK_SIZE) - rest));
+            final String photo = addPhoto(owner, circleId, bytes);
+            assertEquals(LargeContent.WITHOUT_A_PLACE, storedBytesOfAlbum(circleId));
+
+            assertEquals(2, accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(owner, circleId, ALBUM, EntryQuery.all(), gate))).getEntries().size());
+            assertEquals(List.of(), asked);
+
+            final EntryRequest longer = photo(bytes + 1);
+            accepted(inOwnTransaction(em -> new FeatureBean(em, settings, null, albumLimit).changeEntry(owner, circleId, ALBUM, photo, longer)));
+            assertEquals(2, accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(owner, circleId, ALBUM, EntryQuery.all(), gate))).getEntries().size());
+            assertEquals(List.of(LargeContent.WITHOUT_A_PLACE + 1), asked);
+            // The larger of the two by itself is within the bound.
+            assertEquals(1, accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entry(owner, circleId, ALBUM, photo, gate))).getEntries().size());
+            assertEquals(1, asked.size());
+        } finally {
+            removeAlbum(circleId);
+        }
+    }
+
+    /** What is given is what the last look found, all of it as it was then: position, name, content, and that it was changed. */
+    @Test
+    void testAnEntryReplacedWhenItsLargeContentIsAnnouncedIsGivenWholly() throws Exception {
+        inACircleOfItsOwn("announced", ruled -> {
+            declare(ruled, LARGE_SPOT, NOTE);
+            putLarge(ruled, "old", LARGE);
+            turn(ruled, "note", null);
+
+            final EntryResponse page = accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entries(ruled.owner(), ruled.circleId(), ruled.feature(),
+                    EntryQuery.all().kind("spot"), (_, _) -> putLarge(ruled, "new", 2 * LARGE))));
+            assertLargeSpot(page, 3, "new", 2 * LARGE);
+
+            // The bound of one entry is the length which was measured, so more is asked for, and looked for, once more.
+            final List<Long> asked = new ArrayList<>();
+            final String spot = page.getEntries().getFirst().getEntryId();
+            final EntryResponse one = accepted(inOwnTransaction(em -> new FeatureBean(em, settings).entry(ruled.owner(), ruled.circleId(), ruled.feature(), spot, (_, stored) -> {
+                asked.add(stored);
+                if (asked.size() == 1) {
+                    putLarge(ruled, "newer", 3 * LARGE);
+                }
+            })));
+            assertLargeSpot(one, 4, "newer", 3 * LARGE);
+            assertEquals(2, asked.size(), "asked for " + asked);
+
+            // And not for ever.
+            asked.clear();
+            final EntryResponse busy = inOwnTransaction(em -> new FeatureBean(em, settings).entry(ruled.owner(), ruled.circleId(), ruled.feature(), spot, (_, stored) -> {
+                asked.add(stored);
+                putLarge(ruled, "growing", (3 + asked.size()) * LARGE);
+            }));
+            assertEquals(ReturnCode.SERVICE_BUSY.getCode(), busy.getReturnCode(), busy.getReturnMessage());
+            assertEquals("The entry was changed while it was read; try again.", busy.getReturnMessage());
+            assertEquals(2, asked.size(), "asked for " + asked);
+        });
+    }
+
+    @Test
+    void testAPageWhichGrowsOverItsBoundWhenItIsAnnouncedIsRefused() {
+        final String circleId = albumCircle(PHOTO_BYTES);
+        final byte[] owner = session(MEMBER_1);
+        try {
+            for (int i = 0; i < 7; i++) {
+                addPhoto(owner, circleId, PHOTO_BYTES);
+            }
+            assertRefusedUnloaded(ReturnCode.CONTENT_TOO_LARGE, TOO_LARGE, features -> features.entries(owner, circleId, ALBUM, EntryQuery.all(),
+                    (_, _) -> addPhoto(owner, circleId, PHOTO_BYTES)));
+        } finally {
+            removeAlbum(circleId);
+        }
+    }
+
+    private void putLarge(final Ruled ruled, final String name, final int bytes) {
+        final EntryRequest spot = photo(bytes);
+        spot.setKind("spot");
+        spot.setName(name);
+        accepted(inOwnTransaction(em -> new FeatureBean(em, settings).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), spot)));
+    }
+
+    private static void assertLargeSpot(final EntryResponse response, final long position, final String name, final int bytes) {
+        assertEquals(1, response.getEntries().size());
+        final Entry spot = response.getEntries().getFirst();
+        assertEquals(position + " " + name + " changed", spot.getPosition() + " " + spot.getName() + ((spot.getChanged() != null) ? " changed" : ""));
+        assertEquals(bytes, Base64.getDecoder().decode(spot.getContent()).length);
+    }
+
     private record Ruled(String circleId, String feature, byte[] owner) {
     }
 

@@ -159,6 +159,9 @@ request is rolled back as a whole: the removal of entries past their age, which 
 is not completed, and a page which stays too large repeats that work, until it is asked for with
 fewer entries or without the content.
 
+The stone gives only a few answers with more than 256 KiB of content at once (`SERVICE_BUSY` above that, before
+any content is loaded); a client asks for one such page after the other.
+
 | Query | Notes |
 |---|---|
 | `kind` | Only entries of this kind. |

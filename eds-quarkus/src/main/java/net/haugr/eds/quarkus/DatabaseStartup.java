@@ -79,6 +79,7 @@ public class DatabaseStartup {
     private final Database database;
     // Volatile, as other threads read it without waiting for an attempt.
     private volatile State state = State.PENDING;
+    private volatile boolean startOver = false;
     private int attempts = 0;
 
     /**
@@ -171,9 +172,14 @@ public class DatabaseStartup {
                 // The database chosen says whether this is a test stone: one with a database URL never is.
                 startupBean.armClaim(database == Database.H2);
                 state = State.STARTED;
-                if (managementBean != null) {
-                    // Without a valid MasterKey source, EDS stays locked.
-                    managementBean.loadMasterKey();
+                try {
+                    if (managementBean != null) {
+                        // Without a valid MasterKey source, EDS stays locked.
+                        managementBean.loadMasterKey();
+                    }
+                } finally {
+                    // Also after a load which failed: the stone runs on, locked.
+                    startOver = true;
                 }
             }
         }
@@ -199,6 +205,18 @@ public class DatabaseStartup {
      */
     public State getState() {
         return state;
+    }
+
+    /**
+     * Whether the start is over: the database is prepared, and the MasterKey
+     * was loaded or could not be. Later than {@link State#STARTED}, as the load
+     * may write rows of every Member (the start mode which seals them anew),
+     * and what runs beside it could make it fail.
+     *
+     * @return True once the start is over
+     */
+    public boolean isStartOver() {
+        return startOver;
     }
 
     /**

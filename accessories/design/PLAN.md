@@ -2261,9 +2261,15 @@ Connections are held for as short a time as the work allows:
   whose secret can't be had, is not marked. Copy and move run in a transaction with the
   stream timeout; delete, update and move never load the old content (JPQL bulk delete;
   a managed instance is detached first so its cascade can't re-persist the metadata).
-- **Sanity job** (`SanitizerBean`, scheduled hourly by `SanitizerSchedule` once the
-  MasterKey is unlocked, one stone at a time through `Claims.SANITY`; also once at
-  startup if `eds.sanity.check.startup` is true): `SanityManager` first removes expired
+- **Sanity job** (`SanitizerBean`, scheduled by `SanitizerSchedule`, one stone at a time through
+  `Claims.SANITY`): `SanitizerSchedule` asks each minute, from 10 s after the scheduler began, whether a run
+  is due, and then takes the claim. Nothing is due before the start is over (`DatabaseStartup.isStartOver`: the database
+  is prepared, and the load of the MasterKey has ended, also by a failure; not `STARTED`, as that load
+  writes the rows of all Members in the start mode which seals them anew, and a run deletes expired invitations). The first
+  tick after that begins a run if `eds.sanity.check.startup` is true, so the start itself reads no content and waits for
+  no run; with false, that tick only sets the time from which the hour counts. The next run is due an hour after
+  the begin of the last one, which is set when the claim is given: a run which fails is not repeated each minute, a claim which
+  is refused is asked for again each minute. A locked stone runs it too. `SanityManager` first removes expired
   sessions and invitations; then, in blocks of 100 object IDs not checked within
   `eds.sanity.check.interval.days` (180; 0 switches the checks off) and not failed, it
   computes the digest over the stored ciphertext while reading it part by part and
@@ -2294,8 +2300,15 @@ Connections are held for as short a time as the work allows:
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Reporting**: `SanityReport` (last run, checked, failed in the run, failed in total) and the health group
   `/q/health/group/sanity` on the management port (SmallRye Health, `SanityHealthCheck`),
-  DOWN while the total is above 0 (data: `enabled`, `lastRun`, `checkedLastRun`,
-  `failedLastRun`, `failedObjects`).
+  DOWN while the total is above 0, is not known, or the last run failed (data: `enabled`, `lastRun`, `checkedLastRun`,
+  `failedLastRun`, `failedObjects`, `failedObjectsKnown`, `checkFailed`).
+  - *Counted at the start*, without reading content (`SanitizerBean.recount`, called by `StartupBean` once the settings are read, with
+    a timeout of 60 s, which is not a setting): so the marks made before a restart are told at once. A count which fails is logged and
+    doesn't stop the start.
+  - *Not known* (`failedObjectsKnown` false) until a count has succeeded, and after one which failed, at the start or at the end
+    of a run; the next one which succeeds sets it true. `failedObjects` stays a number.
+  - *A run which failed* (`checkFailed` true) ended by an exception, so the content behind it was not checked. Only
+    the next run which ends sets it false, not a count, as a count says nothing about the content.
   - *Raised*, once for each change into FAILED, as soon as the mark of a download, a fetch of inline content, a refused copy
     or move, a rotation or the check of a run on a damaged object has committed (the fetch counts when the transaction of its
     request has committed, `SettingsSharing.afterCommit`): a mark which was skipped, because the row was held or the content replaced,
@@ -2308,10 +2321,9 @@ Connections are held for as short a time as the work allows:
   - *Too high*: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the total until the
     next run which ends, also if the run under way made the mark, and a mark committed just before the count of a run can be
     in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while
-    runs fail, the stone is locked, or another stone or session holds the claim.
-  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as limits of today, the marks made before a
-    restart until the first run has ended (the last run is `never` until then), and a mark made by another stone until the own next run
-    which ends.
+    runs fail, or another stone or session holds the claim.
+  - *Too low*: a mark whose commit was not confirmed, until a run ends; and, as a limit of today, a mark made by another stone until
+    the own next run which ends.
 
   The group isn't part of readiness, so damaged data doesn't
   take the stone out of service. There is no metric (the stack has no metrics library).
@@ -2662,9 +2674,9 @@ its settings until the next message, gap or start.
 | `eds.system.locale` | `EN` | not checked | Locale of log numbers |
 | `eds.show.all.circles` | `false` | not checked | Members see every Circle's name, not only their own |
 | `eds.show.trustees` | `false` | not checked | A Member sees every Circle of every Member, not only shared ones |
-| `eds.sanity.check.startup` | `true` | not checked | Run the sanity check at startup |
+| `eds.sanity.check.startup` | `true` | not checked | Run a sanity check after each start, in the background |
 | `eds.sanity.check.interval.days` | `180` | 0 to 3650; 0 off | Days before an object is checked again |
-| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and at startup) |
+| `eds.sanity.check.max.objects` | `1000` | 0 to 10,000,000; 0 none | Objects per sanity run (hourly and after a start) |
 | `eds.session.timeout.minutes` | `480` | 5 to 10080 | Session lifetime |
 | `eds.session.max.per.member` | `10` | 1 to 1000 | Sessions of a Member; a login ends the one expiring first |
 | `eds.auth.max.failed.attempts` | `0` | 0 to 1000; 0 off | Failed passphrases before an account is locked |
@@ -3145,7 +3157,7 @@ others' Session.
 | A request with an expired Session | The row stays (a failed request leaves nothing, so the removal which the request makes is rolled back; the sanity job deletes it) and the answer is `AUTHENTICATION_WARNING` "The Session has expired." (an unknown token: "No Session could be found."; one which does not open: "Cannot authenticate the Account from the given Session.") |
 | A new passphrase is set or the Member gets new keys (the Member's own change, recovery with a new passphrase, accepting an invitation, `rotateKeys`, invalidating the account) | All of the Member's Sessions are removed (`CommonDao.removeSessions`) |
 | Deleting the account | The Sessions go with it (foreign key `ON DELETE CASCADE`) |
-| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`) while the stone is unlocked, and at the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
+| The sanity job | Removes the Sessions whose `expire` has passed (`session.removeExpired`), in each of its runs: hourly (`SanitizerSchedule`), on a locked stone too, and after the start if `eds.sanity.check.startup` is on; the interval of `eds.sanity.check.interval.days` is that of the check of the Data Objects, not of this removal |
 | Replacement of the MasterKey | All Sessions removed at the take-over; the stragglers at the retirement |
 
 A **download token** is bound to the Session it was made with (its AAD is
@@ -4139,8 +4151,8 @@ the key is loaded (start, and the unlock by request, which locks again on a fail
 the manifest row, and the memory of the stone is then set from the rows which were checked
 (`SettingManager.adoptStored`, called through `MasterKeyManager.adoptSettings`: every value as stored, the
 passphrase floors too, a setting which is not stored goes, `eds.is.ready` stays the stone's own), so
-what was read before the key is not used any longer; whether the sanity check runs at the start is
-decided before the key, from the rows as read. The unlock by request checks the rows first without the
+what was read before the key is not used any longer; whether a sanity check follows the start is
+decided when the start is over, so from the checked rows if the stone is unlocked, else from the rows as read. The unlock by request checks the rows first without the
 lock, before the work of a passphrase, and checks and sets them under the lock as its last step. Between the two it
 authenticates the Stone Administrator, and what that writes for an account (the new passphrase after a recovery
 code, the first account of a stone without accounts, a recovery code) is written with a copy of the rows which the

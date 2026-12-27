@@ -40,7 +40,7 @@ final class SanityReportTest {
         // Two marks are committed and counted while the run counts; its count, 5, holds neither.
         SanityReport.contentFailed();
         SanityReport.contentFailed();
-        SanityReport.completed(ENDED, true, 9, 1, 5, asked);
+        SanityReport.completed(new SanityReport.Run(ENDED, true, 9, 1, 0, 0, null), 5, asked);
 
         final SanityReport.Snapshot report = SanityReport.current();
         assertEquals(7, report.failedTotal(), "the marks are not set back by the count of the run");
@@ -56,7 +56,7 @@ final class SanityReportTest {
         SanityReport.contentFailed();
         final long asked = SanityReport.marks();
 
-        SanityReport.completed(ENDED, false, 0, 0, 3, asked);
+        SanityReport.completed(new SanityReport.Run(ENDED, false, 0, 0, 0, 0, null), 3, asked);
 
         final SanityReport.Snapshot report = SanityReport.current();
         assertEquals(3, report.failedTotal());
@@ -66,7 +66,7 @@ final class SanityReportTest {
 
     @Test
     void testAMarkAfterARunIsAddedToItsCount() {
-        SanityReport.completed(ENDED, true, 0, 0, 4, SanityReport.marks());
+        SanityReport.completed(new SanityReport.Run(ENDED, true, 0, 0, 0, 0, null), 4, SanityReport.marks());
 
         SanityReport.contentFailed();
 

@@ -53,13 +53,14 @@ INSERT INTO eds_settings (name, setting, row_mac) VALUES
     ('eds.stream.min.bytes.per.second', '32768', '1.1.KbIyIUteSpQw3ThaKTAOrYt56qw/ZXAI/4VqpTtYZd8='),
     ('eds.data.max.inline.size', '10485760', '1.1.j9G8dEL0rEuw71xXRzm6IMfjAPc2ukxTfWkZuC8BnXk='),
     ('eds.data.max.total.size', '0', '1.1.vjvjUBLPzvnfDhL/B/GSdiqSBxYTfoFcUQvOkXHi62I='),
-    ('eds.sanity.check.max.objects', '1000', '1.1.lnSBZRL0gNIgCdlPsuwOa6TDlOm535JQMiiC7vXKKuI='),
-    ('eds.stone.name', '', '1.1.ITV5EjgS5Xmu1gGiHZkG3uaTMf8HYF4u8bfo95/6+Kk='),
-    ('eds.status.load.interval.seconds', '5', '1.1.xVkOHDOOfZk9Yt7xeP458BVW9ppO11iXMNcdBCm31pY='),
-    ('eds.status.inventory.interval.minutes', '60', '1.1.mtn827CtQFkIhdyS43xTTCDRFGJxLFEWjORYqdtPDlI='),
-    ('eds.cors.value', '', '1.1.dV+qj2GxMsFJ9RKMnNNv7XeJXu0RN1BqZ/ZJtktoXhY='),
-    ('eds.is.ready', 'true', '1.1.RiFYi5xRCQHKmJcMHDUYLcDqdssJYFxf24iLMcVYG/Q='),
-    ('eds.seal.manifest', '1.1.NnedCQvNIv+YJ4PJMXzn4Y9k4VGcBw1v2xH9w9l6tt8=', '1.1.YqIeQuJEVLo6PXuIwM7kFFAf2DS61BU0dBmLixufbGo=');
+    ('eds.sanity.check.max.percent', '100', '1.1.DMyLysikpbesZpLJfn5W6KldZ75BT3K9Szt6FlMwGsY='),
+    ('eds.sanity.check.frequency', 'nightly', '1.1.IYpi2j8s0NpF1xShvGjdKVUcNcW1KZT7BtteR84tMAk='),
+    ('eds.stone.name', '', '1.1.hM8LDUSsgmzzJCiXiEVFfxeSF9dAEJjUZ1jo9exHGJo='),
+    ('eds.status.load.interval.seconds', '5', '1.1.f42V/pnRJhoyzEpf+8PU5UJf68SKvUPiGCtPGrhiCM0='),
+    ('eds.status.inventory.interval.minutes', '60', '1.1.YB2k8YO5y5YFnYQHuGEqzkmxMFUbg1BQGcXnQe6mwWs='),
+    ('eds.cors.value', '', '1.1.eZXv8KwSw6Sl8Y36GpF8VZhv+SqLLuWtvfft+/wX5/0='),
+    ('eds.is.ready', 'true', '1.1.Z/kXYOUJrAV6Abll/UiWyTgEnW6JV3nMlu17d0d4Fus='),
+    ('eds.seal.manifest', '1.1.cNuJ+0//eslotzAr58pAbj0XKAFkIwJqG3DFNemSFjM=', '1.1.CPt5YBf7nwOk6L2sGkP9+lOsDS56kdnv5Y5e+HG9xIo=');
 
 -- Default Administrator User, it is set at the first request to the System, and
 -- is thus needed for loads of tests. Remaining Accounts is for "member1" to

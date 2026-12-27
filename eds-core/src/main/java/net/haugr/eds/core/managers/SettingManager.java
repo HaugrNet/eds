@@ -38,6 +38,7 @@ import net.haugr.eds.api.responses.SettingResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.enums.Permission;
+import net.haugr.eds.core.enums.SanityFrequency;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
@@ -559,11 +560,16 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case DOWNLOAD_TOKEN_LIFETIME:
                 checkRange(setting, value, 1, 1440);
                 break;
+            case SANITY_FREQUENCY:
+                if (SanityFrequency.find(value) == null) {
+                    throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be hourly, nightly or a day of the week, monday to sunday.");
+                }
+                break;
             case SANITY_INTERVAL:
                 checkRange(setting, value, 0, 3650);
                 break;
-            case SANITY_MAX_OBJECTS:
-                checkRange(setting, value, 0, 10_000_000);
+            case SANITY_MAX_PERCENT:
+                checkRange(setting, value, 1, 100);
                 break;
             case STREAM_TRANSACTION_TIMEOUT:
                 checkRange(setting, value, 1, 86_400);
@@ -580,7 +586,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
             case DATA_MAX_TOTAL_SIZE:
                 checkLongRange(setting, value, 0, Settings.MAX_TOTAL_SIZE);
                 break;
-            case RECOVERY_ENABLED:
+            case RECOVERY_ENABLED, SANITY_STARTUP:
                 if (!"true".equals(value) && !"false".equals(value)) {
                     throw new EDSException(ReturnCode.SETTING_WARNING, THE_VALUE_FOR + setting.getKey() + "' must be true or false.");
                 }
@@ -770,7 +776,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
 
     /**
      * The values EDS accepts for the settings with a fixed choice: the
-     * algorithms it supports.
+     * algorithms it supports, and when the sanity check runs.
      *
      * @return Setting keys with their allowed values
      */
@@ -780,6 +786,7 @@ public final class SettingManager extends AbstractManager<CommonDao, SettingResp
         map.put(StandardSetting.ASYMMETRIC_ALGORITHM.getKey(), names(findEntriesForType(KeyAlgorithm.Type.ASYMMETRIC)));
         map.put(StandardSetting.PBE_ALGORITHM.getKey(), names(findEntriesForType(KeyAlgorithm.Type.PASSWORD)));
         map.put(StandardSetting.HASH_ALGORITHM.getKey(), names(EnumSet.allOf(HashAlgorithm.class)));
+        map.put(StandardSetting.SANITY_FREQUENCY.getKey(), Arrays.stream(SanityFrequency.values()).map(SanityFrequency::value).toList());
 
         return map;
     }

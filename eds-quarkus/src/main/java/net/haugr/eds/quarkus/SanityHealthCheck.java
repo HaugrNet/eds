@@ -29,7 +29,8 @@ import org.eclipse.microprofile.health.HealthCheckResponseBuilder;
  * {@code /q/health/group/sanity}. It is DOWN while any Data Object is marked
  * as failed, so monitoring raises an alarm, while a good backup still
  * exists, and while that isn't known: the marked Data Objects could not be
- * counted, or the last run ended by an exception. It is a separate group, so damaged data doesn't take the instance
+ * counted, the last run ended by an exception, or there are Data Objects
+ * which can't be checked. It is a separate group, so damaged data doesn't take the instance
  * out of service (readiness).</p>
  *
  * @author Kim Jensen
@@ -48,14 +49,19 @@ public class SanityHealthCheck implements HealthCheck {
     public HealthCheckResponse call() {
         final SanityReport.Snapshot report = SanityReport.current();
         final HealthCheckResponseBuilder builder = HealthCheckResponse.named("EDS sanity")
-                .status((report.failedTotal() == 0) && report.failedKnown() && !report.checkFailed())
+                .status((report.failedTotal() == 0) && report.failedKnown() && !report.checkFailed() && (report.uncheckable() == 0) && !report.moreUncheckable())
                 .withData("enabled", report.enabled())
                 .withData("lastRun", (report.lastRun() != null) ? report.lastRun().toString() : "never")
                 .withData("checkedLastRun", report.checked())
                 .withData("failedLastRun", report.flawed())
+                .withData("unresolvedLastRun", report.run().unresolved())
+                .withData("dueObjects", report.run().due())
+                .withData("oldestCheck", (report.run().oldestCheck() != null) ? report.run().oldestCheck().toString() : "none")
                 .withData("failedObjects", report.failedTotal())
                 .withData("failedObjectsKnown", report.failedKnown())
-                .withData("checkFailed", report.checkFailed());
+                .withData("checkFailed", report.checkFailed())
+                .withData("uncheckableObjects", report.uncheckable())
+                .withData("moreUncheckable", report.moreUncheckable());
 
         return builder.build();
     }

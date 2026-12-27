@@ -38,6 +38,7 @@ import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.managers.SanityManager;
 import net.haugr.eds.core.model.DataDao;
+import net.haugr.eds.core.model.DueObject;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.DataPart;
@@ -87,7 +88,7 @@ final class SanityGapTest extends DatabaseSetup {
     /**
      * A block of objects which can't be resolved (the read of their checksum
      * fails, as with a failure of the database) is followed by a healthy one,
-     * which is checked in the same run: the run goes on after the last id
+     * which is checked in the same run: the run goes on after the last one
      * tried, where it would look at the same block again.
      */
     @Test
@@ -109,41 +110,6 @@ final class SanityGapTest extends DatabaseSetup {
         assertEquals(3, reads.attempts());
     }
 
-    /** A run stops after as many unresolved objects as the limit, so it is bounded. */
-    @Test
-    void testUnresolvedObjectsAreBoundedByTheLimit() {
-        addObject("unresolved 1", false);
-        addObject("unresolved 2", false);
-        addObject("unresolved 3", false);
-        final Settings limited = newSettings();
-        limited.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "2");
-        final FailingReads reads = new FailingReads(null);
-
-        new SanitizerBean(new SanityManager(limited, reads.entityManager()), limited, null, 2).sanitize();
-
-        assertEquals(2, reads.attempts());
-        assertEquals(0, SanityReport.current().checked());
-    }
-
-    @Test
-    void testLimitOfOneMovesOnAcrossRuns() {
-        final long gap = addObject("gap", true);
-        final long healthy = addObject("healthy", false);
-        final Settings limited = newSettings();
-        limited.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "1");
-
-        new SanitizerBean(entityManager, limited).sanitize();
-        assertEquals(SanityStatus.FAILED, statusOf(gap));
-        assertFalse(checkedRecently(healthy));
-        assertEquals(1, SanityReport.current().checked());
-
-        new SanitizerBean(entityManager, limited).sanitize();
-        assertTrue(checkedRecently(healthy));
-        assertEquals(1, SanityReport.current().checked());
-        assertEquals(0, SanityReport.current().flawed());
-        assertEquals(1, SanityReport.current().failedTotal());
-    }
-
     /**
      * A batch size of 0 makes the read of the content fail with an exception,
      * as a failure of the database does: the objects are not resolved, are
@@ -155,7 +121,6 @@ final class SanityGapTest extends DatabaseSetup {
         final long healthy = addObject("healthy", false);
         final Settings failing = newSettings();
         failing.set(StandardSetting.STREAM_READ_BATCH_SIZE.getKey(), "0");
-        failing.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "1");
 
         new SanitizerBean(entityManager, failing).sanitize();
 
@@ -199,22 +164,6 @@ final class SanityGapTest extends DatabaseSetup {
         assertEquals(0, SanityReport.current().checked());
         // Four reads in the first run, one in the second: the others were not due again.
         assertEquals(5, reads.attempts());
-    }
-
-    /** The limit of unresolved objects holds for transactions which failed, too. */
-    @Test
-    void testTransactionFailuresAreBoundedByTheLimit() {
-        addObject("failing 1", false);
-        addObject("failing 2", false);
-        addObject("failing 3", false);
-        final Settings limited = newSettings();
-        limited.set(StandardSetting.SANITY_MAX_OBJECTS.getKey(), "2");
-        final FakeUserTransaction transaction = new FakeUserTransaction().timingOut();
-        final FailingReads reads = new FailingReads(null, transaction::setRollbackOnly);
-
-        assertDoesNotThrow(() -> new SanitizerBean(new SanityManager(limited, reads.entityManager()), limited, transaction, 2).sanitize());
-
-        assertEquals(2, reads.attempts());
     }
 
     /** Transactions which fail one after the other stop the run, as each may have cost up to the transaction timeout. */
@@ -267,16 +216,17 @@ final class SanityGapTest extends DatabaseSetup {
     }
 
     @Test
-    void testFindNextBatchGoesOnAfterAnId() {
+    void testFindNextBatchGoesOnAfterADataObject() {
         final long first = addObject("first", false);
         final long second = addObject("second", false);
         final long third = addObject("third", false);
         final SanityManager manager = new SanityManager(settings, entityManager);
 
-        assertEquals(List.of(first, second, third), manager.findNextBatch(100, 0L));
-        assertEquals(List.of(second, third), manager.findNextBatch(100, first));
-        assertEquals(List.of(third), manager.findNextBatch(1, second));
-        assertTrue(manager.findNextBatch(100, third).isEmpty());
+        final List<DueObject> all = manager.findNextBatch(100, DueObject.FRONT);
+        assertEquals(List.of(first, second, third), manager.findNextBatch(100, DueObject.FRONT).stream().map(DueObject::id).toList());
+        assertEquals(List.of(second, third), manager.findNextBatch(100, all.get(0)).stream().map(DueObject::id).toList());
+        assertEquals(List.of(all.get(2)), manager.findNextBatch(1, all.get(1)));
+        assertTrue(manager.findNextBatch(100, all.get(2)).isEmpty());
     }
 
     /**

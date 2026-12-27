@@ -17,12 +17,21 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
 import jakarta.persistence.Query;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
@@ -40,14 +49,17 @@ import net.haugr.eds.api.responses.FetchCircleResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.enums.Status;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.exceptions.RecordIntegrityException;
 import net.haugr.eds.core.features.EntryQuery;
+import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.Settings;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.KeyEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -76,8 +88,10 @@ final class OneMembershipTest extends DatabaseSetup {
     private static final String UNKNOWN_ID = "00000000-0000-4000-8000-000000000001";
     private static final int MORE_ROOMS = 9;
     private static final String ANSWERED = "Ok";
-    private static final String NO_TRUSTEE = "The requesting Account is not permitted to Fetch Data.";
-    private static final String NO_TRUSTEE_ADMIN = "The current Account is not allowed to perform the given action.";
+    /** Literal, as the clients match it. */
+    private static final String NO_TRUSTEE = "The current Account is not allowed to perform the given action.";
+    private static final Path RUNE_MESSAGES = Path.of("..", "eds-quarkus", "src", "main", "webui", "src", "messages.json");
+    private static final String NO_PERMISSION_IN_RUNE = "You don't have permission to do that in this room.";
     private static final String NO_CIRCLE = "No Circle could be found with the given Id.";
 
     /** Each request which names one Circle beside the Session. */
@@ -125,13 +139,13 @@ final class OneMembershipTest extends DatabaseSetup {
         final String circleId = room(MEMBER_5, "shared room");
         // The Member keeps another room, so a refusal is about this one.
         room(MEMBER_4, "room of their own");
-        trustee(Action.ADD, circleId);
+        trustee(Action.ADD, circleId, TrustLevel.ADMIN);
         final byte[] token = session(MEMBER_4);
         final String entryId = prepared(token, circleId);
         assertEquals(ReturnCode.SUCCESS.getCode(), answerOf(call, token, circleId, entryId).code());
 
         prepared(session(MEMBER_5), circleId);
-        trustee(Action.REMOVE, circleId);
+        trustee(Action.REMOVE, circleId, null);
 
         assertEquals(refusal(call, NO_TRUSTEE), answerOf(call, token, circleId, entryId));
     }
@@ -162,9 +176,96 @@ final class OneMembershipTest extends DatabaseSetup {
         final byte[] administrator = session(createAdministrator(prepareManagementBean()));
 
         // The Circle itself is shown to them, as before, but not its features.
-        final Answer expected = (call == Call.FETCH_CIRCLE) ? new Answer(ReturnCode.SUCCESS.getCode(), ANSWERED) : refusal(call, NO_TRUSTEE_ADMIN);
+        final Answer expected = (call == Call.FETCH_CIRCLE) ? new Answer(ReturnCode.SUCCESS.getCode(), ANSWERED) : refusal(call, NO_TRUSTEE);
         assertEquals(expected, answerOf(call, administrator, circleId, entryId));
-        assertEquals(refusal(call, NO_TRUSTEE_ADMIN), answerOf(call, administrator, UNKNOWN_ID, entryId));
+        assertEquals(refusal(call, NO_TRUSTEE), answerOf(call, administrator, UNKNOWN_ID, entryId));
+    }
+
+    /** The table of Rune, which Tolk has a copy of, has a text for the refusal; what it does not know is shown in the stone's words. */
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "FETCH_CIRCLE")
+    void testTheClientsKnowTheRefusalOfAMemberWhoIsInNoCircleOrInOthers(final Call call) throws IOException {
+        offer();
+        final String circleId = room(MEMBER_1, "room the clients ask for");
+        final String entryId = prepared(session(MEMBER_1), circleId);
+
+        outOfAllRooms();
+        final byte[] stranger = session(MEMBER_5);
+        assertEquals(NO_PERMISSION_IN_RUNE, inRune(answerOf(call, stranger, circleId, entryId).message()));
+        room(MEMBER_5, "other room");
+        assertEquals(NO_PERMISSION_IN_RUNE, inRune(answerOf(call, stranger, circleId, entryId).message()));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void testALoweredLevelCountsAtTheNextRequestOfTheSameSession(final Call call) {
+        offer();
+        final String circleId = room(MEMBER_5, "room with a reader");
+        trustee(Action.ADD, circleId, TrustLevel.ADMIN);
+        final byte[] token = session(MEMBER_4);
+        final String entryId = prepared(token, circleId);
+
+        trustee(Action.ALTER, circleId, TrustLevel.READ);
+
+        final Answer expected = switch (call) {
+            case SET_FEATURE, REMOVE_FEATURE -> refusal(call, "Only an administrator of the Circle decides about its features.");
+            case ADD -> refusal(call, "Adding an entry of the kind 'note' needs the trust level WRITE in the Circle.");
+            // Who may no longer add an entry of the kind is no author of one any more.
+            case CHANGE, REMOVE, CLOSE -> refusal(call, "The requesting Account may not " + call.name().toLowerCase(Locale.ROOT) + " this entry.");
+            default -> new Answer(ReturnCode.SUCCESS.getCode(), ANSWERED);
+        };
+        assertEquals(expected, answerOf(call, token, circleId, entryId));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void testADeletedCircleIsRefusedLikeOneWhichWasNeverThere(final Call call) {
+        offer();
+        final String circleId = room(MEMBER_5, "room to delete");
+        final byte[] token = session(MEMBER_5);
+        final String entryId = prepared(token, circleId);
+        room(MEMBER_5, "room which stays");
+
+        circle(Action.DELETE, circleId);
+
+        assertEquals(refusal(call, NO_TRUSTEE), answerOf(call, token, circleId, entryId));
+    }
+
+    /** The filter of the addresses and the setters of the frames and requests lower an ID; the features are asked with it as it is stored. */
+    @ParameterizedTest
+    @EnumSource
+    void testAnIdInUpperCaseIsReadOnlyWhereARequestLowersIt(final Call call) {
+        offer();
+        final String circleId = room(MEMBER_5, "room in capitals");
+        final byte[] token = session(MEMBER_5);
+        final String entryId = prepared(token, circleId);
+
+        final Answer expected = (call == Call.FETCH_CIRCLE) ? new Answer(ReturnCode.SUCCESS.getCode(), ANSWERED) : refusal(call, NO_TRUSTEE);
+        assertEquals(expected, answerOf(call, token, circleId.toUpperCase(Locale.ROOT), entryId));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void testACircleWhoseSecretIsBeingRotatedIsAnswered(final Call call) {
+        offer();
+        final String circleId = room(MEMBER_5, "room in rotation");
+        room(MEMBER_5, "room at rest");
+        final byte[] token = session(MEMBER_5);
+        final String before = prepared(token, circleId);
+        askable(entityManager, circleId);
+
+        circle(Action.ROTATE, circleId);
+        final CircleRotations.Handoff handoff = CircleRotations.pending(dao.find(CircleEntity.class, circleId).getId());
+        assertNotNull(handoff);
+        assertNotNull(new RotationManager(settings, entityManager, null).begin(handoff));
+        CircleRotations.finished(handoff);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(1L, entityManager.createQuery("select count(k) from KeyEntity k where k.circle.externalId = :id and k.status = :status", Long.class)
+                .setParameter("id", circleId).setParameter("status", Status.RETIRING).getSingleResult());
+        // The entry is still under the previous secret.
+        assertEquals(new Answer(ReturnCode.SUCCESS.getCode(), ANSWERED), answerOf(call, token, circleId, before));
     }
 
     // =========================================================================
@@ -357,17 +458,42 @@ final class OneMembershipTest extends DatabaseSetup {
         return response.getCircleId();
     }
 
-    /** Member5 adds member4 to their Circle, as an Administrator of it, or removes them. */
-    private void trustee(final Action action, final String circleId) {
+    /** Member5 adds member4 to their Circle, changes their level or removes them. */
+    private void trustee(final Action action, final String circleId, final TrustLevel level) {
         final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_5);
         request.setAction(action);
         request.setCircleId(circleId);
         request.setMemberId(MEMBER_4_ID);
-        request.setTrustLevel((action == Action.ADD) ? TrustLevel.ADMIN : null);
+        request.setTrustLevel(level);
         final EDSResponse response = prepareManagementBean().processTrustee(request);
         assertTrue(response.isOk(), response.getReturnMessage());
         entityManager.flush();
         entityManager.clear();
+    }
+
+    /** Member5 deletes their Circle, or asks for a new secret of it. */
+    private void circle(final Action action, final String circleId) {
+        final ProcessCircleRequest request = prepareRequest(ProcessCircleRequest.class, MEMBER_5);
+        request.setAction(action);
+        request.setCircleId(circleId);
+        final ProcessCircleResponse response = prepareManagementBean().processCircle(request);
+        assertTrue(response.isOk(), response.getReturnMessage());
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    /** The text Rune shows for a message of the stone, or null if its table has none. */
+    private static String inRune(final String message) throws IOException {
+        String text = null;
+        try (JsonReader reader = Json.createReader(Files.newBufferedReader(RUNE_MESSAGES))) {
+            for (final JsonObject row : reader.readObject().getJsonArray("messages").getValuesAs(JsonObject.class)) {
+                if ((text == null) && Pattern.compile(row.getString("pattern")).matcher(message).find()) {
+                    text = row.getString("text");
+                }
+            }
+        }
+
+        return text;
     }
 
     private void sql(final String statement, final String externalId) {

@@ -13,6 +13,7 @@ func TestFriendly(t *testing.T) {
 	defer i18n.Set("en")
 	for message, want := range map[string]string{
 		"The requesting Account is not permitted to Process Data.":                   "You can only read in this room.",
+		"The current Account is not allowed to perform the given action.":            "You don't have permission to do that in this room.",
 		"Only its author may edit a message.":                                        "Only the author can edit a message.",
 		"The content is larger than the allowed 2147483648 bytes.":                   "The file is larger than the stone allows (2.0 GB).",
 		"The Credential is too weak. Use more characters.":                           "The passphrase is too weak. Use more characters.",

@@ -2547,7 +2547,8 @@ which need the passphrase in the request (a session is answered `VERIFICATION_WA
 
 A request without the right is `AUTHORIZATION_WARNING` (403); the message is "The requesting
 Account is not permitted to <action>" (the action's text, e.g. "Process Data." or "Process a
-Trustee") or "The current Account is not allowed to perform the given action."
+Trustee") or "The current Account is not allowed to perform the given action." (always the second for the
+features of a Circle the Member is no Trustee of).
 
 ### Responses and return codes
 

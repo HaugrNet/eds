@@ -1342,10 +1342,6 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         return statements;
     }
 
-    /**
-     * The answer of a read beside a write, which is committed just before the statement of the read which names the parts of the
-     * content, or just after it: before the next statement of the read, or after the read if there is none.
-     */
     /** What is read of an entry which is about another: the page, the page without the content, or the entry by itself. */
     private enum Reading { PAGE, BARE_PAGE, ENTRY }
 
@@ -1370,6 +1366,10 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    /**
+     * The answer of a read beside a write, which is committed just before the statement of the read which names the parts of the
+     * content, or just after it: before the next statement of the read, or after the read if there is none.
+     */
     private EntryResponse readBeside(final Moment moment, final Runnable write, final Function<FeatureBean, EntryResponse> read) {
         return readBeside(PARTS, moment, write, read);
     }

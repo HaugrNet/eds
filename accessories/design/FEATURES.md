@@ -121,8 +121,9 @@ mistyped rule is never silently no rule.
   does not go with its open parent; the check is before anything is removed. The removal takes everything about the entry,
   to the last level, so none is left which is about an entry that is gone. What is about it is read once, level by level,
   under the lock of the Circle: one query for each level (and for each 500 entries of it), not one for each entry. A
-  declaration allows 16 kinds in a chain, and a chain of entries grows beyond them only by as many as each further declaration
-  of the Stone Administrator adds, so the levels have no bound of their own. The removal of a feature from a Circle, and
+  declaration allows 16 kinds in a chain. A chain of entries can be longer after a declaration was replaced: by the kinds of
+  the new one, and by the Members who add their own entry again about another one (`keep: member`). So it is limited by the
+  declarations of the Stone Administrator and the number of Members, and the levels have no bound of their own. The removal of a feature from a Circle, and
   what a kind no longer keeps (`keep: age`, `count`), do not look at it: they take closed entries too. A closed
   entry of a kind which a replaced declaration dropped can't be opened (the kind is unknown), so it holds the removal of
   its parent back until the kind is declared again.
@@ -190,7 +191,7 @@ mistyped rule is never silently no rule.
   unique with a cascading foreign key to the folder, `next_position` from 1; unique per
   Circle and feature); `eds_entries` (`metadata_id` unique, `circle_feature_id`, `kind`,
   `position`, `about_id`, `owner_tag`, `author`, `closed`, `changed`; unique `(circle_feature_id,
-  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, as deep as a declaration lets a chain go; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
+  position)`; indexes on `about_id` and on `(circle_feature_id, kind, position)`). `about_id` has no foreign key: the stone refuses an entry about one which is not there, and removing an entry removes what is about it, to the end of the chain, however long that is; the column is in the row seal, so a change by someone who writes to the database is found when the entry is read. A foreign key would be a change of the schema. The
   data type row `('entry', 'Entry of a Feature')` is in the schema.
 - **What the stone notes** is the kind, the position, the entry it is about, whether it is
   closed, the time of the last change (null if never) and the author. The author and the

@@ -170,6 +170,8 @@ public class SocketEndpoint {
     @OnError
     public void error(final Session session, final Throwable cause) {
         LOGGER.debug("Socket connection {} failed: {}", session.getId(), cause.getMessage());
+        partial = null;
+        hub().failed(session.getId());
     }
 
     private SocketHub hub() {

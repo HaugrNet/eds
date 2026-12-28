@@ -926,6 +926,37 @@ final class PeersTest {
     }
 
     @Test
+    void testAStoneIsAloneUntilAnotherOneIsHeardWhateverItsClockSays() {
+        final SetClock clock = new SetClock();
+        final List<String> sent = new CopyOnWriteArrayList<>();
+        final List<String> late = new CopyOnWriteArrayList<>();
+        final List<String> forged = new CopyOnWriteArrayList<>();
+        sending(clock, late).publish(NOTE, "late");
+        final Peers stranger = stone(clock, other, 60_000, 120_000);
+        stranger.connect(forged::addAll);
+        stranger.publish(NOTE, "forged");
+        clock.add(3 * 60_000);
+        final Peers one = sending(clock, sent);
+
+        // Its own messages, and what isn't sealed with the key.
+        one.publish(NOTE, "own");
+        hear(one, sent);
+        hear(one, forged);
+        one.received("not a message");
+        assertFalse(sent.isEmpty());
+        assertFalse(forged.isEmpty());
+        assertTrue(one.alone());
+
+        // A stone whose message is too old to be heard is there as well, and is remembered over a new connection.
+        hear(one, late);
+        assertTrue(one.stones().isEmpty());
+        assertFalse(one.alone());
+        one.disconnect();
+        one.connect(sent::addAll);
+        assertFalse(one.alone());
+    }
+
+    @Test
     void testAGapOnAStoneWhichIsAloneTellsNobody() {
         final Peers alone = stone();
         final AtomicInteger told = new AtomicInteger();

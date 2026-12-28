@@ -168,11 +168,14 @@ final class EdsSocketLimitTest {
         awaitTrue(() -> UnsentProbe.places(hub, memberId) == 0);
 
         // A peer which does not read is asked for a page, and the connection is closed: by the stone, for a message
-        // over the limit (in two fragments, as one frame of that size does not reach the hub), and by the peer.
+        // over the limit in two fragments, and by the peer.
         assertCountedWhileTheChannelHoldsIt("closed by the stone", session, circleId, characters, raw -> {
             raw.frame(0x01, "a".repeat(200_000));
             raw.frame(0x80, "a".repeat(200_000));
         });
+        // One frame which is larger than the library takes: the library refuses it, and the stone closes the connection.
+        assertCountedWhileTheChannelHoldsIt("closed for a frame which the library refused", session, circleId, characters,
+                raw -> raw.frame(0x81, "a".repeat(270_000)));
         assertCountedWhileTheChannelHoldsIt("closed by the peer", session, circleId, characters, raw -> raw.frame(0x88, ""));
         PassphraseActs.deleteCircle("limit-pages", MEMBER_CREDENTIAL, circleId);
         as(admin).when().delete("/features/{feature}", "floods").then().statusCode(200);

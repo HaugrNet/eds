@@ -420,7 +420,9 @@ after AUTH"):
   passed to the other stones over the channel of `PLAN.md`, "Several stones on one database",
   which tell their connections; a stone that was cut off from the channel, or sees a hole in the numbers
   of a sender, closes its connections with 1013 ("The stone lost contact with the other stones, try
-  again") so the clients read again.
+  again") so the clients read again. A stone which never heard another keeps its connections when its
+  channel was cut, and checks the access of each again; what a stone started during the cut told
+  before it was heard is seen at the next read.
 
 ### Presence, and signals to one Member
 

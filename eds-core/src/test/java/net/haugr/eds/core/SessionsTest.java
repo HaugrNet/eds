@@ -161,7 +161,7 @@ final class SessionsTest extends DatabaseSetup {
     }
 
     @Test
-    void testExpiredSessionsAreRemovedByTheSanityJob() {
+    void testExpiredSessionsAreRemovedByTheCleaning() {
         final Settings expiring = newSettings();
         expiring.set(StandardSetting.SESSION_TIMEOUT.getKey(), "-1");
         removeSessions(MEMBER_1);
@@ -170,7 +170,7 @@ final class SessionsTest extends DatabaseSetup {
         final byte[] lasting = login(bean, MEMBER_1);
         assertEquals(2, sessions(MEMBER_1));
 
-        prepareSanitizerBean().sanitize();
+        prepareSanitizerBean().clean();
         entityManager.clear();
 
         final LocalDateTime now = Utilities.newDate();
@@ -181,7 +181,7 @@ final class SessionsTest extends DatabaseSetup {
     }
 
     @Test
-    void testARefusedExpiredSessionLeavesItsRowToTheSanityJob() {
+    void testARefusedExpiredSessionLeavesItsRowToTheCleaning() {
         final Settings expiring = newSettings();
         expiring.set(StandardSetting.SESSION_TIMEOUT.getKey(), "-1");
         final byte[] expired = login(prepareManagementBean(expiring), MEMBER_1);

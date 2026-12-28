@@ -162,7 +162,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#retire
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#rewrapUnchecked
 3	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#seal
-4	eds-core/src/main/java/net/haugr/eds/core/managers/MasterKeyRotationManager.java#stale
 2	eds-core/src/main/java/net/haugr/eds/core/managers/MediaManager.java#decode
 1	eds-core/src/main/java/net/haugr/eds/core/managers/MediaManager.java#openDownloadToken
 1	eds-core/src/main/java/net/haugr/eds/core/managers/ProcessDataManager.java#lockSourceContent

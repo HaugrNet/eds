@@ -479,7 +479,7 @@ same moment (calculated, in MB, with the default settings):
 | Uploads and downloads | 200 | 200 |
 | Requests which wait | 32 | 64 |
 
-The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes), so a container needs more than its `-Xmx`.
+The stone also needs memory beside the heap (the buffers of the connections, the threads, the classes, the compiled code), so a container needs more than its `-Xmx`: with `-Xmx512m` and 4 Members who fetched 80 objects of 10 MiB at once, the process held up to 1,159 MB, about 650 MB beside the heap. Give a container at least 1 GB more than the heap. This was measured with 512 MB only and is no upper limit.
 
 The streaming settings are EDS settings, changed with the settings request:
 
@@ -494,8 +494,29 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
 | `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
-| `eds.sanity.check.interval.days` | 180 | Days between checks of a Data Object; `0` switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | Most Data Objects checked by one sanity run (the hourly one and the one after a start); `0` for no limit. A run also stops after as many objects which could not be checked now (a failed read, a lock, a change meanwhile, a transaction which failed); the next run tries them again |
+| `eds.sanity.check.startup` | true | Whether the sanity check also runs after each start, in the background. Another text than `true`, such as a `yes` written before only `true` and `false` were accepted, stays stored and means `false` |
+| `eds.sanity.check.frequency` | nightly | When the regular sanity check runs: `hourly`, `nightly` (02:00 UTC), or a day of the week, `monday` to `sunday`, for once a week at 02:00 UTC on that day; see "When the stored data is checked" |
+| `eds.sanity.check.interval.days` | 180 | Age in days from which a Data Object is checked again, counted from its last check or write; `0` switches all sanity checks off, and ends a run which is under way |
+| `eds.sanity.check.max.percent` | 100 | The most one sanity run reads, in percent of the ceiling above; `100` for no limit. A run always checks at least one Data Object, and the next run goes on with the oldest which is left |
+
+**When the stored data is checked.** The check reads the stored content of each Data Object which was not checked or
+written within `eds.sanity.check.interval.days`, the oldest first, and compares it with its checksum. The night is 02:00 UTC for
+every stone, as a stone knows no other zone: 03:00 or 04:00 in central Europe, the evening before in America, the morning
+in East Asia. `monday` is 02:00 UTC on Monday. A run which another one still holds up is not started twice; it begins when that one has
+ended. A changed setting counts within a minute for when a run begins. A run which is under way keeps the age, the percentage and the
+timeout it began with; if the checks are switched off, it ends after the Data Object it is reading, and `dueObjects` says how many it left.
+
+- **A stone which is never on at 02:00 UTC** is checked after its starts only. If `eds.sanity.check.startup` is `false` as well, it is never
+  checked: set the frequency to `hourly`, or leave the check after the start on. `oldestCheck` in the health data shows it.
+- **How long a run takes:** on a normal night only what has become old enough is read. After a long time off, or the first time, it
+  can be everything: 250 GiB take about 45 minutes at 100 MB/s and 3.7 hours at 20 MB/s. The run is one reader, as one download is, and
+  holds two connections of the database. If it is felt, lower `eds.sanity.check.max.percent`.
+- **A percentage which is too low** never comes round: with 180 days it takes 1 % each night, or 4 % once a week. The log has a WARN at
+  each run which says how much is needed.
+- **A run of many hours** holds one of the four places for claims, so a replacement of the MasterKey waits for it while three rotations
+  run too.
+- **Expired Sessions and invitations** are removed by a job of its own, after the start and then each hour, whatever these settings say
+  and however long a check takes.
 
 A download holds a thread and, as it reads from one snapshot of the content, a
 connection of the database while it is written. A client which doesn't read would
@@ -1181,7 +1202,9 @@ columns of the database. What was stored before stays as it is, and is read as i
 | `eds.download.token.lifetime.minutes` | 60 | 1 to 1440 |
 | `eds.crypto.pbe.iterations` | 210000 | 100000 to 5000000 (a login takes seconds of CPU at the top). The accounts keep the iterations of their passphrase; a change counts for new passphrases only |
 | `eds.sanity.check.interval.days` | 180 | 0 to 3650; 0 switches the checks off |
-| `eds.sanity.check.max.objects` | 1000 | 0 to 10000000; 0 for no limit |
+| `eds.sanity.check.max.percent` | 100 | 1 to 100; 100 for no limit |
+| `eds.sanity.check.frequency` | nightly | `hourly`, `nightly`, `monday`, `tuesday`, `wednesday`, `thursday`, `friday`, `saturday`, `sunday`; small letters |
+| `eds.sanity.check.startup` | true | `true` or `false` |
 | `eds.stream.max.object.size` | 1048576000 | 1 to 1048576000 bytes |
 | `eds.data.max.inline.size` | 10485760 | 1 to 67108864 bytes |
 | `eds.data.max.total.size` | 0 | 0 to 1125899906842624 bytes (1 PiB); 0 for the default of the kind of system |
@@ -1549,9 +1572,21 @@ the orchestrator and the operator only (see Network Exposure below):
 | Endpoint | Purpose |
 |----------|---------|
 | `/q/health/live` | Liveness, the application is running |
-| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
+| `/q/health/ready` | Readiness, the database and EDS are ready: the database was reachable, prepared and of this version at the start (it is set when the database is checked, before the settings are read; the sanity check runs in the background after the start and nothing waits for it, only for the count of the marked objects, see `/q/health/group/sanity`). It is `UP` also while the stone is locked, as a locked stone waits for the MasterKey request and must be reachable, so `UP` does not say that the stone is unlocked (`awake` of `GET /status` does); do not unroute or restart a stone for being locked. A failed seal of the settings is the exception: the stone is then not ready and stays locked, and the log names the rows |
 | `/q/health/started` | Startup completed |
-| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made at the start or by the last run; the next one which succeeds sets it right), and after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it an hour later; then one runs each hour, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends. `lastRun`, `checkedLastRun` and `failedLastRun` are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next run which ends, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a run counts can be in the total twice until then. Normally that is about an hour plus the length of the run; there is no bound while runs fail, or another stone or session holds the claim of the sanity check. A run which ends never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed is missing until a run ends, and, as a limit of today, a mark made by another stone until the own next run which ends. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+| `/q/health/group/sanity` | Outcome of the sanity checks of the stored data: DOWN while the count of the Data Objects marked as failed (damaged) is above 0, while that count is not known (`failedObjectsKnown` is `false`: it could not be made; it is made at the start, by each run and each hour, and the next one which succeeds sets it right), after a run which ended by an exception (`checkFailed` is `true`: the content may not have been checked, the log says why; only the next run which ends clears it), and while there are Data Objects which can't be checked (`uncheckableObjects` above 0, or `moreUncheckable` is `true`, see below), with the counts and the time of the last run. The marked objects are counted at each start, without reading content, so damage found before a restart is told at once (`lastRun` is `never` until the first run has ended). If the database holds that count up (`eds_data` is locked, or answers slowly), the start waits for it, and so does readiness, for up to 60 seconds; the start then goes on, and the count is not known. With `eds.sanity.check.startup` (`true` by default) the first run begins within about a minute after the start, in the background, and without it at the next 02:00 UTC (an hour later with the frequency `hourly`); then one runs as often as `eds.sanity.check.frequency` says, on a locked stone too. The count is raised as soon as the mark is committed, by a download, a fetch of inline content, a copy or move which is refused as its source is damaged, a rotation or the check of a sanity run which marks an object (once for each change into failed; a mark which is rolled back is not counted), and set anew by every sanity run which ends and by a count each hour. `lastRun`, `checkedLastRun`, `failedLastRun`, `unresolvedLastRun` (not checked, as a read or a transaction failed or the content changed meanwhile), `dueObjects` (still due when it ended, as after a run which its limit ended, or which was switched off) and `oldestCheck` (the check of a Data Object, not marked as failed, which is the longest ago) are those of the last run which ended, so during a run, or after one which was broken off, `failedObjects` can be above 0 with an older `lastRun`. The count can be too high, and the group DOWN: a mark which a replacement, a fetch of sound content or a deletion takes back stays in the count until the next count, by a run which ends or the hourly one, also if the run under way made the mark (an object which is damaged again counts again), and a mark which is committed just before a count can be in the total twice until then. That is about an hour, unless the counts fail. A count never sets the count below what it counted, and keeps a mark which is committed while it counts. The count can still be too low: a mark whose commit was not confirmed, or which another stone made, is missing until the next count. Not part of readiness, so damaged data doesn't take EDS out of service; alert on it. |
+
+**Data Objects which can't be checked.** A check which fails (a read or a transaction which failed, a timeout) says nothing about the
+content, so nothing is marked. The stone remembers up to 1000 such Data Objects, leaves them out while it goes through what is
+due, and tries them after that, whatever their age, so they hold up nothing. One which fails in a second run raises the alarm:
+`uncheckableObjects` counts them. A check which ends by an error nobody expects raises it at once, and ends the run. `moreUncheckable`
+says that there are more than are remembered.
+
+- Look in the log of the stone for `could not be completed` and `failed`, with the internal Id (`eds_data.id`), and mend the cause: the database, the disk.
+- After a repair the group is UP after the next run, or after some more if `moreUncheckable` is true or the percentage is under 100. To see
+  it at once, set `eds.sanity.check.frequency` to `hourly` until then.
+- Leave `eds.sanity.check.interval.days` alone while the group is DOWN: with `0` nothing is tried and the alarm stays, and with a higher age
+  the alarm for more than 1000 can end too early. A restart forgets what is remembered; the next run finds what is still due.
 
 `/q/health/ready` is `UP` when the database is prepared, also while the stone is
 locked, because a locked stone waits for the MasterKey request and must be reachable;

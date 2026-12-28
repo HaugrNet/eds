@@ -22,8 +22,9 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * <p>The outcome of the sanity checks (PLAN.md, S4, and PLAN.md, Crypto §4),
  * so monitoring can raise an alarm: when the last run ended, how many Data
- * Objects it checked and found damaged, and how many are marked as failed
- * in total. Shared by the whole instance; the health check reads it.</p>
+ * Objects it checked and found damaged, how many are marked as failed
+ * in total, and how many can't be checked. Shared by the whole instance; the
+ * health check reads it.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -31,17 +32,30 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class SanityReport {
 
     /**
+     * What a run which ended found.
+     *
+     * @param ended       When the run ended, or null if none has
+     * @param enabled     Whether the checks were switched on when it ended
+     * @param checked     How many Data Objects the run checked
+     * @param flawed      How many of them it found damaged
+     * @param unresolved  How many it could not check, or which were changed meanwhile
+     * @param due         How many were still due for a check when it ended; if the checks were switched off meanwhile, how many the run left
+     * @param oldestCheck When the one of them all which was checked the longest ago was, or null if there is none
+     */
+    public record Run(LocalDateTime ended, boolean enabled, long checked, long flawed, long unresolved, long due, LocalDateTime oldestCheck) {
+    }
+
+    /**
      * A snapshot of the report.
      *
-     * @param lastRun     When the last run ended, or null if none has
-     * @param enabled     Whether the Data Objects are checked
-     * @param checked     How many Data Objects the last run which ended checked
-     * @param flawed      How many of them it found damaged
-     * @param failedTotal How many Data Objects are marked as failed
-     * @param failedKnown Whether the last count of the marked Data Objects succeeded; without one, the total holds only the marks made since the start
-     * @param checkFailed Whether the last run ended by an exception, so it is not known whether the content is sound
+     * @param run             What the last run which ended found
+     * @param failedTotal     How many Data Objects are marked as failed
+     * @param failedKnown     Whether the last count of the marked Data Objects succeeded; without one, the total holds only the marks made since the start
+     * @param checkFailed     Whether the last run ended by an exception, so it is not known whether the content is sound
+     * @param uncheckable     How many Data Objects can't be checked, and raise the alarm for it
+     * @param moreUncheckable Whether there are more of them than the checks remember
      */
-    public record Snapshot(LocalDateTime lastRun, boolean enabled, long checked, long flawed, long failedTotal, boolean failedKnown, boolean checkFailed) {
+    public record Snapshot(Run run, long failedTotal, boolean failedKnown, boolean checkFailed, long uncheckable, boolean moreUncheckable) {
     }
 
     /**
@@ -51,7 +65,8 @@ public final class SanityReport {
     private record State(Snapshot snapshot, long marks) {
     }
 
-    private static final AtomicReference<State> CURRENT = new AtomicReference<>(new State(new Snapshot(null, true, 0, 0, 0, false, false), 0));
+    private static final AtomicReference<State> CURRENT = new AtomicReference<>(
+            new State(new Snapshot(new Run(null, true, 0, 0, 0, 0, null), 0, false, false, 0, false), 0));
 
     private SanityReport() {
         // Utility class.
@@ -78,16 +93,23 @@ public final class SanityReport {
      * not hold them, and they are added to it. A mark which was committed before the run counted, and counted here
      * after the run asked, is in both: the total is then one too high until the next run, never too low.
      *
-     * @param lastRun     When the run ended
-     * @param enabled     Whether the Data Objects are checked
-     * @param checked     How many Data Objects the run checked
-     * @param flawed      How many of them it found damaged
+     * @param run         What the run found
      * @param counted     How many Data Objects the run counted as marked as failed
      * @param marksBefore What {@link #marks()} answered before the run counted
      */
-    static void completed(final LocalDateTime lastRun, final boolean enabled, final long checked, final long flawed, final long counted,
-                          final long marksBefore) {
-        CURRENT.updateAndGet(state -> new State(new Snapshot(lastRun, enabled, checked, flawed, counted + (state.marks() - marksBefore), true, false), state.marks()));
+    static void completed(final Run run, final long counted, final long marksBefore) {
+        CURRENT.updateAndGet(state -> {
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(run, counted + (state.marks() - marksBefore), true, false, last.uncheckable(), last.moreUncheckable()), state.marks());
+        });
+    }
+
+    /** The number of the Data Objects which can't be checked and raise the alarm, and whether there are more than the checks remember; told after each check. */
+    static void uncheckable(final long number, final boolean more) {
+        CURRENT.updateAndGet(state -> {
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(last.run(), last.failedTotal(), last.failedKnown(), last.checkFailed(), number, more), state.marks());
+        });
     }
 
     /**
@@ -100,7 +122,7 @@ public final class SanityReport {
     static void counted(final long counted, final long marksBefore) {
         CURRENT.updateAndGet(state -> {
             final Snapshot last = state.snapshot();
-            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), counted + (state.marks() - marksBefore), true, last.checkFailed()),
+            return new State(new Snapshot(last.run(), counted + (state.marks() - marksBefore), true, last.checkFailed(), last.uncheckable(), last.moreUncheckable()),
                     state.marks());
         });
     }
@@ -109,7 +131,7 @@ public final class SanityReport {
     static void countFailed() {
         CURRENT.updateAndGet(state -> {
             final Snapshot last = state.snapshot();
-            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), last.failedTotal(), false, last.checkFailed()), state.marks());
+            return new State(new Snapshot(last.run(), last.failedTotal(), false, last.checkFailed(), last.uncheckable(), last.moreUncheckable()), state.marks());
         });
     }
 
@@ -117,7 +139,7 @@ public final class SanityReport {
     static void checkFailed() {
         CURRENT.updateAndGet(state -> {
             final Snapshot last = state.snapshot();
-            return new State(new Snapshot(last.lastRun(), last.enabled(), last.checked(), last.flawed(), last.failedTotal(), last.failedKnown(), true), state.marks());
+            return new State(new Snapshot(last.run(), last.failedTotal(), last.failedKnown(), true, last.uncheckable(), last.moreUncheckable()), state.marks());
         });
     }
 
@@ -132,9 +154,8 @@ public final class SanityReport {
      */
     public static void contentFailed() {
         CURRENT.updateAndGet(state -> {
-            final Snapshot snapshot = state.snapshot();
-            return new State(new Snapshot(snapshot.lastRun(), snapshot.enabled(), snapshot.checked(), snapshot.flawed(), snapshot.failedTotal() + 1,
-                    snapshot.failedKnown(), snapshot.checkFailed()),
+            final Snapshot last = state.snapshot();
+            return new State(new Snapshot(last.run(), last.failedTotal() + 1, last.failedKnown(), last.checkFailed(), last.uncheckable(), last.moreUncheckable()),
                     state.marks() + 1);
         });
     }

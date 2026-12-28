@@ -78,6 +78,7 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
     private static final long ATTACK_MILLIS = 40_000;
     private static final long HOLD_MILLIS = 200;
     private static final String LOCK_KEYS = "LOCK TABLE eds_keys IN ACCESS EXCLUSIVE MODE";
+    private static final String LOCK_CIRCLES = "LOCK TABLE eds_circles IN ACCESS EXCLUSIVE MODE";
     /** How long the connections of the test database wait, see {@link LockDatabase#postgresql}. */
     private static final long CONNECTION_WAIT_NANOS = TimeUnit.SECONDS.toNanos(20);
 
@@ -199,19 +200,26 @@ final class MasterKeyHeldRowPostgresTest extends AbstractMasterKeyHeldRowTest {
         }
     }
 
+    /** The lock of the table of the Circles stops the count when it has read the Trustees: it goes on, and counts those which the deletion took. */
     @Test
     void testTheCountOfWhatIsLeftGoesOnBesideTheDeletionOfACircle() throws Exception {
         final String circleId = newCircle("Circle which goes", MEMBER_2_ID, TrustLevel.READ);
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             final Future<MasterKeyRotationManager.Left> count = inTransaction(em -> {
-                em.createNativeQuery(LOCK_KEYS).executeUpdate();
+                em.createNativeQuery(LOCK_CIRCLES).executeUpdate();
                 final Future<MasterKeyRotationManager.Left> counting = executor.submit(this::left);
                 awaitBlocked(counting);
                 ok(send(em, circle(Action.DELETE, circleId, null)));
                 return counting;
             });
 
-            assertCountedAsAtRest(count);
+            final MasterKeyRotationManager.Left found = count.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            final MasterKeyRotationManager.Left atRest = left();
+            final List<MasterKeyRotationManager.StaleRow> gone = new ArrayList<>(found.rows());
+            gone.removeAll(atRest.rows());
+            assertTrue(found.rows().containsAll(atRest.rows()), "every row which is still there");
+            assertEquals(List.of(MasterKeyRotationManager.Table.TRUSTEES, MasterKeyRotationManager.Table.TRUSTEES), gone.stream().map(MasterKeyRotationManager.StaleRow::table).toList());
+            assertEquals(atRest.count() + gone.size(), found.count());
         }
     }
 

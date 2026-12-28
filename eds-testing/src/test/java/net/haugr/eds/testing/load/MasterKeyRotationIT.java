@@ -152,8 +152,9 @@ final class MasterKeyRotationIT {
     private enum Held {
         MEMBER, FOLDER;
 
+        /** The row is found by its id: a query by the name alone can be answered from the index, which keeps the name as it was first stored. */
         private String countCompressed() {
-            return (this == MEMBER) ? "SELECT COUNT(*) FROM eds_members WHERE name_lower = ? AND pg_column_compression(name_lower) IS NOT NULL"
+            return (this == MEMBER) ? "SELECT COUNT(*) FROM eds_members WHERE id = (SELECT id FROM eds_members WHERE name_lower = ?) AND pg_column_compression(name_lower) IS NOT NULL"
                     : "SELECT COUNT(*) FROM eds_metadata WHERE external_id = ? AND pg_column_compression(name_lower) IS NOT NULL";
         }
 

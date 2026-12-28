@@ -94,6 +94,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>What the removal of a feature and the listing of one do beside other requests, on a database which
@@ -191,6 +192,19 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
     void normalLockWait() {
         System.clearProperty(LockTimeout.PROPERTY);
         settings.set(StandardSetting.AUTH_MAX_FAILED_ATTEMPTS, "0");
+    }
+
+    /** What is no ID is refused as an ID which is not there, and is not sent to the database, which can refuse to read it. */
+    @ParameterizedTest
+    @ValueSource(strings = { "", "no-id", "a\u0000b", "\uD800" })
+    void testATextWhichIsNoIdOfACircleIsRefusedLikeAnUnknownCircle(final String text) {
+        final byte[] token = session(MEMBER_1);
+
+        final EDSResponse unknown = inOwnTransaction(em -> new FeatureBean(em, settings).circleFeatures(token.clone(), UUID.randomUUID().toString()));
+        final EDSResponse refused = inOwnTransaction(em -> new FeatureBean(em, settings).circleFeatures(token.clone(), text));
+
+        assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), unknown.getReturnCode(), unknown.getReturnMessage());
+        assertEquals(unknown.getReturnCode(), refused.getReturnCode(), refused.getReturnMessage());
     }
 
     @Test

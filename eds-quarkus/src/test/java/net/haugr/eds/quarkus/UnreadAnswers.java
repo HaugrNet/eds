@@ -18,6 +18,7 @@ package net.haugr.eds.quarkus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -104,6 +105,37 @@ final class UnreadAnswers implements AutoCloseable {
     /** The first line of an answer up to its status; the rest stays unread. */
     String status(final int index) throws IOException {
         return new String(inputs.get(index).readNBytes(STATUS_LENGTH), StandardCharsets.US_ASCII);
+    }
+
+    /** Reads one answer, which comes in chunks, to its end, and tells how long its body was; the connection stays open. */
+    int whole(final int index) throws IOException {
+        String line = line(index);
+        assertTrue(line.startsWith("HTTP/1.1 200"), line);
+        while (!line.isEmpty()) {
+            line = line(index);
+        }
+
+        int length = 0;
+        int chunk;
+        do {
+            chunk = Integer.parseInt(line(index), 16);
+            read(index, chunk);
+            assertEquals("", line(index));
+            length += chunk;
+        } while (chunk > 0);
+
+        return length;
+    }
+
+    private String line(final int index) throws IOException {
+        final StringBuilder line = new StringBuilder();
+        while (line.indexOf("\r\n") < 0) {
+            final int next = inputs.get(index).read();
+            assertNotEquals(-1, next, "The connection was closed within an answer.");
+            line.append((char) next);
+        }
+
+        return line.substring(0, line.length() - 2);
     }
 
     /** Reads more of an answer, whose connection stays open. */

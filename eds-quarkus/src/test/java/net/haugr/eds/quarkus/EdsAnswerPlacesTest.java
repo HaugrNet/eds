@@ -22,6 +22,7 @@ import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.test.common.http.TestHTTPResource;
@@ -32,6 +33,7 @@ import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
 import io.restassured.specification.RequestSpecification;
+import io.vertx.ext.web.RoutingContext;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.net.URL;
@@ -42,6 +44,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -344,6 +348,53 @@ final class EdsAnswerPlacesTest {
                 };
             });
             assertKeptUntilTheWorkerIsDone(read(plain, room, id, ""), StreamLimit.CONTENT);
+        }
+    }
+
+    /** A request asks for its gate at each look at the row, and has one place all the same; without a request there is no gate. */
+    @Test
+    void testARequestWhichAsksTwiceHasOnePlace() {
+        assertNull(AnswerPlaces.contentGate());
+        final AtomicInteger most = new AtomicInteger();
+        try (EntryRoom room = new EntryRoom("places-twice", "placesp")) {
+            final String content = EntryRoom.content(LARGE);
+            final String id = note(room, content);
+            LargeContent.install(() -> {
+                final ContentGate first = AnswerPlaces.contentGate();
+                final ContentGate second = AnswerPlaces.contentGate();
+                return (memberId, stored) -> {
+                    first.loading(memberId, stored);
+                    second.loading(memberId, stored);
+                    most.accumulateAndGet(StreamLimit.CONTENT.running(), Math::max);
+                };
+            });
+            room.request().when().get(room.entries() + '/' + id).then().statusCode(200).body("entries[0].content", equalTo(content));
+        }
+
+        assertEquals(1, most.get());
+    }
+
+    /** The order to end an answer can come when the answer is out already: its connection, which may have the next one, stays open. */
+    @Test
+    void testAnAnswerWhichIsOutIsNotCutAnyMore() throws IOException, GeneralSecurityException {
+        final AtomicReference<RoutingContext> answered = new AtomicReference<>();
+        try (EntryRoom room = new EntryRoom("places-out", "placesq");
+             UnreadAnswers client = new UnreadAnswers(plain)) {
+            final String content = EntryRoom.content(LARGE);
+            final String id = note(room, content);
+            LargeContent.install(() -> {
+                answered.set(SourceFilter.context());
+                return AnswerPlaces.contentGate();
+            });
+            client.send(read(plain, room, id, ""));
+            assertTrue(client.whole(0) > LARGE);
+            assertNoPlaceIsTaken();
+            assertTrue(answered.get().response().ended());
+
+            AnswerPlaces.closer(answered.get()).run();
+
+            client.write(0, read(plain, room, id, ""));
+            assertTrue(client.whole(0) > LARGE);
         }
     }
 

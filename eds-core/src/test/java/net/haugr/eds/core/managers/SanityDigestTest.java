@@ -54,7 +54,7 @@ final class SanityDigestTest extends DatabaseSetup {
         final String checksum = (String) entityManager.createQuery("select d.checksum from DataEntity d where d.id = :id").setParameter("id", id).getSingleResult();
         final DataDao data = new DataDao(entityManager);
 
-        assertEquals(checksum, data.withConnection(connection -> SanityManager.digest(connection, id, HashAlgorithm.SHA_512, BATCH)));
+        assertEquals(checksum, data.withConnection(connection -> SanityManager.digest(connection, id, EncryptedDataStore.length(connection, id), HashAlgorithm.SHA_512, BATCH)));
     }
 
     @Test
@@ -64,7 +64,7 @@ final class SanityDigestTest extends DatabaseSetup {
 
         // The work is run by the persistence layer, which tells a failure of the database as its own exception with the SQLException as its cause.
         final RuntimeException thrown = assertThrows(RuntimeException.class,
-                () -> data.withConnection(connection -> SanityManager.digest(failingPartReads(connection), id, HashAlgorithm.SHA_512, BATCH)));
+                () -> data.withConnection(connection -> SanityManager.digest(failingPartReads(connection), id, EncryptedDataStore.length(connection, id), HashAlgorithm.SHA_512, BATCH)));
 
         assertInstanceOf(SQLException.class, thrown.getCause());
     }
@@ -79,7 +79,7 @@ final class SanityDigestTest extends DatabaseSetup {
         assertEquals(1, removed);
         final DataDao data = new DataDao(entityManager);
 
-        assertNull(data.withConnection(connection -> SanityManager.digest(connection, id, HashAlgorithm.SHA_512, BATCH)));
+        assertNull(data.withConnection(connection -> SanityManager.digest(connection, id, EncryptedDataStore.length(connection, id), HashAlgorithm.SHA_512, BATCH)));
     }
 
     // =========================================================================

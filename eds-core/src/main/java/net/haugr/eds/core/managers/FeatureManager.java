@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.LongFunction;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.NameRule;
@@ -66,6 +67,7 @@ import net.haugr.eds.core.model.entities.FeatureEntity;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.features.FeatureDeclaration;
 import net.haugr.eds.core.features.FeatureEvent;
+import net.haugr.eds.core.stream.LargeContent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -104,6 +106,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     public static final int DEFAULT_PAGE = 50;
     /** The most entries told as removed with one query for what they are about and one for their authors. */
     private static final int CONVERT_BATCH = 500;
+
+    /** The bound of the content of one entry, which is as large as its kind allows. */
+    private static final long NO_LIMIT = Long.MAX_VALUE;
+    /** How often entries are looked for whose content grows before each look. */
+    private static final int MAX_LOOKS = 3;
 
     private final List<FeatureEvent> events = new ArrayList<>();
     /** The Trustee row the request reads with, for content on a retiring secret. */
@@ -192,7 +199,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The least milliseconds between two signals of a connection
      */
     public long signal(final byte[] token, final String circleId, final String feature) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
         final FeatureDeclaration declaration = declaration(circleFeature);
@@ -326,7 +333,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The features of the Circle
      */
     public CircleFeatureResponse circleFeatures(final byte[] token, final String circleId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
 
         final CircleFeatureResponse response = new CircleFeatureResponse();
@@ -349,7 +356,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The feature of the Circle
      */
     public CircleFeatureResponse setCircleFeature(final byte[] token, final String circleId, final String name, final FeatureState state) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         throwConditionalNullException(state,
@@ -393,7 +400,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The outcome
      */
     public CircleFeatureResponse removeCircleFeature(final byte[] token, final String circleId, final String name) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = administrator(circleId);
         final CircleEntity circle = trustee.getCircle();
@@ -432,7 +439,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse addEntry(final byte[] token, final String circleId, final String feature, final EntryRequest body) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -515,7 +522,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse changeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final EntryRequest body) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -568,7 +575,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries which were removed, without their content
      */
     public EntryResponse removeEntry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -583,10 +590,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         final SecretEDSKey circleSecret = circleSecret(trustee, early);
         allowedToRemove(kind, trustee, entry, circleSecret, circleId);
         refuseClosed(entry);
-        refuseClosedBelow(entry, 0);
+        final List<List<EntryEntity>> levels = levels(List.of(entry));
+        refuseClosedBelow(levels);
 
         final EntryResponse response = new EntryResponse("The entry was successfully removed.");
-        response.setEntries(removeAll(List.of(entry), circleId, circleSecret));
+        response.setEntries(removeLevels(levels, circleId, circleSecret));
 
         return response;
     }
@@ -604,7 +612,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse closeEntry(final byte[] token, final String circleId, final String feature, final String entryId, final Boolean closed) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         enterWrite();
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = writable(trustee, feature);
@@ -645,12 +653,13 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entry
      */
     public EntryResponse entry(final byte[] token, final String circleId, final String feature, final String entryId) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         // The secret first, as for a page: a rotation which ends before the entry is opened takes the retiring one from the Trustee.
         final SecretEDSKey circleSecret = circleSecret(trustee);
-        final FeatureDao.EntriesWithContent found = dao.findEntryWithContent(circleFeature, entryId, expiry(circleFeature));
+        final Map<String, LocalDateTime> expiry = expiry(circleFeature);
+        final FeatureDao.EntriesWithContent found = withContent(maximum -> dao.findEntryWithContent(circleFeature, entryId, expiry, maximum), NO_LIMIT);
         refuseUnknown(found.entries().isEmpty(), entryId);
 
         final EntryResponse response = new EntryResponse();
@@ -670,7 +679,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries
      */
     public EntryResponse entries(final byte[] token, final String circleId, final String feature, final EntryQuery query) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
         if (query.namePrefix() != null) {
@@ -688,12 +697,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
         // The page is read without a flush before each query, and with one
         // query for the entries and their content, one for what they are about
         // and one for their authors. A page is bounded by the number of its
-        // entries and, with the content, by its stored bytes: the statement
-        // which reads the entries measures their content, reads none of it
-        // above the bound, and the page is refused (CONTENT_TOO_LARGE).
+        // entries and, with the content, by its stored bytes (withContent).
         final EntryResponse response = new EntryResponse();
         dao.reading(() -> query.content()
-                        ? convert(dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret())
+                        ? convert(withContent(maximum -> dao.findEntryPage(circleFeature, query, rules.aboutId(), size, rules.expiry(), maximum), Constants.MAX_ENTRY_PAGE_BYTES),
+                                circleId, rules.secret())
                         : convert(dao.findEntries(circleFeature, query, rules.aboutId(), size, rules.expiry()), circleId, rules.secret(), Map.of()))
                 .forEach(response::addEntry);
 
@@ -712,7 +720,7 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The number of entries
      */
     public EntryResponse count(final byte[] token, final String circleId, final String feature, final String kind, final Long after) {
-        verifyRequest(request(token), Permission.FETCH_DATA);
+        verifyRequest(request(token), Permission.FETCH_DATA, circleId);
         final TrusteeEntity trustee = findTrustee(circleId);
         final CircleFeatureEntity circleFeature = readable(trustee, feature);
 
@@ -725,6 +733,38 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
     // =========================================================================
     // Internal helper methods
     // =========================================================================
+
+    /**
+     * Reads entries with their content. The statement which reads them measures their content, and reads none of it above its
+     * bound. The first look is for what is small, as most of it is. More is announced to who gives the answer before it is loaded
+     * ({@link net.haugr.eds.core.stream.ContentGate}), and looked for again, up to what may be given, or, without a limit, up to what was measured.
+     *
+     * @param look  Reads the entries, with at most so many stored bytes of content
+     * @param limit The most stored bytes which may be given
+     * @return The entries with their content
+     * @throws EDSException CONTENT_TOO_LARGE above the limit, SERVICE_BUSY if there is no place, or the content grew after each look
+     */
+    private FeatureDao.EntriesWithContent withContent(final LongFunction<FeatureDao.EntriesWithContent> look, final long limit) {
+        long maximum = LargeContent.WITHOUT_A_PLACE;
+        FeatureDao.EntriesWithContent found = look.apply(maximum);
+        for (int looks = 1; (found.stored() > maximum) && (looks < MAX_LOOKS); looks++) {
+            refusePageOver(limit, found.stored());
+            contentGate().loading(member.getId(), found.stored());
+            maximum = (limit == NO_LIMIT) ? found.stored() : limit;
+            found = look.apply(maximum);
+        }
+        refusePageOver(limit, found.stored());
+        throwConditionalException(found.stored() > maximum,
+                ReturnCode.SERVICE_BUSY, "The entry was changed while it was read; try again.");
+
+        return found;
+    }
+
+    private static void refusePageOver(final long limit, final long stored) {
+        throwConditionalException(stored > limit,
+                ReturnCode.CONTENT_TOO_LARGE, "The page is too large: its content is more than "
+                        + (limit / (1024 * 1024)) + " MiB as it is stored; ask for fewer entries, or without the content.");
+    }
 
     private void onlyStoneAdministrator() {
         if (!member.isStoneAdministrator()) {
@@ -872,15 +912,12 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * removal takes along what is about the entry, and a closed entry can't be removed.
      * Open it first. Only for the removal of an entry; what a kind no longer
      * keeps is pruned whatever its state.
+     *
+     * @param levels What is then removed, the entry itself first
      */
-    private void refuseClosedBelow(final EntryEntity entry, final int depth) {
-        if (depth < MAX_DEPTH) {
-            for (final EntryEntity child : dao.findEntriesAbout(entry.getId())) {
-                throwConditionalException(Boolean.TRUE.equals(child.getClosed()),
-                        ReturnCode.ILLEGAL_ACTION, "An entry about this one is closed; open it first.");
-                refuseClosedBelow(child, depth + 1);
-            }
-        }
+    private static void refuseClosedBelow(final List<List<EntryEntity>> levels) {
+        throwConditionalException(levels.stream().skip(1).flatMap(List::stream).anyMatch(below -> Boolean.TRUE.equals(below.getClosed())),
+                ReturnCode.ILLEGAL_ACTION, "An entry about this one is closed; open it first.");
     }
 
     /** Refuses if the entry is closed, or what it is about, and so on upwards. */
@@ -1082,6 +1119,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
      * @return The entries which were removed, without their content
      */
     private List<Entry> removeAll(final List<EntryEntity> roots, final String circleId, final SecretEDSKey circleSecret) {
+        return removeLevels(levels(roots), circleId, circleSecret);
+    }
+
+    /** The entries, then what is about them, level by level, {@link #MAX_DEPTH} levels deep; each entry once, at the level it was first met. */
+    private List<List<EntryEntity>> levels(final List<EntryEntity> roots) {
         final List<List<EntryEntity>> levels = new ArrayList<>();
         final Set<Long> known = new HashSet<>();
         List<EntryEntity> level = roots;
@@ -1095,6 +1137,11 @@ public final class FeatureManager extends AbstractManager<FeatureDao, EDSRespons
             }
             level = deeper(level, known);
         }
+
+        return levels;
+    }
+
+    private List<Entry> removeLevels(final List<List<EntryEntity>> levels, final String circleId, final SecretEDSKey circleSecret) {
         final List<EntryEntity> gone = new ArrayList<>();
         for (int depth = levels.size() - 1; depth >= 0; depth--) {
             gone.addAll(levels.get(depth));

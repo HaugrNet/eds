@@ -473,6 +473,35 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
         assertStartsWithoutTheOld("not vouched for");
     }
 
+    /** The same with the values of the key of the stone in the row of the old version. */
+    @Test
+    void testARunningStoneDoesNotVouchForACopyOfItsKeyUnderAnotherVersion() {
+        startTheReplacement();
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+        final MasterKeyEntity own = dao.findCurrentMasterKey();
+        change("UPDATE eds_masterkey SET state = 'ACTIVE', kcv = '" + own.getKcv() + "', kdf_salt = '" + own.getKdfSalt() + "'" + OF_THE_OLD);
+        change("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2");
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            takeOver();
+            assertOne(log.warnings(), NOT_SEALED);
+        }
+
+        assertEquals("", sealOfTheOld());
+    }
+
+    /** The seal of the state is not among what the job counts, so one which was changed does not keep the replacement from its end. */
+    @Test
+    void testTheSealOfTheStateIsNotCounted() {
+        replaceUpToTheTakeOver();
+        assertEquals(0, new MasterKeyRotationManager(settings, entityManager).left(2).count());
+
+        change(SET_THE_SEAL + "1.1.of another version'" + OF_THE_OLD);
+
+        assertEquals(0, new MasterKeyRotationManager(settings, entityManager).left(2).count());
+        assertTheReplacementEnds();
+    }
+
     @Test
     void testATakeOverDoesNotVouchForACheckValueWhichWasChanged() {
         startTheReplacement();

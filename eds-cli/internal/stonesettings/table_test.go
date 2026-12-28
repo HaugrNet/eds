@@ -105,7 +105,7 @@ func TestTableRows(t *testing.T) {
 			later = append(later, s.Key)
 		}
 	}
-	wantEnums := []string{"eds.crypto.asymmetric.algorithm", "eds.crypto.hash.algorithm", "eds.crypto.pbe.algorithm", "eds.crypto.symmetric.algorithm"}
+	wantEnums := []string{"eds.crypto.asymmetric.algorithm", "eds.crypto.hash.algorithm", "eds.crypto.pbe.algorithm", "eds.crypto.symmetric.algorithm", "eds.sanity.check.frequency"}
 	sort.Strings(enums)
 	if strings.Join(enums, " ") != strings.Join(wantEnums, " ") {
 		t.Errorf("the enums: %v", enums)

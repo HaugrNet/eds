@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.HashAlgorithm;
 import net.haugr.eds.core.enums.KeyAlgorithm;
+import net.haugr.eds.core.enums.SanityFrequency;
 import net.haugr.eds.core.enums.StandardSetting;
 import net.haugr.eds.core.stream.PoolSize;
 
@@ -309,6 +310,18 @@ public final class Settings {
         return Boolean.parseBoolean(get(StandardSetting.SANITY_STARTUP.getKey()).trim());
     }
 
+    /**
+     * When the regular sanity check runs. A value which is none, as someone may
+     * have written into the row of a locked stone, counts as nightly.
+     *
+     * @return The frequency
+     */
+    public SanityFrequency getSanityFrequency() {
+        final SanityFrequency frequency = SanityFrequency.find(get(StandardSetting.SANITY_FREQUENCY.getKey()));
+
+        return (frequency == null) ? SanityFrequency.NIGHTLY : frequency;
+    }
+
     public Integer getSanityInterval() {
         return Integer.valueOf(get(StandardSetting.SANITY_INTERVAL.getKey()).trim());
     }
@@ -367,8 +380,8 @@ public final class Settings {
         return Long.parseLong(get(StandardSetting.DATA_MAX_TOTAL_SIZE.getKey()).trim());
     }
 
-    public int getSanityMaxObjects() {
-        return Integer.parseInt(get(StandardSetting.SANITY_MAX_OBJECTS.getKey()).trim());
+    public int getSanityMaxPercent() {
+        return Integer.parseInt(get(StandardSetting.SANITY_MAX_PERCENT.getKey()).trim());
     }
 
     public int getStreamReadBatchSize() {

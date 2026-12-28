@@ -16,7 +16,7 @@ permission: PROCESS_MEMBER
 | `displayName` | no | The name shown to others, 1 to 100 characters after trimming, by the rule of `displayName` in `updateMember`; the default is the account name. The person can change it afterwards. |
 
 For an administrator only. Returns the new Member's ID in `memberId`.
-A name which holds an invitation which has expired is still taken, and answered as one which exists, until the sanity check has removed the invitation (it runs hourly) or the name is invited again.
+A name which holds an invitation which has expired is still taken, and answered as one which exists, until the stone has removed the invitation (it looks for expired ones each hour) or the name is invited again.
 
 The administrator knows the passphrase the account is made with, so the Member must
 choose their own at once: the account has `mustChangePassphrase` until they have, and
@@ -137,7 +137,7 @@ permission: PROCESS_MEMBER
 
 | Field | Notes |
 |---|---|
-| `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. A name which holds an invitation which has expired is still taken, and answered as one which exists, until the sanity check has removed the invitation (it runs hourly) or the name is invited again. |
+| `newAccountName` | New account name, up to 75 characters, by the rule of `newAccountName` above. Only allowed when authenticated with the passphrase. A name which holds an invitation which has expired is still taken, and answered as one which exists, until the stone has removed the invitation (it looks for expired ones each hour) or the name is invited again. |
 | `newCredential` | New passphrase, Base64-encoded; must meet the entropy rules. Only allowed when authenticated with the passphrase. |
 | `publicKey` | New external public key, up to 32768 characters. With a session, only while the account has no `vault`; after that, it needs the passphrase. |
 | `displayName` | New display name, the name shown to others: 1 to 100 characters after trimming (the trimmed value is stored), not unique, never empty, also not to the eye: something visible, no invisible character (control, format, default-ignorable such as a variation selector, line or paragraph separator, Hangul filler, blank Braille pattern) but the parts of an emoji sequence (a variation selector after a pictograph or in a keycap, a zero-width joiner between pictographs, the tags of a flag: after a black flag 2 to 7 tag letters or digits and the cancel tag, nothing else of tags), no symbol which draws nothing or a box, no combining mark without a character before it, and at most 4 marks on one character. Every space inside is stored as one plain space. |

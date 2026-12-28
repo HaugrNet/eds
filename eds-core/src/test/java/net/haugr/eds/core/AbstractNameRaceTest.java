@@ -62,24 +62,32 @@ import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.FeatureState;
 import net.haugr.eds.api.common.NameForms;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.dtos.Metadata;
+import net.haugr.eds.api.dtos.TrusteeSecret;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessDataRequest;
 import net.haugr.eds.api.requests.ProcessMemberRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.DownloadTokenResponse;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.FetchDataResponse;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.api.responses.ProcessCircleResponse;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.api.responses.ProcessMemberResponse;
+import net.haugr.eds.api.responses.ProcessTrusteeResponse;
 import net.haugr.eds.core.enums.StandardSetting;
+import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.AbstractManager;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.CaseFolding;
 import net.haugr.eds.core.setup.DatabaseSetup;
 import net.haugr.eds.core.setup.Seals;
 import net.haugr.eds.core.stream.ContentDownload;
+import net.haugr.eds.core.stream.ContentGate;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -308,6 +316,51 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
 
         assertEquals(ReturnCode.AUTHORIZATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
         assertEquals(AbstractManager.NO_LONGER_PERMITTED, refused.getReturnMessage());
+    }
+
+    /** The secrets of a Circle are set for everybody named or for nobody: a Trustee who is removed after it was found is missed when its row is locked. */
+    @Test
+    void testNoSecretIsSetIfATrusteeNamedIsRemovedMeanwhile() {
+        final String circle = createCircle("secrets race");
+        final ProcessTrusteeRequest join = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        join.setAction(Action.ADD);
+        join.setCircleId(circle);
+        join.setMemberId(MEMBER_2_ID);
+        join.setTrustLevel(TrustLevel.WRITE);
+        assertTrue(inOwnTransaction(em -> prepareManagementBean(em, settings).processTrustee(join)).isOk());
+        final ProcessTrusteeRequest request = prepareRequest(ProcessTrusteeRequest.class, MEMBER_1);
+        request.setAction(Action.SECRETS);
+        request.setCircleId(circle);
+        request.setSecrets(List.of(secret(MEMBER_1_ID), secret(MEMBER_2_ID)));
+
+        final ProcessTrusteeResponse refused = overtaken(em -> prepareManagementBean(em, settings).processTrustee(request),
+                new Moment(TRUSTEE_OF_BOTH, () -> { }),
+                new Moment(TRUSTEE_OF_BOTH, () -> { }),
+                new Moment(LOCK_OF_TRUSTEE, () -> removeTrustee(circle, MEMBER_2)));
+
+        assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), refused.getReturnCode(), refused.getReturnMessage());
+        assertEquals("The requested Trustee could not be found.", refused.getReturnMessage());
+        final FetchTrusteeRequest fetch = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        fetch.setCircleId(circle);
+        final FetchTrusteeResponse left = inOwnTransaction(em -> prepareManagementBean(em, settings).fetchTrustees(fetch));
+        assertEquals(1, left.getTrustees().size());
+        assertNull(left.getTrustees().getFirst().getSecret());
+    }
+
+    private static TrusteeSecret secret(final String memberId) {
+        final TrusteeSecret secret = new TrusteeSecret();
+        secret.setMemberId(memberId);
+        secret.setSecret("the secret of " + memberId);
+
+        return secret;
+    }
+
+    private static void removeTrustee(final String circleId, final String member) {
+        try {
+            update(LockSql.DELETE_TRUSTEE_OF_MEMBER_NAMED, single(LockSql.CIRCLE_ROW, circleId), member);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // =========================================================================
@@ -575,7 +628,7 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(600, fetched.getData().length);
     }
 
-    /** Each time the fetch is about to look, the object has another name: it looks five times, and no more. */
+    /** Each time the fetch is about to look, the object has another name: it looks six times, and no more. */
     @Test
     void testAnInlineFetchOfAnObjectRenamedAgainAndAgainIsAnsweredBusy() {
         final String circle = createCircle("fetch renamed");
@@ -591,22 +644,22 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals("The Data Object was changed while it was read; try again.", fetched.getReturnMessage());
         assertNull(fetched.getData());
         assertTrue(fetched.getMetadata().isEmpty(), "Nothing of a version which was overtaken is answered.");
-        assertEquals(5, looks.get(), "The fetch looks five times, and no more.");
+        assertEquals(6, looks.get(), "The fetch looks six times, and no more.");
     }
 
     @Test
-    void testAnInlineFetchOfAnObjectRenamedFourTimesIsAnsweredAtTheFifthLook() {
+    void testAnInlineFetchOfAnObjectRenamedFiveTimesIsAnsweredAtTheSixthLook() {
         final String circle = createCircle("fetch renamed less");
         final String file = addCommitted(circle, "Name 0", Constants.DATA_TYPENAME, 500);
 
         final FetchDataResponse fetched = fetchOvertakenBeforeItsReads(file, 5000, look -> {
-            if (look < 5) {
+            if (look < 6) {
                 commit(patch(file, "Name " + look, null, null, null));
             }
         });
 
         assertTrue(fetched.isOk(), fetched.getReturnMessage());
-        assertEquals("Name 4", fetched.getMetadata().getFirst().getDataName());
+        assertEquals("Name 5", fetched.getMetadata().getFirst().getDataName());
         assertEquals(500, fetched.getData().length);
     }
 
@@ -665,6 +718,62 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
         assertEquals("No information could be found for the given Id.", fetched.getReturnMessage());
         assertNull(fetched.getData());
+    }
+
+    /** Content over 256 KiB is announced before it is loaded, once, and is loaded by a second look; none of it if it is refused then. */
+    @Test
+    void testAFetchAsksBeforeItLoadsLargeContent() {
+        final String circle = createCircle("fetch announced");
+        final String large = addCommitted(circle, "Large", Constants.DATA_TYPENAME, 300_000);
+        final String small = addCommitted(circle, "Small", Constants.DATA_TYPENAME, 200_000);
+        final List<Long> asked = new ArrayList<>();
+        final ContentGate counting = (_, stored) -> asked.add(stored);
+
+        final FetchDataResponse given = fetchAsking(large, counting);
+        assertTrue(given.isOk(), given.getReturnMessage());
+        assertEquals(300_000, given.getData().length);
+        assertEquals(1, asked.size(), "asked for " + asked);
+        assertTrue(asked.getFirst() > 300_000, "The stored bytes: " + asked);
+
+        assertEquals(200_000, fetchAsking(small, counting).getData().length);
+        assertEquals(1, asked.size(), "Small content is not announced: " + asked);
+
+        final FetchDataResponse refused = fetchAsking(large, (_, _) -> {
+            throw new EDSException(ReturnCode.SERVICE_BUSY, "No place.");
+        });
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), refused.getReturnCode());
+        assertEquals("No place.", refused.getReturnMessage());
+        assertNull(refused.getData());
+    }
+
+    /** The content is replaced between the announcement and the look which loads it: the new content whole, or refused as too large. */
+    @Test
+    void testAFetchWhoseLargeContentIsReplacedWhenItAsksGivesTheNewOne() {
+        final String circle = createCircle("fetch announced replaced");
+        final String file = addCommitted(circle, "Growing", Constants.DATA_TYPENAME, 300_000);
+        final byte[] token = token(MEMBER_1);
+
+        final FetchDataResponse larger = fetchAsking(file, (_, _) -> uploadCommitted(token, file, 500_000));
+        assertTrue(larger.isOk(), larger.getReturnMessage());
+        assertEquals(500_000, larger.getData().length);
+
+        final FetchDataResponse over = fetchAsking(file, (_, _) -> uploadCommitted(token, file, 11_000_000));
+        assertEquals(ReturnCode.CONTENT_TOO_LARGE.getCode(), over.getReturnCode(), over.getReturnMessage());
+        assertNull(over.getData());
+    }
+
+    private FetchDataResponse fetchAsking(final String file, final ContentGate gate) {
+        return inOwnTransaction(em -> {
+            final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+            request.setDataId(file);
+            return prepareShareBean(em, settings).fetchData(request, gate);
+        });
+    }
+
+    private void uploadCommitted(final byte[] token, final String file, final int size) {
+        final ProcessDataResponse uploaded = inOwnTransaction(em -> prepareShareBean(em, settings)
+                .uploadContent(token.clone(), file, new ByteArrayInputStream(generateData(size)), size, null));
+        assertTrue(uploaded.isOk(), uploaded.getReturnMessage());
     }
 
     /** Takes the only Trustee of the Circle out of it, committed at once, as the removal of a Member from a Circle leaves it for a reader. */
@@ -752,6 +861,9 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
     private static final Predicate<String> LOOKUP = sql -> sql.contains("eds_metadata") && sql.contains("eds_trustees");
     /** The check of the Trustee row, which follows the lookup before anything else of the Data Object is read. */
     private static final Predicate<String> MEMBERSHIP = sql -> sql.contains("eds_trustees") && !sql.contains("eds_metadata");
+    // The Trustee of a Circle and a Member, each named by its external ID; then the lock of one row by its ID.
+    private static final Predicate<String> TRUSTEE_OF_BOTH = MEMBERSHIP.and(sql -> sql.split("external_id=\\?", -1).length == 3);
+    private static final Predicate<String> LOCK_OF_TRUSTEE = MEMBERSHIP.and(sql -> sql.contains(" for "));
     /** A statement which looks at the stored parts of the content, from Hibernate or from the store of the content. */
     private static final Predicate<String> PARTS = sql -> sql.contains("eds_data_parts");
     /** A read of the row of a Data Object or folder, and of nothing of its content. */

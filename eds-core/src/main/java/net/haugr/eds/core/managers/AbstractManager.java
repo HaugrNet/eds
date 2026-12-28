@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.MemberRole;
 import net.haugr.eds.api.common.NameForms;
@@ -66,6 +67,7 @@ import net.haugr.eds.core.jce.Crypto;
 import net.haugr.eds.core.jce.SecretEDSKey;
 import net.haugr.eds.core.model.CommonDao;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.stream.ContentGate;
 import net.haugr.eds.core.stream.WriteLimit;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.model.entities.DataEntity;
@@ -76,6 +78,7 @@ import net.haugr.eds.core.model.entities.MetadataEntity;
 import net.haugr.eds.core.model.entities.RowSealAlarm;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.source.RequestFacts;
 import net.haugr.eds.core.status.StatusCollector;
 
 /**
@@ -138,6 +141,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private AuthAttempts attempts = null;
     /** The limit of the writes in the write path, given by the Bean; a manager which writes needs it, see {@link #enterWrite()}. */
     private WriteLimit writes = null;
+    // Asked before large content is loaded.
+    private ContentGate contentGate = ContentGate.OPEN;
     /** The slot of this request in the writes, or null if it has none (no transaction, left out, or rolled back already). */
     private WriteLimit.Token writeToken = null;
     /** The account was made by this request (claimStone), and isn't committed yet. */
@@ -163,6 +168,8 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             + "it was removed from it, or given a lower trust level, meanwhile.";
     /** The answer to an Administrator whose role was taken back, or whose account was deleted, while the request ran. */
     public static final String NO_LONGER_ADMINISTRATOR = "The requesting Account is no longer permitted to do this: it is no longer an Administrator.";
+    /** The answer to a request for a Circle the Member is no Trustee of; the clients match the text (PLAN.md, "Texts clients depend on"). */
+    public static final String NOT_ALLOWED = "The current Account is not allowed to perform the given action.";
     /** The answer to a request which only an Administrator (the role ADMIN) may make. */
     public static final String ONLY_AN_ADMINISTRATOR = "Cannot complete this request, as it is only allowed for an administrator.";
     /** The answer to a request which only the Stone Administrator (the first administrator, the one with the mark) may make. */
@@ -230,6 +237,25 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * @param action         The Action for the permission check
      */
     protected final void verifyRequest(final A authentication, final Permission action) {
+        verifyRequest(authentication, action, null);
+    }
+
+    /**
+     * <p>As {@link #verifyRequest(Authentication, Permission)}, for a request
+     * which concerns one Circle only and doesn't carry its ID as a
+     * {@link CircleIdRequest}: only the membership of that Circle is loaded,
+     * and not every one of the Member.</p>
+     *
+     * <p>It is only for a request which uses no other membership. The check is
+     * a premature one also here: whether the Member is a Trustee of the Circle
+     * is decided by {@link #findTrustee(String)}, and the refusal here has the
+     * text of the one there, which the clients know.</p>
+     *
+     * @param authentication Request Object to use for the checks
+     * @param action         The Action for the permission check
+     * @param onlyCircleId   ID of the only Circle the request concerns, or null
+     */
+    protected final void verifyRequest(final A authentication, final Permission action, final String onlyCircleId) {
         // As this is the first common logic element for all service requests,
         // it is also the logical place to have a check to see if the system is
         // ready to be used. If not, then an Exception is thrown.
@@ -314,7 +340,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         //         used to also check of the Member is Authorized. Again, this
         //         check is only a premature check and will not count against
         //         the final checks in the Business Logic.
-        checkAuthorization(action, circleId);
+        //           A text which is no ID is not sent to the database, which
+        //         can refuse to read it: all are loaded, and none is found.
+        final boolean one = (circleId == null) && (onlyCircleId != null) && Constants.ID_PATTERN.matcher(onlyCircleId).matches();
+        checkAuthorization(action, one ? onlyCircleId : circleId, (onlyCircleId != null) ? NOT_ALLOWED : notPermitted(action));
     }
 
     /**
@@ -343,7 +372,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             throw new EDSException(ReturnCode.PASSPHRASE_CHANGE_REQUIRED,
                     "The account has the passphrase which an administrator made it with; choose a new passphrase first.");
         }
-        checkAuthorization(action, null);
+        checkAuthorization(action, null, notPermitted(action));
     }
 
     /**
@@ -494,6 +523,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // The highest count came with the account, so the pad of a refusal reads nothing in this transaction.
         final MemberKeyPair opened = checkPassphrase(checked, credential, WRONG_CREDENTIALS, found::costly);
         StatusCollector.getInstance().active(found.byName().getId());
+        RequestFacts.current().member(found.byName().getId());
         try {
             if (found.member() == null) {
                 checkMemberAccount(found.byName(), circleId);
@@ -817,6 +847,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     private void checkMemberAccount(final MemberEntity memberEntity, final String circleId) {
         // For the status of the stone: how many accounts are active, not which.
         StatusCollector.getInstance().active(memberEntity.getId());
+        RequestFacts.current().member(memberEntity.getId());
         if ((circleId == null) || (memberEntity.getMemberRole() == MemberRole.ADMIN)) {
             member = memberEntity;
         } else {
@@ -1509,6 +1540,19 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     }
 
     /**
+     * Gives the manager whom it asks before it loads large content.
+     *
+     * @param gate Refuses the content, or counts it
+     */
+    public final void askBeforeLoading(final ContentGate gate) {
+        contentGate = gate;
+    }
+
+    final ContentGate contentGate() {
+        return contentGate;
+    }
+
+    /**
      * Counts the write of the request, as the Member who asks: to be called
      * where the caller is known, at the entry of an action which changes
      * something, before the first lock is taken. It also limits how long the
@@ -1660,8 +1704,9 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      *
      * @param action   Action that is to be performed
      * @param circleId Optional External CircleId
+     * @param refusal  What a Member is told who has no Trustee row for it
      */
-    private void checkAuthorization(final Permission action, final String circleId) {
+    private void checkAuthorization(final Permission action, final String circleId, final String refusal) {
         // There is a couple of requests, which is only allowed to be made by
         // an administrator (the role ADMIN). Those which only the Stone
         // Administrator may make check the mark of the account themselves
@@ -1677,8 +1722,12 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         // Actions, without being part of a Circle. So these checks must be
         // made separately based on the actual Request.
         if ((member.getMemberRole() != MemberRole.ADMIN) && (action.getTrustLevel() != TrustLevel.ALL) && trustees.isEmpty()) {
-            throw new AuthorizationException("The requesting Account is not permitted to " + action.getDescription());
+            throw new AuthorizationException(refusal);
         }
+    }
+
+    private static String notPermitted(final Permission action) {
+        return "The requesting Account is not permitted to " + action.getDescription();
     }
 
     protected final SecretEDSKey extractCircleKey(final DataEntity entity) {
@@ -1858,7 +1907,7 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
             }
         }
 
-        throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, "The current Account is not allowed to perform the given action.");
+        throw new EDSException(ReturnCode.AUTHORIZATION_WARNING, NOT_ALLOWED);
     }
 
     /**

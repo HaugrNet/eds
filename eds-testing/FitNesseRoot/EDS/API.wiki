@@ -167,6 +167,8 @@ the Stone Administrator, i.e. the system super user, may update them.
 |show  |value for key|eds.show.trustees              |
 |show  |value for key|eds.sanity.check.startup       |
 |show  |value for key|eds.sanity.check.interval.days |
+|show  |value for key|eds.sanity.check.frequency     |
+|show  |value for key|eds.sanity.check.max.percent   |
 |show  |value for key|eds.cors.value                 |
 |show  |value for key|eds.circle.secret.rotation.days|
 |show  |value for key|eds.circle.secret.rotation.threads|
@@ -189,6 +191,8 @@ the list has only undefined values.
 |check |value for key|eds.show.trustees              |undefined|
 |check |value for key|eds.sanity.check.startup       |undefined|
 |check |value for key|eds.sanity.check.interval.days |undefined|
+|check |value for key|eds.sanity.check.frequency     |undefined|
+|check |value for key|eds.sanity.check.max.percent   |undefined|
 |check |value for key|eds.cors.value                 |undefined|
 |check |value for key|eds.circle.secret.rotation.days|undefined|
 
@@ -243,8 +247,9 @@ The allowed values are:
 !4 '''Sanitized'''
 Any server relies on the storage for correctness. If the storage used has flaws and the stored data is being altered as a consequence of this, then
 it may have drastic consequences. Something which is encrypted may be rendered unreadable of just a single bit has been flipped. It is therefore
-essential that the storage is always correct. To help with this, EDS has a feature build-in, which runs sanitizing checks at frequent interval,
-so all data will be checked at least once every x days, where x is defined as a system property (eds.sanity.check.interval.days).
+essential that the storage is always correct. To help with this, EDS has a feature build-in, which runs sanitizing checks after a start and then
+each hour, each night or once a week (the setting eds.sanity.check.frequency), of all data which was not checked within x days (the setting
+eds.sanity.check.interval.days), the oldest first, up to a percentage of the storage capacity for each run (the setting eds.sanity.check.max.percent).
 
 The sanitizing request is an administrative request, and the result is a list of Data Id's, of the stored Objects where their checksums no longer
 match the encrypted data. The check can be made generally or for a Circle of Trust or simply as a check if new errors have occurred since a certain

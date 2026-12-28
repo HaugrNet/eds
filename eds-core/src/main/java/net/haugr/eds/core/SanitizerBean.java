@@ -22,11 +22,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
 import jakarta.transaction.Transactional;
 import jakarta.transaction.UserTransaction;
+import java.time.LocalDateTime;
 import java.util.List;
 import net.haugr.eds.api.common.Utilities;
 import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.exceptions.EDSException;
 import net.haugr.eds.core.managers.SanityManager;
+import net.haugr.eds.core.model.DueObject;
+import net.haugr.eds.core.model.SchemaManager;
 import net.haugr.eds.core.model.Settings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,8 +47,10 @@ import org.slf4j.LoggerFactory;
  * will mark the data invalid. This way, the corrupted record can be either
  * removed or replaced with a valid record from a backup.</p>
  *
- * <p>The Sanity checks are run hourly by the runtime (see the
- * SanitizerSchedule in eds-quarkus), and optionally once after each start.</p>
+ * <p>The Sanity checks are run by the runtime (see the SanitizerSchedule in
+ * eds-quarkus) as often as {@code eds.sanity.check.frequency} says, and
+ * optionally once after each start. The cleaning of what has expired
+ * ({@link #clean}) is a job of its own, each hour.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -55,16 +60,19 @@ import org.slf4j.LoggerFactory;
 public class SanitizerBean {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SanitizerBean.class);
-    private static final int DEFAULT_BATCH_SIZE = 100;
-    /** A run stops after this many transactions in a row failed, as each may have waited up to the transaction timeout. */
+    private static final int DEFAULT_BATCH_SIZE = 1000;
+    /** How many Data Objects which can't be checked are remembered. */
+    private static final int DEFAULT_ROOM = 1000;
+    /** A part of a run stops after this many transactions in a row failed, as each may have waited up to the transaction timeout. */
     static final int MAX_TRANSACTION_FAILURES_IN_A_ROW = 5;
-    /** The timeout of the count at the start: not from the settings, which are not checked yet then, and short, as the start waits for it. */
+    /** The timeout of a count without a check: not from the settings, which are not checked yet then, and short, as the start waits for it. */
     private static final int RECOUNT_SECONDS = 60;
 
     private final SanityManager manager;
     private final Settings settings;
     private final UserTransaction userTransaction;
     private final int batchSize;
+    private final UncheckableObjects uncheckable;
 
     public SanitizerBean() {
         this(null, Settings.getInstance());
@@ -87,26 +95,33 @@ public class SanitizerBean {
         this(manager, settings, userTransaction, DEFAULT_BATCH_SIZE);
     }
 
+    SanitizerBean(final SanityManager manager, final Settings settings, final UserTransaction userTransaction, final int batchSize) {
+        this(manager, settings, userTransaction, batchSize, DEFAULT_ROOM);
+    }
+
     /**
      * @param batchSize How many Data Objects are looked up at a time
+     * @param room      How many Data Objects which can't be checked are remembered
      */
-    SanitizerBean(final SanityManager manager, final Settings settings, final UserTransaction userTransaction, final int batchSize) {
+    SanitizerBean(final SanityManager manager, final Settings settings, final UserTransaction userTransaction, final int batchSize, final int room) {
         this.manager = manager;
         this.settings = settings;
         this.userTransaction = userTransaction;
         this.batchSize = batchSize;
+        this.uncheckable = new UncheckableObjects(room);
     }
 
     /**
      * <p>Runs the sanity check (PLAN.md, S4). Each Data Object is checked
      * in its own transaction with the stream timeout, as reading a large
-     * object takes time; a run checks at most
-     * {@code eds.sanity.check.max.objects}. The outcome is kept in the
+     * object takes time; a run reads at most
+     * {@code eds.sanity.check.max.percent} of the storage capacity. The outcome is kept in the
      * {@link SanityReport} for the health check: each mark of a damaged object
      * as soon as it has committed, so it is counted also if the run is broken
      * off, and the rest when the run has ended. A transaction which fails
      * for an object (its timeout, a failure at the commit) leaves that object
-     * unresolved, as a failed check does, and the run goes on. A run which
+     * unresolved, as a failed check does, and the run goes on; one which fails
+     * again in a later run raises the alarm. A run which
      * ends by an exception is told in the report too.</p>
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
@@ -125,8 +140,8 @@ public class SanitizerBean {
     /**
      * Counts the Data Objects which are marked as failed, for the
      * {@link SanityReport}, without reading any content. The start of the
-     * stone asks for it, so a count which fails is logged and told in the
-     * report, and doesn't stop the start.
+     * stone and the cleaning ask for it, so a count which fails is logged and
+     * told in the report, and doesn't stop them.
      */
     @Transactional(Transactional.TxType.NOT_SUPPORTED)
     public void recount() {
@@ -134,27 +149,49 @@ public class SanitizerBean {
             final long marks = SanityReport.marks();
             SanityReport.counted(countFailed(RECOUNT_SECONDS), marks);
         } catch (EDSException | PersistenceException | IllegalStateException e) {
-            LOGGER.error("The Data Objects which are marked as failed could not be counted, so their number is not known until a sanity check has ended.", e);
+            LOGGER.error("The Data Objects which are marked as failed could not be counted, so their number is not known until the next count, within about an hour.", e);
         }
+    }
+
+    /**
+     * Removes what has expired, each kind in a transaction of its own:
+     * Sessions first, so the row of an invitation which a request holds
+     * doesn't keep an expired Session, which holds a copy of keys. The Data
+     * Objects which are marked as failed are counted again too. It needs
+     * neither the MasterKey nor the claim of the checks, so a long check
+     * doesn't hold it up.
+     */
+    @Transactional(Transactional.TxType.NOT_SUPPORTED)
+    public void clean() {
+        inTransaction(manager::clearExpiredSessions);
+        recount();
+        inTransaction(manager::clearExpiredInvitations);
+    }
+
+    private void inTransaction(final Runnable work) {
+        StreamTransaction.run(userTransaction, settings.getStreamTransactionTimeout(), () -> {
+            work.run();
+            return null;
+        });
     }
 
     private void runChecks() {
         final int timeout = settings.getStreamTransactionTimeout();
-        StreamTransaction.run(userTransaction, timeout, () -> {
-            manager.clearExpired();
-            return null;
-        });
-
-        final boolean enabled = manager.isEnabled();
-        final Counts counts = enabled ? checkAll(timeout) : new Counts();
+        final LocalDateTime dueDate = manager.findDueDate();
+        final Counts counts = (dueDate != null) ? checkAll(timeout, dueDate) : new Counts();
+        SanityReport.uncheckable(uncheckable.alarms(), uncheckable.hasMore());
+        // By the age which is set now; a run which was switched off tells what it left.
+        final LocalDateTime dueNow = manager.findDueDate();
+        final SanityReport.Run run = StreamTransaction.run(userTransaction, timeout, () -> new SanityReport.Run(Utilities.newDate(), dueNow != null,
+                counts.checked, counts.flawed, counts.unresolved, manager.countDue((dueNow != null) ? dueNow : dueDate), manager.findOldestCheck()));
 
         // Asked before the count: a mark which is counted from here on is kept by the report, whether this count holds it or not.
         // Asked after the checks: the marks of this run are in the count, and would be added a second time if it were asked before them.
         final long marks = SanityReport.marks();
         final long failedTotal = countFailed(timeout);
-        SanityReport.completed(Utilities.newDate(), enabled, counts.checked, counts.flawed, failedTotal, marks);
-        LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed; {} could not be resolved and are left for the next run.",
-                counts.flawed, counts.checked, failedTotal, counts.unresolved);
+        SanityReport.completed(run, failedTotal, marks);
+        LOGGER.info("Completed Sanity check, found {} flaws out of {} checked Data Objects; {} are marked as failed; {} could not be resolved and are left for the next run; {} are still due.",
+                run.flawed(), run.checked(), failedTotal, run.unresolved(), run.due());
     }
 
     /** Counts the marked Data Objects; a count which fails is told in the report. */
@@ -174,39 +211,93 @@ public class SanitizerBean {
     }
 
     /**
-     * Checks the Data Objects, batch by batch, until none are left or the
-     * limit of a run is reached. Each batch goes on after the last id tried,
-     * so an object which can't be resolved now (a failure of the database, a
-     * lock, a replacement meanwhile) is left for the next run and does not
-     * stop the ones behind it. It does not use up the limit of checks, but a
-     * run stops after as many unresolved ones as that limit, so it is bounded
-     * (at most twice the limit are tried), and after
+     * <p>Checks the Data Objects in two parts. The first goes through those
+     * which are due, the one whose check is the longest ago first, and leaves
+     * out the ones which could not be checked before. The second tries those
+     * again, whatever their age. While there are any, the first part has half
+     * of what the run may read, so both parts get their turn.</p>
+     *
+     * <p>Each part tries at least one, and ends at its limit, or after
      * {@link #MAX_TRANSACTION_FAILURES_IN_A_ROW} transactions in a row which
-     * failed.
+     * failed. If the checks are switched off, both end after the Data Object
+     * which is being read.</p>
      *
      * @param timeout Timeout of each transaction, in seconds
+     * @param dueDate What was last checked at this date or before it is due, for the whole run
      * @return How many were checked, how many of them had a flaw, and how many could not be resolved
      */
-    private Counts checkAll(final int timeout) {
+    private Counts checkAll(final int timeout, final LocalDateTime dueDate) {
         final Counts counts = new Counts();
-        List<Long> ids = nextBatch(timeout, 0L);
-        while (!ids.isEmpty()) {
-            for (final Long id : ids) {
-                if (reachedLimit(counts)) {
-                    break;
-                }
-                check(id, timeout, counts);
-                counts.passed(id);
-            }
-            // The limit is tried before the next batch is asked for: a run which stopped for it must not meet a failing database there.
-            ids = reachedLimit(counts) ? List.of() : nextBatch(timeout, counts.last);
-        }
+        final long limit = StreamTransaction.run(userTransaction, timeout, manager::findRunLimit);
+        final List<Long> earlier = uncheckable.runBegins();
 
-        if (counts.failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW) {
-            LOGGER.error("The sanity check stopped after {} transactions in a row failed; the Data Objects not yet tried are left for the next run.", counts.failuresInARow);
+        final Part first = new Part(counts, earlier.isEmpty() ? limit : (limit / 2));
+        uncheckable.dueEnded(checkDue(timeout, dueDate, first));
+        first.tellFailures();
+
+        final Part second = new Part(counts, limit);
+        for (final Long id : earlier) {
+            if (goesOn(second)) {
+                tryOne(id, timeout, second);
+            }
+        }
+        second.tellFailures();
+        if (counts.switchedOff) {
+            LOGGER.info("The sanity check was switched off while it ran, so the run ended; the Data Objects not yet tried are left.");
+        } else {
+            uncheckable.runEnded();
         }
 
         return counts;
+    }
+
+    /**
+     * Goes through the Data Objects which are due, batch by batch, each batch
+     * after the last one of the batch before.
+     *
+     * @return Whether it came to the end of them
+     */
+    private boolean checkDue(final int timeout, final LocalDateTime dueDate, final Part part) {
+        List<DueObject> batch = nextBatch(timeout, dueDate, uncheckable.place());
+        while (!batch.isEmpty() && goesOn(part)) {
+            for (final DueObject due : batch) {
+                if (goesOn(part) && !uncheckable.holds(due.id())) {
+                    uncheckable.tries(due);
+                    tryOne(due.id(), timeout, part);
+                }
+            }
+            // Asked before the next batch is: a part which stopped for its failures must not meet a failing database there.
+            batch = goesOn(part) ? nextBatch(timeout, dueDate, batch.getLast()) : batch;
+        }
+
+        return batch.isEmpty();
+    }
+
+    /** Once it has seen that the checks are switched off, the run doesn't go on, also if they are switched on again: it would pass over what it has skipped. */
+    private boolean goesOn(final Part part) {
+        part.counts.switchedOff |= !manager.isEnabled();
+
+        return !part.counts.switchedOff && part.goesOn();
+    }
+
+    /**
+     * Checks one Data Object, and remembers it if that did not come to its
+     * end. The alarm is raised for one which fails again, and at once for one
+     * whose check ends by what is not expected here; that is not caught, so it
+     * ends the run.
+     */
+    private void tryOne(final Long id, final int timeout, final Part part) {
+        final boolean again = uncheckable.forget(id);
+        // Stays so if the check throws what is not expected.
+        Attempt attempt = Attempt.UNEXPECTED;
+        try {
+            attempt = check(id, timeout, part);
+        } finally {
+            if (attempt != Attempt.DONE) {
+                uncheckable.remember(id, again || (attempt == Attempt.UNEXPECTED));
+            }
+            SanityReport.uncheckable(uncheckable.alarms(), uncheckable.hasMore());
+        }
     }
 
     /**
@@ -218,55 +309,87 @@ public class SanitizerBean {
      * here ({@code processEntity} itself answers BLOCKED for any
      * {@code RuntimeException} of the check, and logs it).
      */
-    private void check(final Long id, final int timeout, final Counts counts) {
+    private Attempt check(final Long id, final int timeout, final Part part) {
+        Attempt attempt;
         try {
             // A check which could not be resolved answers BLOCKED, also when the database failure it met marked the transaction rollback-only.
-            final SanityStatus result = StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id), status -> status == SanityStatus.BLOCKED);
-            counts.add(result);
-            if (result == SanityStatus.FAILED) {
+            final SanityManager.Outcome outcome = StreamTransaction.run(userTransaction, timeout, () -> manager.processEntity(id),
+                    answer -> answer.status() == SanityStatus.BLOCKED);
+            part.add(outcome);
+            if (outcome.status() == SanityStatus.FAILED) {
                 // The mark has committed: it is told now, as a later step of the run may fail.
                 SanityReport.contentFailed();
             }
+            attempt = outcome.ended() ? Attempt.DONE : Attempt.UNRESOLVED;
         } catch (EDSException | IllegalStateException e) {
             LOGGER.error("The sanity check of the Data Object with the internal Id {} could not be completed, its transaction failed, and a verdict was not confirmed stored: {}{}",
                     id, e.getMessage(), (e.getCause() == null) ? "" : (" (" + e.getCause().getMessage() + ")"));
             LOGGER.atDebug().setCause(e).addArgument(id).log("The failure of the transaction of the sanity check of the Data Object with the internal Id {}.");
-            counts.addTransactionFailure();
+            part.addTransactionFailure();
+            attempt = Attempt.UNRESOLVED;
         }
+
+        return attempt;
     }
 
-    private boolean reachedLimit(final Counts counts) {
-        return manager.reachedLimit(counts.checked) || manager.reachedLimit(counts.unresolved) || (counts.failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW);
+    private List<DueObject> nextBatch(final int timeout, final LocalDateTime dueDate, final DueObject after) {
+        return StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(dueDate, batchSize, after));
     }
 
-    private List<Long> nextBatch(final int timeout, final long afterId) {
-        return StreamTransaction.run(userTransaction, timeout, () -> manager.findNextBatch(batchSize, afterId));
+    /** How the check of one Data Object ended. */
+    private enum Attempt {
+        DONE, UNRESOLVED, UNEXPECTED
     }
 
+    /** What a run has done so far. */
     private static final class Counts {
         private long checked = 0;
         private long flawed = 0;
         private long unresolved = 0;
-        private long last = 0;
+        /** Counted as the storage capacity is: the stored length and an amount for each Data Object. */
+        private long bytes = 0;
+        private boolean switchedOff = false;
+    }
+
+    /** One of the two parts of a run. Both add to the same counts, and each has its own failures in a row. */
+    private static final class Part {
+        private final Counts counts;
+        private final long limit;
+        private boolean begun = false;
         private int failuresInARow = 0;
 
-        /** The last Data Object which was tried: the next batch goes on after it. */
-        private void passed(final long id) {
-            last = id;
+        /** @param limit How much the run may have read when this part ends, in bytes */
+        private Part(final Counts counts, final long limit) {
+            this.counts = counts;
+            this.limit = limit;
+        }
+
+        private boolean goesOn() {
+            return !begun || ((counts.bytes < limit) && (failuresInARow < MAX_TRANSACTION_FAILURES_IN_A_ROW));
         }
 
         private void addTransactionFailure() {
-            unresolved++;
+            begun = true;
+            counts.unresolved++;
+            counts.bytes += SchemaManager.OBJECT_BYTES;
             failuresInARow++;
         }
 
-        private void add(final SanityStatus status) {
+        private void add(final SanityManager.Outcome outcome) {
+            begun = true;
             failuresInARow = 0;
-            if (status == SanityStatus.BLOCKED) {
-                unresolved++;
+            counts.bytes += outcome.length() + SchemaManager.OBJECT_BYTES;
+            if (outcome.status() == SanityStatus.BLOCKED) {
+                counts.unresolved++;
             } else {
-                checked++;
-                flawed += (status == SanityStatus.FAILED) ? 1 : 0;
+                counts.checked++;
+                counts.flawed += (outcome.status() == SanityStatus.FAILED) ? 1 : 0;
+            }
+        }
+
+        private void tellFailures() {
+            if (failuresInARow >= MAX_TRANSACTION_FAILURES_IN_A_ROW) {
+                LOGGER.error("A part of the sanity check stopped after {} transactions in a row failed; the Data Objects not yet tried are left for the next run.", failuresInARow);
             }
         }
     }

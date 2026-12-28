@@ -129,7 +129,7 @@ final class StorageCeiling {
     }
 
     /** The ceiling, read through the connection of the transaction, which every DAO has (the DAO of the Circles is no Data DAO). */
-    private static long ceiling(final Settings settings, final CommonDao dao) {
+    static long ceiling(final Settings settings, final CommonDao dao) {
         return dao.entityManager().unwrap(Session.class).doReturningWork(connection -> SchemaManager.ceiling(settings, connection));
     }
 }

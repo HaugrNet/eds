@@ -460,10 +460,7 @@ public final class ProcessMemberRequest extends Authentication implements Action
                     validateUpdate(errors);
                     break;
                 case DELETE:
-                    checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
-                    if (Boolean.TRUE.equals(leaveCircles) && (memberId == null)) {
-                        errors.put(Constants.FIELD_LEAVE_CIRCLES, "Circles may only be left behind when another account is deleted, so it needs a memberId.");
-                    }
+                    validateDelete(errors);
                     break;
                 case LOGIN, LOGOUT, INVALIDATE, RECOVER, REKEY:
                     break;
@@ -480,6 +477,13 @@ public final class ProcessMemberRequest extends Authentication implements Action
         }
 
         return errors;
+    }
+
+    private void validateDelete(final Map<String, String> errors) {
+        checkValidId(errors, Constants.FIELD_MEMBER_ID, memberId, "The given memberId is invalid.");
+        if (Boolean.TRUE.equals(leaveCircles) && (memberId == null)) {
+            errors.put(Constants.FIELD_LEAVE_CIRCLES, "Circles may only be left behind when another account is deleted, so it needs a memberId.");
+        }
     }
 
     private void validateUpdate(final Map<String, String> errors) {

@@ -256,6 +256,8 @@ public class CommonDao {
 
     /** How deep the causes of an exception are searched for the SQL state. */
     private static final int MAX_CAUSES = 10;
+    /** The row of a Trustee which is locked; LockSiteGuardTest knows this name as it knows the table. */
+    private static final String TRUSTEE_BY_ID = "select t from TrusteeEntity t where t.id = :id";
     /** How many Circles a statement names at once. */
     private static final int CIRCLES_AT_ONCE = 500;
     /** How many of the accounts of the highest cost are looked at for one which holds; more than the rows a writer is likely to change. */
@@ -747,7 +749,7 @@ public class CommonDao {
         guarded("holdTrusteeIfThere");
         Turnstile.TRUSTEES.pass(entityManager, trustee.getId());
         entityManager.flush();
-        final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+        final boolean there = !entityManager.createQuery(TRUSTEE_BY_ID, TrusteeEntity.class)
                 .setParameter("id", trustee.getId())
                 .setLockMode(LockModeType.PESSIMISTIC_READ)
                 .getResultList()
@@ -786,7 +788,7 @@ public class CommonDao {
     public boolean lockOneOfManyTrustees(final TrusteeEntity trustee) {
         guarded("lockOneOfManyTrustees");
         entityManager.flush();
-        final boolean there = !entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+        final boolean there = !entityManager.createQuery(TRUSTEE_BY_ID, TrusteeEntity.class)
                 .setParameter("id", trustee.getId())
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .getResultList()
@@ -810,7 +812,7 @@ public class CommonDao {
         entityManager.flush();
         final List<TrusteeEntity> there = new ArrayList<>();
         for (final TrusteeEntity trustee : trustees.stream().sorted(Comparator.comparing(TrusteeEntity::getId)).toList()) {
-            if (!entityManager.createQuery("select t from TrusteeEntity t where t.id = :id", TrusteeEntity.class)
+            if (!entityManager.createQuery(TRUSTEE_BY_ID, TrusteeEntity.class)
                     .setParameter("id", trustee.getId())
                     .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                     .setFlushMode(FlushModeType.COMMIT)

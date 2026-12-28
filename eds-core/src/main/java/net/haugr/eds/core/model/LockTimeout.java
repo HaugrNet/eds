@@ -107,7 +107,7 @@ public final class LockTimeout {
     public static long turnMillis() {
         final long ordinary = millis();
 
-        return Math.max(ordinary, Math.min(TURN_MILLIS, WAITS_OF_A_TURN * ordinary));
+        return Math.clamp(WAITS_OF_A_TURN * ordinary, ordinary, Math.max(ordinary, TURN_MILLIS));
     }
 
     /**

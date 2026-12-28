@@ -28,6 +28,8 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * <p>How long a request waits for a lock of the database, as the operator
@@ -98,6 +100,18 @@ final class LockTimeoutTest {
             }
             return null;
         });
+    }
+
+    /** Fifteen ordinary waits, at most 45 seconds, but never less than the ordinary one, which may be set longer. */
+    @ParameterizedTest
+    @CsvSource({"50,750", "3000,45000", "4000,45000", "60000,60000"})
+    void testTheWaitForAMemberFollowsTheOrdinaryOne(final String ordinary, final long turn) {
+        System.setProperty(LockTimeout.PROPERTY, ordinary);
+        try {
+            assertEquals(turn, LockTimeout.turnMillis());
+        } finally {
+            System.clearProperty(LockTimeout.PROPERTY);
+        }
     }
 
     @Test

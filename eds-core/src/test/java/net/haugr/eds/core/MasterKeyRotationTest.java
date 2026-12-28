@@ -37,7 +37,9 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import jakarta.persistence.TypedQuery;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -398,14 +400,17 @@ final class MasterKeyRotationTest extends DatabaseSetup {
         }
 
         final Set<String> whole = new TreeSet<>();
-        final Set<String> heads = new TreeSet<>();
+        final Map<String, Set<String>> heads = new TreeMap<>();
         for (final String statement : statements) {
-            final String selected = statement.substring(0, statement.indexOf(" from "));
-            HEAD.matcher(selected).results().forEach(head -> heads.add(head.group(1)));
+            final String[] parts = statement.split(" from ", 2);
+            final String selected = parts[0];
+            final String table = parts[1].substring(0, parts[1].indexOf(' '));
+            HEAD.matcher(selected).results().forEach(head -> heads.computeIfAbsent(table, name -> new TreeSet<>()).add(head.group(1)));
             COLUMN.matcher(HEAD.matcher(selected).replaceAll("")).results().forEach(column -> whole.add(column.group(1)));
         }
         assertEquals(Set.of("circle_id", "external_id", "feature_id", "id", "member_id", "name", "row_mac"), whole);
-        assertEquals(Set.of("circle_key", "previous_circle_key", "private_key", "recovery_key", "salt", "setting"), heads);
+        assertEquals(Map.of("eds_members", Set.of("private_key", "recovery_key", "salt"), "eds_trustees", Set.of("circle_key", "previous_circle_key"),
+                "eds_invitations", Set.of("circle_key"), "eds_settings", Set.of("setting")), heads);
     }
 
     /**

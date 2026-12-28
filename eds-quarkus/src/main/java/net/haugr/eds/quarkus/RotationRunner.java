@@ -34,14 +34,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>Runs the rotations of Circle Secrets in the background (PLAN.md, Crypto
- * C6): when a Trustee's request hands over the secret of a Circle whose
- * rotation is due or under way, the rotation runs on a thread of its own,
- * and the request goes on. The job starts when the request's transaction
- * has ended, so what the request writes with the secret it read is there
- * for the job to find. The job takes the claim of the rotation as it starts,
- * not when the secret is handed over, so a request which streams for long
- * holds none. Each job re-encrypts several objects at a time, by
+ * <p>Runs the rotations of Circle Secrets in the background (RUNTIME.md,
+ * "Rotating a Circle Secret"): when a Trustee's request hands over the secret
+ * of a Circle whose rotation is due or under way, the rotation runs on a thread
+ * of its own, and the request goes on. The job starts when the request's
+ * transaction has ended, so what the request writes with the secret it read is
+ * there for the job to find. The job takes the claim of the rotation as it
+ * starts, not when the secret is handed over, so a request which streams for
+ * long holds none. Each job re-encrypts several objects at a time, by
  * {@code eds.circle.secret.rotation.threads}.</p>
  *
  * @author Kim Jensen

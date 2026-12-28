@@ -64,9 +64,9 @@ import net.haugr.eds.core.stream.ContentDownload;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the media support of the PWA (PLAN.md, L5): download
- * tokens and thumbnails, via the ShareBean. The HTTP layer is tested in
- * eds-quarkus.</p>
+ * <p>Tests for the media support of the PWA (BEHAVIOUR.md, "Sessions and
+ * download tokens" and "Data"): download tokens and thumbnails, via the
+ * ShareBean. The HTTP layer is tested in eds-quarkus.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -130,7 +130,7 @@ final class MediaTest extends DatabaseSetup {
 
     /**
      * What the token holds is the key of one content, not the Session token:
-     * the opened token has no part of it (PLAN.md, Crypto §2a).
+     * the opened token has no part of it (DATA.md, "The download token").
      */
     @Test
     void testDownloadTokenHoldsNoSessionToken() {

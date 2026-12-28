@@ -260,7 +260,7 @@ newer version than the EDS knows: EDS doesn't become ready, and says so in the l
 A database made before the chamber flag of `eds_circles` (the kind of a Circle, a room or a chamber, chosen when it is made) has
 the same version 4 and is refused too: the start stops with "The database was made before the chamber flag of eds_circles: create it
 anew"; it is created anew, not repaired. Create a fresh database for it.
-A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
+A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first. So is one whose `eds_circle_storage` has no column `object_count`.
 No check at the start refuses two other development databases: one made by a build before the identities were 64 bit (its `id` columns are `INTEGER`) and one made before `eds_members.public_key` was 16384 wide (4096 then) start, and fail only when an id passes 2^31 or a key does not fit; create such a development database anew.
 A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
 A database which lacks a table, a constraint or an index of the schema is refused as well, with their names in the log
@@ -390,9 +390,9 @@ second request renames something, Hibernate sends the statement once more, and o
 more WARN lines follow (25P02, "current transaction is aborted"): they belong to the same lost
 race and are no failure of their own; the answer is the same. Names are
 not secret from whoever runs the stone, so the stone leaves the lines. They are also the only
-trace in the log of the SQLState and the message of a real failure of the database (the
-answer of the stone for those, `DATABASE_ERROR`, has a fixed text, and the cause is not
-logged), so silencing the category blinds that too. An operator who wants them quiet anyway
+trace in the log of the SQLState and the message of a real failure of the database which is
+answered with `DATABASE_ERROR` (a fixed text, and the cause is not logged; one which is answered
+with `ERROR` is logged with its cause), so silencing the category blinds that too. An operator who wants them quiet anyway
 sets `QUARKUS_LOG_CATEGORY__ORG_HIBERNATE_ORM_JDBC_ERROR__LEVEL=ERROR`: in the settings file
 of `stone` (`~/.config/stone/stone.env`), which is passed on to the container whole, or in
 the environment of the process.
@@ -410,7 +410,7 @@ The size of a request body:
   `eds.stream.max.object.size`. A thumbnail (`PUT /data/{dataId}/thumbnail`) has
   at most 256 KiB.
 - Every other request has the limit of its class, told by the method and the path
-  (`SECURITY.md`, "The size of a request"): 64 KiB for the login, logout,
+  (`RUNTIME.md`, "Request bodies"): 64 KiB for the login, logout,
   authenticated, version and masterKey requests and for anything which is not an
   operation with a body (a body on a GET, an unknown path); 1 MiB for the other
   JSON requests (a thumbnail 256 KiB); and for what can carry inline content,
@@ -449,7 +449,7 @@ The size of a request body:
   their bytes, so a body of one byte holds one byte. Beyond the pool or the share the answer is
   `503` (`SERVICE_BUSY`); a source which really sends its share of the first pool, at 0.4
   (128 m) to 1.7 Mbit/s (1 g), keeps its logins and the logins of everyone behind the same
-  source answered `503` for as long as it sends (`SECURITY.md`, "The size of a request"). A flood of one class is
+  source answered `503` for as long as it sends (`SECURITY.md`, "Known limits"). A flood of one class is
   answered `503` for that class while it runs, and does not touch the others: one of
   the smallest class (64 KiB, the login among them) stops the logins, one of the JSON
   class the authenticated calls with a JSON body, `updateMember` and thumbnails, one
@@ -480,7 +480,7 @@ same moment (calculated, in MB, with the default settings):
 |---|---|---|
 | Bodies of requests, while they are parsed (7 times their bytes) | 448 | 896 |
 | Answers with large content | 151 | 352 |
-| Unsent frames of the sockets (two bytes for a character) | 268 | 268 |
+| Unsent frames of the sockets (one byte for a character, two for each character of a text with one outside Latin-1) | 134 | 134 |
 | Copies of inline content | 350 | 350 |
 | Uploads and downloads | 200 | 200 |
 | Requests which wait | 32 | 64 |
@@ -499,7 +499,7 @@ The streaming settings are EDS settings, changed with the settings request:
 | `eds.stream.write.timeout.seconds` | 60 | How long a download waits for the client to take what is written to it, 1 to 3600, before it is ended and gives back its connection of the database; also the grace at the start of the slowest pace below |
 | `eds.stream.min.bytes.per.second` | 32768 | The slowest pace of an upload or a download on average, after the grace above, 0 to 104857600; `0` switches it off. A client which is slower is ended (an upload is rolled back), so nobody holds a place and a connection by moving less than that; one which keeps exactly this pace does hold one for up to an hour. 32 KiB/s is 256 kbit/s; lower it for clients on very slow links |
 | `eds.data.max.inline.size` | 10485760 | Largest content in the JSON `data` field, 1 to 67108864 (64 MiB); the body must arrive within 130 seconds, about 105 KiB/s for 10 MiB |
-| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus an amount for each object (`SchemaManager.OBJECT_BYTES`; see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
+| `eds.data.max.total.size` | 0 | Ceiling for all stored content together, in bytes of encrypted content plus 1024 bytes for each object (see the section on the ceiling). `0` means the default for the kind of system: 2 GiB on a test system (in-memory H2), 250 GiB on a production system. A positive value sets it explicitly, as the opt-in to allow more. It must not be smaller than `eds.data.max.inline.size`, which is not checked: content which would take the total beyond it is refused with `507`, except a replacement which doesn't raise the total |
 | `eds.sanity.check.startup` | true | Whether the sanity check also runs after each start, in the background. Another text than `true`, such as a `yes` written before only `true` and `false` were accepted, stays stored and means `false` |
 | `eds.sanity.check.frequency` | nightly | When the regular sanity check runs: `hourly`, `nightly` (02:00 UTC), or a day of the week, `monday` to `sunday`, for once a week at 02:00 UTC on that day; see "When the stored data is checked" |
 | `eds.sanity.check.interval.days` | 180 | Age in days from which a Data Object is checked again, counted from its last check or write; `0` switches all sanity checks off, and ends a run which is under way |
@@ -553,7 +553,7 @@ the stone does not trust all clients are one address, and the shares then work w
 Only streams are refused, and only while this goes on: the streams hold at most sixteen of
 the thirty connections of the database (the logins, the reads and the writes have the rest),
 so nothing else is held back, and nothing is lost. The answer is a rate limit by address
-in the proxy; the trusted-proxy mechanism (a candidate for 2.1) helps the same way.
+in the proxy; a proxy the stone trusts (`EDS_TRUSTED_PROXIES`) helps the same way, as each client is then a source of its own.
 
 ### Writes and locks
 
@@ -576,7 +576,8 @@ nothing for anybody else, so a write is limited in two ways:
   rename, copy, move, delete, thumbnail), Circles, Trustees, Members (create, invite, alter,
   update, invalidate, recover, rekey, delete, and the acceptance of an invitation and the
   choice of a passphrase with an account recovery code, which count as the account they
-  name once the code is right), data types and the features of Circles. A login, a logout,
+  name once the code is right), data types, the declarations of features, the features of Circles and
+  their entries (add, change, remove, close). A login, a logout,
   `/authenticate`, every read and every download take no slot, and neither does an upload,
   which is the one which holds the rows: an upload takes a place of the streams (6 of a
   Member, 16 of the stone), never a write slot, so a Member who sends six uploads at once
@@ -655,8 +656,7 @@ which also conflicts with the holders of a key share (an insert of a part of the
 the old update did not: it only skips the mark now and then. H2, the test stone, has no `FOR NO KEY
 UPDATE`. What has no limit of its own: the work of
 the Stone Administrator on the stone (settings, status, MasterKey, schema), which is not reachable
-by Members, the background work (the sanity check and the rotations, one at a time each), and the
-removal of an expired session at its first use.
+by Members, and the background work (the sanity check and the rotations, one at a time each).
 
 On the test stone (the in-memory H2), the limit on the wait is put back when a write
 commits; a write which is rolled back leaves it on the connection it used until the next
@@ -690,8 +690,8 @@ rows only with VACUUM: the margin to the real space matters most there. The chec
 write takes no lock, so uploads don't wait for each other while they stream; a write
 which adds content is checked once more when it is written, just before its commit, one
 after the other, so writes at the same time can't together pass the ceiling. It counts the encrypted bytes and, for each object, an
-amount which is meant to be near what the stone stores around it (defined in
-`SchemaManager.OBJECT_BYTES`, with `CIRCLE_OBJECTS` for a new Circle), not the database's
+amount which is meant to be near what the stone stores around it (1024 bytes; a new Circle
+counts as five objects, its root folder among them), not the database's
 own overhead (indexes, WAL, dead rows before VACUUM), so leave a margin to the real space.
 The data which fits is therefore somewhat less than the ceiling, by that amount for each
 object: estimate it from the number of objects (`files` and `entries` of the status, with
@@ -940,8 +940,8 @@ The reseal mode seals a key row which someone put in as well (it seals what is t
 The replacement of the MasterKey seals the key rows anew with the rest; a key row which fails its seal is left as it is and counted by the job, so the number of rows left under the old version stays above 0 and the job does not end: repair or delete the row, or use the reseal mode.
 While the job holds a batch of key rows locked (a few rows at a time), an upload on PostgreSQL waits for the batch and the end of a rotation of a Circle Secret answers that more is to be done and is tried again after an hour: accepted for the time of a replacement, which is rare and announced.
 
-A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone compares the version number of the schema
-only (still 4), it does not detect the missing column, so it starts and the login works, and the first request which loads a row of the metadata fails with a
+A database made before the rows of `eds_metadata` were sealed has no column `row_mac` in that table. Make it anew: the stone does not detect
+that this column is missing (the version number of the schema is still 4), so it starts and the login works, and the first request which loads a row of the metadata fails with a
 database error. The start mode does not help, as it needs the column. A replacement of the MasterKey (above) seals every row of the metadata anew as well, and
 `eds_metadata` is the largest sealed table (every folder, Data Object, thumbnail and entry), so a stone with many objects takes proportionally longer to take over, and
 the status number of the rows left grows by them; a batch which spans many Circles reads up to one Circle row more for each row.
@@ -951,7 +951,7 @@ A test database of a 2.0 build from before the seal of a Circle covered its name
 once with `EDS_RESEAL_ON_START=true` and then without it; the names of the Circles in it are taken as they are, so
 check them in the list of Circles afterwards.
 
-The columns for failed logins, the lock and the display of a Member are not sealed, and change as before; neither is `recovery_issued` (when the account recovery code was made), which is only shown to the Member. A stone which finds the wrapper of an account recovery code changed with SQL answers a recovery for that account as a wrong code.
+The columns for failed logins and the lock of a Member are not sealed, and change as before; neither is `recovery_issued` (when the account recovery code was made), which is only shown to the Member. A stone which finds the wrapper of an account recovery code changed with SQL answers a recovery for that account as a wrong code.
 
 ### Rotating Circle Secrets
 
@@ -995,7 +995,7 @@ after 5 s, four times, and if the write still runs, in an hour, at the next requ
 for as long as writes which read their Trustee row before the rotation started still run: the longest of them lasts at most
 `eds.stream.transaction.timeout.seconds`, and every attempt which gives up waits an hour, so the end can come up to an
 hour later than that write; each attempt also waits the 5 s again. The retiring secret is kept meanwhile, and everything stays readable.
-Each attempt which gives up is logged as `can't end yet` (PLAN.md, Crypto C6).
+Each attempt which gives up is logged as `can't end yet` (`RUNTIME.md`, "Rotating a Circle Secret").
 A stop of the stone during a rotation, also while it copies a large object, marks no object as failed; the job ends, and the rotation continues from what is stored after the restart.
 
 | Setting | Default | Description |
@@ -1053,12 +1053,12 @@ without accounts (a claim without the right code) is not delayed at all: no name
 one, the claim code is a random 128-bit secret (one the operator sets with
 `EDS_CLAIM_CODE`, at least 16 characters and only checked for its length, is as strong
 as its choice: it can be guessed at the pace of the places, a 20-bit one in under a day,
-a 30 to 35 bit one in a few years), and a wait would hold the transaction's
+a 30-bit one in under two years, a 35-bit one in decades), and a wait would hold the transaction's
 connection and the lock of the first account. A name which doesn't exist is delayed exactly as one which
 does (and a locked account, an account which is no Trustee of the Circle, and a row
 which fails its seal), so neither the answer nor the delay tells which names exist. (With the
 lock below switched on, a known name costs one more database transaction than an unknown one, and
-can be answered busy while a write holds its row; `SECURITY.md`, "Unknown names".) One
+can be answered busy while a write holds its row; `SECURITY.md`, "Known limits".) One
 thing the delay does tell: after the free failures of one name from one source, a wrong
 request on a claimed stone gets the delay and on a stone without accounts never does, so
 a prober can tell a stone without accounts from one with accounts (no name is revealed;
@@ -1073,13 +1073,12 @@ What it leaves, written down as limits:
   at once, without waiting for the answers, gets most of them answered at once; the pace is
   then that of the places to check passphrases above (about a fifth of a processor-second a
   guess; half the processors in places, a source holds 25 % of them, at least one): about 5
-  guesses a second from one source on 8 processors or fewer (10 only on 16), and for the whole
+  guesses a second from one source on fewer than 10 processors (10 from there up to 16), and for the whole
   stone 5, 10, 20 and 40 a second on 2, 4, 8 and 16 processors, the same as before the
   delay was added. What guards against that is the strength of the passphrase (the floor is
   an estimated 64 bits, which is out of reach at that pace), and a rate limit by address in
   the proxy. The delay holds back only the guesser which waits for its answers. This is accepted for 2.0
-  by the owner and resolved in 2.1 (the trusted-proxy mechanism and a better brake on the
-  guess rate).
+  by the owner; a better brake on the guess rate is a candidate for 2.1.
 - **A flood from a shared address still takes that source's share of the places.** Behind a
   proxy the stone doesn't trust, every client is one source: a sustained parallel flood of
   wrong passphrases from any of them fills the source's share of the places (25 %, then the
@@ -1184,7 +1183,7 @@ printf '%s====' "$(printf '%s' 'AAAQ-EAYE-…-DYPQ' | tr -d ' -' | tr a-z A-Z)" 
   keys which the first passphrase, one the administrator knew, opens. Whoever makes the
   first choice owns the account, so ask the person to log in before adding them to a room.
   Where the administrator must not be able to make the first choice, invite the person
-  instead (`SECURITY.md`, "A change of the passphrase keeps the keys").
+  instead (`SECURITY.md`, "A passphrase is the Member's alone").
 - **The Stone Administrator** may give the code in the MasterKey request in place
   of the passphrase (`credentialType` RECOVERY, with a new passphrase), so a stone which
   restarts locked is not lost with the passphrase. A stone which starts by itself (a
@@ -2053,7 +2052,7 @@ the stone's read of an `https:` MasterKey source asks for TLS 1.3 as a minimum (
 - **Clients:** every current browser, Go (Tolk), Java 11 and later, and OpenSSL 1.1.1 and later offer TLS 1.3 and `secp384r1`. Not verified with a real browser. A client whose first key share is X25519 only
   gets a HelloRetryRequest and one more round trip (a client of `-groups X25519:secp384r1` is served, verified; the retry itself was not captured), one whose first key share is `X25519MLKEM768` does not: for every new TLS connection, resumed or not; it stays small, as a browser opens a few connections and keeps them, and one WebSocket. Without TLS 1.3 a client is refused:
   e.g. Android before 10, iOS before 12.2, Internet Explorer, OpenSSL before 1.1.1, old `curl`, `wget` and Python. **Browsers which offer `X25519MLKEM768` get the hybrid** (not
-  verified with a real browser; an OpenSSL client which offers it negotiates it, verified); a client with neither hybrid gets P-384; the content is end-to-end encrypted by the chamber's keys whatever carries it, so what a recording of the browser's TLS holds is the session token and the metadata. Tolk (Go 1.26)
+  verified with a real browser; an OpenSSL client which offers it negotiates it, verified); a client with neither hybrid gets P-384; what a recording of the browser's TLS holds is the passphrase or the session token, the metadata and, for a room, the content; only the content of a chamber is encrypted by the chamber's keys whatever carries it. Tolk (Go 1.26)
   gets the hybrid. Tolk refuses a stone which offers only TLS 1.2 or X25519. The nginx example above enables P-384.
 - **The certificate:** the TLS 1.3 handshake takes the certificate's own key. The baseline is an EC key on P-384 (`openssl ecparam -name secp384r1 -genkey -noout`; certbot: `--key-type ecdsa
   --elliptic-curve secp384r1`). Check which keys your authority supports. The stone does not refuse another key (RSA, P-256: that is what many authorities give):
@@ -2226,7 +2225,7 @@ and replaced if it is dead, and every idle one is tried every 10 seconds. A try 
 not part of the 5 seconds of the wait for a free connection: where the database takes packets and does not answer, a
 request can wait up to 2 seconds for each dead connection it meets. A request which was under way when its connection was
 ended, or which takes a connection which was used less than half a second before, is answered once with `DATABASE_ERROR`
-(a WARN line in the log), or with busy (`503`) when the failure only shows when the change is committed, as for any
+(a WARN line in the log), with `ERROR` and a reference (an ERROR line in the log; a write, a lock and some reads), or with busy (`503`) when the failure only shows when the change is committed, as for any
 conflict. Under a steady load every connection in use fails once after a restart, so as many requests fail
 as were running at the same time, up to the size of the pool; a quiet stone loses at most the requests which were running at that moment. The
 stone does not repeat a request, and neither do Rune and Tolk (they repeat only what was answered `503`). A write which
@@ -2291,7 +2290,7 @@ request or hour does the work.
 **In front of the stones**, a load balancer or reverse proxy passes requests on to any of
 them. No stickiness is needed: a request is complete in itself, and a socket may be on
 any stone, as everything a socket is told reaches it from whichever stone made the
-change. A socket is closed when its stone stops, and its client connects again.
+change. A socket ends when its stone stops, without a close code of the stone (a client sees 1006), and its client connects again.
 
 **A stone which dies** takes its claims with it: a claim is held by a database
 connection, and goes when the connection does: at once if the stone or its host shuts down or the process is killed, and
@@ -2318,12 +2317,12 @@ one is refused, the reason is "Too many connections"; a Member who needs more is
 use fewer tabs, there is no setting for it in 2.0), or too much waits to be sent to the
 stone's sockets together or to the Member's (the reason is "Too much is waiting"; the
 socket which holds most is the one closed). The third: the stone did not answer the first frame (AUTH)
-within the 5 seconds allowed for it, for instance while no database connection is free. The fourth: the connection itself failed, for instance
-by a message which is too large (the reason is "The connection failed", for a client which can still read it).
+within the 5 seconds allowed for it, for instance while no database connection is free. The fourth: the connection itself failed
+(the reason is "The connection failed", for a client which can still read it). A message which is too large is closed with 1009.
 
 The design, and what the channel does and does not protect against, are in
-`accessories/design/PLAN.md` (*Several stones on one database*) and
-`accessories/design/SECURITY.md`.
+`accessories/design/RUNTIME.md` and `accessories/design/SECURITY.md`
+(*Several stones on one database* in both).
 
 ### Using a Stone Alone from a Rune
 
@@ -2567,7 +2566,7 @@ QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS=stone.example.com,localhost,127.0.0.1
 
 Add `[::1]` if something calls the stone by it: with the setting only the listed names are taken. The case and the port of
 the header do not matter. Do not switch the check off instead: it keeps out web pages which reach
-the stone through a browser on the same computer, under a name of their own (`SECURITY.md`, "The name of the stone").
+the stone through a browser on the same computer, under a name of their own (`SECURITY.md`, "Safe defaults of the server").
 
 A stone which listens on every address (the default of `java -jar`) checks no name; with the setting it checks there
 too, which is worth having. Do not set `quarkus.http.host-validation.require-localhost=true` beside it: the stone then
@@ -2591,8 +2590,8 @@ the container; `eds.sh` passes the setting on only from its configuration file, 
 
 The pools of the bodies (the pre-authentication one 64 KiB per body, in all 4 MiB at
 `-Xmx512m`, with 10 seconds; JSON 1 MiB, 16 MiB, 60 seconds; large 16 MiB, 44 MiB, 130 seconds) are
-for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `SECURITY.md`, "The
-size of a request".
+for the stone as a whole in both cases, and a source holds a share of each, in bytes, not a number of bodies: see "Streaming of content" and `RUNTIME.md`,
+"Request bodies".
 
 ### A proxy on the same host: who else can name the client
 
@@ -2626,6 +2625,11 @@ Accepted for 2.0 (`SECURITY.md`, "Known limits"), with what answers them:
   with a trusted proxy.
 - **A stone count which is independent of the source** (a total for the stone, not by
   source) is not there, and is a candidate for 2.1.
+
+**Not accepted by anybody, and open:** the stone can't tell a proxy on its own host from another process
+of that host (above). Trusted, every user of the host can name the client; not trusted, all clients
+are one source. Neither is safe on a host with users or services you don't trust. Answer: a proxy with an
+address of its own, on another machine or in a container on a network with the stone.
 
 ### Example nginx headers
 

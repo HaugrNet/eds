@@ -17,11 +17,11 @@
 package net.haugr.eds.core.socket;
 
 /**
- * <p>A committed change of the files of a Circle (PLAN.md, "After L5"): a Data
- * Object was added, uploaded, updated, moved, copied or deleted, or got a
- * thumbnail. The socket tells the connections which joined the Circle, so
- * clients can reload the files without polling. The event names only the
- * IDs; the clients read the change through the API, with their own
+ * <p>A committed change of the files of a Circle (BEHAVIOUR.md, "What the
+ * socket tells"): a Data Object was added, uploaded, updated, moved, copied or
+ * deleted, or got a thumbnail. The socket tells the connections which joined
+ * the Circle, so clients can reload the files without polling. The event names
+ * only the IDs; the clients read the change through the API, with their own
  * access.</p>
  *
  * @param circleId The Circle

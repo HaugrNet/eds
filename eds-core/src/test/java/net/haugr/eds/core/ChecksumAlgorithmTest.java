@@ -50,11 +50,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * <p>The hash algorithm is stored with each data checksum (PLAN.md, Crypto
- * §4): a change of the algorithm setting applies to the content written
- * from then on, and everything stored keeps verifying with the algorithm
- * it names. A checksum which names no known algorithm, or is not one, fails
- * the content, and is never checked with the current setting.</p>
+ * <p>The hash algorithm is stored with each data checksum (DATA.md, "The
+ * checksum"): a change of the algorithm setting applies to the content written
+ * from then on, and everything stored keeps verifying with the algorithm it
+ * names. A checksum which names no known algorithm, or is not one, fails the
+ * content, and is never checked with the current setting.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -44,7 +44,7 @@ public final class TrusteeSecret {
 
     /** Secret. */
     @Schema(description = "The Trustee's secret: text which EDS stores without looking inside, e.g. "
-            + "a key of the Circle wrapped for this Member by a client. An empty value removes it.",
+            + "a key of the Circle wrapped for this Member by a client. An entry without it is refused; an empty value removes the secret.",
             maxLength = Constants.MAX_SECRET_LENGTH)
     @JsonbProperty(value = Constants.FIELD_SECRET)
     @JsonbNillable

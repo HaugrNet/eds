@@ -25,10 +25,10 @@ import net.haugr.eds.testing.client.ApiException;
 import net.haugr.eds.testing.fitnesse.exceptions.StopTestException;
 
 /**
- * <p>The generated client (PLAN.md, L3): one {@link ApiClient} for the
- * EDS URL, and the handling of the HTTP status of the content endpoints and
- * the resource API, which answer a warning with the HTTP status of its return
- * code and the usual JSON body.</p>
+ * <p>The generated client (BEHAVIOUR.md, "Two styles of request"): one
+ * {@link ApiClient} for the EDS URL, and the handling of the HTTP status of the
+ * content endpoints and the resource API, which answer a warning with the HTTP
+ * status of its return code and the usual JSON body.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

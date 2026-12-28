@@ -101,7 +101,7 @@ public class DataDao extends CommonDao {
     /**
      * <p>The internal Id and the Key (Circle Secret version) of the content of
      * a Data Object, without reading the content itself, which may be large
-     * (PLAN.md, Streaming).</p>
+     * (RUNTIME.md, "Parts").</p>
      *
      * @param metadata The Data Object
      * @return {@code [Long dataId, Long keyId]}, or null if it has no content
@@ -574,8 +574,8 @@ public class DataDao extends CommonDao {
     }
 
     /**
-     * Reads the thumbnails of the given Data Objects (PLAN.md, L5); the
-     * parent of a thumbnail is the Data Object it shows.
+     * Reads the thumbnails of the given Data Objects (BEHAVIOUR.md, "Data");
+     * the parent of a thumbnail is the Data Object it shows.
      *
      * @param parentIds Internal IDs of the Data Objects
      * @return The thumbnails

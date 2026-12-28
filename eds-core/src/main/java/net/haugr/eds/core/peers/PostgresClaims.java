@@ -34,7 +34,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>The claims of the stones of a PostgreSQL database, as advisory locks of a
- * session (PLAN.md, Several stones on one database): the lock is the one bigint
+ * session (RUNTIME.md, "Claims"): the lock is the one bigint
  * key of {@link Claims#key}, the kind and the id of the work. A claim holds one
  * connection of its own as long as it is held, as the lock belongs to the
  * session; if the connection or the stone dies, the lock goes with it, and

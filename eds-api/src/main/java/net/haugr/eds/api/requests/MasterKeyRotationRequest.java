@@ -19,16 +19,16 @@ package net.haugr.eds.api.requests;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>The request to replace the MasterKey with the one which the stones were
- * started with beside it (RUNNING.md, "Replacing the MasterKey"). It carries
- * only the credentials of the Stone Administrator: the new MasterKey is not
- * sent, it is read from the source which the operator gave each stone.</p>
+ * <p>The request to replace the MasterKey with the next one, which the stones
+ * have beside it (RUNNING.md, "Replacing the MasterKey"). It carries only the
+ * credentials of the Stone Administrator: the new MasterKey is not sent, each
+ * stone has it from its source, or from an earlier MasterKey request.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
  */
-@Schema(description = "Request to replace the MasterKey (Stone Administrator only). The new MasterKey is not sent: every stone must have been started with "
-        + "its source beside the current one (EDS_MASTERKEY_NEXT_URL), and the request is refused unless this stone has it, it is not the current "
+@Schema(description = "Request to replace the MasterKey (Stone Administrator only). The new MasterKey is not sent: every stone must have it already, from "
+        + "its source beside the current one at the start (EDS_MASTERKEY_NEXT_URL) or from nextSecret of POST /masterKey, and the request is refused unless this stone has it, it is not the current "
         + "MasterKey and it has the strength of one. Only one replacement runs at a time.")
 public final class MasterKeyRotationRequest extends Authentication {
 

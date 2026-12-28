@@ -120,7 +120,8 @@ public final class ProcessTrusteeRequest extends Authentication implements Circl
     private Integer keyVersion = null;
 
     /** The secrets of several Trustees. */
-    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle, at most 500, one for each Member. Either all are set or none.",
+    @Schema(description = "When setting secrets: the secrets of Trustees of the Circle, at most 500. A Member may be named once only, and every entry needs a secret (an "
+            + "empty one removes it), or the request is refused (VERIFICATION_WARNING). Either all are set or none.",
             maxItems = Constants.MAX_SECRETS_PER_REQUEST)
     @JsonbProperty(value = Constants.FIELD_SECRETS)
     @JsonbNillable

@@ -74,10 +74,10 @@ import net.haugr.eds.core.setup.fakes.FakeUserTransaction;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Tests for the content download (PLAN.md, S3), via the ShareBean:
- * full content, ranges at and around chunk boundaries, If-Range, errors, the
- * serving headers, and a tampered chunk. The HTTP layer is tested in
- * eds-quarkus.</p>
+ * <p>Tests for the content download (RUNTIME.md, "Download"), via the
+ * ShareBean: full content, ranges at and around chunk boundaries, If-Range,
+ * errors, the serving headers, and a tampered chunk. The HTTP layer is tested
+ * in eds-quarkus.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

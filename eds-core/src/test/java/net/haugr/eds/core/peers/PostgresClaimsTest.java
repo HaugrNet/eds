@@ -46,11 +46,11 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 
 /**
- * The claims of two stones on one PostgreSQL database (PLAN.md, Several stones
- * on one database): one stone has a work, the other is refused it until the
- * first lets go or dies; a connection which goes back to a pool lets go
- * first; a stone holds only a few. It runs only with a PostgreSQL test
- * database ({@link StoreTestDatabases}).
+ * The claims of two stones on one PostgreSQL database (RUNTIME.md, "Claims"):
+ * one stone has a work, the other is refused it until the first lets go or
+ * dies; a connection which goes back to a pool lets go first; a stone holds
+ * only a few. It runs only with a PostgreSQL test database
+ * ({@link StoreTestDatabases}).
  *
  * @author Kim Jensen
  * @since EDS 2.0

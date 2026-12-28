@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * <p>Where the job which replaces the MasterKey is started and what it tells
- * (PLAN.md, "Replacing the MasterKey"), for the runtime to install: the
+ * (RUNTIME.md, "Replacing the MasterKey"), for the runtime to install: the
  * start of the job on a thread of its own, and the message to the other stones of
  * the database. One job runs on a stone at a time; across stones, the claim
  * of the database ({@link net.haugr.eds.core.peers.Claims#MASTERKEY}) says

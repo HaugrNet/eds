@@ -34,12 +34,12 @@ import org.slf4j.LoggerFactory;
 
 /**
  * <p>Where a request hands an unwrapped Circle Secret to the rotation of
- * the Circle's secret (PLAN.md, Crypto C6). The stone alone can't read a
- * Circle Secret; only a Trustee's request unwraps it. So when a request
- * unwraps the secret of a Circle whose rotation is due, or which is being
- * rotated, it offers the secret here, and the runtime starts the rotation in
- * the background (eds-quarkus installs the runner). The rotation does not hold
- * the request up. The Circle is kept for the job from the offer on, in the
+ * the Circle's secret (RUNTIME.md, "Rotating a Circle Secret"). The stone alone
+ * can't read a Circle Secret; only a Trustee's request unwraps it. So when a
+ * request unwraps the secret of a Circle whose rotation is due, or which is
+ * being rotated, it offers the secret here, and the runtime starts the rotation
+ * in the background (eds-quarkus installs the runner). The rotation does not
+ * hold the request up. The Circle is kept for the job from the offer on, in the
  * memory of this stone; the claim of the rotation in the database is taken by
  * the job as it starts ({@link #claim}), on its own thread, so a request which
  * streams for long holds no claim and no connection for it. While another
@@ -111,7 +111,7 @@ public final class CircleRotations {
 
     /**
      * Installs what tells the other stones of the database that the wait of a
-     * Circle began, or ended (PLAN.md, Several stones on one database); null
+     * Circle began, or ended (RUNTIME.md, "The channel"); null
      * removes it.
      *
      * @param retry Told the Circle whose rotation couldn't end, and waits

@@ -166,7 +166,10 @@ README lists them. The main ones:
 
 - [`REQUIREMENTS.md`](accessories/design/REQUIREMENTS.md): why EDS exists, for whom, and what
   it must do.
-- [`PLAN.md`](accessories/design/PLAN.md): how the stone is built.
+- [`BEHAVIOUR.md`](accessories/design/BEHAVIOUR.md): what each operation does, and who may.
+- [`DATA.md`](accessories/design/DATA.md): what is stored, the formats and the keys.
+- [`RUNTIME.md`](accessories/design/RUNTIME.md): how the stone runs: HTTP, streams, the socket,
+  limits, locks and background jobs.
 - [`SECURITY.md`](accessories/design/SECURITY.md): what each layer protects against, and
   what it does not.
 - [`E2E.md`](accessories/design/E2E.md), [`FEATURES.md`](accessories/design/FEATURES.md),
@@ -174,7 +177,7 @@ README lists them. The main ones:
   status of a stone.
 - [`RUNE.md`](accessories/design/RUNE.md), [`TOLK.md`](accessories/design/TOLK.md): the two clients.
 
-The code refers to them by name (for example `PLAN.md` and `E2E.md`).
+The code refers to them by name (for example `RUNTIME.md` and `E2E.md`).
 
 ## Status
 

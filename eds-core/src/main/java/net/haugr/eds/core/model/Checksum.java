@@ -27,7 +27,7 @@ import net.haugr.eds.core.enums.HashAlgorithm;
  * {@code SHA-512:} and 88 characters. The algorithm is stored with the
  * digest, so a change of the hash algorithm setting applies to content
  * written from then on, and stored content keeps verifying with the
- * algorithm it names (PLAN.md, Crypto §4). The tag and the digest are one
+ * algorithm it names (DATA.md, "The checksum"). The tag and the digest are one
  * value, written by one statement.</p>
  *
  * <p>The allowed tags are the members of {@link HashAlgorithm}, spelled

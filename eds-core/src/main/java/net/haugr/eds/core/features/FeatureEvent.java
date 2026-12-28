@@ -20,7 +20,7 @@ import net.haugr.eds.api.dtos.Entry;
 
 /**
  * <p>Something that happened in a feature of a Circle, which the others in the
- * Circle are told about (FEATURES.md, the socket).</p>
+ * Circle are told about (RUNTIME.md, "The socket").</p>
  *
  * @param change   What happened
  * @param circleId ID of the Circle

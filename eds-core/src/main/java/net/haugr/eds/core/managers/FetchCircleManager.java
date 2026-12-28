@@ -109,8 +109,8 @@ public final class FetchCircleManager extends AbstractManager<RotationDao, Fetch
 
     /**
      * Adds what the Circles tell about the rotation of their Circle Secrets
-     * (PLAN.md, Crypto C6): when the current secret was made, when the next
-     * rotation is due, and the rotation under way.
+     * (RUNTIME.md, "Rotating a Circle Secret"): when the current secret was
+     * made, when the next rotation is due, and the rotation under way.
      *
      * @param entities The Circles
      * @param circles  Their DTOs, in the same order

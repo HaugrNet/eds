@@ -1,6 +1,7 @@
 # EDS fixed Unicode data, read by net.haugr.eds.core.jce.FixedUnicode (the
-# passphrase estimate of the stone and the name skeleton) and, as a copy, by
-# Tolk's port of the estimate (eds-cli/internal/strength/fixed-unicode.txt).
+# passphrase estimate of the stone) and, as a copy, by Tolk's port of the
+# estimate (eds-cli/internal/strength/fixed-unicode.txt). The name skeleton
+# doesn't read it: its look-alikes are in name-confusables.txt.
 #
 # Lines: <kind> <first> <last> [<target> <step>], code points in hexadecimal.
 #   ignore      code points which count for nothing in a secret

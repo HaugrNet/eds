@@ -27,7 +27,7 @@ import jakarta.persistence.Table;
 /**
  * <p>EDS MasterKey Entity, maps the MasterKey table. Only the version, the
  * key check value (KCV) and the salt and iterations of the stretch of a
- * MasterKey are stored, never the key or its source (PLAN.md, Crypto §1). The
+ * MasterKey are stored, never the key or its source (DATA.md, "Derivation"). The
  * row with the highest version is the current MasterKey.</p>
  *
  * <p>The state of a version which was replaced and is not retired yet is sealed

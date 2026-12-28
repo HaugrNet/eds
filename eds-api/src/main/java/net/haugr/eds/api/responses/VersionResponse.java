@@ -43,7 +43,7 @@ public final class VersionResponse extends EDSResponse {
 
     /** The product name of the database behind the EDS instance. */
     @Schema(description = "The product name of the database EDS is running on, as reported by the JDBC driver. "
-            + "Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
+            + "Only for a valid Session; null for anybody else, and if the database has not been reached since EDS started.",
             examples = { "PostgreSQL" })
     @JsonbProperty(Constants.FIELD_DATABASE)
     private String database = null;
@@ -51,16 +51,16 @@ public final class VersionResponse extends EDSResponse {
     /** Whether the data survives a restart of EDS. */
     @Schema(description = "False if this is a test system on an in-memory database (H2), where all data is lost when EDS stops; "
             + "true if the database is persistent, which makes this a production-grade system. "
-            + "For anybody; absent if the database has not been reached since EDS started.",
+            + "For anybody; null if the database has not been reached since EDS started.",
             examples = { "true" })
     @JsonbProperty(Constants.FIELD_PERSISTENT)
     private Boolean persistent = null;
 
     /** The storage ceiling. */
-    @Schema(description = "The ceiling for all stored content together, in bytes of encrypted content plus an amount counted for each object, "
+    @Schema(description = "The ceiling for all stored content together, in bytes of encrypted content plus 1024 bytes counted for each object, "
             + "so the data which fits is somewhat less: eds.data.max.total.size if it is positive, "
             + "otherwise 2 GiB on a test system and 250 GiB on a production system. "
-            + "Only for a valid Session; absent for anybody, and if the database has not been reached since EDS started.",
+            + "Only for a valid Session; null for anybody else, and if the database has not been reached since EDS started.",
             examples = { "268435456000" })
     @JsonbProperty(Constants.FIELD_STORAGE_CEILING)
     private Long storageCeiling = null;

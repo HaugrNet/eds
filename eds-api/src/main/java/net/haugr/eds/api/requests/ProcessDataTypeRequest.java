@@ -28,7 +28,7 @@ import java.util.Map;
 
 /**
  * <p>When processing a DataType, it can be to either create a new or update an
- * existing. By default, 2 DataTypes exist, which cannot be modified.</p>
+ * existing. By default, 4 DataTypes exist, which cannot be modified.</p>
  *
  * <p>To create or update a custom DataType, the name of the DataType is needed
  * together with the type itself. Generally, the name is a shorthand description
@@ -45,7 +45,7 @@ import java.util.Map;
         Constants.FIELD_ACTION,
         Constants.FIELD_TYPENAME,
         Constants.FIELD_TYPE })
-@Schema(description = "Request to create, update or delete a Data Type. The default types `data`, `folder`, `thumbnail` and `entry` can't be changed, and `thumbnail` and `entry` can't be deleted.")
+@Schema(description = "Request to create, update or delete a Data Type. The default types `data`, `folder`, `thumbnail` and `entry` can be neither changed nor deleted.")
 public final class ProcessDataTypeRequest extends Authentication implements ActionRequest {
 
     private static final String TYPE_NAME_INVALID = "The name of the DataType is missing or invalid.";

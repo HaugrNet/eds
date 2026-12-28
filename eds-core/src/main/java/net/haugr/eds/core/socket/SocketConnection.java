@@ -19,9 +19,9 @@ package net.haugr.eds.core.socket;
 import java.io.IOException;
 
 /**
- * <p>A connection of the socket (FEATURES.md), as the {@link SocketHub} sees
- * it: something to send text to, and to close. The WebSocket session is one;
- * the tests have their own.</p>
+ * <p>A connection of the socket (RUNTIME.md, "The socket"), as the
+ * {@link SocketHub} sees it: something to send text to, and to close. The
+ * WebSocket session is one; the tests have their own.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

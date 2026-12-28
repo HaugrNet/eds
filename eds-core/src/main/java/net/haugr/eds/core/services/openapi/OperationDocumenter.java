@@ -197,8 +197,8 @@ final class OperationDocumenter {
             }
             codes.putIfAbsent(ReturnCode.VERIFICATION_WARNING.name(), "The request is invalid: required fields are missing, values are too long or IDs are invalid. returnMessage lists the fields.");
             codes.putIfAbsent(ReturnCode.CRYPTO_ERROR.name(), "A key could not be unlocked, or another cryptographic operation failed.");
-            codes.putIfAbsent(ReturnCode.DATABASE_ERROR.name(), "EDS is not ready (e.g. the database is invalid), or a database operation failed.");
-            codes.putIfAbsent(ReturnCode.ERROR.name(), "An unexpected error occurred.");
+            codes.putIfAbsent(ReturnCode.DATABASE_ERROR.name(), "EDS is not ready (e.g. the database is invalid), or a read of the database failed.");
+            codes.putIfAbsent(ReturnCode.ERROR.name(), "An unexpected error occurred, or a write of the database failed. Read again before you repeat a write.");
         }
         codes.putIfAbsent(ReturnCode.SERVICE_BUSY.name(), passphrase ? BUSY_WITH_PASSPHRASE : BUSY);
         return codes;

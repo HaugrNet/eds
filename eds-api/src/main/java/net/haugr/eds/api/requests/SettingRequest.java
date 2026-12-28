@@ -26,7 +26,8 @@ import java.util.Map;
 
 /**
  * <p>This request Object may only be used by the Stone Administrator to alter
- * or add/delete custom settings. Standard settings cannot be deleted.</p>
+ * settings, or add/delete custom settings. Standard settings cannot be deleted.
+ * With an empty map, every administrator reads the settings.</p>
  *
  * <p>The Settings field is mandatory but can be left empty.</p>
  *
@@ -43,7 +44,7 @@ public final class SettingRequest extends Authentication {
     /** The Map of Settings. */
     @Schema(description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "
             + "not as the stone remembers them. A value equal to the stored one changes nothing; an empty value deletes a custom setting, and one which is not there changes nothing; "
-            + "standard settings can't be deleted.")
+            + "standard settings can't be deleted. Without the map the settings are only read.")
     @JsonbProperty(value = Constants.FIELD_SETTINGS)
     @JsonbNillable
     private HashMap<String, String> settings = HashMap.newHashMap(0);

@@ -29,7 +29,7 @@ import net.haugr.eds.core.exceptions.CryptoException;
  *
  * <p>Random nonces are only safe as long as a key isn't used for more than
  * 2^32 encryptions (NIST SP 800-38D); EDS uses random nonces for keys that
- * wrap other keys, and per-object keys for data (PLAN.md, Crypto).</p>
+ * wrap other keys, and per-object keys for data (DATA.md, "Conventions").</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

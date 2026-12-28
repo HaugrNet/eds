@@ -30,8 +30,8 @@ their JSON body:
 - `accountName`: the Member's account name.
 - `credential`: the credential as Base64 of its bytes (the passphrase in UTF-8, or the
   session key).
-- `credentialType`: `PASSPHRASE` (default), `SESSION`, `INVITATION` or `RECOVERY`. With `SESSION`, the
-  `accountName` is omitted and the `credential` holds the session key. `INVITATION` is for
+- `credentialType`: `PASSPHRASE`, `SESSION`, `INVITATION` or `RECOVERY`. Without it, it is `PASSPHRASE` if an
+  `accountName` is given, otherwise `SESSION`. With `SESSION`, the `accountName` is omitted and the `credential` holds the session key. `INVITATION` is for
   `POST /members/updateMember` only, which accepts an invitation with it. `RECOVERY` is for `POST /members/updateMember`,
   which recovers an account with it, and for `POST /masterKey`, where the Stone Administrator may use it. Every other operation
   refuses `RECOVERY`; `INVITATION` is refused by the other operations which change Members and by the acts which need
@@ -51,13 +51,23 @@ another, `addTrustee`, and `alterTrustee` with a trust level) need the passphras
 requester in the request (`credentialType` `PASSPHRASE`): they are done with the JSON API, and
 a Session is refused with `VERIFICATION_WARNING` (406). These acts have no resource form, as
 that form carries a Session only (`PUT /circles/{circleId}/trustees/{memberId}` is for the
-secret alone, and refuses a trust level with 406). One more act can ask for it: with the setting
+secret alone, and refuses a trust level with 406). The passphrase is also needed for what concerns the
+own account: `login`, `invalidate`, `recovery`, `rotateKeys`, `deleteMember` without a `memberId`, and in
+`updateMember` a new name or passphrase, and a public key or vault once the account has a vault; and for
+`POST /masterKey` and `POST /masterKey/rotation`, which answer a Session with 401. One more act can ask for it: with the setting
 `eds.auth.acts.need.passphrase` on (off by default), replacing the declaration of a feature needs
 the passphrase, by `declareFeature`, and `PUT /features/{feature}` refuses a replacement with 406.
 
 Credentials are checked on every request. A failed check returns the return code
 `AUTHENTICATION_WARNING` (401); a Member without the required role or trust level gets
 `AUTHORIZATION_WARNING` (403).
+
+When the request object of `updateCircle`, `rotateCircle`, `deleteCircle`, the operations of the Trustees,
+`addData`, `fetchData` or `sanitized` (or of their resource form) names a `circleId`, a Member who is neither
+a Trustee of that Circle nor an administrator is answered `IDENTIFICATION_WARNING` (404), as for a Circle
+which doesn't exist. An account whose Member has not chosen their own passphrase yet is answered
+`PASSPHRASE_CHANGE_REQUIRED` (428) by every operation which authenticates, but the few which `createMember`
+names; only `recovery` and `rotateKeys` list it.
 
 ## Responses and return codes
 
@@ -78,7 +88,7 @@ and each operation lists the codes it can return (`x-eds-return-codes` on the
 operation) and the trust level it requires (`x-eds-trust-level`).
 
 Only requests that don't reach EDS get another HTTP status: malformed JSON (or anything but
-white space after the JSON of the body) or invalid field values (400), a missing request body (400),
+white space after the JSON of the body) or invalid field values (400), a missing body of a JSON operation (400; `version` needs none),
 an unknown path (404), the wrong HTTP method (405) or the wrong content type (415). Their body
 is an answer of EDS with a `returnCode` too, which is not always the HTTP status (see below).
 So do requests whose body EDS doesn't take, with the usual JSON body. A body has a
@@ -123,7 +133,7 @@ its base address without a slash.
 
 What the HTTP layer answers itself keeps its HTTP status and has the answer of EDS (`EDSResponse`)
 with a fixed text, which does not name the field or the value the client sent: malformed JSON, a
-value which does not fit the request and a missing body are 400
+value which does not fit the request and a missing body of a JSON operation (the resource API takes it as an empty request) are 400
 with `returnCode` 406 (`VERIFICATION_WARNING`); an unknown path and a query parameter of an
 operation of the resource API which is no number where the operation takes one (for example
 `limit` or `after` of the entries of a feature) are 404 with `returnCode` 404
@@ -209,7 +219,8 @@ a large page; browsers and the usual libraries put them together.
    source would hold with it; otherwise it takes the place of the oldest waiting connection
    of another source, and it is closed itself (1013) if there is none. The connection which
    lost its place is closed (1013); a new connection of a source which holds its 8 places
-   already is closed at once (1013).
+   already is closed at once (1013). A Member may have at most 16 connections open after their
+   AUTH on one stone; one more is answered with `ERROR` and `SERVICE_BUSY` (503) and closed (1013).
 2. `JOIN` with a `circleId` subscribes to the Circle (trust level `READ`); `JOINED`
    brings the `features` of the Circle with their state, and in `present` the IDs of
    the Members who are present in it. `LEAVE` ends it. A client may join all its
@@ -240,15 +251,18 @@ a large page; browsers and the usual libraries put them together.
    without content. `FEATURE` with the `feature` tells that it was switched on, off or to
    read-only in the Circle, or removed from it. It also comes in place of the `REMOVED` of each
    entry when one request removes more than 200 entries, and when the entries of a Member
-   who left are removed: a client which holds entries of the feature lists them again.
+   who left are removed: a client which holds entries of the feature lists them again. `ROTATING` and `ROTATED`, with the `circleId` alone, tell that the rotation
+   of the Circle Secret began and ended (see `rotateCircle`); everything can be read and written
+   meanwhile.
 5. `SIGNAL` with a `feature` and a `signal`, a text of at most 32768 characters, is passed
    on to the others which joined the Circle, with the `memberId` and `accountName`;
    "is typing" is one. With `to`, the ID of a Member, it is passed on only to the
    connections of that Member which joined the Circle; the sender may name themselves,
    to reach their other connections. It is neither stored nor answered. A feature must
    declare signals, with the least time between two of a connection (which may be 0);
-   one which comes sooner is dropped. A connection may send 256 KiB of signals at
-   once, and 32 KiB more each second; a signal over that is dropped too.
+   one which comes sooner is dropped. A connection may send 262144 characters of
+   signals at once, and 32768 more each second, in at most 100 frames at once, and 50 more
+   each second; a signal over that is dropped too.
 6. `FILES` with a `circleId` and a `dataId` is sent to the connections which joined
    the Circle, after its files changed: a Data Object was added, uploaded, updated,
    moved, copied or deleted, or got a thumbnail. A move gives the Data Object a new ID: the
@@ -265,7 +279,10 @@ a large page; browsers and the usual libraries put them together.
 8. Access ends promptly: when a Member leaves a Circle or is removed, their
    connections get `LEFT` for it with a return code; when a session ends, its
    connections get `ERROR` and are closed (1008). A connection whose client doesn't
-   read, or floods, is closed (1013).
+   read, or floods, is closed (1013). EDS sends a WebSocket ping to a connection from which it
+   heard nothing for 30 seconds; if it hears nothing for 60 seconds more, it closes the
+   connection (1001). A client may connect again after 1001 and 1013; only 1008 tells that the
+   session is no longer valid.
 
 ## Media in a browser
 
@@ -290,7 +307,8 @@ The web app itself is served at the root of the stone (e.g.
 - The JSON API takes and returns `application/json`, using `POST`; the resource API
   and the content endpoints use the HTTP methods above.
 - IDs are UUIDs in their textual form, e.g. `5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a`.
-- Names (accounts, Circles, Data Objects, Data Types) are at most 75 characters. Every name the stone shows (also display
+- Names are at most 75 characters (accounts, Circles, Data Types, entries, labels of status keys), 512 (Data
+  Objects), 100 (display names) or 64 (the name of the stone). Every name the stone shows (also display
   names, the names of entries, the labels of status keys and the name of the stone) has something visible, no
   unassigned, private-use or surrogate code point, no invisible character (control, format, line or paragraph
   separator, any default-ignorable code point such as a variation selector, the combining grapheme joiner or a

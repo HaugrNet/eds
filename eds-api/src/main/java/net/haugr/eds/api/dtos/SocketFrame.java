@@ -26,8 +26,8 @@ import net.haugr.eds.api.common.SocketFrameType;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>A frame of the WebSocket of the stone (FEATURES.md), in both directions.
- * The type decides which fields are used.</p>
+ * <p>A frame of the WebSocket of the stone (RUNTIME.md, "The socket"), in
+ * both directions. The type decides which fields are used.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -49,11 +49,11 @@ import org.junit.jupiter.api.Test;
  * <p>The first passphrase of an account an administrator made is one the
  * administrator knew, and the operator may have a copy of the database from
  * before the Member chose their own. The key pair of the account is therefore
- * made again at the first choice (SECURITY.md, "A change of the passphrase
- * keeps the keys"), and what the Member joins afterwards is wrapped to keys
- * which nothing of before opens. The tests do what the operator does: they
- * take the stored keys of the account before the choice, open them with the
- * first passphrase, and try them on what is wrapped later.</p>
+ * made again at the first choice (SECURITY.md, "A passphrase is the Member's
+ * alone"), and what the Member joins afterwards is wrapped to keys which
+ * nothing of before opens. The tests do what the operator does: they take the
+ * stored keys of the account before the choice, open them with the first
+ * passphrase, and try them on what is wrapped later.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

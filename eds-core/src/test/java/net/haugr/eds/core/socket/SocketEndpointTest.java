@@ -50,10 +50,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The WebSocket of the stone (FEATURES.md), which passes its sessions to the
- * hub. The sessions of these tests are in memory, and the hub is the one CDI
- * gives, here a hub without features: a connection which doesn't start with
- * AUTH is answered and closed without them.
+ * The WebSocket of the stone (RUNTIME.md, "The socket"), which passes its
+ * sessions to the hub. The sessions of these tests are in memory, and the hub
+ * is the one CDI gives, here a hub without features: a connection which doesn't
+ * start with AUTH is answered and closed without them.
  *
  * @author Kim Jensen
  * @since EDS 2.0

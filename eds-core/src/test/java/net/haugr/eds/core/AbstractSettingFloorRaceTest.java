@@ -209,7 +209,7 @@ abstract class AbstractSettingFloorRaceTest extends DatabaseSetup {
     }
 
     /**
-     * The settings are locked after the own Member row, never before (PLAN.md, the order of the locks): while another
+     * The settings are locked after the own Member row, never before (RUNTIME.md, "The one order"): while another
      * transaction holds the settings, a request which waits for them already holds the row of its Administrator. A
      * request which locked the settings first would wait for them without the row, and take it after, in the order
      * which the writers of the Member rows rule out.

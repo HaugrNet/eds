@@ -27,9 +27,9 @@ import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 
 /**
- * <p>The rotation of a Circle Secret under way (PLAN.md, Crypto C6): the
- * Circle has a new secret, and its Data Objects are re-encrypted with it in
- * the background.</p>
+ * <p>The rotation of a Circle Secret under way (RUNTIME.md, "Rotating a
+ * Circle Secret"): the Circle has a new secret, and its Data Objects are
+ * re-encrypted with it in the background.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

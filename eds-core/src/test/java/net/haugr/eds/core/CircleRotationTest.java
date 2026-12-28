@@ -114,9 +114,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The rotation of a Circle Secret (PLAN.md, Crypto C6), through the beans,
- * on the test database: when it is due, what starts it, and that everything
- * reads and writes as before, during and after it.</p>
+ * <p>The rotation of a Circle Secret (RUNTIME.md, "Rotating a Circle Secret"),
+ * through the beans, on the test database: when it is due, what starts it, and
+ * that everything reads and writes as before, during and after it.</p>
  *
  * <p>Without a runner, an offer of the secrets is kept by
  * {@link CircleRotations}; the tests take it and run the rotation in their

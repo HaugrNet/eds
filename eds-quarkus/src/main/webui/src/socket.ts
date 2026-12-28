@@ -7,11 +7,11 @@ import { t } from './i18n';
 import { forgetPresence, memberCame, memberWent, setPresent, showMe } from './presence';
 
 /**
- * The socket of the stone (FEATURES.md): one connection for the app, over
- * which Rune works with the entries of the features of its rooms, and is told
- * what changes in them. It authenticates with the first frame, as browsers
- * can't send an Authorization header on a WebSocket, and reconnects after a
- * network failure. Answers to a frame are matched by `ref`.
+ * The socket of the stone (RUNTIME.md, "The socket"): one connection for the
+ * app, over which Rune works with the entries of the features of its rooms, and
+ * is told what changes in them. It authenticates with the first frame, as
+ * browsers can't send an Authorization header on a WebSocket, and reconnects
+ * after a network failure. Answers to a frame are matched by `ref`.
  *
  * Events, each with the frame as detail: `added`, `changed` and `removed`
  * (an entry of a feature of a joined room, whoever changed it, also this

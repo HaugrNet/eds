@@ -28,9 +28,9 @@ public enum Status {
     ACTIVE,
 
     /**
-     * A Circle Secret which is being rotated (PLAN.md, Crypto C6): objects
-     * which are not yet re-encrypted are still on it, nothing new is written
-     * with it. It is deleted when no object is left on it.
+     * A Circle Secret which is being rotated (RUNTIME.md, "Rotating a Circle
+     * Secret"): objects which are not yet re-encrypted are still on it, nothing
+     * new is written with it. It is deleted when no object is left on it.
      */
     RETIRING
 }

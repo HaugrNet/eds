@@ -41,8 +41,8 @@ public enum StandardSetting {
     SANITY_STARTUP("eds.sanity.check.startup", "true"),
     SANITY_INTERVAL("eds.sanity.check.interval.days", "180"),
     SESSION_TIMEOUT("eds.session.timeout.minutes", "480"),
-    // Sessions a Member may have at a time (PLAN.md, "Several sessions"); a
-    // further login ends the one that expires first.
+    // Sessions a Member may have at a time (BEHAVIOUR.md, "Sessions and
+    // download tokens"); a further login ends the one that expires first.
     SESSION_MAX_PER_MEMBER("eds.session.max.per.member", "10"),
     // Authentication attempt limits. After this many failed passphrase
     // attempts within the window, an account is locked for the lockout time.
@@ -75,8 +75,8 @@ public enum StandardSetting {
     // the Stone Administrator in the request, as it reaches the entries of
     // every Circle which has the feature (SECURITY.md). Off: a Session is enough.
     AUTH_ACTS_NEED_PASSPHRASE("eds.auth.acts.need.passphrase", Switch.OFF),
-    // Lifetime of a download token for one Data Object (PLAN.md, L5), at
-    // most the rest of the Session.
+    // Lifetime of a download token for one Data Object (BEHAVIOUR.md, "Sessions
+    // and download tokens"), at most the rest of the Session.
     DOWNLOAD_TOKEN_LIFETIME("eds.download.token.lifetime.minutes", "60"),
     INVITATION_TIMEOUT("eds.invitation.timeout.hours", "168"),
     // How many invitations of new names a chain of invited Members may have
@@ -94,14 +94,14 @@ public enum StandardSetting {
     // only raise them; the MasterKey source keeps its own, higher bar.
     PASSPHRASE_MIN_LENGTH("eds.passphrase.min.length", "15"),
     PASSPHRASE_MIN_ENTROPY_BITS("eds.passphrase.min.entropy.bits", "64"),
-    // Rotating a Circle Secret (PLAN.md, Crypto C6): the days until the next
-    // rotation of a Circle, 0 for none but those a removal asks for, and the
-    // objects re-encrypted at a time by the job of a Circle.
+    // Rotating a Circle Secret (RUNTIME.md, "Rotating a Circle Secret"): the
+    // days until the next rotation of a Circle, 0 for none but those a removal
+    // asks for, and the objects re-encrypted at a time by the job of a Circle.
     CIRCLE_SECRET_ROTATION_DAYS("eds.circle.secret.rotation.days", "365"),
     CIRCLE_SECRET_ROTATION_THREADS("eds.circle.secret.rotation.threads", "2"),
-    // Streaming of Data Object content, see PLAN.md, Streaming. The maximum is
-    // 1000 MiB (the content is stored in parts, so no limit of the database
-    // sets it); quarkus.http.limits.max-body-size must allow it.
+    // Streaming of Data Object content, see RUNTIME.md, "Content as streams".
+    // The maximum is 1000 MiB (the content is stored in parts, so no limit of
+    // the database sets it); quarkus.http.limits.max-body-size must allow it.
     STREAM_MAX_OBJECT_SIZE("eds.stream.max.object.size", "1048576000"),
     STREAM_TRANSACTION_TIMEOUT("eds.stream.transaction.timeout.seconds", "3600"),
     STREAM_READ_BATCH_SIZE("eds.stream.read.batch.size", "4194304"),
@@ -109,7 +109,8 @@ public enum StandardSetting {
     // written, so a client which doesn't read could hold them for good. The
     // downloads at once of the stone and of one Member (0: no limit), kept
     // well below the pool of connections (EDS_DB_POOL_SIZE, 30), and how long
-    // a client may take to accept what is written to it (PLAN.md, Streaming).
+    // a client may take to accept what is written to it (RUNTIME.md, "Places of
+    // the streams").
     STREAM_MAX_DOWNLOADS("eds.stream.max.downloads", "16"),
     STREAM_MAX_DOWNLOADS_PER_MEMBER("eds.stream.max.downloads.per.member", "6"),
     STREAM_WRITE_TIMEOUT("eds.stream.write.timeout.seconds", "60"),
@@ -119,7 +120,7 @@ public enum StandardSetting {
     // moving a little now and then (RateFloor). 0 switches it off.
     STREAM_MIN_RATE("eds.stream.min.bytes.per.second", "32768"),
     // Largest content for the JSON "data" field; larger content must use the
-    // content endpoints (PLAN.md, S4).
+    // content endpoints (RUNTIME.md, "Content in JSON").
     DATA_MAX_INLINE_SIZE("eds.data.max.inline.size", "10485760"),
     // Ceiling for all stored (encrypted) content together, in bytes. 0 means
     // the default for the kind of system (2 GiB test, 250 GiB production).

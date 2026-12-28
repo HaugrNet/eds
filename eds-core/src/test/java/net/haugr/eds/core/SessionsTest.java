@@ -36,8 +36,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * A Member may have several Sessions (PLAN.md, "Several sessions"): a login
- * adds one, a logout ends the one it comes with.
+ * A Member may have several Sessions (BEHAVIOUR.md, "Sessions and download
+ * tokens"): a login adds one, a logout ends the one it comes with.
  *
  * @author Kim Jensen
  * @since EDS 2.0

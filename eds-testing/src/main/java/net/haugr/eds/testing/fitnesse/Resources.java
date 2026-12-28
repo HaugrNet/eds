@@ -56,7 +56,7 @@ import net.haugr.eds.testing.fitnesse.exceptions.StopTestException;
 import net.haugr.eds.testing.fitnesse.utils.Converter;
 
 /**
- * <p>FitNesse Fixture for the ID-based resource API (PLAN.md, L1): one
+ * <p>FitNesse Fixture for the ID-based resource API (BEHAVIOUR.md, "Two styles of request"): one
  * row is one operation, named by its operationId in the contract. The
  * credential is the name a Session was stored under at login; the API only
  * accepts a Session, as Bearer token. The IDs are given by the names they

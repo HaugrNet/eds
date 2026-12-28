@@ -37,9 +37,9 @@ import net.haugr.eds.core.enums.KeyAlgorithm;
 import net.haugr.eds.core.exceptions.CryptoException;
 
 /**
- * <p>Hybrid key encapsulation, ML-KEM-1024 + ECDH P-384 (PLAN.md, Crypto §3), used
- * to wrap a secret (e.g. a Circle key) to a Member's public keys. Both
- * components must be broken to recover the secret.</p>
+ * <p>Hybrid key encapsulation, ML-KEM-1024 + ECDH P-384 (DATA.md, "Wrapping to a
+ * Member"), used to wrap a secret (e.g. a Circle key) to a Member's public keys.
+ * Both components must be broken to recover the secret.</p>
  *
  * <p>Wrapping, format version 1:</p>
  * <ol>

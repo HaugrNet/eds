@@ -55,10 +55,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>The big-data test of the rotation of a Circle Secret (PLAN.md, Crypto
- * C6), with {@code mvn -Protation verify} in eds-testing (build eds-quarkus
- * first). It needs PostgreSQL: {@code EDS_DB_URL} (with
- * {@code EDS_DB_USERNAME} and {@code EDS_DB_PASSWORD}) names an empty
+ * <p>The big-data test of the rotation of a Circle Secret (RUNTIME.md, "Rotating a Circle Secret"), with
+ * {@code mvn -Protation verify} in eds-testing (build eds-quarkus first). It needs PostgreSQL:
+ * {@code EDS_DB_URL} (with {@code EDS_DB_USERNAME} and {@code EDS_DB_PASSWORD}) names an empty
  * database, which the stone of the test claims.</p>
  *
  * <p>A Circle is filled with {@code eds.rotation.size} of content, in

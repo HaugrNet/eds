@@ -78,7 +78,8 @@ public final class HeapLimitedStoreCheck {
             net.haugr.eds.core.jce.DataFormat.Context readContext = context;
             if (copy) {
                 // Re-encrypt the object into a second row, for another
-                // Circle (S4); the source is read on a second Connection.
+                // Circle (RUNTIME.md, "Content in JSON"); the source is read on
+                // a second Connection.
                 final long target = StoreTestDatabases.createDataRow(connection);
                 readSecret = net.haugr.eds.core.jce.Crypto.generateSymmetricKey(net.haugr.eds.core.enums.KeyAlgorithm.AES_GCM_256);
                 readContext = new net.haugr.eds.core.jce.DataFormat.Context("c2", "m2", 2);

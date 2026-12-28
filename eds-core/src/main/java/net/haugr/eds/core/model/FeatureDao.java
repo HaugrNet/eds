@@ -542,7 +542,7 @@ public final class FeatureDao extends DataDao {
 
     // The content rows are locked first and the rows of the Data Objects next, each in the order of their IDs (the
     // rotation of the Circle Secret holds a content row while it replaces its parts); the stored bytes follow, and the
-    // rows are deleted last (PLAN.md, The order of the locks).
+    // rows are deleted last (RUNTIME.md, "The one order").
     private void deleteRows(final long circleId, final Rows rows, final Object ids) {
         guarded("deleteRows");
         entityManager.flush();

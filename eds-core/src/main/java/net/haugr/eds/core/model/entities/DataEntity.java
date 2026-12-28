@@ -127,7 +127,7 @@ public class DataEntity extends EDSEntity {
     private KeyEntity key = null;
 
     // The encrypted data, a row of eds_data_parts for each part of it
-    // (PLAN.md, Streaming). Here it is read and written as a whole, which is
+    // (RUNTIME.md, "Parts"). Here it is read and written as a whole, which is
     // for data small enough to be held in memory; larger data is streamed
     // part by part with the EncryptedDataStore, and never loaded here. The
     // parts are only read when the data is asked for.

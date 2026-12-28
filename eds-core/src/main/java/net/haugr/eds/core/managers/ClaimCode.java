@@ -26,10 +26,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * <p>The one-time claim code of a fresh stone (PLAN.md, "Claiming a fresh
- * stone"). The first who claims a stone without accounts becomes its Stone
- * Administrator; with the code, only who has it can: whoever reaches a new
- * stone before its owner can't take it.</p>
+ * <p>The one-time claim code of a fresh stone (BEHAVIOUR.md, "The claim of a
+ * fresh stone"). The first who claims a stone without accounts becomes its
+ * Stone Administrator; with the code, only who has it can: whoever reaches a
+ * new stone before its owner can't take it.</p>
  *
  * <p>The gate has four states. <b>Closed</b>: nothing claims the stone. It is
  * the state of a process from its first moment until the start of the stone

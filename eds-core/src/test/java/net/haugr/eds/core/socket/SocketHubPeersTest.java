@@ -60,12 +60,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Several stones on one database (PLAN.md, Several stones on one database):
- * two or three hubs, each with its own connections and its own {@link Peers},
- * on a loopback for the channel of PostgreSQL, and the real features on the
- * test database. What happens through one stone reaches the connections of
- * the others: the changes of entries, signals (to all or to one Member),
- * files, rotations, the end of an access, and who is present in a Circle.</p>
+ * <p>Several stones on one database (RUNTIME.md, "Several stones on one
+ * database"): two or three hubs, each with its own connections and its own
+ * {@link Peers}, on a loopback for the channel of PostgreSQL, and the real
+ * features on the test database. What happens through one stone reaches the
+ * connections of the others: the changes of entries, signals (to all or to one
+ * Member), files, rotations, the end of an access, and who is present in a
+ * Circle.</p>
  *
  * <p>In the test data, member1 administers circle1, member2 may write in
  * it, member3 may read, and member4 isn't in it.</p>

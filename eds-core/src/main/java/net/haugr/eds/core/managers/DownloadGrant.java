@@ -19,8 +19,8 @@ package net.haugr.eds.core.managers;
 import net.haugr.eds.core.jce.SecretEDSKey;
 
 /**
- * <p>What a download token holds (PLAN.md, Crypto §2a): the Member and the
- * Session it was made with, by their IDs; the content it was made for, by the
+ * <p>What a download token holds (DATA.md, "The download token"): the Member and
+ * the Session it was made with, by their IDs; the content it was made for, by the
  * version of the Circle Secret and the ETag; and the key which opens that one
  * content. Not the Session token, and no key of the Member.</p>
  *

@@ -19,12 +19,11 @@ package net.haugr.eds.core.peers;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * <p>What only one stone of a database does at a time (PLAN.md, Several stones
- * on one database): the rotation of the secret of a Circle, and the sanity
- * job. A stone claims it before it starts, and holds the claim until it has
- * done; a stone which fails to get it leaves the work to the stone which has
- * it. A claim of a stone which dies is gone with it, so another stone may take
- * the work up.</p>
+ * <p>What only one stone of a database does at a time (RUNTIME.md, "Claims"):
+ * the rotation of the secret of a Circle, and the sanity job. A stone claims it
+ * before it starts, and holds the claim until it has done; a stone which fails
+ * to get it leaves the work to the stone which has it. A claim of a stone which
+ * dies is gone with it, so another stone may take the work up.</p>
  *
  * <p>A claim keeps two stones from doing the same work; it is not what keeps
  * the data right. A rotation locks the Circle's row where it matters and
@@ -70,7 +69,7 @@ public final class Claims {
      * The key of a claim: one 64 bit number, the kind in the top byte and the
      * id in the 56 bits below, so two claims have the same key only if they
      * have the same kind and the same id; no hash, no collision. It is what
-     * the database locks (PLAN.md, Several stones on one database). The ids are
+     * the database locks (RUNTIME.md, "Claims"). The ids are
      * sequences which count up from one, so 2^56 is out of reach.
      *
      * @param kind The kind of work, 1 to {@value #MAX_KIND}

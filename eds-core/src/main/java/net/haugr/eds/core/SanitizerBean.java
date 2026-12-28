@@ -122,8 +122,8 @@ public class SanitizerBean {
     }
 
     /**
-     * <p>Runs the sanity check (PLAN.md, S4). Each Data Object is checked
-     * in its own transaction with the stream timeout, as reading a large
+     * <p>Runs the sanity check (RUNTIME.md, "Checking the content"). Each Data Object is
+     * checked in its own transaction with the stream timeout, as reading a large
      * object takes time; a run reads at most
      * {@code eds.sanity.check.max.percent} of the storage capacity. The outcome is kept in the
      * {@link SanityReport} for the health check: each mark of a damaged object

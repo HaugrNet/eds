@@ -31,9 +31,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * <p>Base Authentication Object for all incoming Requests. It contains the
- * name of the Account, plus the credentials to unlock the Account. Both the
- * name and credentials are mandatory, whereas the type of credential is
- * optional with a fallback to PassPhrase.</p>
+ * name of the Account, plus the credentials to unlock the Account. The
+ * credentials are mandatory, and so is the name, but for a Session. The type of
+ * credential is optional: without it, it is a PassPhrase if there is a name,
+ * and otherwise a Session.</p>
  *
  * @author Kim Jensen
  * @since EDS 1.0
@@ -63,7 +64,7 @@ public class Authentication extends AbstractRequest {
     private byte[] credential = null;
 
     /** Credential Type. */
-    @Schema(description = "How to use the credential: PASSPHRASE (default) or SESSION.")
+    @Schema(description = "How to use the credential. Without it: PASSPHRASE if an accountName is given, otherwise SESSION. INVITATION and RECOVERY are for a few operations only, see the overview.")
     @JsonbProperty(value = Constants.FIELD_CREDENTIALTYPE)
     @JsonbNillable
     private CredentialType credentialType = null;

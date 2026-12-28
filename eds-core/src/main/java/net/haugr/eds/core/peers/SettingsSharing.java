@@ -23,11 +23,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntPredicate;
 
 /**
- * <p>Tells the other stones of the database that the settings changed (PLAN.md,
- * Several stones on one database), once the transaction which changed them
- * has committed, so that what they read is what was stored. The stone which
- * got the request sets them in its memory when the transaction has committed
- * too; the others read them again.</p>
+ * <p>Tells the other stones of the database that the settings changed
+ * (RUNTIME.md, "The channel"), once the transaction which changed them has
+ * committed, so that what they read is what was stored. The stone which got the
+ * request sets them in its memory when the transaction has committed too; the
+ * others read them again.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

@@ -182,7 +182,7 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-smallrye-health</artifactId>
         </dependency>
-        <!-- Jakarta WebSocket, for the chat endpoint of eds-core (PLAN.md, L4) -->
+        <!-- Jakarta WebSocket, for the socket endpoint of eds-core (RUNTIME.md, "The socket") -->
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-websockets</artifactId>

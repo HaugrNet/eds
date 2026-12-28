@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>The first setup of the MasterKey by a request takes the lock of the setup
- * (PLAN.md, Several stones on one database), and reads again once it has it:
+ * (RUNTIME.md, "The one order"), and reads again once it has it:
  * what another stone stored meanwhile is a MasterKey which was there. The
  * other stone is played by the DAO, which stores the MasterKey when the lock
  * is taken, as a stone which held it would have done.</p>

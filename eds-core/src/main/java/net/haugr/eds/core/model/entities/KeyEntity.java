@@ -37,7 +37,7 @@ import jakarta.persistence.PreUpdate;
  * <p>EDS Key Entity, maps the Key table from the Database: a Circle Secret
  * of a Circle. The secret itself is only kept wrapped, with the Trustees; a
  * Circle has one ACTIVE secret, and while it is rotated also the RETIRING
- * one (PLAN.md, Crypto C6).</p>
+ * one (RUNTIME.md, "Rotating a Circle Secret").</p>
  *
  * <p>The row is sealed with its id, its Circle, its algorithm and its status, as the rows which
  * grant authority are: whether a rotation which is due starts is decided by which row is ACTIVE and which is

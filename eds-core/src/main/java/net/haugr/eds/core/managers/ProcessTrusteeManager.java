@@ -115,9 +115,10 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         refuseUnchosenPassphrase(newTrusteeMember);
 
         // While the Circle Secret is rotated, the new Trustee gets both the
-        // current and the retiring secret (PLAN.md, Crypto C6). The Circle is
-        // locked first, so a rotation which starts meanwhile is seen, and
-        // the requesting Member is checked again: still an Administrator.
+        // current and the retiring secret (RUNTIME.md, "Rotating a Circle
+        // Secret"). The Circle is locked first, so a rotation which starts
+        // meanwhile is seen, and the requesting Member is checked again: still
+        // an Administrator.
         final TrusteeEntity admin = lockedOwnTrustee(trustees.getFirst(), TrustLevel.ADMIN);
 
         refuseExistingTrustee(admin, newTrusteeMember);
@@ -160,11 +161,12 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         requirePassphrase(request, "change the access of a Trustee");
         final TrusteeEntity trustee = findTrusteeForCircleAndMember(request);
         // The whole row is written, so it is read anew under the lock of its
-        // Circle: a rotation of the Circle Secret (PLAN.md, Crypto C6) which
-        // started meanwhile must not be undone. The requesting Member is
-        // checked again under the lock too, as one who was demoted or removed
-        // meanwhile may no longer do this; the Member's own row is held
-        // before, as the Member comes first in the order of the locks.
+        // Circle: a rotation of the Circle Secret (RUNTIME.md, "Rotating a
+        // Circle Secret") which started meanwhile must not be undone. The
+        // requesting Member is checked again under the lock too, as one who was
+        // demoted or removed meanwhile may no longer do this; the Member's own
+        // row is held before, as the Member comes first in the order of the
+        // locks.
         holdOwnAccount();
         dao.lockCircle(trustee.getCircle());
         stillAdministratorOf(request.getCircleId());
@@ -358,7 +360,8 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
         // Whoever is removed or leaves may have issued invitations into the Circle and knows their tokens: they end with the Trustee.
         dao.deleteInvitations(trustee.getCircle());
         // The Circle Secret is rotated now, so the one who left can't use
-        // what they may have kept of it (PLAN.md, Crypto C6).
+        // what they may have kept of it (RUNTIME.md, "Rotating a Circle
+        // Secret").
         final CircleEntity circle = trustee.getCircle();
         circle.setRotateCircleKeyDue(Utilities.newDate());
         dao.save(circle);
@@ -409,9 +412,9 @@ public final class ProcessTrusteeManager extends AbstractManager<TrusteeDao, Pro
     /**
      * Locks the Circle of the requesting Member's Trustee row, and reads the
      * row anew: a rotation of the Circle Secret which started meanwhile has
-     * changed it (PLAN.md, Crypto C6), and what is sealed now must use the
-     * current secret. The level of the row is checked again then: a Member
-     * removed or demoted while this waited may no longer do it.
+     * changed it (RUNTIME.md, "Rotating a Circle Secret"), and what is sealed
+     * now must use the current secret. The level of the row is checked again
+     * then: a Member removed or demoted while this waited may no longer do it.
      *
      * @param own   The requesting Member's Trustee row
      * @param level The trust level the action needs

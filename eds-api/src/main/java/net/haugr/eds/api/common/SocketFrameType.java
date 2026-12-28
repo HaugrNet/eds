@@ -19,7 +19,8 @@ package net.haugr.eds.api.common;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * <p>The types of the frames of the WebSocket of the stone (FEATURES.md).</p>
+ * <p>The types of the frames of the WebSocket of the stone (RUNTIME.md, "The
+ * socket").</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -33,7 +34,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "by any connection or request; with the entry), FEATURE (a feature of a joined Circle was switched or removed, or many of its entries were removed at once, "
         + "also those of a Member who left: read its state and its entries again), SIGNAL (a signal of another connection), "
         + "PRESENT and ABSENT (a Member came to a joined Circle with their first connection, or went with their last), "
-        + "FILES (the files of a joined Circle changed; with the dataId) and ERROR.")
+        + "FILES (the files of a joined Circle changed; with the dataId), ROTATING and ROTATED (the rotation of the Circle Secret of a joined Circle began, or ended) "
+        + "and ERROR (a frame failed, or the connection is about to be closed).")
 public enum SocketFrameType {
 
     /** The first frame, with the Session token. */
@@ -84,7 +86,7 @@ public enum SocketFrameType {
     PRESENT,
     /** A Member is no longer present in the Circle: their last connection went. */
     ABSENT,
-    /** The Circle Secret of the Circle is being rotated (PLAN.md, Crypto C6): its Data Objects are re-encrypted. */
+    /** The Circle Secret of the Circle is being rotated (RUNTIME.md, "Rotating a Circle Secret"): its Data Objects are re-encrypted. */
     ROTATING,
     /** The rotation of the Circle Secret has ended: every Data Object of the Circle is on the new secret. */
     ROTATED,

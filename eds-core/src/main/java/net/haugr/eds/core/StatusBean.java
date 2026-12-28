@@ -46,17 +46,18 @@ import org.slf4j.LoggerFactory;
  * handling layer. The gathering is driven from outside, by {@link #tick()}
  * once a second; a request for the status only reads what was gathered.</p>
  *
- * <p>The stones of one database (PLAN.md, Several stones on one database) each
- * keep their own cache of the status keys found valid, for {@code KEY_NANOS}.
- * The rule which keeps a withdrawn key refused at once on all of them: the
- * stone which withdraws a key drops it from its cache, and when the withdrawal
- * has committed tells the others with the message {@link #KEY_WITHDRAWN}, which
- * holds the hash of the key as the database keeps it (SHA-512 of the key,
- * which is of 256 random bits; the key itself is never told, and the hash
- * can't be used as one), and each of them drops that hash. A stone which was
- * cut off from the channel and has it again ({@link Peers#onGap}) may have
- * missed such a message, and drops its whole cache. The cache only saves
- * queries: what is dropped is found again in the database.</p>
+ * <p>The stones of one database (RUNTIME.md, "Several stones on one database")
+ * each keep their own cache of the status keys found valid, for
+ * {@code KEY_NANOS}. The rule which keeps a withdrawn key refused at once on
+ * all of them: the stone which withdraws a key drops it from its cache, and
+ * when the withdrawal has committed tells the others with the message
+ * {@link #KEY_WITHDRAWN}, which holds the hash of the key as the database keeps
+ * it (SHA-512 of the key, which is of 256 random bits; the key itself is never
+ * told, and the hash can't be used as one), and each of them drops that hash. A
+ * stone which was cut off from the channel and has it again
+ * ({@link Peers#onGap}) may have missed such a message, and drops its whole
+ * cache. The cache only saves queries: what is dropped is found again in the
+ * database.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0

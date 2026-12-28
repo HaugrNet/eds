@@ -22,8 +22,6 @@ import net.haugr.eds.api.common.ReturnCode;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 
 /**
  * <p>General Response Object, embedded in all other Response Objects, as it
@@ -45,11 +43,7 @@ import java.io.Serializable;
  */
 @JsonbPropertyOrder({ Constants.FIELD_RETURN_CODE, Constants.FIELD_RETURN_MESSAGE })
 @Schema(description = "Common part of every EDS response.")
-public class EDSResponse implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public class EDSResponse {
 
     /** What a Return Message which was cut ends with. */
     private static final String CUT = "... (cut)";

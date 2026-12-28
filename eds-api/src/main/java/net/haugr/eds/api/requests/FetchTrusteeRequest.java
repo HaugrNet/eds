@@ -23,7 +23,6 @@ import net.haugr.eds.api.common.Constants;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -38,10 +37,6 @@ import java.util.Map;
 @JsonbPropertyOrder({ Constants.FIELD_MEMBER_ID, Constants.FIELD_CIRCLE_ID })
 @Schema(description = "Request for the Trustees of a Circle, optionally limited to one Member, or for the Trustee records of a Member in all Circles.")
 public final class FetchTrusteeRequest extends Authentication implements CircleIdRequest {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** MemberId. */
     @Schema(description = "Optional ID of a Member, to fetch only that Member's Trustee records.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })

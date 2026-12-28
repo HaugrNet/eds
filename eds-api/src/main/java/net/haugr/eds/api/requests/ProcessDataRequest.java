@@ -28,7 +28,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -75,9 +74,6 @@ import java.util.Map;
 @Schema(description = "Request to add, update, copy, move or delete a Data Object. Which fields are used depends on the endpoint.")
 public final class ProcessDataRequest extends Authentication implements CircleIdRequest, ActionRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     /** The refusal of a name which starts with a dot, as it is stored. */
     private static final String HIDDEN_NAME = "A name must not start with a dot; names starting with a dot are kept for the stone.";
 

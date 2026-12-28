@@ -26,7 +26,6 @@ import net.haugr.eds.api.dtos.TrusteeSecret;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -70,10 +69,6 @@ import java.util.Set;
         Constants.FIELD_SECRETS })
 @Schema(description = "Request to add, alter or remove a Trustee, i.e. a Member's membership of a Circle, or to set the secrets of Trustees.")
 public final class ProcessTrusteeRequest extends Authentication implements CircleIdRequest, ActionRequest {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Action. */
     @Schema(description = "Set by the endpoint; a value sent in the request is ignored.")

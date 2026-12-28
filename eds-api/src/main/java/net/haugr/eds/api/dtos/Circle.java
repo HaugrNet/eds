@@ -21,8 +21,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
@@ -47,11 +45,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_ROTATION_DUE,
         Constants.FIELD_ROTATION })
 @Schema(description = "A Circle: a group of Members sharing data, which is encrypted with the Circle's key.")
-public final class Circle implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class Circle {
 
     /** CircleId. */
     @Schema(description = "ID of the Circle.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
@@ -99,8 +93,6 @@ public final class Circle implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ADDED)
     @JsonbDateFormat
     @JsonbNillable
-    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime added = null;
 
     /** When the current Circle Secret was made. */
@@ -110,9 +102,6 @@ public final class Circle implements Serializable {
     @JsonbProperty(value = Constants.FIELD_SECRET_ROTATED)
     @JsonbDateFormat
     @JsonbNillable
-    // JSON-B leaves out transient fields, so it can't be one; like the other
-    // times of the DTOs, it is written as text.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime secretRotated = null;
 
     /** When the Circle Secret is to be rotated next. */
@@ -123,8 +112,6 @@ public final class Circle implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ROTATION_DUE)
     @JsonbDateFormat
     @JsonbNillable
-    // As secretRotated.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime rotationDue = null;
 
     /** The rotation under way. */

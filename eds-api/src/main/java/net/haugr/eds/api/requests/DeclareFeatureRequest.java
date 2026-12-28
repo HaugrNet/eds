@@ -19,7 +19,6 @@ package net.haugr.eds.api.requests;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -38,10 +37,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_DECLARATION })
 @Schema(description = "Request to add a feature or replace its declaration, with the credentials in the body.")
 public final class DeclareFeatureRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The name of the feature. */
     @Schema(description = "The name of the feature, the one in its declaration.", maxLength = Constants.MAX_FEATURE_NAME_LENGTH, examples = { "calendar" })

@@ -24,7 +24,6 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -73,9 +72,6 @@ import java.util.Map;
 @Schema(description = "Request to create, update or delete a Circle. Which fields are used depends on the endpoint.")
 public final class ProcessCircleRequest extends Authentication implements CircleIdRequest, ActionRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     private static final String CHARACTERS = " characters.";
 
     /** The Action. */

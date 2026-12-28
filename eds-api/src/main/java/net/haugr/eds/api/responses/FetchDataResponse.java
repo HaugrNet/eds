@@ -27,7 +27,6 @@ import net.haugr.eds.api.dtos.Metadata;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -55,10 +54,6 @@ import java.util.List;
         Constants.FIELD_DATA })
 @Schema(description = "The fetched Data Objects: one entry with its content when fetching a single Data Object, otherwise a page of metadata without content.")
 public final class FetchDataResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Metadata. */
     @Schema(description = "The metadata of the Data Objects found.")

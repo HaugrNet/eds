@@ -18,9 +18,7 @@ package net.haugr.eds.api.requests;
 
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import net.haugr.eds.api.Share;
-import net.haugr.eds.api.common.Constants;
 
-import java.io.Serial;
 
 /**
  * <p>When the Share Request 'FetchDataTypeRequest' is invoked, it requires a
@@ -34,10 +32,6 @@ import java.io.Serial;
  */
 @Schema(description = "Request for all Data Types.")
 public final class FetchDataTypeRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /**
      * Default Constructor.

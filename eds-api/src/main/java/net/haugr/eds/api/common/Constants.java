@@ -53,19 +53,10 @@ public final class Constants {
     public static final int GCM_NONCE_BYTES = 12;
 
     /**
-     * <p>All serialized classes should use this value. The value reflects the
-     * current version of the system. If updates are made in one or more of the
-     * serialized classes, it should be updated.</p>
-     *
-     * <p>If not used, then all classes that are serialized will have a runtime
-     * performance overhead while calculating a UID, which matches the current
-     * class. See "Effective Java, 2nd Edition" - Item 75.</p>
-     *
-     * <p>To prevent this unnecessary burden, which is easily circumvented, it
-     * is advised to implement the following: Incorporate the later line
-     * at the commencement of all classes that are serialized and derived:</p>
-     *
-     * {@code private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;}
+     * <p>The version of the exceptions, which are serializable in Java, as
+     * every {@link Throwable} is. Nothing in EDS uses the serialization of
+     * Java, and the classes of the API are not serializable: they travel as
+     * JSON.</p>
      */
     public static final long SERIAL_VERSION_UID = EDS_VERSION.hashCode();
 

@@ -20,8 +20,6 @@ import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
@@ -50,11 +48,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_CLOSED,
         Constants.FIELD_CONTENT })
 @Schema(description = "An entry of a feature in a Circle. EDS notes its author, times and position; the content is the clients' alone.")
-public final class Entry implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class Entry {
 
     /** The ID of the entry. */
     @Schema(description = "ID of the entry. It is a Data Object too, so its content can be read with the content download.",
@@ -121,9 +115,6 @@ public final class Entry implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ADDED)
     @JsonbDateFormat
     @JsonbNillable
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime added = null;
 
     /** The time the entry was last changed. */
@@ -132,9 +123,6 @@ public final class Entry implements Serializable {
     @JsonbProperty(value = Constants.FIELD_CHANGED)
     @JsonbDateFormat
     @JsonbNillable
-    // A false positive: LocalDateTime is written by value (a serialization proxy), so its
-    // identity is never relied on; transient would drop the field from JSON-B and OpenAPI.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime changed = null;
 
     /** Whether the entry is closed. */

@@ -24,7 +24,6 @@ import net.haugr.eds.api.dtos.Member;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -46,10 +45,6 @@ import java.util.List;
 @Schema(description = "The Members found. When fetching one Member, circles lists the Circles both Members share; otherwise the Circles visible to the requesting Member. "
         + "The Circles carry no shared value.")
 public final class FetchMemberResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The List of Members. */
     @Schema(description = "The Members.")

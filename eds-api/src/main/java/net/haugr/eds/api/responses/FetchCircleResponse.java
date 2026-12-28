@@ -23,7 +23,6 @@ import net.haugr.eds.api.dtos.Circle;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,10 +39,6 @@ import java.util.List;
 @JsonbPropertyOrder(Constants.FIELD_CIRCLES)
 @Schema(description = "The Circles visible to the requesting Member, or the one Circle asked for. A list carries no shared value.")
 public final class FetchCircleResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The list of Circles. */
     @Schema(description = "The Circles.")

@@ -19,8 +19,6 @@ package net.haugr.eds.api.requests;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -38,11 +36,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_CONTENT,
         Constants.FIELD_CLOSED })
 @Schema(description = "An entry to add or change. Which fields are used depends on the endpoint.")
-public final class EntryRequest implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class EntryRequest {
 
     /** The kind of the entry. */
     @Schema(description = "When adding: the kind of the entry.", maxLength = Constants.MAX_FEATURE_NAME_LENGTH, examples = { "event" })

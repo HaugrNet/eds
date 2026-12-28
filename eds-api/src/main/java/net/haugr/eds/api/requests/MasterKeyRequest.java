@@ -26,7 +26,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.Arrays;
 import java.util.Map;
 
@@ -62,10 +61,6 @@ import java.util.Map;
         Constants.FIELD_NEW_CREDENTIAL })
 @Schema(description = "Request to set the MasterKey from a secret or a URL (Stone Administrator only). The MasterKey protects the stored keys; without it, EDS can't read any data.")
 public final class MasterKeyRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Secret as Bytes. */
     @Schema(description = "The MasterKey secret, Base64-encoded. Must meet the entropy rules (at "

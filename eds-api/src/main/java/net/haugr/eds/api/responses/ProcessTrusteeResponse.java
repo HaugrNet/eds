@@ -17,10 +17,8 @@
 package net.haugr.eds.api.responses;
 
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
-import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 
-import java.io.Serial;
 
 /**
  * <p>The Response Object from the processing Trustee request. The Object is not
@@ -34,10 +32,6 @@ import java.io.Serial;
  */
 @Schema(description = "Result of processing a Trustee; only the common fields.")
 public final class ProcessTrusteeResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     // =========================================================================
     // Object Constructors

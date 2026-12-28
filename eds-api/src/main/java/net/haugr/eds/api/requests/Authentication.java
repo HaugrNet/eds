@@ -26,7 +26,6 @@ import net.haugr.eds.api.common.Utilities;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
-import java.io.Serial;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -47,9 +46,6 @@ import java.util.concurrent.ConcurrentHashMap;
 @Schema(description = "Credentials identifying the requesting Member; part of every request that needs one. With credentialType SESSION, accountName is omitted and credential holds the session key.")
 public class Authentication extends AbstractRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     private static final String ACCOUNT_NAME_INVALID = "AccountName is missing, null or invalid.";
 
     /** Account Name. */

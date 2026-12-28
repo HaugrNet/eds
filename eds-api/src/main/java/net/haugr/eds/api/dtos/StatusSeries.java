@@ -19,8 +19,6 @@ package net.haugr.eds.api.dtos;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.api.common.Constants;
@@ -36,11 +34,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_INTERVAL,
         Constants.FIELD_SAMPLES })
 @Schema(description = "A series of samples of a stone, the oldest first.")
-public final class StatusSeries implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class StatusSeries {
 
     /** The seconds between two samples. */
     @Schema(description = "The seconds between two samples of the series; 0 if the gathering is switched off.", examples = { "5" })

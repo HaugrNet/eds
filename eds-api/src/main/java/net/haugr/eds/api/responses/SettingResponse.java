@@ -22,7 +22,6 @@ import net.haugr.eds.api.common.ReturnCode;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,10 +41,6 @@ import java.util.Map;
 @JsonbPropertyOrder({ Constants.FIELD_SETTINGS, Constants.FIELD_ALLOWED_VALUES })
 @Schema(description = "The current settings.")
 public final class SettingResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Map of Settings. */
     @Schema(description = "All settings, as key-value pairs.")

@@ -19,8 +19,6 @@ package net.haugr.eds.api.dtos;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -36,11 +34,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_VERSION,
         Constants.FIELD_STATE })
 @Schema(description = "A feature in a Circle: its name and state.")
-public final class CircleFeature implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class CircleFeature {
 
     /** The name of the feature. */
     @Schema(description = "The name of the feature.", maxLength = Constants.MAX_FEATURE_NAME_LENGTH, examples = { "calendar" })

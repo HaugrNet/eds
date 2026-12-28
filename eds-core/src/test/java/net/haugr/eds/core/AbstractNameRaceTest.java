@@ -1440,6 +1440,22 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
         assertEquals(asked, String.join(";", gate.asked));
     }
 
+    /** The Data Object is changed when its place was taken, and is still the one which is asked for: the fetch keeps the place and asks for no other. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchKeepsThePlaceOfAnObjectWhichIsChangedMeanwhile(final boolean byName) {
+        final String circle = createCircle("place kept " + byName);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 300_000);
+        final NotingGate gate = new NotingGate(() -> commit(patch(file, "DRAFT", null, null, null)));
+
+        final FetchDataResponse fetched = byName
+                ? inOwnTransaction(em -> prepareShareBean(em, settings).fetchData(named(circle), gate))
+                : fetchAsking(file, gate);
+
+        assertFetched(fetched, file, "DRAFT", 300_000, false);
+        assertEquals(List.of("300 KB"), gate.asked);
+    }
+
     /** The step is taken when the request has found the Data Object, and is about to look at what belongs to it. */
     private static Moment atTheLook(final Runnable step) {
         return new Moment(PARTS, step);

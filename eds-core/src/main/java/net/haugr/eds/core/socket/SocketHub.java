@@ -1932,6 +1932,8 @@ public class SocketHub {
         private final AtomicBoolean waiting = new AtomicBoolean(true);
         /** A whole message of the connection has arrived: the stone owes it an answer. */
         private volatile boolean framed;
+        /** An answer in parts was left without its end: nothing can be sent behind it. */
+        private volatile boolean cut;
         private final Budget signals;
         private final Budget signalFrames;
         private final Budget entries;
@@ -2131,13 +2133,15 @@ public class SocketHub {
                 LOGGER.atDebug().setCause(e).log("Sending an answer in parts to the socket connection {} failed.", connection.id());
             } finally {
                 if (!whole && !isEnding()) {
+                    // First: the transport is shut on another thread, and the next frame may have its turn before.
+                    cut = true;
                     abort();
                 }
             }
         }
 
         private boolean isEnding() {
-            return closed.get() || sender.isShutdown();
+            return cut || closed.get() || sender.isShutdown();
         }
 
         private boolean execute(final Executor executor, final Runnable task) {

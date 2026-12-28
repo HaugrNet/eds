@@ -226,6 +226,30 @@ final class SocketHubPageTest extends DatabaseSetup {
         }
     }
 
+    /** The source of a connection holds two places, one over REST and one over the socket, so another source gets the one which can go. */
+    @Test
+    void testAPlaceIsCountedForTheSourceOfTheConnection() {
+        final Peer first = joined(session(MEMBER_2), "203.0.113.10");
+        final Peer other = joined(session(MEMBER_3), "203.0.113.20");
+        final AtomicInteger ended = new AtomicInteger();
+        final StreamLimit.Place rest = LargeContent.take(100, "203.0.113.10", INLINE_LIMIT);
+        rest.loaded(LARGE, ended::incrementAndGet);
+        loadingGate.set(new CountDownLatch(1));
+        try {
+            first.tell(frame("LIST", "\"feature\":\"fast\""));
+            awaitTrue(() -> loading.get() == 1);
+            other.tell(frame("LIST", "\"feature\":\"fast\""));
+            awaitTrue(() -> (loading.get() == PLACES_OF_THE_STONE) || !other.frames.isEmpty());
+            assertEquals(PLACES_OF_THE_STONE, loading.get());
+            assertEquals(1, ended.get());
+        } finally {
+            loadingGate.get().countDown();
+            rest.release();
+        }
+        assertEquals("ENTRIES", first.next().getString("type"));
+        assertEquals("ENTRIES", other.next().getString("type"));
+    }
+
     @Test
     void testASmallPageNeedsNoPlaceAndIsOneFrame() {
         final Peer peer = joined(MEMBER_2);
@@ -368,6 +392,33 @@ final class SocketHubPageTest extends DatabaseSetup {
         assertShutAfter(new AssertionError("As a lack of memory, an Error ends the page."));
     }
 
+    /** The transport is shut on a thread of its own: until it is, nothing may follow the page which was cut. */
+    @Test
+    void testNothingFollowsAPageWhichWasCutUntilTheTransportIsShut() {
+        final Peer peer = joined(MEMBER_2);
+        final CountDownLatch shut = new CountDownLatch(1);
+        peer.shutGate.set(shut);
+        peer.failure.set(new IOException("The transport broke."));
+        final CountDownLatch gate = peer.holdAt(3);
+        peer.tell(frame("LIST", "\"feature\":\"fast\""));
+        awaitTrue(() -> peer.parts.size() == 3);
+        peer.tell(frame("LIST", "\"feature\":\"fast\""));
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) == 2 * pageCount(ENTRIES));
+        small.set(true);
+        peer.tell(frame("LIST", "\"feature\":\"fast\""));
+        awaitTrue(() -> hub.unsentOf(MEMBER_2_ID) > 2 * pageCount(ENTRIES));
+        gate.countDown();
+
+        // The transport is still open, and both frames behind the page have had their turn.
+        awaitTrue(() -> hub.unsentHeld() == 0);
+        assertEquals(3, peer.parts.size());
+        assertEquals(0, peer.lasts.get());
+        assertTrue(peer.frames.isEmpty());
+        shut.countDown();
+        awaitTrue(() -> peer.events.equals(List.of("abort")));
+        hub.closed(peer.id);
+    }
+
     private void assertShutAfter(final Throwable failure) {
         final Peer peer = joined(MEMBER_2);
         peer.failure.set(failure);
@@ -462,17 +513,17 @@ final class SocketHubPageTest extends DatabaseSetup {
         final byte[] token = session(account);
         final List<Peer> peers = new ArrayList<>();
         for (int i = 0; i < SocketHub.MAX_CONNECTIONS_PER_MEMBER; i++) {
-            peers.add(joined(token));
+            peers.add(joined(token, null));
         }
         return peers;
     }
 
     private Peer joined(final String account) {
-        return joined(session(account));
+        return joined(session(account), null);
     }
 
-    private Peer joined(final byte[] token) {
-        final Peer peer = new Peer();
+    private Peer joined(final byte[] token, final String source) {
+        final Peer peer = new Peer(source);
         hub.open(peer);
         peer.tell("{\"type\":\"AUTH\",\"token\":\"" + Base64.getEncoder().encodeToString(token) + "\"}");
         assertEquals("READY", peer.next().getString("type"));
@@ -499,17 +550,23 @@ final class SocketHubPageTest extends DatabaseSetup {
     private final class Peer implements SocketConnection {
 
         private final String id = "peer-" + ids.incrementAndGet();
+        private final String source;
         private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         private final List<String> parts = new CopyOnWriteArrayList<>();
         private final AtomicInteger lasts = new AtomicInteger();
         private final List<String> events = new CopyOnWriteArrayList<>();
         private final AtomicInteger pings = new AtomicInteger();
         private final AtomicLong heard = new AtomicLong(nanos.get());
+        private final AtomicReference<CountDownLatch> shutGate = new AtomicReference<>(new CountDownLatch(0));
         /** Thrown at the third part. */
         private final AtomicReference<Throwable> failure = new AtomicReference<>();
         private final AtomicInteger heldPart = new AtomicInteger();
         private final AtomicBoolean textHeld = new AtomicBoolean(false);
         private final CountDownLatch gate = new CountDownLatch(1);
+
+        private Peer(final String source) {
+            this.source = source;
+        }
 
         private void tell(final String text) {
             hub.receive(id, text);
@@ -547,6 +604,11 @@ final class SocketHubPageTest extends DatabaseSetup {
         @Override
         public String id() {
             return id;
+        }
+
+        @Override
+        public String source() {
+            return source;
         }
 
         @Override
@@ -591,6 +653,7 @@ final class SocketHubPageTest extends DatabaseSetup {
 
         @Override
         public void abort() {
+            awaitLatch(shutGate.get());
             events.add("abort");
         }
     }

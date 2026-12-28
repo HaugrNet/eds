@@ -30,11 +30,11 @@ import jakarta.persistence.Table;
  * MasterKey are stored, never the key or its source (DATA.md, "Derivation"). The
  * row with the highest version is the current MasterKey.</p>
  *
- * <p>The state of a version which was replaced and is not retired yet is sealed
- * with the version which replaced it, see {@code MasterKeySeal}. The seal is
- * empty for every other row: the current version (a value is ignored), one in
- * state {@code NEXT} (kept free for a seal of the start of a replacement), and a
- * {@code RETIRED} one. An older {@code ACTIVE} version without it is not loaded.</p>
+ * <p>The state of a version in state {@code NEXT}, and of one which was replaced
+ * and is not retired yet, is sealed with both versions of the pair, see
+ * {@code MasterKeySeal}. The seal is empty for the current version (a value is
+ * ignored) and for a {@code RETIRED} one. A {@code NEXT} or an older
+ * {@code ACTIVE} version without it is not loaded.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -140,7 +140,7 @@ public class MasterKeyEntity extends EDSEntity {
     }
 
     /**
-     * The seal of the state of a version which was replaced and is not retired yet.
+     * The seal of the state of a version which is the next one, or which was replaced and is not retired yet.
      *
      * @return The seal, or an empty text
      */

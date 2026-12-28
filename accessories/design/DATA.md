@@ -264,7 +264,9 @@ The input is that of "The seal of a row", with the table label `eds_masterkey/st
 
 The value is `1.<newer version>.<Base64 of 32 bytes>`: the first 16 bytes of the HMAC under the row key of the **older** version, then the first 16 bytes of the HMAC under the row key of the **newer** one, both of the same input.
 
-It holds only if the row has the state of the table above, the seal names the newer version of the pair, which is compared first, and both halves are right. What a stone does without it is in `RUNTIME.md` (9.2).
+One exception: a running stone which finds a newer version `ACTIVE` already loads it with its next source without a seal, as the column is empty by then, and switches to it.
+
+The seal holds only if the row has the state of the table above, the seal names the newer version of the pair, which is compared first, and both halves are right. What a stone does without it is in `RUNTIME.md` (9.2).
 
 ## Members
 

@@ -263,7 +263,7 @@ The steps, in one transaction, under the setup lock:
 2. The database has no `eds_masterkey` row and neither accounts nor Circles: **version 1 is set up at once**, with a salt of its own, if the secret is strong enough (`DATA.md`). The stone is unlocked before anybody has claimed it.
 3. It has none, but accounts or Circles: one ERROR, and the stone stays locked. A lost table or a wrong database must not be hidden by a new key.
 4. The newest version is `RETIRED`: ERROR, locked. No replacement does that.
-5. The secret is stretched with the salt and iterations of the current version and compared with its key check value. If it doesn't match, the next source is tried on the same row; if that matches, the replacement is over and the log says to start with it as the main source. Neither: ERROR, locked.
+5. The secret is stretched with the salt and iterations of the current version and compared with its key check value. If it doesn't match, the next source is tried on the same row; if that matches and fits an older row too, the table was changed: ERROR, locked. If it matches the current row only, the stone takes it, and the log says whether the replacement took over or the two sources were given the other way round. Neither: ERROR, locked.
 6. Further versions are loaded by the rules of 9.2.
 7. With `EDS_RESEAL_ON_START=true` every sealed row is sealed anew, without its seal being checked: the tables in the order of 9.2, 500 rows at a time, each wrong seal named in the log, the settings last.
 8. The settings are locked, read again, their seals checked, and the memory set anew from them. If a seal fails, the stone is locked again and not ready.
@@ -932,7 +932,8 @@ A stone holds several versions at once. A sealed value names its version and is 
 
 **The other stones** look when they are told, after a gap, and each minute: they load `NEXT` if they have its source and its seal holds, switch when it is `ACTIVE`, let go of what is `RETIRED`. On the switch they keep the old version only if its `state_seal` holds.
 
-- A row `NEXT` whose seal doesn't hold is not loaded by a stone in use, which logs an ERROR at each look, counts an integrity failure and goes on.
+- A stone in use which holds a next key doesn't load a row `NEXT` whose seal doesn't hold; it logs an ERROR at each look, counts an integrity failure and goes on.
+- A newer version which is `ACTIVE` already is loaded with the next source without a seal, as the column is empty by then: so a stone which missed the start of the replacement follows it.
 
 - A stone **without** the next source which meets, in a row of the database, a version which the table has and which is newer than its own, locks itself and says what to do. So it does when it is told of a take-over it can't follow.
 - A stone **with** a next key only fails that one request; it will load the key at its next look, or be locked at the take-over if the key is a wrong one.
@@ -941,7 +942,7 @@ A stone holds several versions at once. A sealed value names its version and is 
 
 **A start or unlock during a replacement:**
 
-- Main source old, next source new, before the take-over: both are loaded, if the `state_seal` of the row `NEXT` holds. The half of the current key is checked before the next one is stretched, the other half after. **If it does not hold, the start leaves the stone locked, and an unlock or a `nextSecret` is refused** (405, a text which names both versions and `RUNNING.md`). To go on with the current key would be to go on with a leaked one, if somebody marked a finished replacement as under way. Without a next key the seal is not looked at: the stone starts and warns that it lacks the source.
+- Main source old, next source new, before the take-over: both are loaded, if the `state_seal` of the row `NEXT` holds. The half of the current key is checked before the next one is stretched, the other half after (an unlocked stone which is given a `nextSecret` stretches it first). **If it does not hold, the start leaves the stone locked, and an unlock or a `nextSecret` is refused** (405, a text which names both versions and `RUNNING.md`). To go on with the current key would be to go on with a leaked one, if somebody marked a finished replacement as under way. Without a next key, or if it is the *next* source which opens the current version, an unsealed row `NEXT` does not stop the start: it is not loaded, and the stone warns that it lacks the source.
 - After it: the current version is the new one, which the *next* source opens (4.2, step 5). The old version is loaded beside it, to open only, if its row is `ACTIVE`, its `state_seal` holds under both keys, and the old source was given as the main one. The half of the current key is checked before the old one is stretched. The column `state` alone counts for nothing, as whoever writes the database could set it.
 - The old source is tried on older versions only, never on a newer one.
 - Nothing about the seal of an older row stops a start: it is not loaded, and the log says why.

@@ -398,16 +398,16 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         for (final MasterKeyEntity row : dao.findAllMasterKeys()) {
             if ((keys != null) && (row.getVersion() < current) && (row.getState() != MasterKeyState.RETIRED)) {
                 final Loading loading = MasterKeySeal.holds(row, current, current, keys) ? openedWith(row, current, beside, older) : Loading.NOT_SEALED;
-                if (loading == Loading.NOT_SEALED) {
-                    RowSealAlarm.failed(MasterKeyEntity.TABLE, versionKey(row.getVersion()));
-                    LOGGER.warn("The table eds_masterkey says that the MasterKey version {} is still in use, but it and the current version {} did not seal that: it is not "
-                            + "loaded, and a value sealed with it can't be opened.", row.getVersion(), current);
-                } else if (loading == Loading.LOADED) {
-                    LOGGER.warn("The MasterKey version {} is loaded to open what is still sealed with it, until the replacement ends; nothing is sealed with it. If "
-                            + "that replacement was finished before, the table eds_masterkey was changed: take the old source off this stone.", row.getVersion());
-                } else {
-                    LOGGER.warn("The MasterKey version {} is still in use, and this stone was not given its source: a value sealed with it can't be opened. Start "
-                            + "the stone with both, the old source as {} and the new one as {}.", row.getVersion(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
+                switch (loading) {
+                    case NOT_SEALED -> {
+                        RowSealAlarm.failed(MasterKeyEntity.TABLE, versionKey(row.getVersion()));
+                        LOGGER.warn("The table eds_masterkey says that the MasterKey version {} is still in use, but it and the current version {} did not seal that: it is not "
+                                + "loaded, and a value sealed with it can't be opened.", row.getVersion(), current);
+                    }
+                    case LOADED -> LOGGER.warn("The MasterKey version {} is loaded to open what is still sealed with it, until the replacement ends; nothing is sealed with it. If "
+                                + "that replacement was finished before, the table eds_masterkey was changed: take the old source off this stone.", row.getVersion());
+                    case NO_KEY -> LOGGER.warn("The MasterKey version {} is still in use, and this stone was not given its source: a value sealed with it can't be opened. Start "
+                                + "the stone with both, the old source as {} and the new one as {}.", row.getVersion(), MASTERKEY_URL_ENV, NEXT_URL_ENV);
                 }
             }
         }
@@ -648,9 +648,21 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         masterKey.setKnownVersions(unretired(rows));
         // From the same rows, so that the state of the older versions and their seals are of the same moment.
         final MasterKeyEntity current = rows.stream().filter(row -> row.getState() == MasterKeyState.ACTIVE).findFirst().orElse(null);
-        if (current == null) {
-            return false;
-        }
+
+        return (current != null) && follow(rows, current, version, loaded, beside);
+    }
+
+    /**
+     * Brings the keys of this stone to what the rows say.
+     *
+     * @param rows    The MasterKeys of the database
+     * @param current The row of the version which the database names as the current one
+     * @param version The current version of this stone, taken before the rows were read
+     * @param loaded  The versions which were loaded before the rows were read
+     * @param beside  The key check value of the key which this look began with
+     * @return True if the current version changed here
+     */
+    private boolean follow(final List<MasterKeyEntity> rows, final MasterKeyEntity current, final int version, final List<Integer> loaded, final String beside) {
         final byte[] next = masterKey.getNextSecret(beside);
         try {
             for (final MasterKeyEntity row : rows) {

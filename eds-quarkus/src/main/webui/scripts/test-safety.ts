@@ -11,6 +11,8 @@ import { checkChamberName, checkStoredName, MAX_NAME_LENGTH, MAX_STORED_NAME_LEN
 import { appRoot } from '../src/app-root.ts';
 import { managesRoom, mayChangeStone, roleOf } from '../src/access-rules.ts';
 import { realPause, repeatable, repeatDelay, repeatingFetch, repeatingFrame, StoneBusy, stoneBusy } from '../src/busy.ts';
+import { SocketFrameType } from '../src/api/models/SocketFrameType.ts';
+import { socketChecks } from './socket-checks.ts';
 import busy from '../src/busy.json' with { type: 'json' };
 import messageTable from '../src/messages.json' with { type: 'json' };
 import { invitationFragment } from '../src/e2e/convention.ts';
@@ -700,7 +702,12 @@ const refusedByWrite = (): Response => busyBody(503);
   const stoneBusyNow = new StoneBusy('busy');
   same('a busy LIST and GET of the socket are sent again, with the pauses', [await sent('LIST', 2, stoneBusyNow), await sent('GET', 1, stoneBusyNow)], [['answer', 3, [500, 1000]], ['answer', 2, [500]]]);
   same('a LIST is sent again twice at most, then its user gets the text', await sent('LIST', 3, stoneBusyNow), ['busy', 3, [500, 1000]]);
-  same('a busy frame which changes something is never sent again', [await sent('ADD', 1, stoneBusyNow), await sent('CHANGE', 1, stoneBusyNow), await sent('REMOVE', 1, stoneBusyNow)], [['busy', 1, []], ['busy', 1, []], ['busy', 1, []]]);
+  const again: string[] = [];
+  for (const type of Object.values(SocketFrameType)) {
+    if ((await sent(type, 1, stoneBusyNow))[1] > 1) { again.push(type); }
+  }
+  same('of all types of frames only a busy LIST and GET are sent again', again.sort(), ['GET', 'LIST']);
+  await socketChecks(same);
   same('a LIST which is refused is not sent again', await sent('LIST', 1, new Error('refused')), ['refused', 1, []]);
 }
 {

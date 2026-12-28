@@ -231,6 +231,16 @@ final class StatusCollectorTest {
         assertEquals(1.0, collector.sampleLoad(SECOND).getValues().get("requests"));
     }
 
+    /** Also in a collector which was never reset, as that of a stone which has just started. */
+    @Test
+    void testWhatANewCollectorCountsBeforeTheFirstCallIsInItsFirstSample() {
+        final StatusCollector started = StatusCollector.withClock(() -> NOON);
+        started.request(2_000_000, false, 100, 200);
+
+        assertTrue(started.loadDue(SECOND, 5));
+        assertEquals(1.0, started.sampleLoad(SECOND).getValues().get("requests"));
+    }
+
     /** The first sample of another interval tells nothing of the old one, which may have been an hour. */
     @Test
     void testAnotherIntervalDropsTheUnfinishedStep() {

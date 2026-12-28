@@ -91,7 +91,7 @@ mistyped rule is never silently no rule.
   or the account is invalidated). It is the step `RotationManager.removeLeft`, the first step of the job (a sweep which has not gone through is repeated in the next round), in
   batches of 100 under a short lock of the Circle, with the Trustees read anew for each batch. It selects by the
   feature and kind of each Circle feature (a second feature with a kind of the same name and no `leave` is not touched),
-  also in a read-only or switched-off feature, and decides on the **opened** author: an author which opens with neither
+  also in a read-only or switched-off feature, takes closed entries too, and decides on the **opened** author: an author which opens with neither
   secret (a damaged row, counted as a failed row) is never taken for one who left. A step which fails is tried again
   in the next round, and while it has not gone through the rotation does not end, so its next due date is not set
   (the Circle is tried again in an hour, as for an object which failed its check); the sockets are told one
@@ -161,8 +161,8 @@ mistyped rule is never silently no rule.
   are locked first, then the rows of the Data Objects, then the stored bytes of the Circle are taken down by the sum
   of the parts (once, after the last group), then the rows are deleted: the order of the locks of PLAN.md. The
   request has the time of one transaction (60 s). A prune of more entries than one transaction can remove is refused as busy (503) and nothing is removed: every add
-  and every listing which would prune then answers busy again, until an Administrator removes the feature (which loads
-  no entries, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
+  and every listing which would prune then answers busy again, until an Administrator removes the feature (which reads
+  only the ids of its entries and loads none of them, so it has no such limit). A prune holds the entries it removes in memory (each with its event) until
   the request ends.
 - **An Administrator of a Circle** switches an offered feature in that Circle to `ON`,
   `READONLY` or `OFF`. Switching on for the first time creates the folder (a name that is

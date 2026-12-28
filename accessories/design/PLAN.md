@@ -1025,6 +1025,8 @@ same server have the same mark without the address being told.
   in the API, at most 1,024 bytes). The stone decodes them as strict UTF-8, normalises the text to NFKC (NIST
   SP 800-63B) and gives the chars to `PBEKeySpec`, which JCE encodes as UTF-8: the
   PBKDF2 input is the NFKC text in UTF-8, which any implementation reproduces for a valid UTF-8 passphrase (for ASCII, the passphrase itself),
+  if its Unicode version knows every character: a later version may give a code point which isn't assigned yet another normal form, so a new
+  passphrase with one is refused (`Crypto.hasUnassignedCharacter`, by the tables of the runtime, which normalises by them too),
   and a passphrase typed in another form (an accent as a letter and a combining mark, full width letters, a
   non-breaking space) opens the same account. A secret which is no UTF-8 is binary (the strength check allows it)
   and is taken as it is, each byte as one char (a byte over 127 is sign extended: 0xE9 becomes U+FFE9), not normalised (a lone Latin-1 byte is such a secret; the same person on a client which sends UTF-8 would have another key, so a client sends UTF-8 always). The chars are not made over a String unless the text is not normalised

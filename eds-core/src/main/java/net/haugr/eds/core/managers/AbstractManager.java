@@ -917,12 +917,13 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
      * the settings {@code eds.passphrase.min.length} and
      * {@code eds.passphrase.min.entropy.bits}. It must only be invoked for
      * new passphrases, not for existing ones used to unlock something, as
-     * these may have been set under a lower bar.
+     * these may have been set under a lower bar. A code point which is not
+     * assigned is refused, see {@link Crypto#hasUnassignedCharacter}.
      *
      * @param name       Name of the secret, used in the error message
      * @param passphrase The new passphrase to verify
      * @param context    Terms an attacker can guess, such as the account name
-     * @throws VerificationException if the passphrase is too weak
+     * @throws VerificationException if the passphrase is too weak, or may not open the account for ever
      */
     protected final void verifyPassphrase(final String name, final byte[] passphrase, final String... context) {
         final int minLength = settings.getPassphraseMinLength();
@@ -932,6 +933,10 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
         if (!result.isAcceptable()) {
             throw new VerificationException("The " + name + " is too weak. Use at least " + minLength + " characters, " + EntropyVerifier.MINIMUM_DISTINCT + " of them different,"
                     + " and an estimated entropy of " + minBits + " bits; longer is better, and several random words work well.");
+        }
+        if (Crypto.hasUnassignedCharacter(passphrase)) {
+            throw new VerificationException("The " + name + " has a character which this stone's version of Unicode doesn't know. A later version could read it otherwise,"
+                    + " and the passphrase would no longer open the account; choose another character.");
         }
     }
 

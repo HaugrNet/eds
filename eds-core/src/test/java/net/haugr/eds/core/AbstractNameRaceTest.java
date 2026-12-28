@@ -93,6 +93,7 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -1285,6 +1286,188 @@ abstract class AbstractNameRaceTest extends DatabaseSetup {
                 throw e.getCause();
             }
         });
+    }
+
+    // =========================================================================
+    // A Data Object which is fetched by its name, and loses the name meanwhile
+    // =========================================================================
+
+    private static final String DRAFT = "Draft";
+    private static final String FINAL = "Final";
+
+    /** Notes what a fetch asks its gate, and takes a step when it is asked first. */
+    private static final class NotingGate implements ContentGate {
+
+        private final Runnable atFirst;
+        private final List<String> asked = new ArrayList<>();
+
+        private NotingGate(final Runnable atFirst) {
+            this.atFirst = atFirst;
+        }
+
+        @Override
+        public void loading(final long memberId, final long storedBytes) {
+            asked.add((storedBytes / 100_000) + "00 KB");
+            if (asked.size() == 1) {
+                atFirst.run();
+            }
+        }
+
+        @Override
+        public void giveBack() {
+            asked.add("given back");
+        }
+    }
+
+    /** One commit changes the name and the content: this content never had the name which was asked for. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchByNameOfAnObjectRenamedMeanwhileIsAnsweredAsNotFound(final boolean metadataOnly) {
+        final String circle = createCircle("by name renamed " + metadataOnly);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, metadataOnly), atTheLook(() -> commit(update(file, FINAL, generateData(23)))));
+
+        assertNotFound(fetched);
+        assertTrue(fetched.getMetadata().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchByNameAnswersTheObjectWhichHasTheNameNow(final boolean metadataOnly) {
+        final String circle = createCircle("by name reused " + metadataOnly);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        final AtomicReference<String> other = new AtomicReference<>();
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, metadataOnly), atTheLook(() -> {
+            commit(update(file, FINAL, generateData(23)));
+            other.set(addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 14));
+        }));
+
+        assertFetched(fetched, other.get(), DRAFT, 14, metadataOnly);
+    }
+
+    /** By ID it is the same Data Object, whatever its name is. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testAFetchByIdFollowsAnObjectWhoseOldNameIsReused(final boolean metadataOnly) {
+        final String circle = createCircle("by id renamed " + metadataOnly);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+
+        final FetchDataResponse fetched = overtaken(em -> fetch(em, file, metadataOnly ? Way.METADATA : Way.CONTENT), atTheLook(() -> {
+            commit(update(file, FINAL, generateData(23)));
+            addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 14);
+        }));
+
+        assertFetched(fetched, file, FINAL, 23, metadataOnly);
+    }
+
+    @Test
+    void testAFetchByNameStillFindsAnObjectWhoseNameChangedInCaseOnly() {
+        final String circle = createCircle("by name case");
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> commit(update(file, "DRAFT", generateData(23)))));
+
+        assertFetched(fetched, file, "DRAFT", 23, false);
+    }
+
+    @Test
+    void testAFetchByNameOfAnObjectChangedBeforeEachLookIsAnsweredBusy() {
+        final String circle = createCircle("by name busy");
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        final AtomicInteger looks = new AtomicInteger();
+
+        final FetchDataResponse fetched = watched(em -> fetchByName(em, circle, false), sql -> {
+            if (sql.contains(CONTENT_READ)) {
+                commit(patch(file, ((looks.incrementAndGet() % 2) == 0) ? DRAFT : "DRAFT", null, null, null));
+            }
+        });
+
+        assertEquals(ReturnCode.SERVICE_BUSY.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertNull(fetched.getData());
+        assertEquals(6, looks.get(), "The fetch looks six times, and no more.");
+    }
+
+    /** The name is looked up again by the rule of the first time: it chooses none of two. */
+    @Test
+    void testAFetchByNameIsRefusedWhenTheNameMatchesTwoObjectsMeanwhile() {
+        final String circle = createCircle("by name twice");
+        final String folder = addCommitted(circle, "Folder", Constants.FOLDER_TYPENAME);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> {
+            commit(patch(file, null, null, TEXT, null));
+            commit(patch(addWith(circle, folder, generateData(14)), DRAFT, null, null, null));
+        }));
+
+        assertEquals(ReturnCode.VERIFICATION_WARNING.getCode(), fetched.getReturnCode(), fetched.getReturnMessage());
+        assertEquals("The name matches more than one Data Object in the Circle; give the dataId of the one you want.", fetched.getReturnMessage());
+        assertNull(fetched.getData());
+    }
+
+    @Test
+    void testAFetchByNameListsTheFolderWhichHasTheNameNow() {
+        final String circle = createCircle("by name folder");
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 10);
+        final AtomicReference<String> inside = new AtomicReference<>();
+
+        final FetchDataResponse fetched = overtaken(em -> fetchByName(em, circle, false), atTheLook(() -> {
+            commit(patch(file, FINAL, null, null, null));
+            inside.set(addWith(circle, addCommitted(circle, DRAFT, Constants.FOLDER_TYPENAME), generateData(14)));
+        }));
+
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        assertNull(fetched.getData());
+        assertEquals(List.of(inside.get()), fetched.getMetadata().stream().map(Metadata::getDataId).toList());
+    }
+
+    /** The place for the content of the first one is given back, and one is asked for only if the content of the other one needs it. */
+    @ParameterizedTest
+    @CsvSource({ "14, 300 KB;given back", "400000, 300 KB;given back;400 KB" })
+    void testAFetchByNameKeepsNoPlaceForAnObjectItDoesNotAnswer(final int size, final String asked) {
+        final String circle = createCircle("by name place " + size);
+        final String file = addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, 300_000);
+        final AtomicReference<String> other = new AtomicReference<>();
+        final NotingGate gate = new NotingGate(() -> {
+            commit(patch(file, FINAL, null, null, null));
+            other.set(addCommitted(circle, DRAFT, Constants.DATA_TYPENAME, size));
+        });
+
+        final FetchDataResponse fetched = inOwnTransaction(em -> prepareShareBean(em, settings).fetchData(named(circle), gate));
+
+        assertFetched(fetched, other.get(), DRAFT, size, false);
+        assertEquals(asked, String.join(";", gate.asked));
+    }
+
+    /** The step is taken when the request has found the Data Object, and is about to look at what belongs to it. */
+    private static Moment atTheLook(final Runnable step) {
+        return new Moment(PARTS, step);
+    }
+
+    private static FetchDataRequest named(final String circleId) {
+        final FetchDataRequest request = prepareRequest(FetchDataRequest.class, MEMBER_1);
+        request.setCircleId(circleId);
+        request.setDataName("draft");
+
+        return request;
+    }
+
+    private FetchDataResponse fetchByName(final EntityManager em, final String circleId, final boolean metadataOnly) {
+        return prepareShareBean(em, settings).fetchData(named(circleId), metadataOnly);
+    }
+
+    private static void assertFetched(final FetchDataResponse fetched, final String file, final String name, final int size, final boolean metadataOnly) {
+        assertTrue(fetched.isOk(), fetched.getReturnMessage());
+        final Metadata metadata = fetched.getMetadata().getFirst();
+        assertEquals(file, metadata.getDataId());
+        assertEquals(name, metadata.getDataName());
+        assertEquals(Long.valueOf(size), metadata.getSize());
+        if (metadataOnly) {
+            assertNull(fetched.getData());
+        } else {
+            assertEquals(size, fetched.getData().length);
+        }
     }
 
     // =========================================================================

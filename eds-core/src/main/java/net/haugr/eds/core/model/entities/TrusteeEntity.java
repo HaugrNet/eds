@@ -38,6 +38,10 @@ import jakarta.persistence.PreUpdate;
 /**
  * <p>EDS Trustee Entity maps the Trustee table from the Database.</p>
  *
+ * <p>The queries for the Trustees of one Member fetch only the Circles, and those for the Trustees of one Circle only the
+ * Members. The one which is asked for would be repeated in every row, with the vault of the Member or the shared value of
+ * the Circle, so the caller loads it first.</p>
+ *
  * @author Kim Jensen
  * @since EDS 1.0
  */
@@ -66,7 +70,6 @@ import jakarta.persistence.PreUpdate;
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
                 "left join fetch t.circle " +
-                "left join fetch t.member " +
                 "where t.member.id = :mid")
 @NamedQuery(name = "trust.findByMember",
         query = "select t " +
@@ -74,7 +77,6 @@ import jakarta.persistence.PreUpdate;
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
                 "left join fetch t.circle " +
-                "left join fetch t.member " +
                 "where t.member = :member" +
                 "  and t.trustLevel in :permissions " +
                 "order by t.id asc")
@@ -84,7 +86,6 @@ import jakarta.persistence.PreUpdate;
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
                 "left join fetch t.circle " +
-                "left join fetch t.member " +
                 "where t.member = :member" +
                 "  and t.circle.externalId = :externalCircleId " +
                 "  and t.trustLevel in :permissions " +
@@ -104,7 +105,6 @@ import jakarta.persistence.PreUpdate;
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
                 "left join fetch t.circle " +
-                "left join fetch t.member " +
                 "where t.member.externalId = :externalMemberId " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findByExternalCircleId",
@@ -112,7 +112,6 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
-                "left join fetch t.circle " +
                 "left join fetch t.member " +
                 "where t.circle.externalId = :externalCircleId " +
                 "order by lower(t.member.name) asc")
@@ -122,7 +121,6 @@ import jakarta.persistence.PreUpdate;
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
                 "left join fetch t.circle " +
-                "left join fetch t.member " +
                 "where t.member = :member " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findSharedCircles",
@@ -130,8 +128,7 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t1 " +
                 "left join fetch t1.previousKey " +
                 "left join fetch t1.key " +
-                "left join fetch t1.circle " +
-                "left join fetch t1.member," +
+                "left join fetch t1.circle," +
                 "     TrusteeEntity t2 " +
                 "where t1.circle.id = t2.circle.id" +
                 "  and t1.member = :member" +
@@ -162,7 +159,6 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
-                "left join fetch t.circle " +
                 "left join fetch t.member " +
                 "where t.circle = :circle " +
                 "order by lower(t.member.name) asc")

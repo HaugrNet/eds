@@ -4053,9 +4053,12 @@ PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees`
 The Trustee row is read when the request is authorized, and what the secret opens afterwards. Content on a secret which
 the row doesn't have was moved by a rotation which began between: the row is read again, once, and only then the request ends
 with `CRYPTO_ERROR` (`AbstractManager.unwrapCircleKey`: a fetch, a download, a download token, a copy). In the list of the
-Trustees of a Circle each secret is opened by the key its own row names. The plain queries of Trustees fetch the Circle and the
-Member in the same statement (`left join fetch`), as the query of a Session fetches its Member and that of an invitation its Circle and key: the shared value of a Circle fits the secret of the Trustee row, and
-one which is deleted meanwhile is not looked for by a second statement (`OvertakenReadH2Test`, `OvertakenReadPostgresTest`).
+Trustees of a Circle each secret is opened by the key its own row names. The plain queries of Trustees fetch the Circle or the
+Member in the same statement (`left join fetch`), as the query of a Session fetches its Member and that of an invitation
+its Circle and key: the shared value of a Circle fits the secret of the Trustee row, and one which is deleted meanwhile is
+not looked for by a second statement (`OvertakenReadH2Test`, `OvertakenReadPostgresTest`). The list for one Member fetches
+only the Circles and the list for one Circle only the Members (`TrusteeLoadersTest`): the one asked for is loaded before,
+and would come again in every row, with a vault of up to 65,536 characters or the shared value.
 
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
 it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of

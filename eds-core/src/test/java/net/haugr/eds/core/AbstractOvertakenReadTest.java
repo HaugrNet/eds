@@ -29,6 +29,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.FetchCircleRequest;
@@ -52,6 +53,7 @@ import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <p>Requests which only read, while another one commits between two of their
@@ -225,6 +227,25 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
                 em -> send(em, member(scene.name(), Action.LOGIN, request -> { })));
 
         ok(answer);
+    }
+
+    /** An administrator needs no Trustee row to ask, so nothing has loaded the Circle or the Member before. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testAListOfTrusteesBesideTheDeletionOfWhatItIsForIsAnswered(final boolean ofCircle) {
+        final Scene scene = newScene("listed beside a deletion " + ofCircle);
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, Constants.ADMIN_ACCOUNT);
+        request.setCircleId(ofCircle ? scene.circleId() : null);
+        request.setMemberId(ofCircle ? null : scene.memberId());
+        final Function<EntityManager, EDSResponse> deletion = ofCircle
+                ? em -> send(em, circle(Action.DELETE, scene.circleId(), null))
+                : em -> send(em, member(scene.name(), Action.DELETE, own -> { }));
+
+        final FetchTrusteeResponse response = ok(overtakenAfter(sql -> sql.contains("from eds_trustees") && !isAuthorization(sql),
+                () -> ok(inTransaction(deletion)),
+                em -> prepareManagementBean(em, settings).fetchTrustees(request)));
+
+        assertEquals(ofCircle ? 2 : 1, response.getTrustees().size());
     }
 
     /** The place in the Circle can't be made any more, so the invited person tries again, and then finds the invitation without the Circle. */

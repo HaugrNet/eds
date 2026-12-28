@@ -16,10 +16,12 @@
  */
 package net.haugr.eds.core.model;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.NamedQuery;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.haugr.eds.core.model.entities.TrusteeEntity;
@@ -27,7 +29,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>Every query of the stone which returns Trustees reads the keys they name in the same statement, so a reader then sees the keys of the state it read, whole, and not the state after the end of a
- * rotation which deleted one. The named queries read the Circle and the Member so too, either of which may be deleted meanwhile. A new query without the join fails here.</p>
+ * rotation which deleted one. The named queries read so too the Circle or the Member, which may be deleted meanwhile: both for a single Trustee, but in the list for one Member only the
+ * Circles and in the list for one Circle only the Members, since the one which is named would be repeated in every row. A new query without the join fails here.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -37,6 +40,10 @@ final class TrusteeLoadersTest {
     // The select list of a query which returns the entity: "select t from TrusteeEntity t", or the first of two.
     private static final Pattern RETURNS_TRUSTEE = Pattern.compile("^select (\\w+) from TrusteeEntity \\1\\b.*");
 
+    private static final Set<String> OF_ONE_MEMBER = Set.of("trustee.findByMemberId", "trust.findByMember", "trust.findByMemberAndExternalCircleId", "trustee.findByExternalMemberId",
+            "trustee.findCirclesByMember", "trustee.findSharedCircles");
+    private static final Set<String> OF_ONE_CIRCLE = Set.of("trustee.findByExternalCircleId", "trustee.findByCircle");
+
     @Test
     void testEveryNamedQueryWhichReturnsTrusteesJoinsTheKeysInTheSameStatement() {
         int checked = 0;
@@ -45,8 +52,8 @@ final class TrusteeLoadersTest {
             if (matcher.matches()) {
                 final String alias = matcher.group(1);
                 assertJoined(named.name(), named.query(), alias);
-                assertTrue(named.query().contains("left join fetch " + alias + ".circle"), named.name() + " doesn't join the Circle: " + named.query());
-                assertTrue(named.query().contains("left join fetch " + alias + ".member"), named.name() + " doesn't join the Member: " + named.query());
+                assertEquals(!OF_ONE_CIRCLE.contains(named.name()), named.query().contains("left join fetch " + alias + ".circle"), named.name() + " and the Circle: " + named.query());
+                assertEquals(!OF_ONE_MEMBER.contains(named.name()), named.query().contains("left join fetch " + alias + ".member"), named.name() + " and the Member: " + named.query());
                 checked++;
             }
         }

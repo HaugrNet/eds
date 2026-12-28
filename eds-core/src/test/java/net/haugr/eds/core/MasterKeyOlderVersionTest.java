@@ -579,6 +579,74 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
         assertTheOldVersionDoesNotTakeOver(2);
     }
 
+    /** Seals some batches with the new version, and the stone stops: both versions are in use. */
+    private void replaceHalfWay() {
+        startTheReplacement();
+        final MasterKeyRotationJob stopping = new MasterKeyRotationJob(new Here(), new Told(), batches -> {
+            if (batches == 4) {
+                throw new Stopped();
+            }
+        }, 0, 1, millis -> { });
+        assertThrows(Stopped.class, stopping::run);
+        assertEquals(List.of("ACTIVE", "NEXT"), texts(STATES));
+        assertTrue(new MasterKeyRotationManager(settings, entityManager).stale(1) > 0, "some rows are of the new version");
+        assertTrue(new MasterKeyRotationManager(settings, entityManager).stale(2) > 0, "some rows are of the old version");
+        entityManager.clear();
+    }
+
+    /** Before the take-over the old version is still the current one of the stone, but the new one is in use. */
+    @Test
+    void testTheOldVersionIsNotSealedWithAgainBeforeTheTakeOver() throws IOException {
+        replaceHalfWay();
+        final long before = new MasterKeyRotationManager(settings, entityManager).stale(1);
+        change("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2");
+        change(CALL_THE_OLD_THE_NEXT);
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            assertEquals(MasterKeyRotationJob.Result.LOST, runToTheEnd());
+            assertEquals(MasterKeyRotationManager.Outcome.LOST, new MasterKeyRotationManager(settings, entityManager).flip(1));
+            assertEquals(2, log.errors().stream().filter(line -> line.contains(NAMES_THE_OLD + 2)).count(), log.errors().toString());
+        }
+        assertEquals(before, new MasterKeyRotationManager(settings, entityManager).stale(1), "nothing is sealed with the old version");
+        entityManager.clear();
+
+        // Put back as the log says, the stone starts with both sources, and the replacement goes on to its end.
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        change("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2");
+        assertTrue(restartWith(OLD, NEW));
+        assertTheReplacementEnds();
+    }
+
+    /** The versions of a finished replacement are marked as under way: the newest is taken over again, which puts the table right. */
+    @Test
+    void testTheNewestVersionIsTakenOverAgain() {
+        replaceUpToTheTakeOver();
+        assertTheReplacementEnds();
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        change("UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 2");
+
+        assertTheReplacementEnds();
+        assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    /** The new version was retired by hand, and the Stone Administrator starts another replacement: it is newer than all, and goes on. */
+    @Test
+    void testAnotherReplacementGoesOnBesideAVersionWhichWasRetiredByHand() {
+        replaceHalfWay();
+        change("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2");
+        MasterKey.getInstance().setNextSecret(null);
+        MasterKey.getInstance().setNextSecret(bytes(OTHER));
+        final MasterKeyRotationResponse another = prepareManagementBean().masterKeyRotation(
+                prepareRequest(MasterKeyRotationRequest.class, Constants.ADMIN_ACCOUNT));
+        assertTrue(another.isOk(), another.getReturnMessage());
+
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+
+        assertEquals(List.of("RETIRED", "RETIRED", "ACTIVE"), texts(STATES));
+        assertEquals(3, MasterKey.getInstance().getVersion());
+        assertEquals(0, new MasterKeyRotationManager(settings, entityManager).stale(3));
+    }
+
     /** The flip looks for itself, under the lock: the table may change after the job looked. */
     @Test
     void testTheFlipRefusesAnOlderVersion() {

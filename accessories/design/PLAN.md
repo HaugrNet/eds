@@ -4745,9 +4745,10 @@ current one which it has loaded (`MasterKey.retire` lets go only of older ones):
 write with it, so a table which calls it retired, or has lost its row, was changed. The stone keeps the key (what is
 sealed with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`; the job
 checks before each round and at the flip that its version is still the next one (or the current one), and otherwise
-ends with `LOST`. So it does when the table names a version which is older than the one in use, by the stone or in the
-database: with the old key loaded, to open what is left, the job would seal everything with it again, and the stone
-would go back to it. The log names the version. A next version which is the current key of the stone (the versions of a
+ends with `LOST`. So it does when the table names a version which is older than one in use, by the stone (every version it has
+loaded, so also the new one before its take-over) or in the database: with the old key loaded, to open what is left, the
+job would seal everything with it again, and the stone would go back to it. The log names the version. A next version
+which is the newest key of the stone and its current one (the versions of a
 finished replacement marked as under way) is taken over again, which puts the table right. What is left of the old version after the take-over is sealed anew by a stone which holds it since
 before, or loaded it again. The source of the next MasterKey is forgotten when its version becomes the current one, and when the stone locks.
 

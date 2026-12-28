@@ -33,6 +33,8 @@ port="${EDS_IT_PG_PORT:-55432}"
 name="${EDS_IT_PG_NAME:-eds-it-pg}"
 image="${EDS_IT_PG_IMAGE:-docker.io/library/postgres:18}"
 user="eds_it"
+# The test classes run in eight processes at once, each with a pool of its own of up to 60 connections: the 100 of the image are too few.
+connections=500
 
 if [[ "${EDS_IT_PG_SKIP:-false}" == true ]]; then
     echo "postgres.sh: EDS_IT_PG_SKIP=true, using the PostgreSQL on port ${port} as it is"
@@ -92,7 +94,7 @@ start() {
     "${engine}" run -d --name "${name}" \
         -p "127.0.0.1:${port}:5432" \
         -e POSTGRES_USER="${user}" -e POSTGRES_PASSWORD="${user}" -e POSTGRES_DB="${user}" \
-        "${image}" >/dev/null
+        "${image}" -c max_connections="${connections}" >/dev/null
     await_answers
 }
 

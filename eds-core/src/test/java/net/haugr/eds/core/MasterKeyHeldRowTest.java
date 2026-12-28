@@ -202,8 +202,8 @@ final class MasterKeyHeldRowTest extends AbstractMasterKeyHeldRowTest {
                         throw failure;
                     }
                 }))));
-                // The manifest of the settings is the last step of a round, before what is left is counted.
-                if ((result instanceof Boolean) && state.compareAndSet(0, 1)) {
+                // The manifest of the settings, the only step which answers true here, is the last one of a round, before what is left is counted.
+                if (Boolean.TRUE.equals(result) && state.compareAndSet(0, 1)) {
                     writeTheSeal(oldSeal);
                 }
                 return result;

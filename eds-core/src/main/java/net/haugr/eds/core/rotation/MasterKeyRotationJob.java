@@ -163,10 +163,9 @@ public final class MasterKeyRotationJob {
             }
             final Integer next = steps.run(MasterKeyRotationManager::nextVersion);
             if (next != null) {
-                if (!MasterKey.getInstance().isLoaded(next)) {
-                    LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its key (no EDS_MASTERKEY_NEXT_URL, "
-                            + "or another one than the replacement was started with): another stone which has it runs the job.", next);
-                    return Result.NO_KEY;
+                final Result refused = refusal(next);
+                if (refused != null) {
+                    return refused;
                 }
                 // The next version is committed: what this stone writes is sealed with it from a while after now on, as on the others.
                 MasterKey.getInstance().writeNewer(next);
@@ -187,6 +186,20 @@ public final class MasterKeyRotationJob {
         }
     }
 
+    /** Why this stone does not seal with the next version: it is older than the one in use, or its key is not here; null if it does. */
+    private Result refusal(final int next) {
+        Result refused = null;
+        if (steps.run(manager -> manager.refusesOlder(next))) {
+            refused = Result.LOST;
+        } else if (!MasterKey.getInstance().isLoaded(next)) {
+            LOGGER.error("The MasterKey version {} replaces the current one, and this stone does not have its key (no EDS_MASTERKEY_NEXT_URL, "
+                    + "or another one than the replacement was started with): another stone which has it runs the job.", next);
+            refused = Result.NO_KEY;
+        }
+
+        return refused;
+    }
+
     /** What is left once the new MasterKey is the current one: what a writer which didn't know yet made, and the old MasterKey. */
     private Result finish() {
         if (steps.run(MasterKeyRotationManager::olderVersions).isEmpty()) {
@@ -196,7 +209,7 @@ public final class MasterKeyRotationJob {
             grace.accept(retireGraceMillis);
         }
         final int current = steps.run(MasterKeyRotationManager::currentVersion);
-        final Result sealed = sealWith(current, false);
+        final Result sealed = steps.run(manager -> manager.refusesOlder(current)) ? Result.LOST : sealWith(current, false);
         if (sealed != Result.DONE) {
             tellNotLoaded();
             return sealed;

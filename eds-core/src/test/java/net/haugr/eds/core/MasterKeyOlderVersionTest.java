@@ -79,6 +79,8 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
     private static final String NOT_VOUCHED = "did not seal that: it is not loaded";
     private static final String LOADED = "The MasterKey version 1 is loaded to open what is still sealed with it";
     private static final String NO_SOURCE = "The MasterKey version 1 is still in use, and this stone was not given its source";
+    private static final String CALL_THE_OLD_THE_NEXT = "UPDATE eds_masterkey SET state = 'NEXT' WHERE version = 1";
+    private static final String NAMES_THE_OLD = "names the MasterKey version 1 as the one to seal with, which is older than the version ";
     private static final String NOT_SEALED = "The state of the MasterKey which version 2 replaces was not sealed";
 
     @TempDir
@@ -532,8 +534,138 @@ final class MasterKeyOlderVersionTest extends DatabaseSetup {
     }
 
     // =========================================================================
+    // The table calls an older version the one to seal with
+    // =========================================================================
+
+    /** The job does not seal with the old version, which is loaded, and the stone does not go back to it. */
+    private void assertTheOldVersionDoesNotTakeOver(final int used) {
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            assertEquals(MasterKeyRotationJob.Result.LOST, runToTheEnd());
+            assertOne(log.errors(), NAMES_THE_OLD + used);
+        }
+        assertEquals(used, MasterKey.getInstance().getVersion());
+        assertEquals(used, MasterKey.getInstance().getWriteVersion());
+        assertEquals(0, new MasterKeyRotationManager(settings, entityManager).stale(used), "nothing is sealed with the old version");
+        entityManager.clear();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testTheOldVersionDoesNotTakeOverAgainWhileItIsLoaded(final boolean restarted) throws IOException {
+        replaceUpToTheTakeOver();
+        if (restarted) {
+            assertTrue(restartWith(OLD, NEW));
+        }
+        assertEquals(List.of(1, 2), MasterKey.getInstance().loadedVersions());
+        change(CALL_THE_OLD_THE_NEXT);
+
+        assertTheOldVersionDoesNotTakeOver(2);
+        assertEquals(List.of("NEXT", "ACTIVE"), texts(STATES));
+
+        // Put back as the log says, the replacement goes on to its end.
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        assertTheReplacementEnds();
+    }
+
+    @Test
+    void testTheOldVersionDoesNotTakeOverAgainWithAKeptCopyOfItsRow() throws IOException {
+        replaceUpToTheTakeOver();
+        final String putBack = "UPDATE eds_masterkey SET state = 'ACTIVE', state_seal = '" + sealOfTheOld() + "'" + OF_THE_OLD;
+        assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+        change(putBack);
+        assertTrue(restartWith(OLD, NEW));
+        change(CALL_THE_OLD_THE_NEXT);
+
+        assertTheOldVersionDoesNotTakeOver(2);
+    }
+
+    /** The flip looks for itself, under the lock: the table may change after the job looked. */
+    @Test
+    void testTheFlipRefusesAnOlderVersion() {
+        replaceUpToTheTakeOver();
+        change(CALL_THE_OLD_THE_NEXT);
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            assertEquals(MasterKeyRotationManager.Outcome.LOST, new MasterKeyRotationManager(settings, entityManager).flip(1));
+            assertOne(log.errors(), NAMES_THE_OLD);
+        }
+        entityManager.clear();
+        assertEquals(List.of("NEXT", "ACTIVE"), texts(STATES));
+    }
+
+    /** A stone which has not heard of the take-over: the version in use is the one of the database. */
+    @Test
+    void testAStoneWhichMissedTheTakeOverDoesNotSealWithTheOldVersionAgain() {
+        replaceUpToTheTakeOver();
+        MasterKey.getInstance().install(deriveTestKey(bytes(OLD)), 1);
+        MasterKey.getInstance().setKnownVersions(List.of(1, 2));
+        change(CALL_THE_OLD_THE_NEXT);
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            assertEquals(MasterKeyRotationJob.Result.LOST, runToTheEnd());
+            assertOne(log.errors(), NAMES_THE_OLD + 2);
+        }
+    }
+
+    /** With the version in use marked as retired, the table names an older one as the current one: the last steps do not seal with it. */
+    @Test
+    void testTheLastStepsDoNotSealWithAnOlderVersion() {
+        replaceUpToTheTakeOver();
+        change("UPDATE eds_masterkey SET state = 'RETIRED' WHERE version = 2");
+        change("INSERT INTO eds_masterkey (version, kcv, kdf_salt, kdf_iterations, state) "
+                + "SELECT 0, kcv, kdf_salt, kdf_iterations, 'ACTIVE' FROM eds_masterkey" + OF_THE_OLD);
+
+        assertTheOldVersionDoesNotTakeOver(2);
+    }
+
+    // =========================================================================
+    // A row which was retired by hand
+    // =========================================================================
+
+    /** The replacement is at its end only once the seal is cleared, so the row can't be put in use again without a copy of it. */
+    @Test
+    void testTheRetirementClearsTheSealOfARowWhichWasRetiredByHand() throws IOException {
+        replaceUpToTheTakeOver();
+        change("UPDATE eds_masterkey SET state = 'RETIRED'" + OF_THE_OLD);
+        assertTrue(new MasterKeyManager(settings, entityManager).replacementUnderWay());
+
+        assertTheReplacementEnds();
+
+        assertFalse(new MasterKeyManager(settings, entityManager).replacementUnderWay());
+        change("UPDATE eds_masterkey SET state = 'ACTIVE'" + OF_THE_OLD);
+        assertStartsWithoutTheOld("retired by hand, and in use again");
+    }
+
+    /** The row is not in use any more at the take-over, or is gone: there is nothing to vouch for, and the stone says so. */
+    @ParameterizedTest
+    @ValueSource(strings = { "UPDATE eds_masterkey SET state = 'RETIRED'", "DELETE FROM eds_masterkey" })
+    void testATakeOverWhichFindsNoOlderRowInUseSaysSo(final String statement) {
+        startTheReplacement();
+        change(statement + OF_THE_OLD);
+
+        try (LogCapture log = LogCapture.of(MasterKeyRotationManager.class)) {
+            assertEquals(MasterKeyRotationJob.Result.DONE, runToTheEnd());
+            assertOne(log.warnings(), NOT_SEALED);
+        }
+        assertEquals(2, MasterKey.getInstance().getVersion());
+    }
+
+    // =========================================================================
     // Without the old source
     // =========================================================================
+
+    /** The old source is given as the next one: it is not what the stone opens the older version with. */
+    @Test
+    void testTheNextSourceIsNotTriedOnTheOlderVersion() throws IOException {
+        replaceUpToTheTakeOver();
+
+        try (LogCapture log = LogCapture.of(MasterKeyManager.class)) {
+            assertTrue(restartWith(NEW, OLD));
+            assertOne(log.warnings(), NO_SOURCE);
+        }
+
+        assertEquals(List.of(2), MasterKey.getInstance().loadedVersions());
+    }
 
     @Test
     void testAStoneWithoutTheOldSourceSaysWhatItLacksAndTheJobNamesTheVersion() throws IOException {

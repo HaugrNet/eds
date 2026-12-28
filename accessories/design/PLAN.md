@@ -3593,7 +3593,7 @@ which reads by the name alone, in id order, a page at a time (the unique key sta
 key); `key_id` (FK `eds_keys`, no cascade; `CREATE INDEX data_key_idx (key_id, id)`, which
 lets the rotation take the next content of a key in id order from the index alone);
 `checksum` VARCHAR(256), `<algorithm>:<Base64 digest>` (at most 96 characters; not sealed, see
-"Authenticated rows"); `sanity_status` VARCHAR(256) default `Ok`; `sanity_checked`
+"Authenticated rows"); `sanity_status` VARCHAR(256) default `OK`; `sanity_checked`
 TIMESTAMP default now.
 
 **`eds_data_parts`**: the encrypted bytes, in parts. `data_id` (FK `eds_data` `CASCADE`),
@@ -4631,7 +4631,8 @@ one more value with it. The job waits 90 s (longer than the minute after which e
 looked at the database, so a stone which missed the message of the take-over has switched), goes
 through the database again with the new version as the target, and when nothing is left of the old
 one, marks its row `RETIRED` in one transaction and lets go of it (`MasterKey.retire`) here and, when
-it is told, on the other stones. The retirement clears the seal of the state. The same transaction ends the Sessions whose copy of the private keys
+it is told, on the other stones. The retirement clears the seal of the state of every older row, also of one
+which was marked `RETIRED` by hand: the replacement is not at its end while such a row has the seal. The same transaction ends the Sessions whose copy of the private keys
 is not sealed with the new version (the `crypto` column; `checksum` carries no version): the job does
 not seal Sessions anew, and a login which wrote its Session with the old version behind the flip (on a
 stone which had not switched yet, or whose transaction was under way while the flip ended the others)
@@ -4711,7 +4712,10 @@ current one which it has loaded (`MasterKey.retire` lets go only of older ones):
 write with it, so a table which calls it retired, or has lost its row, was changed. The stone keeps the key (what is
 sealed with it still opens), logs an ERROR at each look at the database and counts it in `integrityFailures`; the job
 checks before each round and at the flip that its version is still the next one (or the current one), and otherwise
-ends with `LOST`. What is left of the old version after the take-over is sealed anew by a stone which holds it since
+ends with `LOST`. So it does when the table names a version which is older than the one in use, by the stone or in the
+database: with the old key loaded, to open what is left, the job would seal everything with it again, and the stone
+would go back to it. The log names the version. A next version which is the current key of the stone (the versions of a
+finished replacement marked as under way) is taken over again, which puts the table right. What is left of the old version after the take-over is sealed anew by a stone which holds it since
 before, or loaded it again. The source of the next MasterKey is forgotten when its version becomes the current one, and when the stone locks.
 
 **The next key is a part of the installed keys** (`MasterKey.Installed`): it is held, and a version is loaded with

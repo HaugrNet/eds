@@ -504,13 +504,19 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
 
     /**
      * Whether a replacement of the MasterKey is under way, or its last steps are not done: a MasterKey is the next one, or
-     * an older one is still in use beside the current one.
+     * the retirement has not let go of one which is older than the current one.
      *
      * @return True if the job which replaces the MasterKey has work to do
      */
     public boolean replacementUnderWay() {
         return masterKey.isUnlocked() && ((dao.findNextMasterKey() != null)
-                || (dao.findAllMasterKeys().stream().filter(row -> row.getState() == MasterKeyState.ACTIVE).count() > 1));
+                || isAnyLeftBehind());
+    }
+
+    private boolean isAnyLeftBehind() {
+        final MasterKeyEntity current = dao.findCurrentMasterKey();
+
+        return (current != null) && dao.findAllMasterKeys().stream().anyMatch(row -> MasterKeyRotationManager.isLeftBehind(row, current.getVersion()));
     }
 
     /**
@@ -537,7 +543,7 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final byte[] next = masterKey.getNextSecret(beside);
         try {
             for (final MasterKeyEntity row : rows) {
-                // Only a version which replaces the current one is loaded: see loadOthers.
+                // Only a version which replaces the current one is loaded: see loadNewer.
                 if ((row.getState() != MasterKeyState.RETIRED) && (row.getVersion() > masterKey.getVersion()) && !masterKey.isLoaded(row.getVersion())) {
                     loadWith(row, beside, next);
                 }

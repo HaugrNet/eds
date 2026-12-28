@@ -1,0 +1,195 @@
+/*
+ * EDS, Encrypted Data Share - open source Cryptographic Sharing system.
+ * Copyright (c) 2016-2026, haugr.net
+ * mailto: eds AT haugr DOT net
+ *
+ * EDS is free software; you can redistribute it and/or modify it under the
+ * terms of the Apache License, as published by the Apache Software Foundation.
+ *
+ * EDS is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the Apache License for more details.
+ *
+ * You should have received a copy of the Apache License, version 2, along with
+ * this program; If not, you can download a copy of the License
+ * here: https://www.apache.org/licenses/
+ */
+package net.haugr.eds.core;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import jakarta.persistence.EntityManager;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchTrusteeRequest;
+import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.FetchTrusteeResponse;
+import net.haugr.eds.core.managers.RotationManager;
+import net.haugr.eds.core.model.entities.CircleEntity;
+import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.stream.ContentDownload;
+import org.hibernate.Session;
+import org.hibernate.SessionFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * <p>Requests which only read, while another one commits between two of their
+ * statements: a rotation of the Circle Secret moves what is read to the next
+ * secret, or a Circle or an account is deleted. Each statement sees the database
+ * as it is then, so what belongs together is read by one, or looked for again.</p>
+ *
+ * @author Kim Jensen
+ * @since EDS 2.0
+ */
+abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
+
+    private static final String SECRET = "the secret of the other";
+    private static final String SHARED_VALUE = "{\"e2e\":1,\"version\":1}";
+
+    /** What a rotation of the Circle Secret does meanwhile: it begins and moves the content, or moves it and ends. */
+    private enum Turn { BEGINS, ENDS }
+
+    /** The ways to the content of a Data Object. */
+    private enum Reader { FETCH, DOWNLOAD, TOKEN }
+
+    /** The read which authorizes a request asks for the levels which allow it, no other does. */
+    private static boolean isAuthorization(final String sql) {
+        return sql.contains("from eds_trustees") && sql.contains("trust_level in");
+    }
+
+    /**
+     * The answer of a request which another one overtakes: what that one does is committed before the first statement
+     * for which this says so, or after the last one if there is none.
+     */
+    private static <T> T overtaken(final Predicate<String> before, final Runnable other, final Function<EntityManager, T> request) {
+        final AtomicBoolean done = new AtomicBoolean();
+        final T answer;
+        try (Session session = database().factory().unwrap(SessionFactory.class).withOptions().statementInspector((UnaryOperator<String>) sql -> {
+            if (before.test(sql.toLowerCase(Locale.ROOT)) && done.compareAndSet(false, true)) {
+                other.run();
+            }
+            return sql;
+        }).openSession()) {
+            session.getTransaction().begin();
+            try {
+                answer = request.apply(session);
+            } finally {
+                session.getTransaction().rollback();
+            }
+        }
+        if (done.compareAndSet(false, true)) {
+            other.run();
+        }
+
+        return answer;
+    }
+
+    /** The statement which comes after the first one of the kind; it is an error if none of the kind is sent. */
+    private static <T> T overtakenAfter(final Predicate<String> kind, final Runnable other, final Function<EntityManager, T> request) {
+        final AtomicBoolean seen = new AtomicBoolean();
+        final T answer = overtaken(sql -> {
+            final boolean after = seen.get();
+            seen.compareAndSet(false, kind.test(sql));
+            return after;
+        }, other, request);
+        assertTrue(seen.get(), "The request reads what the other one changes.");
+
+        return answer;
+    }
+
+    /** Rotates the Circle Secret, as the job does, with all the content which there is. */
+    private void rotate(final String circleId, final Turn turn) {
+        final long circle = idOf(CircleEntity.class, circleId);
+        CircleRotations.forget(circle);
+        inTransaction(em -> {
+            askable(em, circleId);
+            return circleId;
+        });
+        ok(inTransaction(em -> send(em, circle(Action.ROTATE, circleId, null))));
+        final CircleRotations.Handoff handoff = CircleRotations.pending(circle);
+        assertNotNull(handoff, "The request hands the secrets over.");
+        try {
+            final RotationManager.Rotation rotation = inTransaction(em -> new RotationManager(settings, em, null).begin(handoff));
+            for (final long content : inTransaction(em -> new RotationManager(settings, em, null).next(rotation, 10))) {
+                assertEquals(Boolean.TRUE, inTransaction(em -> new RotationManager(settings, em, null).reencrypt(rotation, content)));
+            }
+            if (turn == Turn.ENDS) {
+                assertEquals(RotationManager.Outcome.DONE, inTransaction(em -> new RotationManager(settings, em, null).end(rotation)));
+            }
+        } finally {
+            CircleRotations.finished(handoff);
+            CircleRotations.forget(circle);
+        }
+    }
+
+    /** A Circle with a shared value, whose other Trustee has a secret; its ID. */
+    private String circleWithSecrets(final String name, final String memberId) {
+        return inTransaction(em -> {
+            final ProcessCircleRequest create = circle(Action.CREATE, null, name);
+            create.setChamber(true);
+            create.setCircleKey(SHARED_VALUE);
+            final String circleId = ok(send(em, create)).getCircleId();
+            final ProcessTrusteeRequest add = trustee(MEMBER_1, Action.ADD, circleId, memberId, TrustLevel.WRITE);
+            add.setSecret(SECRET);
+            ok(send(em, add));
+
+            return circleId;
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BEGINS,FETCH", "BEGINS,DOWNLOAD", "BEGINS,TOKEN", "ENDS,FETCH", "ENDS,DOWNLOAD", "ENDS,TOKEN"})
+    void testContentWhichARotationMovedMeanwhileIsRead(final Turn turn, final Reader reader) {
+        final String circleId = newCircle("moved " + turn + ' ' + reader, MEMBER_2_ID, TrustLevel.READ);
+        final byte[] content = generateData(300);
+        final String dataId = ok(send(data(Action.ADD, null, request -> {
+            request.setCircleId(circleId);
+            request.setDataName("moved");
+            request.setData(content.clone());
+        }))).getDataId();
+        final byte[] session = session(MEMBER_2);
+
+        overtakenAfter(AbstractOvertakenReadTest::isAuthorization, () -> rotate(circleId, turn), em -> {
+            final ShareBean bean = prepareShareBean(em, settings);
+            switch (reader) {
+                case FETCH -> {
+                    final FetchDataRequest request = prepareSessionRequest(FetchDataRequest.class, session.clone());
+                    request.setDataId(dataId);
+                    assertArrayEquals(content, ok(bean.fetchData(request)).getData());
+                }
+                case DOWNLOAD -> {
+                    final ContentDownload download = bean.prepareContent(session.clone(), dataId, null, null);
+                    assertTrue(download.isOk(), () -> download.error().getReturnMessage());
+                }
+                case TOKEN -> assertNotNull(ok(bean.downloadToken(session.clone(), dataId)).getToken());
+            }
+            return reader;
+        });
+    }
+
+    /** The rows of the others are read after the own one, and are sealed with the next secret by then. */
+    @ParameterizedTest
+    @CsvSource({"BEGINS", "ENDS"})
+    void testTheSecretsOfTheTrusteesAreOpenedBesideARotation(final Turn turn) {
+        final String memberId = newMember("with a secret " + turn);
+        final String circleId = circleWithSecrets("secrets " + turn, memberId);
+        final FetchTrusteeRequest request = prepareRequest(FetchTrusteeRequest.class, MEMBER_1);
+        request.setCircleId(circleId);
+
+        final FetchTrusteeResponse response = ok(overtakenAfter(AbstractOvertakenReadTest::isAuthorization, () -> rotate(circleId, turn),
+                em -> prepareManagementBean(em, settings).fetchTrustees(request)));
+
+        assertEquals(SECRET, response.getTrustees().stream().filter(trustee -> memberId.equals(trustee.getMemberId())).findFirst().orElseThrow().getSecret());
+    }
+}

@@ -4049,6 +4049,11 @@ which lock rows read the keys without a join (a lock on the nullable side of an 
 PostgreSQL): `holdTrusteeIfThere`, `lockTrusteeIfThere`, `lockOneOfManyTrustees`, `lockManyTrustees` and the two queries of
 `MasterKeyRotationManager.Table` (a batch, and one row).
 
+The Trustee row is read when the request is authorized, and what the secret opens afterwards. Content on a secret which
+the row doesn't have was moved by a rotation which began between: the row is read again, once, and only then the request ends
+with `CRYPTO_ERROR` (`AbstractManager.unwrapCircleKey`: a fetch, a download, a download token, a copy). In the list of the
+Trustees of a Circle each secret is opened by the key its own row names.
+
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after
 it, so a rotation which ends between has taken nothing from it. A content or an author which is under neither of
 those secrets was moved by a rotation which began between: the Trustee row is read again for it, once in a

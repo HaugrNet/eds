@@ -1312,26 +1312,45 @@ public abstract class AbstractManager<D extends CommonDao, R extends EDSResponse
     /**
      * The Circle Secret a Data Object is encrypted with: the current one,
      * or, while the Circle's secret is rotated, the retiring one for an
-     * object which isn't re-encrypted yet (PLAN.md, Crypto C6).
+     * object which isn't re-encrypted yet (PLAN.md, Crypto C6). If the row
+     * has neither, it is read again, once.
      *
      * @param trustee The Trustee relation of the requesting Member
      * @param keyId   The key row of the object, {@code eds_data.key_id}
      * @return The Circle Secret of the object
      * @throws CryptoException if the Trustee has no such secret
+     * @throws EDSException    if the row was removed meanwhile
      */
     protected final SecretEDSKey unwrapCircleKey(final TrusteeEntity trustee, final long keyId) {
-        if (Objects.equals(trustee.getKey().getId(), keyId)) {
-            return unwrapCircleKey(trustee);
+        SecretEDSKey secret = secretOf(trustee, keyId);
+        if (secret == null) {
+            // A rotation which began since the row was read has moved the object to a secret which the row has now.
+            refreshTrustee(trustee);
+            secret = secretOf(trustee, keyId);
         }
+        if (secret == null) {
+            throw new CryptoException("The Circle Secret of the object is not available.");
+        }
+
+        return secret;
+    }
+
+    /** The secret of the key row, or null if the Trustee, as it was read, doesn't have it. */
+    private SecretEDSKey secretOf(final TrusteeEntity trustee, final long keyId) {
         final KeyEntity previous = trustee.getPreviousKey();
-        if ((previous != null) && Objects.equals(previous.getId(), keyId)) {
+        final SecretEDSKey secret;
+        if (Objects.equals(trustee.getKey().getId(), keyId)) {
+            secret = unwrapCircleKey(trustee);
+        } else if ((previous != null) && Objects.equals(previous.getId(), keyId)) {
             // The current secret is unwrapped as well, so a rotation which
             // waits for a Trustee gets both.
             unwrapCircleKey(trustee);
-            return unwrap(trustee, previous, trustee.getPreviousCircleKey());
+            secret = unwrap(trustee, previous, trustee.getPreviousCircleKey());
+        } else {
+            secret = null;
         }
 
-        throw new CryptoException("The Circle Secret of the object is not available.");
+        return secret;
     }
 
     /**

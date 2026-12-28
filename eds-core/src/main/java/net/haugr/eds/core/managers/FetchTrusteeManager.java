@@ -136,7 +136,7 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
      * administrator of the Circle all. That takes the requesting Member's own
      * Trustee record of the Circle, which the authorization has found; one who
      * has none, as the Stone Administrator, sees no secret. The Circle Secret
-     * is unwrapped once, and only if there is a secret to open.
+     * is unwrapped once (twice beside a rotation), and only if there is a secret to open.
      *
      * @param found The Trustees of the requested Circle which are returned
      * @return The secrets by the external MemberId
@@ -151,8 +151,10 @@ public final class FetchTrusteeManager extends AbstractManager<TrusteeDao, Fetch
                     .filter(entity -> administrator || Objects.equals(entity.getMember().getExternalId(), member.getExternalId()))
                     .toList();
             if (!readable.isEmpty()) {
-                final SecretEDSKey circleKey = unwrapCircleKey(own);
+                // By the key of each row: a rotation which began since the own row was read has sealed the others with the next secret.
+                final Map<Long, SecretEDSKey> circleKeys = new HashMap<>();
                 for (final TrusteeEntity entity : readable) {
+                    final SecretEDSKey circleKey = circleKeys.computeIfAbsent(entity.getKey().getId(), keyId -> unwrapCircleKey(own, keyId));
                     secrets.put(entity.getMember().getExternalId(), openTrusteeSecret(circleKey, entity));
                 }
             }

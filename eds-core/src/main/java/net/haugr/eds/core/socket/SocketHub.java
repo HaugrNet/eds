@@ -631,13 +631,13 @@ public class SocketHub {
         }
     }
 
-    void announce(final String circleId, final String json, final Client except) {
-        announce(circleId, json, except, null);
+    void tellJoined(final String circleId, final String json, final Client except) {
+        tellJoined(circleId, json, except, null);
     }
 
     /** Tells the connections of this stone which joined the Circle, and the other stones, which tell theirs. */
     private void tell(final String circleId, final String json) {
-        announce(circleId, json, null);
+        tellJoined(circleId, json, null);
         say(ANNOUNCE, circleId + '\n' + json);
     }
 
@@ -648,7 +648,7 @@ public class SocketHub {
      * its frames: what it is told then waits behind the check, and so does
      * what comes after, until all of it is sent.
      */
-    private void announce(final String circleId, final String json, final Client except, final String memberId) {
+    private void tellJoined(final String circleId, final String json, final Client except, final String memberId) {
         final long cost = cost(json);
         for (final Client client : clients.values()) {
             if (!client.equals(except) && client.circles.contains(circleId) && ((memberId == null) || isOf(client, memberId))) {
@@ -695,8 +695,8 @@ public class SocketHub {
         if (peers == null) {
             return;
         }
-        peers.on(ANNOUNCE, message -> PeerBodies.withFields(message, 2, parts -> announce(parts[0], parts[1], null)));
-        peers.on(SIGNALLED, message -> PeerBodies.withFields(message, 3, parts -> announce(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
+        peers.on(ANNOUNCE, message -> PeerBodies.withFields(message, 2, parts -> tellJoined(parts[0], parts[1], null)));
+        peers.on(SIGNALLED, message -> PeerBodies.withFields(message, 3, parts -> tellJoined(parts[0], parts[2], null, parts[1].isEmpty() ? null : parts[1])));
         peers.on(ACCESS, message -> PeerBodies.withFields(message, 2, parts -> applyAccess(new AccessChange(emptyToNull(parts[0]), emptyToNull(parts[1])))));
         peers.on(PRESENCE, message -> {
             final Seat seat = presenceOf(message.body());
@@ -876,7 +876,7 @@ public class SocketHub {
             final String[] seat = entry.getKey().split("\n", 2);
             final boolean is = shownLocally(seat[1], seat[0]) || shownRemotely(seat[1], seat[0]);
             if (is != entry.getValue().booleanValue()) {
-                announce(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
+                tellJoined(seat[0], SocketCodec.write(presence(is, seat[0], seat[1], names.get(entry.getKey()))), null);
             }
         }
     }
@@ -1300,7 +1300,7 @@ public class SocketHub {
             passed.setSignal(signal);
             passed.setTo(to);
             final String json = SocketCodec.write(passed);
-            announce(circleId, json, client, to);
+            tellJoined(circleId, json, client, to);
             say(SIGNALLED, circleId + '\n' + orEmpty(to) + '\n' + json);
         }
     }
@@ -1356,7 +1356,7 @@ public class SocketHub {
                 // the connections here are, if no other stone has the Member shown.
                 say(PRESENCE, seat(circleId, identity.memberId(), identity.accountName(), shown).toString());
                 if (!shownRemotely(identity.memberId(), circleId)) {
-                    announce(circleId, SocketCodec.write(presence(shown, circleId, identity.memberId(), identity.accountName())), client);
+                    tellJoined(circleId, SocketCodec.write(presence(shown, circleId, identity.memberId(), identity.accountName())), client);
                 }
             }
         }
@@ -2119,13 +2119,8 @@ public class SocketHub {
          */
         private void transmitPage(final SocketFrame frame) {
             boolean whole = false;
-            try {
-                final PartWriter parts = new PartWriter((part, last) -> {
-                    if (isEnding()) {
-                        throw new IOException("The connection is closed.");
-                    }
-                    connection.send(part, last);
-                });
+            // The end of the message is written by finish() only, never by the close.
+            try (PartWriter parts = new PartWriter(this::sendPart)) {
                 SocketCodec.write(frame, parts);
                 parts.finish();
                 whole = true;
@@ -2138,6 +2133,13 @@ public class SocketHub {
                     abort();
                 }
             }
+        }
+
+        private void sendPart(final String part, final boolean last) throws IOException {
+            if (isEnding()) {
+                throw new IOException("The connection is closed.");
+            }
+            connection.send(part, last);
         }
 
         private boolean isEnding() {

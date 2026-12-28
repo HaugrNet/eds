@@ -273,8 +273,7 @@ final class EdsSocketPartsTest {
 
         @Override
         public CompletionStage<?> onPing(final WebSocket webSocket, final ByteBuffer message) {
-            more(webSocket);
-            return null;
+            return onPong(webSocket, message);
         }
 
         @Override

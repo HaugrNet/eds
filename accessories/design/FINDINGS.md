@@ -80,7 +80,21 @@ Review round R20 (2026-12-23 and 2026-12-24) was two deep reviews and a review o
 
 ## Owner decisions waiting
 
-None for the Stone. The questions of the parked client rows are next to their rows, under "Parked".
+For the Stone: the two tickets below. The questions of the parked client rows are next to their rows, under "Parked".
+
+### Who runs the stone (2.0 or 2.1, not decided)
+
+Owner, 2026-12-28: two tickets, so that it can be decided later whether they go into 2.0 or 2.1. No faults, but
+features which are missing: a stone has one Stone Administrator, the account which claimed it. The mark
+(`stone_administrator`) can't be moved, and the database allows one (`member_unique_stone_admin`). The other
+administrators can't change settings, appoint administrators, delete other accounts or give the MasterKey. The person
+who runs the stone of a family or an association does change. Until then: hand over the account itself (name,
+passphrase, a new recovery code), which hands over its Circles too, so an account only for running the stone is better.
+
+| ID | What | Needs | Decide by |
+|---|---|---|---|
+| ADMIN-1 | **Move the mark to another account.** The Stone Administrator gives it to a named administrator, with the passphrase; afterwards they are an ordinary administrator. Solves a planned change of person, not one who disappears. | No change of the schema. A new operation in the contract, the two rows and their seals written in one transaction, and a new look at each check of the mark: today these take no lock, as the mark never moves (`PLAN.md`, "Transactions and locks"). To design: whether the other person must accept, and how clients are told. | Any time: it can come after 2.0 without a migration |
+| ADMIN-2 | **Several Stone Administrators.** Helps also when one of them disappears, but each more is an account which, if stolen, can take over the stone. | A change of the schema (`member_unique_stone_admin`), and all of ADMIN-1's points; a rule that the last one can't go; `firstAdministrator` and all places which look for *the* Stone Administrator (`findStoneAdministrator`), among them the MasterKey request of a locked stone and the claim. | **Before the model is locked for 2.0**; later it costs a migration |
 
 ## Parked
 
@@ -238,6 +252,7 @@ Owner decisions waiting (until the owner answers, the stated default holds):
 Old, harmless points which the reviews of other changes came across (Low or Info; owner, 2026-12-26: kept apart from the open rows, looked at after the release). They were seen by reading unless a figure is given, and none of them has been checked a second time.
 
 **Backend**
+- `invalidate` is refused for every administrator, which is right, but the text names the Stone Administrator. Agreed (owner, 2026-12-28), to be changed when the backend is open for changes again: "The account of an administrator may not be invalidated."
 - One damaged secret of a Trustee makes the list of members of that Circle fail for its administrators; Rune can't repair it.
 - A head of 19,000 folded lines of one character (57 KB) costs 47 ms of processor time.
 - The management port has no limit of its own on headers (documented).

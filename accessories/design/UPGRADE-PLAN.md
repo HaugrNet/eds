@@ -236,7 +236,7 @@ If September 2027 comes first, in this order:
 | `;` no longer separates query parameters | none seen | Low |
 
 **Settings, build and tests:**
-- **The oldest PostgreSQL:** Quarkus 4 refuses a server older than 16 at the start, unless told otherwise; Hibernate 8 needs 15 [S1]. `PLAN.md` says 10 or later, which is not true today either: Hibernate 7.4 names 14 as its minimum (read).
+- **The oldest PostgreSQL:** Quarkus 4 refuses a server older than 16 at the start, unless told otherwise; Hibernate 8 needs 15 [S1]. Nothing to do: EDS itself refuses one below 16 (`SchemaManager`).
 - None of our settings is in the list of removed ones. No value of ours has both `${...}` and a backslash, which SmallRye Config 4 reads in another way (read).
 - Java 21 is the minimum, 25 is recommended: nothing to do. Quinoa 4.0.1 is there. JUnit stays at 6.1.3. JaCoCo comes with the BOM.
 - 31 test classes use inner classes of Vert.x, Netty or Hibernate; most of the work is here.

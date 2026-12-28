@@ -216,6 +216,10 @@ PostgreSQL is only needed for production use; for tests and demos, a test
 stone (`EDS_TEST_STONE=true`) runs on the in-memory H2 database, without any
 database configuration.
 
+**PostgreSQL 16 or later.** An older one is refused at the start, before anything is made or changed in
+it: the stone doesn't become ready, and its log names the version. Upgrade the server with its own tools
+(`pg_upgrade`, or a dump and a restore as in *Restore*).
+
 The PostgreSQL database, user and password are a prerequisite, provided by
 whoever runs the database server. EDS does not need, and should not have,
 the rights to create them. For example:
@@ -259,6 +263,8 @@ anew"; it is created anew, not repaired. Create a fresh database for it.
 A database made before the seal of the key rows (`eds_keys` has no column `row_mac`) is refused in the same way, with "The database was made before the seal of eds_keys: create it anew"; a database which has neither column gets the message of the chamber flag first.
 No check at the start refuses two other development databases: one made by a build before the identities were 64 bit (its `id` columns are `INTEGER`) and one made before `eds_members.public_key` was 16384 wide (4096 then) start, and fail only when an id passes 2^31 or a key does not fit; create such a development database anew.
 A database which has the column but whose Trustees were sealed before the previous key of a rotation was covered starts, and every request which loads a Trustee answers `INTEGRITY_ERROR` with `table=eds_trustees` in the log, as no column is missing for the start to see: create it anew, or start once with the reseal mode (below) and check the Circles afterwards.
+A database which lacks a table, a constraint or an index of the schema is refused as well, with their names in the log
+(see *Restore*); a development database is then created anew.
 Later versions of EDS upgrade the schema
 themselves at startup (see *A New Version*).
 
@@ -2355,7 +2361,7 @@ What happens at the start:
   and let the stone fill it. A database made before the identities of all rows were 64 bit
   (`BIGINT`) has `INTEGER` ids under the same schema version 4 (the version is not raised while 2.0 is developed), and is not refused: drop it
   (`dropdb`, a development H2 file, a podman volume, the load-test database) and start the stone on an empty one.
-- **A development database made before the index `metadata_name_lower_idx` has no such index** (the schema version is not raised while 2.0 is developed). The stone does not check indexes and works on it, but a fetch by name reads the table; make the database anew, or run `CREATE INDEX metadata_name_lower_idx ON eds_metadata (name_lower, id);`.
+- **A development database made before the index `metadata_name_lower_idx` has no such index** (the schema version is not raised while 2.0 is developed). The stone refuses it and names the index: make the database anew, or run `CREATE INDEX metadata_name_lower_idx ON eds_metadata (name_lower, id);`.
 - **Account and Circle names are stored in two forms.** `eds_members` and `eds_circles` have the column `name_skeleton`
   (what the name looks like, unique, sealed), and `name_lower` is now the full case fold (`ß` is `ss`), which is
   also the key a login finds the account by. A database made before has no column and old keys: the stone fails at its
@@ -2680,10 +2686,41 @@ the replacement opens only with the secret it was made with.
 ### Restore
 
 ```bash
+$ stone stop                                                      # first, see below
+$ sudo -u postgres psql -c 'ALTER DATABASE eds RENAME TO eds_old' # only if there is a database eds already
 $ sudo -u postgres createdb --owner=eds_user eds                  # an empty database
-$ sudo -u postgres pg_restore --no-owner --role=eds_user --dbname=eds < eds-2026-11-28.dump
-$ stone restart                                                   # with the same MasterKey
+$ sudo -u postgres pg_restore --single-transaction --no-owner --role=eds_user --dbname=eds < eds-2026-11-28.dump
+$ stone start                                                     # only after a restore without an error, with the same MasterKey
 ```
+
+**Stop the stone first, and start it only when `pg_restore` ended without an error.** A stone which waits for its
+database tries again every 10 seconds, and makes its tables in an empty one. A restore onto these
+tables fails, and what is there then is a new, empty stone, or, without `--single-transaction`, a
+mixture which may lack rows and which the start can't tell from a whole one. With several stones on one
+database, stop all of them.
+
+**With `--single-transaction`** the backup is restored as a whole or not at all. Without it, `pg_restore`
+goes on after an error and says at its end only how many it ignored; it makes the constraints and the indexes
+last, so a restore which was cut or had errors has all tables, but not what keeps two accounts from having
+the same name, or what deletes the content with its Circle.
+
+**The stone refuses a database which lacks a table, a constraint or an index**, and names them in its log:
+"The database lacks 2 of the tables, constraints and indexes of the EDS schema: [...]".
+- *After a restore:* repeat it, with the whole backup into an empty database, as above. The database of the failed
+  restore is renamed first, as `createdb` refuses a name which is taken (and so does the rename: take another
+  one then); delete `eds_old` yourself once the stone runs and its content is there.
+- *On a database which was in use* somebody has removed them. Don't restore, which would lose
+  what is newer than the backup: stop the stone and make them again, each as `eds-schema.sql` does
+  (`eds-core/src/main/resources/META-INF/eds-schema.sql` in the sources; `unzip -p eds-stone.jar META-INF/eds-schema.sql`
+  shows the one of your version). Do it **as the role of the stone**, connected as `eds_user`
+  (`psql -h <host> -U eds_user -d eds`): a table which was made as `postgres` belongs to `postgres`, and the stone gets
+  "permission denied" for it. A constraint inside a `CREATE TABLE` is made with
+  `ALTER TABLE <table> ADD CONSTRAINT <as in the script>`; if PostgreSQL refuses it, rows break it, which must be
+  mended first.
+
+The start looks at the names only. It does not see an index which PostgreSQL marks as INVALID, a constraint
+which is NOT VALID or NOT ENFORCED, or foreign keys whose triggers are disabled, as a restore of the data alone with
+`--disable-triggers` leaves them if it is cut.
 
 The stone must have the **same** MasterKey as the stone which the backup was made of:
 the database holds a check value, so a stone with another secret finds it at startup
@@ -2797,6 +2834,8 @@ PostgreSQL 18 container of their own (`eds-it-pg`, `127.0.0.1:55432`, made by
 `accessories/test/postgres.sh`) and remove it when the run ends. If a run is
 killed, the next one removes what it left; by hand, `accessories/test/postgres.sh stop`.
 The port is changed with `-Deds.it.pg.port=...`, the image with `EDS_IT_PG_IMAGE`.
+Before a release, and after a change of the schema or of SQL written by hand, run the PostgreSQL tests also
+on the oldest version which is supported: `EDS_IT_PG_IMAGE=docker.io/library/postgres:16 ./mvnw -Pit verify`.
 One test damages a file of the server, so it starts a container of its own (`eds-damaged-page-pg`) on the port after that one, and removes it.
 The PostgreSQL variants of the tests in `eds-core` (`StoreTestDatabases`) are
 skipped in the other builds.

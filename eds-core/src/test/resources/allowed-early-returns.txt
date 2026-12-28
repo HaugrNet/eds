@@ -223,7 +223,7 @@
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#getLastConnectionError
 2	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#keySealExists
 2	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#objectCountExists
-4	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#prepare
+3	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#prepare
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#readSchema
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#schemaVersion
 1	eds-core/src/main/java/net/haugr/eds/core/model/SchemaManager.java#tableExists

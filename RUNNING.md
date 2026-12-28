@@ -1606,7 +1606,9 @@ UPDATE eds_data SET sanity_status = 'OK', sanity_checked = '1970-01-01' WHERE sa
 The next run checks those first, and marks anew what is really damaged. `failedObjects` is counted anew within an hour.
 
 **Switch on the data checksums of PostgreSQL**, so it tells of changed bytes in its files: `SHOW data_checksums;` says whether they are on. A new
-cluster has them from PostgreSQL 18 on; for an older one, stop PostgreSQL and run `pg_checksums --enable -D <data directory>`. They don't catch a page which
+cluster has them from PostgreSQL 18 on; for an older one, stop PostgreSQL and run `pg_checksums --enable -D <data directory>`.
+Do that only with a database which is sound, never while damage is suspected: the checksums are made from the pages as they are, so a damaged
+page would count as right from then on. It goes through all files, which takes long with a large database. They don't catch a page which
 was overwritten with zeros, as a disk can leave one: PostgreSQL takes it for an empty page, and its rows are missing without an error. The sanity check then finds an object
 whose stored parts are missing, as its checksum doesn't match, but not one whose own row in `eds_data` or `eds_metadata` is gone. Only a backup
 helps against that.

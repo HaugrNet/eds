@@ -835,6 +835,51 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    @Test
+    void testTheRemovalOfALargeTreeIsToldAsOneChangeOfTheFeature() throws Exception {
+        inACircleOfItsOwn("largetree", ruled -> {
+            declare(ruled, NOTE, "'reply': {" + PLAIN + ", 'about': 'note'}");
+            final String note = turn(ruled, "note", null);
+            inOwnTransaction(em -> {
+                final FeatureBean features = new FeatureBean(em, settings);
+                for (int i = 0; i < 200; i++) {
+                    accepted(features.addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body("reply", note, "reply")));
+                }
+                return null;
+            });
+            final List<FeatureEvent> announced = new ArrayList<>();
+
+            final EntryResponse removed = inOwnTransaction(em -> new FeatureBean(em, settings, announced::add)
+                    .removeEntry(ruled.owner(), ruled.circleId(), ruled.feature(), note));
+
+            assertEquals(201, idsOf(removed).size(), "the answer names each entry");
+            assertEquals(0L, single(COUNT_ENTRIES, featureOf(ruled)));
+            assertEquals(List.of(new FeatureEvent(FeatureEvent.Change.FEATURE, ruled.circleId(), ruled.feature(), null)), announced);
+        });
+    }
+
+    @Test
+    void testANewEntryMayTakeTheNameOfTheOneItDisplaces() throws Exception {
+        inACircleOfItsOwn("samename", ruled -> {
+            declare(ruled, kept("note", "count:2"));
+            accepted(addTold(ruled, named("first"), new ArrayList<>()));
+            final String second = idsOf(addTold(ruled, named("second"), new ArrayList<>())).getFirst();
+
+            // The second one stays, so its name is taken; the first one goes, and its name with it.
+            assertEquals(ReturnCode.IDENTIFICATION_WARNING.getCode(), addTold(ruled, named("second"), new ArrayList<>()).getReturnCode());
+            final String third = idsOf(addTold(ruled, named("first"), new ArrayList<>())).getFirst();
+
+            assertEquals(List.of(third, second), idsOf(list(ruled, EntryQuery.all())));
+        });
+    }
+
+    private static EntryRequest named(final String name) {
+        final EntryRequest body = body("note", name);
+        body.setName(name);
+
+        return body;
+    }
+
     private EntryResponse addTold(final Ruled ruled, final EntryRequest body, final List<FeatureEvent> announced) {
         return inOwnTransaction(em -> new FeatureBean(em, settings, announced::add).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body));
     }

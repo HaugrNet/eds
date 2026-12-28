@@ -84,7 +84,9 @@ mistyped rule is never silently no rule.
   the removal, and only for an author who is no Trustee, decided on the **opened** author and not on the owner tag (the Trustees are read
   under the lock of the Circle; an author which can't be opened has not left); a kind which nobody may remove stays so, a closed entry is opened first, and an
   author who is only lowered to READ is still a Trustee, so the rule of the kind decides. Re-adding the Member gives
-  the entries back to them (the tag is derived from the Member's id).
+  the entries back to them (the tag is derived from the Member's id). An entry whose author can't be opened (a damaged row, counted
+  as a failed row) is removed by those whom the rule of its kind names (its author only while the owner tag is still
+  theirs), and it goes with the entry it is about, by a prune, or with the feature.
   **What goes by itself**: a kind which declares `leave: remove` (the shipped `position`
   and `track`) loses the entries of a Member who is no longer a Trustee in **the next rotation of the Circle Secret**,
   which every way of leaving sets due (the Member leaves, an Administrator removes them, the Stone Administrator deletes
@@ -294,7 +296,7 @@ mistyped rule is never silently no rule.
 | not a Stone Administrator, for declarations | `AUTHORIZATION_WARNING` (403) |
 | a declaration would be replaced with a Session while `eds.auth.acts.need.passphrase` is on | `VERIFICATION_WARNING` (406), "It is only permitted to replace the declaration of a feature when authenticating with Passphrase." |
 | content over the kind's size; content not Base64; `about` missing, given where none is declared, or of another kind | `CONTENT_TOO_LARGE` (413); `VERIFICATION_WARNING` (406) |
-| a name which the feature has already | `IDENTIFICATION_WARNING` (404) |
+| a name which the feature has already, unless it is the name of an entry which the new one displaces (`count`, `age`) | `IDENTIFICATION_WARNING` (404) |
 | a listing page with its content, whose content is over 16 MiB as stored; a page which is too large for a connection of the socket | `CONTENT_TOO_LARGE` (413), "The page is too large: its content is more than 16 MiB as it is stored; ask for fewer entries, or without the content." (the socket's own count: "The page is too large; ask for fewer entries, or without the content."); ask for fewer entries, or without the content |
 | a feature name or a declaration which is not valid, or one over 16384 characters | `VERIFICATION_WARNING` (406) |
 | in a chamber, content of an entry without the magic `EDSE` or under 70 bytes | `VERIFICATION_WARNING` (406) |

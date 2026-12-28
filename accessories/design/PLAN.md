@@ -3125,8 +3125,8 @@ Rules the clients rely on; all are in the contract.
   600 characters and the number of the rest, as a message is cut at 2,000 characters.
   They are not deleted in the same step, as a slow upload into one of them could hold that up.
   A Circle without a Trustee has no more than its rows: it is listed, its list of Trustees is empty, it
-  counts towards the storage ceiling, and only the Stone Administrator can do something with it, which
-  is to delete it. Its rotation stays due for ever, as only a Trustee's request can hand over the Circle
+  counts towards the storage ceiling, and only the Stone Administrator can do something with it: delete it,
+  or change its name or avatar. Its rotation stays due for ever, as only a Trustee's request can hand over the Circle
   Secret; one under way goes on to its end, or, if the stone stops meanwhile, stays where it is, which
   the deletion doesn't mind. The MasterKey job and the sanity check need no Trustee, as the seals of the
   rows are made with the MasterKey and the check reads the stored bytes. `eds.show.all.circles` is false: a Member's list holds their own Circles.

@@ -19,8 +19,10 @@ package net.haugr.eds.quarkus;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.netty.buffer.AbstractByteBufAllocator;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
@@ -47,8 +49,10 @@ import java.nio.channels.ClosedChannelException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -66,6 +70,35 @@ final class OneAtATimeTest {
     private static final String PARTS = "PUT / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n";
     private static final String PART = "1\r\nx\r\n";
     private static final String END = "0\r\n\r\n";
+    /** The largest part which the decoder makes. */
+    private static final int LARGEST = 8192;
+    private static final String FULL = "2000\r\n" + "y".repeat(LARGEST) + "\r\n";
+
+    /** Knows each buffer which was made, and can be without memory. */
+    private static final class Memory extends AbstractByteBufAllocator {
+
+        private final List<ByteBuf> made = new ArrayList<>();
+        private boolean full = false;
+
+        @Override
+        protected ByteBuf newHeapBuffer(final int initial, final int maximum) {
+            if (full) {
+                throw new OutOfMemoryError("The error of a test: no memory for a buffer");
+            }
+            made.add(Unpooled.buffer(initial, maximum));
+            return made.getLast();
+        }
+
+        @Override
+        protected ByteBuf newDirectBuffer(final int initial, final int maximum) {
+            return newHeapBuffer(initial, maximum);
+        }
+
+        @Override
+        public boolean isDirectBufferPooled() {
+            return false;
+        }
+    }
 
     /** A connection whose answers are written by the test and are out when the test lets them. */
     private static final class Connection implements AutoCloseable {
@@ -73,12 +106,16 @@ final class OneAtATimeTest {
         private final EmbeddedChannel channel = new EmbeddedChannel();
         private final Deque<ChannelPromise> writes = new ArrayDeque<>();
         private final List<ByteBuf> received = new ArrayList<>();
+        private final Memory memory = new Memory();
+        // The parts of the bodies as the HTTP layer gets them.
+        private final List<String> bodies = new ArrayList<>();
         private int begun = 0;
         private int parts = 0;
         private int completed = 0;
         private int stopAt = 0;
 
         Connection() {
+            channel.config().setAllocator(memory);
             HeadGuardTest.loaded().forEach(extension -> extension.postInitializeServerChildChannel(channel));
             channel.pipeline().addLast("network", new ChannelOutboundHandlerAdapter() {
                 @Override
@@ -92,8 +129,9 @@ final class OneAtATimeTest {
                 @Override
                 public void channelRead(final ChannelHandlerContext context, final Object message) {
                     begun += (message instanceof HttpRequest) ? 1 : 0;
-                    if ((message instanceof HttpContent) && !(message instanceof LastHttpContent)) {
+                    if ((message instanceof final HttpContent part) && !(message instanceof LastHttpContent)) {
                         parts++;
+                        bodies.add(part.content().toString(StandardCharsets.US_ASCII));
                         if (parts == stopAt) {
                             context.channel().config().setAutoRead(false);
                         }
@@ -117,6 +155,12 @@ final class OneAtATimeTest {
         void receive(final String text) {
             received.add(Unpooled.copiedBuffer(text, StandardCharsets.US_ASCII));
             channel.writeInbound(received.getLast());
+        }
+
+        /** A part of what comes with one read, whose end is not there yet. */
+        void receiveBeginning(final String text) {
+            received.add(Unpooled.copiedBuffer(text, StandardCharsets.US_ASCII));
+            channel.pipeline().fireChannelRead(received.getLast());
         }
 
         /** The HTTP layer writes these, and none of it is out. */
@@ -143,9 +187,9 @@ final class OneAtATimeTest {
             return channel.config().isAutoRead();
         }
 
-        /** Whether nothing holds the memory of what was received. */
+        /** Whether nothing holds the memory of what was received, or of what was made for it. */
         boolean released() {
-            return received.stream().allMatch(buffer -> buffer.refCnt() == 0);
+            return Stream.concat(received.stream(), memory.made.stream()).allMatch(buffer -> buffer.refCnt() == 0);
         }
 
         @Override
@@ -252,7 +296,7 @@ final class OneAtATimeTest {
     @Test
     void testTheBrakeOfABodyHoldsWhenItsRequestHasWaited() {
         try (Connection connection = new Connection()) {
-            connection.receive(GET + PARTS + PART.repeat(20));
+            connection.receive(GET + PARTS + FULL.repeat(20));
             connection.stopAt(9);
             connection.write(ok());
             connection.out();
@@ -266,7 +310,7 @@ final class OneAtATimeTest {
     void testReadingWhichTheHttpLayerStoppedIsNotSwitchedOn() {
         try (Connection connection = new Connection()) {
             connection.stopAt(9);
-            connection.receive(PARTS + PART.repeat(9) + END + PARTS + PART);
+            connection.receive(PARTS + FULL.repeat(9) + END + PARTS + PART);
             assertEquals(1, connection.begun);
             connection.write(ok());
             connection.out();
@@ -295,23 +339,102 @@ final class OneAtATimeTest {
         }
     }
 
+    /** Each part is an object of its own in the HTTP layer, about a hundred bytes for the one of its content. */
     @Test
-    void testABodyWaitsWithAtMost128Parts() {
+    void testTheTinyPartsOfOneReadAreJoined() {
+        final String digits = "0123456789".repeat(1000);
+        final StringBuilder chunks = new StringBuilder(PARTS);
+        digits.chars().forEach(digit -> chunks.append("1\r\n").append((char) digit).append("\r\n"));
         try (Connection connection = new Connection()) {
-            connection.receive(GET + PARTS + PART.repeat(128));
+            connection.receive(chunks + END);
+            assertEquals(List.of(LARGEST, digits.length() - LARGEST), connection.bodies.stream().map(String::length).toList());
+            assertEquals(digits, String.join("", connection.bodies));
+            assertTrue(connection.released());
+        }
+    }
+
+    /** Nothing waits for the next read, however slowly a body comes. */
+    @Test
+    void testATinyPartIsHandedOnWithItsRead() {
+        try (Connection connection = new Connection()) {
+            connection.receive(PARTS);
+            for (int i = 1; i <= 5; i++) {
+                connection.receive(PART);
+                assertEquals(Collections.nCopies(i, "x"), connection.bodies);
+            }
+            assertTrue(connection.released());
+        }
+    }
+
+    /** Over TLS one read of the network can bring many records, each with a part. */
+    @Test
+    void testTheTinyPartsOfTheRecordsOfOneReadAreJoined() {
+        try (Connection connection = new Connection()) {
+            connection.receiveBeginning(PARTS);
+            for (int i = 0; i < 100; i++) {
+                connection.receiveBeginning(PART);
+            }
+            assertEquals(0, connection.parts);
+            connection.channel.pipeline().fireChannelReadComplete();
+            assertEquals(List.of("x".repeat(100)), connection.bodies);
+            assertTrue(connection.released());
+        }
+    }
+
+    @Test
+    void testALargePartIsNotCopiedAndKeepsItsPlace() {
+        try (Connection connection = new Connection()) {
+            connection.receive(PARTS + PART + PART + FULL + PART + END);
+            assertEquals(List.of("xx", "y".repeat(LARGEST), "x"), connection.bodies);
+            assertEquals(2, connection.memory.made.size(), "one buffer before the large part and one behind it");
+            assertTrue(connection.released());
+        }
+    }
+
+    @Test
+    void testTheJoinedPartsAreReleasedWhenTheConnectionClosesWithinARead() {
+        try (Connection connection = new Connection()) {
+            connection.receiveBeginning(PARTS + PART + PART);
+            assertEquals(1, connection.memory.made.size());
+            assertFalse(connection.released());
+            connection.channel.close();
+            assertClosed(connection, 1);
+            assertEquals(0, connection.parts);
+        }
+    }
+
+    @Test
+    void testATinyPartIsReleasedWhenThereIsNoMemoryToJoinIt() {
+        try (Connection connection = new Connection()) {
+            connection.receive(PARTS);
+            connection.memory.full = true;
+            assertThrows(OutOfMemoryError.class, () -> connection.receive(PART));
+            assertTrue(connection.released());
+        }
+    }
+
+    /** The reading stops with the first part which waits, so all of them come from one read, which has 64 KB at most. */
+    @Test
+    void testFewPartsWaitHoweverABodyIsCut() {
+        final String parts = (PART + FULL).repeat(7);
+        try (Connection connection = new Connection()) {
+            connection.receive(GET + PARTS + parts);
+            assertFalse(connection.reading());
             assertTrue(connection.channel.isActive());
             connection.write(ok());
             connection.out();
             assertEquals(2, connection.begun);
-            assertEquals(128, connection.parts);
-            // From here on the parts belong to the request under way, and nothing counts them.
-            connection.receive(PART.repeat(200) + END);
-            assertEquals(328, connection.parts);
+            assertEquals(14, connection.parts);
             assertTrue(connection.released());
         }
         try (Connection connection = new Connection()) {
-            connection.receive(GET + PARTS + PART.repeat(129));
-            assertClosed(connection, 1);
+            connection.receive(GET + PARTS + PART.repeat(10_000));
+            assertTrue(connection.channel.isActive());
+            connection.write(ok());
+            connection.out();
+            assertEquals("x".repeat(10_000), String.join("", connection.bodies));
+            assertEquals(2, connection.parts);
+            assertTrue(connection.released());
         }
     }
 

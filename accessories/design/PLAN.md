@@ -2497,12 +2497,14 @@ final release, never a release candidate; one with breaking changes gets an upgr
 - **One request at a time on a connection:** `OneAtATime`, a handler of Netty for each connection, which `HeadGuard` puts
   between the decoder and the handler of Vert.x (`handler`) with the first bytes in clear text. It hands Vert.x the next
   request when the last bytes of the answer before it are out (its `LastHttpContent`, not one of a 1xx answer), in a task of its
-  own. One request may wait, with at most 128 parts of its body, and the reading is stopped meanwhile (`setAutoRead(false)`;
+  own. One request may wait, with the parts of its body which came with the same read, and the reading is stopped meanwhile (`setAutoRead(false)`;
   if Vert.x had stopped it for the body before, it may switch it on again, so one more read comes, which stops it again);
   a second one closes the connection, and so does an answer which could not be sent. When the request goes on, the reading is
   switched on first, and only if this handler had stopped it: Vert.x stops it for a body as well. Nothing is handed on behind a
   request or an answer with `Connection: close`, nor when the connection is closed; it is released. One handed on a moment
-  before the close may still begin, and is told of it. At 101 the handler leaves. Neither Quarkus nor Vert.x has a setting
+  before the close may still begin, and is told of it. At 101 the handler leaves. The parts of a body below 8,192 bytes
+  (the largest part of the decoder) are copied into one buffer of that size, which is handed on before a part which does not fit any more,
+  before anything else which comes, and at the end of the read (`channelReadComplete`). Neither Quarkus nor Vert.x has a setting
   for this.
 - Health is on the management port (`quarkus.management.port=9000`, host `127.0.0.1`), which still speaks
   HTTP/2 in clear text too and has none of the limits of the stone:

@@ -2408,8 +2408,7 @@ Whichever proxy it is:
 - **One request at a time on a connection.** A client, or the proxy, sends the next request when it has the answer to the last
   one, as browsers, nginx, `curl` and the HTTP libraries do. The stone lets one more wait and closes the connection at the next
   one, without an answer: a script which writes several requests in one go, or a load tool which is told to pipeline (`wrk` with a
-  pipeline script), sees closed connections. So does a client whose next request comes a moment early with its body in more than
-  128 tiny chunks. Several connections are not limited by this.
+  pipeline script), sees closed connections. Several connections are not limited by this.
 - **Receive the request headers completely before it passes the request on**, and with a
   deadline. The stone has no deadline for the headers: a client which sends a byte now and
   then keeps its connection until the idle timeout (an accepted limit, below).

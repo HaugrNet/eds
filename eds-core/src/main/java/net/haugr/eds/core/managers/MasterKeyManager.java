@@ -285,7 +285,8 @@ public final class MasterKeyManager extends AbstractManager<CommonDao, MasterKey
         final boolean underWay = rows.stream().anyMatch(row -> (row.getVersion() > current) && MasterKeySeal.holds(row, current, current, keys));
         if (underWay || rows.stream().noneMatch(row -> row.getVersion() < current)) {
             LOGGER.warn("The next source is the current MasterKey, version {}, and no other one took over yet: the two sources were given the other way round. Start with the "
-                    + "source of the current MasterKey as {} and with the new one as {}.", current, MASTERKEY_URL_ENV, NEXT_URL_ENV);
+                    + "source of the current MasterKey as {} and with the new one as {}. If a replacement was finished before, the table eds_masterkey was changed: "
+                    + "start with the next source alone.", current, MASTERKEY_URL_ENV, NEXT_URL_ENV);
         } else {
             tellTakenOver(current);
         }

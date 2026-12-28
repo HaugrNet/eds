@@ -31,7 +31,7 @@ import net.haugr.eds.core.services.ConflictFailures;
 import org.junit.jupiter.api.Test;
 
 /**
- * <p>Pins the text of the pool of the database, Agroal 3.2.1, which the stone
+ * <p>Pins the text of the pool of the database, Agroal 3.3, which the stone
  * takes for a pool without a free connection ({@link ConflictFailures#isStarved(Throwable)}):
  * the pool has no type for it, only an {@code SQLException} without an SQL
  * state. If an upgrade of Agroal changes the text, this test turns red, and a

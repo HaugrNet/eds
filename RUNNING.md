@@ -593,7 +593,10 @@ nothing for anybody else, so a write is limited in two ways:
   when it is on) has the same limit on the row of the account, and is answered `503` with it.
   A request which finds no free connection in the pool within 5 seconds (see `EDS_DB_POOL_SIZE`) is
   answered `503` too, with the text that the stone had no free database connection for it and did
-  not carry it out; the log has one line of INFO for each such answer.
+  not carry it out; the log has one line of INFO for each such answer. This holds too while the database takes
+  connections and does not answer, but not for the requests which are making a connection or have a statement under way
+  then: at most as many as the pool has places wait until the database answers, and the 5 seconds begin when a worker
+  thread takes the request (see "When PostgreSQL restarts or ends connections").
   The same answer is given to a frame on the socket which meets a held row.
 - **A login waits while its account is changed.** While the keys or the passphrase of an account are changed, a login to the
   same account waits, and is answered `503` (try again) after `EDS_DB_LOCK_TIMEOUT`.
@@ -2242,7 +2245,20 @@ after an idle period which a NAT dropped costs 5 seconds plus the retry (it used
 which stalls for more than 5 seconds (a synchronous standby which is lost, a long checkpoint, a paused container) looks like a cut to every
 stone at the same moment, and each then tells a gap, as after any cut. While the
 database cannot be reached, requests which need it are answered with an error, or with busy (`503`) when the pool has no
-free connection within 5 seconds. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
+free connection within 5 seconds. A database which takes connections and statements but does not answer (a paused container, a stalled
+disk) is no error for the stone: a request which is making a connection, or whose statement is under way, waits until the database answers,
+without a limit. These are at most as many requests as the pool has places (`EDS_DB_POOL_SIZE`); the others which need the database get
+their `503` after 5 seconds, requests which don't need it are answered, and all goes on by itself when the database answers again. Both hold only
+while a worker thread is free: the stone has 200, and each request which waits for a connection holds one for its 5 seconds, so with more requests at
+once than that the others wait for a thread first (measured with 230 at once: some got their `503` after 10 seconds, and a `/version` took 4.8 seconds).
+The stone sets no limit
+of its own, as a statement may rightly take long (the delete of a large Circle, a rotation, the sanity job). An administrator can set
+parameters of the PostgreSQL driver in `EDS_DB_URL`: `socketTimeout` (in seconds) ends every statement, and every step of a login, for which the
+database sends nothing for that long, so it must be longer than the longest statement of the stone, and a write which it cuts off may have
+been carried out. A connection which the channel between the stones gives back to the pool unbroken, which is rare, has no `socketTimeout` any more: the
+pool puts its own value back, which is none, not that of the URL. `tcpKeepAlive=true` lets the system find a host which has vanished, but not a database which is stalled. `loginTimeout` is
+better left out: the driver stops waiting, but keeps the thread and the connection of each such login until the database answers, so they pile
+up during a long stall. The channel between the stones is made again by itself: after 1 second, then 2, 4 and so
 on up to 30 seconds between the tries, so after a long outage it can take up to 30 seconds after the database is back; then
 the stone closes its sockets with 1013, reads its settings and MasterKeys again and says hello, as after any cut. A
 connection of the channel which the database ended is never put back into the pool.

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import io.agroal.api.AgroalDataSource;
 import io.quarkus.agroal.DataSource;
+import io.quarkus.scheduler.Scheduler;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
@@ -32,7 +33,9 @@ import java.util.ArrayList;
 import java.util.List;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
+import net.haugr.eds.core.SanitizerBean;
 import net.haugr.eds.core.services.ConflictFailures;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -50,14 +53,32 @@ final class EdsStarvedPoolTest {
 
     // Beyond the size of the pool, so a pool which never refuses ends the loop.
     private static final int MARGIN = 10;
+    private static final String SANITY_JOB = "eds-sanitizer";
 
     @Inject
     @DataSource("h2")
     AgroalDataSource pool;
 
+    @Inject
+    Scheduler scheduler;
+
+    @Inject
+    SanitizerBean sanitizer;
+
     @BeforeEach
     void apiRoot() {
         RestAssured.basePath = Constants.REST_API;
+        scheduler.pause(SANITY_JOB);
+    }
+
+    /**
+     * A sanity run which came while the test held the connections has failed, and the stone tells that until the next run,
+     * also to the classes after this one, which use the same stone: so there is a next run.
+     */
+    @AfterEach
+    void leaveASoundCheck() {
+        sanitizer.sanitize();
+        scheduler.resume(SANITY_JOB);
     }
 
     @Test

@@ -16,12 +16,15 @@
  */
 package net.haugr.eds.core.managers;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -29,10 +32,13 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import net.haugr.eds.api.responses.ProcessDataResponse;
 import net.haugr.eds.core.enums.HashAlgorithm;
+import net.haugr.eds.core.enums.SanityStatus;
 import net.haugr.eds.core.model.DataDao;
 import net.haugr.eds.core.model.EncryptedDataStore;
 import net.haugr.eds.core.model.entities.DataPart;
 import net.haugr.eds.core.setup.DatabaseSetup;
+import org.hibernate.Session;
+import org.hibernate.jdbc.ReturningWork;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -69,6 +75,19 @@ final class SanityDigestTest extends DatabaseSetup {
         assertInstanceOf(SQLException.class, thrown.getCause());
     }
 
+    /** The length can be read and the content can't: no verdict is made of it, and nothing is stored. */
+    @Test
+    void testAFailedReadOfTheContentMarksNothing() {
+        final long id = addObject();
+        final Object[] before = markOf(id);
+        final SanityManager manager = new SanityManager(settings, withFailingPartReads());
+
+        assertThrows(PersistenceException.class, () -> manager.processEntity(id));
+
+        assertEquals(SanityStatus.OK, before[0]);
+        assertArrayEquals(before, markOf(id));
+    }
+
     @Test
     void testMissingPartIsAGap() {
         final long id = addObject();
@@ -102,6 +121,37 @@ final class SanityDigestTest extends DatabaseSetup {
                 .executeUpdate();
 
         return id;
+    }
+
+    /** The status and the date of the last check. */
+    private Object[] markOf(final long id) {
+        return entityManager.createQuery("select d.sanityStatus, d.sanityChecked from DataEntity d where d.id = :id", Object[].class).setParameter("id", id).getSingleResult();
+    }
+
+    /** The entity manager, but its connection fails at the read of a part of the content. */
+    private EntityManager withFailingPartReads() {
+        final Session session = entityManager.unwrap(Session.class);
+        final Session failing = proxy(Session.class, session, arguments -> {
+            final ReturningWork<?> work = (ReturningWork<?>) arguments[0];
+            return session.doReturningWork(connection -> work.execute(failingPartReads(connection)));
+        }, "doReturningWork");
+
+        return proxy(EntityManager.class, entityManager, arguments -> failing, "unwrap");
+    }
+
+    private interface Answer {
+        Object of(Object[] arguments);
+    }
+
+    /** The target, but the method of the name is answered by the test. */
+    private static <T> T proxy(final Class<T> type, final T target, final Answer answer, final String name) {
+        return type.cast(Proxy.newProxyInstance(SanityDigestTest.class.getClassLoader(), new Class<?>[] { type }, (proxy, method, arguments) -> {
+            try {
+                return name.equals(method.getName()) ? answer.of(arguments) : method.invoke(target, arguments);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
     }
 
     /** The connection, but the read of a part of the content fails, as the database does when it fails. */

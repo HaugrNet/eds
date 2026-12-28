@@ -2033,7 +2033,7 @@ stone would fail. The stone limits them instead of reading differently:
    place, and their tail waits at least 30 seconds for the row it ends on, as the tail of a copy or
    move of large content does (`LockTimeout.waitLongerAtTheEnd`). What
    reads and waits for nothing: the fetch of inline content and the mark of damaged
-   content after a download save the sanity status only if the row is free (`FOR UPDATE
+   content after a download, and the sanity job too, save the sanity status only if the row is free (`FOR UPDATE
    SKIP LOCKED`, and only for the content the verdict was made for, the row with the checksum which was read; a held row, whoever holds it, is skipped and the next fetch writes the status again; the answer of this fetch is unaffected; PostgreSQL's FOR UPDATE also conflicts with FOR KEY SHARE holders, where the old UPDATE did not, which only skips the mark now and then, and H2 has no FOR NO KEY UPDATE), so a
    loop of reads can't pin the pool behind a slow upload. Login and logout, which write
    the session row, are timed alone and are limited by the places of the passphrases. The managers which write say so in code: a counted manager must be given the limit,
@@ -2340,21 +2340,29 @@ Connections are held for as short a time as the work allows:
   - *Objects which can't be checked* (`UncheckableObjects`) are remembered in memory, at most 1000, the one tried longest ago first. A run first goes through what is due and leaves
     them out, and then tries those it knew at its begin, once each, whatever their age. While there are any, the first part ends at half
     the limit; each part tries at least one object. One which fails again raises the alarm; one whose check ends by an exception nobody
-    expects raises it at once, and ends the run. An object leaves when its check comes to an end, also as its content is gone, replaced or marked.
+    expects raises it at once, and ends the run; the next run leaves it out until it has seen the others. A restart forgets that: the first run after it ends at that object again, and the one after passes it. An object leaves when its check comes to an end, also as its content is gone, held, replaced or marked.
+    One which failed once and is remembered without the alarm can leave the group UP until a later run tries it, as a run which reaches its limit or stops for its failures may not come to it.
+  - *Unreadable* (`SanitizerBean.findUnreadable`): a failure with an SQL state of class `XX`, `58030` or `58P01` in its causes means that the database can't read its own files.
+    It raises the alarm at once and marks nothing: the content may be sound behind a damaged index, which `REINDEX` mends, and a mark would stay and stop the rotation of the Circle Secret.
+    It counts neither as one of the failures in a row nor as their end. A run logs the first 100 with their ids as ERROR, the others at DEBUG, and their number at its end.
+    Every other failure of the database (a timeout, a lock, a connection, no state) is *unresolved*.
+  - *A held row* is skipped, not waited for: the verdict is stored with `DataDao.updateSanityStatusIfFreeAndNotFailed` (`FOR UPDATE SKIP LOCKED`). It raises no alarm, or a Member with
+    slow uploads could. An object whose row is held at every run is never checked; only `oldestCheck` shows it.
+  - *An index damaged without an error* leaves out parts, and the check marks sound content as failed; it can't tell. `RUNNING.md` has the statement which has the marked ones checked again.
   - *No room:* `moreUncheckable` is set, and a run begins behind the object the one before it tried last (noted before its check), at
     the front again after a run which came to the end. Only a run which began at the front, kept each failure and went through all that is due clears it.
 
-  A transaction which fails
-  for one object (its timeout, a failure at the commit) leaves that object unresolved in the same
-  way, logged once with its id, and the run goes on; five such failures in a row end the part of the run in which they
+  A read or a transaction which fails
+  for one object (its timeout, a failure at the commit) is rolled back and leaves that object unresolved,
+  logged once with its id, and the run goes on; five such failures in a row end the part of the run in which they
   happen, because each can have waited up to the transaction timeout while the run holds the claim. A gap in the stored
   parts (a part missing with parts after it) is damage like a changed byte: `FAILED`, if the
   content is still the one which was read; a failure of the database or a lock is no damage and marks nothing.
   The result is written only for the content which was read first
-  (`where checksum = <the one read first>`), and OK is not
-  written over a mark of FAILED which came meanwhile: content which was replaced
+  (the lock asks for the checksum which was read), and OK is not
+  written over a mark of FAILED which came meanwhile: content which was held, replaced or deleted
   meanwhile is BLOCKED, with no check date set, and checked again later, and an object which
-  was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). A pass never
+  was marked FAILED meanwhile is BLOCKED and keeps its mark (only OK objects are picked). The log calls content damaged only once its mark has committed. A pass never
   takes a mark of FAILED back; a replacement and the fetch of inline content do.
 - **Cleaning** (`SanitizerBean.clean`): a job of its own in `SanitizerSchedule`, once after the end of the start and then hourly, so an expired Session or
   invitation, which holds a copy of keys, is gone after about an hour however long a check takes. Two transactions, the Sessions first, so an invitation whose row is held
@@ -4054,6 +4062,7 @@ Every operation which locks, and what it checks again once it holds the lock:
 | `StatusManager` keys | own Member (shared) | role ADMIN |
 | `MasterKeyManager`, `MasterKeyRotationManager` | the setup lock | only the Stone Administrator, with the passphrase |
 | `MasterKeyRotationManager` (the job) | a batch of rows of one table (exclusive, `SKIP LOCKED`); for a row which was left that row alone (exclusive, waited for, `rewrapHeld`; a Member or Trustee row behind its queue) | the seal of each row and that it is still of another version; a row which is gone is passed over |
+| `SanityManager` (the job) | the content row alone (exclusive, `SKIP LOCKED`), one in a transaction, after the content was read | the checksum is the one which was read, and the row is not marked FAILED; a row which is held, replaced, marked or gone is passed over |
 | `RotationManager` (the job) | Circle, content row | the Circle read anew; a deleted Circle ends it; the Trustees and their public keys read after the Circle lock, so a rotation of a Member's keys which waits for the Circle wraps the row anew; the sweep of the entries of those who left (`removeLeft`) adds content rows, Data Object rows and the stored bytes after the Circle, as a prune does |
 
 ### The queue before a Member or Trustee row

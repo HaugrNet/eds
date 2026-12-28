@@ -183,7 +183,6 @@
 1	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#removeLeft
 1	eds-core/src/main/java/net/haugr/eds/core/managers/RotationManager.java#resealEntries
 2	eds-core/src/main/java/net/haugr/eds/core/managers/SanityManager.java#digest
-3	eds-core/src/main/java/net/haugr/eds/core/managers/SanityManager.java#verdict
 1	eds-core/src/main/java/net/haugr/eds/core/managers/SettingManager.java#changes
 1	eds-core/src/main/java/net/haugr/eds/core/managers/SettingManager.java#checkStandardSetting
 1	eds-core/src/main/java/net/haugr/eds/core/managers/StatusManager.java#checksum

@@ -124,7 +124,9 @@ final class WatchedDatabase {
                     events.add(ROLLBACK);
                     failure = atRollback;
                 }
-                default -> { }
+                default -> {
+                    // The other calls are neither noted nor made to fail.
+                }
             }
             if (failure != null) {
                 throw failure;

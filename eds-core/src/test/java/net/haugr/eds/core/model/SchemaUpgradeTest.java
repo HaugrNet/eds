@@ -68,7 +68,7 @@ final class SchemaUpgradeTest {
     /** The statements of the checks, a closed set of constants: nothing is built from a string. */
     private enum Sql {
         MARKER_OF_SETTING, SETTING_OF_SETTING, LAST_EDS_VERSION, VERSION_ROWS, SECOND_MARKER_COLUMNS, MARKER_COLUMNS,
-        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION, INSERT_HALF, DROP_INDEX
+        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION, DROP_INDEX
     }
 
     private static String sql(final Sql statement) {
@@ -82,7 +82,6 @@ final class SchemaUpgradeTest {
             case HALF_DONE_ROWS -> "SELECT COUNT(*) FROM eds_settings WHERE name = 'half.done'";
             case SCHEMA_VERSION -> "SELECT schema_version FROM eds_versions ORDER BY id DESC";
             case INSERT_SETTING -> "INSERT INTO eds_settings (name, setting) VALUES ('upgrade.marker', 'kept')";
-            case INSERT_HALF -> "INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')";
             case DROP_INDEX -> "DROP INDEX entry_kind_idx";
             case OLD_VERSION -> "UPDATE eds_versions SET schema_version = ?";
             case NEWER_VERSION -> "INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, '9.9.9')";
@@ -157,9 +156,7 @@ final class SchemaUpgradeTest {
         final DataSource database = StoreTestDatabases.h2("upgrade-failed-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
         final Migration failing = new Migration(FIRST, "2.1.0", "fails halfway", connection -> {
-            try (PreparedStatement half = connection.prepareStatement("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')")) {
-                half.execute();
-            }
+            insertHalf(connection);
             // The half is done: the statement which fails is prepared after it.
             try (PreparedStatement bad = connection.prepareStatement("THIS IS NOT SQL")) {
                 bad.execute();
@@ -192,9 +189,7 @@ final class SchemaUpgradeTest {
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
         final AssertionError error = new AssertionError("an error of the JVM");
         final Migration failing = new Migration(FIRST, "2.1.0", "ends in an error", connection -> {
-            try (PreparedStatement half = connection.prepareStatement(sql(Sql.INSERT_HALF))) {
-                half.execute();
-            }
+            insertHalf(connection);
             throw error;
         });
         final SchemaManager manager = new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(failing)));
@@ -207,7 +202,7 @@ final class SchemaUpgradeTest {
 
     /** The log tells an upgrade which was undone from one whose rollback failed as well. */
     @Test
-    void testTheLogTellsWhetherAFailedUpgradeWasUndone() throws SQLException {
+    void testTheLogTellsWhetherAFailedUpgradeWasUndone() {
         final DataSource database = StoreTestDatabases.h2("upgrade-undone-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
 
@@ -217,6 +212,13 @@ final class SchemaUpgradeTest {
         for (final Exception failure : List.of(new SQLException("a bad step"), new IllegalStateException("a bad step"))) {
             assertUpgradeFails(new WatchedDatabase(database).failingAtRollback(new SQLException("no rollback")), failure,
                     "failed, and undoing it failed as well: a bad step");
+        }
+    }
+
+    /** The row of an upgrade which doesn't come to its end. */
+    private static void insertHalf(final Connection connection) throws SQLException {
+        try (PreparedStatement half = connection.prepareStatement("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')")) {
+            half.execute();
         }
     }
 

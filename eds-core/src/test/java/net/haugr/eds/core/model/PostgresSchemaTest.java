@@ -41,6 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import javax.sql.DataSource;
 import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
@@ -60,6 +61,11 @@ import org.junit.jupiter.api.Test;
  * @since EDS 2.0
  */
 final class PostgresSchemaTest {
+
+    /** The names of the tables, the indexes, and the primary, unique, foreign and check constraints of the schema. */
+    private static final String NAMES_OF_ALL =
+            "SELECT relname FROM pg_class WHERE relkind IN ('r', 'i') AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) "
+                    + "UNION SELECT conname FROM pg_constraint WHERE contype IN ('p', 'u', 'f', 'c') AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())";
 
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String FOREIGN_KEY_VIOLATION = "23503";
@@ -337,7 +343,7 @@ final class PostgresSchemaTest {
 
         final Set<String> made = new TreeSet<>();
         try (Connection connection = database.getConnection();
-             PreparedStatement statement = connection.prepareStatement(sql(Sql.NAMES_OF_ALL));
+             PreparedStatement statement = connection.prepareStatement(NAMES_OF_ALL);
              ResultSet names = statement.executeQuery()) {
             while (names.next()) {
                 made.add(names.getString(1));
@@ -374,8 +380,7 @@ final class PostgresSchemaTest {
         final AssertionError error = new AssertionError("an error of the JVM");
         final WatchedDatabase first = new WatchedDatabase(database).after(20, () -> {
             halfway.countDown();
-            // The others wait for the lock meanwhile.
-            Thread.sleep(500);
+            awaitTwoWaitingForTheLock(database);
             throw error;
         });
 
@@ -393,6 +398,15 @@ final class PostgresSchemaTest {
 
         assertEquals(18, id(database, Sql.COUNT_TABLES));
         assertEquals(1, id(database, Sql.COUNT_VERSIONS));
+    }
+
+    /** Returns when the two other stones wait for the lock of the schema. */
+    private static void awaitTwoWaitingForTheLock(final DataSource database) throws SQLException {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (id(database, Sql.WAITING_FOR_THE_LOCK) < 2) {
+            assertTrue(System.nanoTime() < deadline, "The other stones do not wait for the lock");
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
     }
 
     private static Outcome startAfter(final CyclicBarrier together, final DataSource database, final Migration migration) throws Exception {
@@ -467,15 +481,15 @@ final class PostgresSchemaTest {
         INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
         LAST_SCHEMA_VERSION, SET_VERSION, INSERT_MEMBER_LARGE_KEY, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO,
-        COUNT_TABLES, NAMES_OF_ALL, DROP_UNIQUE, DROP_FOREIGN_KEY, DROP_CHECK, DROP_INDEX
+        COUNT_TABLES, WAITING_FOR_THE_LOCK, DROP_UNIQUE, DROP_FOREIGN_KEY, DROP_CHECK, DROP_INDEX
     }
 
     private static String sql(final Sql statement) {
         return switch (statement) {
             case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c1', 'circle', 'circle', 'clrcle')";
             case COUNT_TABLES -> "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()";
-            case NAMES_OF_ALL -> "SELECT relname FROM pg_class WHERE relkind IN ('r', 'i') AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) "
-                    + "UNION SELECT conname FROM pg_constraint WHERE contype IN ('p', 'u', 'f', 'c') AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())";
+            // The two halves of the key of the lock which SchemaManager holds while it makes the schema.
+            case WAITING_FOR_THE_LOCK -> "SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = 1162105683 AND objid = 1128811841";
             case DROP_UNIQUE -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_unique_name_lower";
             case DROP_FOREIGN_KEY -> "ALTER TABLE eds_metadata DROP CONSTRAINT metadata_circle_fk";
             case DROP_CHECK -> "ALTER TABLE eds_members DROP CONSTRAINT member_stone_admin_true";

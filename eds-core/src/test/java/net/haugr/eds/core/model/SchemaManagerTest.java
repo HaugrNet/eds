@@ -315,9 +315,10 @@ final class SchemaManagerTest {
     /** The database, which gives itself another product name and version. */
     private static DataSource calling(final DataSource dataSource, final String product, final String version, final int major) {
         final Map<String, Object> answers = Map.of("getDatabaseProductName", product, "getDatabaseProductVersion", version, "getDatabaseMajorVersion", major);
-        return changed(DataSource.class, dataSource, (method, result) -> !(result instanceof Connection connection) ? result
-                : changed(Connection.class, connection, (called, value) -> !(value instanceof DatabaseMetaData metaData) ? value
-                        : changed(DatabaseMetaData.class, metaData, (asked, answer) -> answers.getOrDefault(asked, answer))));
+        return changed(DataSource.class, dataSource, (method, result) -> (result instanceof Connection connection)
+                ? changed(Connection.class, connection, (called, value) -> (value instanceof DatabaseMetaData metaData)
+                        ? changed(DatabaseMetaData.class, metaData, answers::getOrDefault) : value)
+                : result);
     }
 
     /** The object, whose results are changed by the function of the method's name and the result. */

@@ -449,13 +449,14 @@ final class EncryptedDataStoreTest {
 
             // So is one which an error of the JVM ends, after its first part was stored.
             final AssertionError error = new AssertionError("an error of the JVM");
-            final InputStream breaking = new SequenceInputStream(new ByteArrayInputStream(new byte[2 * DataPart.HEAD_SIZE]), new InputStream() {
+            try (InputStream breaking = new SequenceInputStream(new ByteArrayInputStream(new byte[2 * DataPart.HEAD_SIZE]), new InputStream() {
                 @Override
                 public int read() {
                     throw error;
                 }
-            });
-            assertSame(error, assertThrows(AssertionError.class, () -> EncryptedDataStore.write(connection, id, breaking, 3L * MB, HashAlgorithm.SHA_512)));
+            })) {
+                assertSame(error, assertThrows(AssertionError.class, () -> EncryptedDataStore.write(connection, id, breaking, 3L * MB, HashAlgorithm.SHA_512)));
+            }
             assertTrue(connection.getAutoCommit());
             assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
 

@@ -24,7 +24,6 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.NameRule;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -49,9 +48,6 @@ import java.util.Map;
 @Schema(description = "Request to create, update or delete a Data Type. The default types `data`, `folder`, `thumbnail` and `entry` can't be changed, and `thumbnail` and `entry` can't be deleted.")
 public final class ProcessDataTypeRequest extends Authentication implements ActionRequest {
 
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
     private static final String TYPE_NAME_INVALID = "The name of the DataType is missing or invalid.";
 
     /** The Action. */

@@ -23,7 +23,6 @@ import net.haugr.eds.api.common.Constants;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.Map;
 
 /**
@@ -43,10 +42,6 @@ import java.util.Map;
 @JsonbPropertyOrder({ Constants.FIELD_CIRCLE_ID })
 @Schema(description = "Request for the Circles visible to the requesting Member, or for one of them.")
 public final class FetchCircleRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** CircleId. */
     @Schema(description = "Optional ID of one Circle: the answer is that Circle only, with its shared value if the requester is a Trustee of it.",

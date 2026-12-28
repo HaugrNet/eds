@@ -16,8 +16,6 @@
  */
 package net.haugr.eds.api.requests;
 
-import java.io.Serial;
-import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
@@ -33,9 +31,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         + "its source beside the current one (EDS_MASTERKEY_NEXT_URL), and the request is refused unless this stone has it, it is not the current "
         + "MasterKey and it has the strength of one. Only one replacement runs at a time.")
 public final class MasterKeyRotationRequest extends Authentication {
-
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     // =========================================================================
     // Standard Methods (Constructor, Setters & Getters)

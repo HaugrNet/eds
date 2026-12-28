@@ -22,7 +22,6 @@ import net.haugr.eds.api.common.ReturnCode;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 
 /**
  * <p>Returns the current version of the EDS instance running.</p>
@@ -36,10 +35,6 @@ import java.io.Serial;
 @JsonbPropertyOrder({Constants.FIELD_VERSION, Constants.FIELD_DATABASE, Constants.FIELD_PERSISTENT, Constants.FIELD_STORAGE_CEILING})
 @Schema(description = "The EDS version, and what kind of system this is.")
 public final class VersionResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The EDS Version. */
     @Schema(description = "The version of the running EDS.", examples = { "2.0-SNAPSHOT" })

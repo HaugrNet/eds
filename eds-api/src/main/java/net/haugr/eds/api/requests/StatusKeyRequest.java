@@ -19,8 +19,6 @@ package net.haugr.eds.api.requests;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -33,11 +31,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @JsonbPropertyOrder({
         Constants.FIELD_LABEL })
 @Schema(description = "The label of a status key to create.")
-public final class StatusKeyRequest implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class StatusKeyRequest {
 
     /** The label of the key. */
     @Schema(description = "A label for the key, so it can be told from others and withdrawn: 1 to 75 characters, unique in the stone; "

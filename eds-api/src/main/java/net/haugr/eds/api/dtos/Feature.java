@@ -19,8 +19,6 @@ package net.haugr.eds.api.dtos;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -36,11 +34,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
         Constants.FIELD_VERSION,
         Constants.FIELD_DECLARATION })
 @Schema(description = "A feature which the stone offers: a declaration, with the kinds of its entries and the rules for them. EDS stores and guards the entries, without knowing what they are.")
-public final class Feature implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class Feature {
 
     /** The name of the feature. */
     @Schema(description = "The name of the feature: a lower case letter, then lower case letters, digits or hyphens. Its folder in a Circle is a dot and this name.",

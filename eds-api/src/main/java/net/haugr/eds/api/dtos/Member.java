@@ -22,8 +22,6 @@ import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.MemberRole;
 
-import java.io.Serial;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 import jakarta.json.bind.annotation.JsonbDateFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
@@ -52,11 +50,7 @@ import jakarta.json.bind.annotation.JsonbPropertyOrder;
         Constants.FIELD_PUBLIC_KEY,
         Constants.FIELD_ADDED })
 @Schema(description = "A Member account, as other Members see it.")
-public final class Member implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class Member {
 
     /** The MemberId. */
     @Schema(description = "ID of the Member.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })
@@ -154,8 +148,6 @@ public final class Member implements Serializable {
     @JsonbProperty(value = Constants.FIELD_ADDED)
     @JsonbDateFormat
     @JsonbNillable
-    // LocalDateTime is Serializable, and JSON-B skips transient fields, so the field can be neither: the rule is wrong here.
-    @SuppressWarnings("java:S3437")
     private LocalDateTime added = null;
 
     // =========================================================================

@@ -19,8 +19,6 @@ package net.haugr.eds.api.requests;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.FeatureState;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -35,11 +33,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @JsonbPropertyOrder({
         Constants.FIELD_STATE })
 @Schema(description = "The state to give a feature in a Circle.")
-public final class CircleFeatureRequest implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class CircleFeatureRequest {
 
     /** The state of the feature in the Circle. */
     @Schema(description = "The state: ON, READONLY or OFF.")

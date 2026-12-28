@@ -19,8 +19,6 @@ package net.haugr.eds.api.requests;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
-import java.io.Serializable;
 import net.haugr.eds.api.common.Constants;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
@@ -33,11 +31,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 @JsonbPropertyOrder({
         Constants.FIELD_DECLARATION })
 @Schema(description = "The declaration of a feature, to add or replace it.")
-public final class FeatureRequest implements Serializable {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
+public final class FeatureRequest {
 
     /** The declaration of the feature. */
     @Schema(description = "The declaration: a JSON object as text, see the Features operations for its form.", maxLength = Constants.MAX_DECLARATION_LENGTH)

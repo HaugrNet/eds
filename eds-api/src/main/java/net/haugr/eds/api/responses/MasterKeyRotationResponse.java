@@ -17,7 +17,6 @@
 package net.haugr.eds.api.responses;
 
 import jakarta.json.bind.annotation.JsonbProperty;
-import java.io.Serial;
 import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.common.ReturnCode;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -35,10 +34,6 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  */
 @Schema(description = "Result of the request to replace the MasterKey: the version it has now and the version which replaces it.")
 public final class MasterKeyRotationResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     @Schema(description = "The version of the current MasterKey, which seals what is written until the new one takes over.")
     @JsonbProperty(Constants.FIELD_VERSION)

@@ -21,7 +21,6 @@ import jakarta.json.bind.annotation.JsonbNillable;
 import net.haugr.eds.api.common.Constants;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -40,10 +39,6 @@ import java.util.Map;
 @JsonbPropertyOrder(Constants.FIELD_SETTINGS)
 @Schema(description = "Request to read or change settings. An empty map only reads them (every administrator); a map with settings changes them (Stone Administrator only).")
 public final class SettingRequest extends Authentication {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The Map of Settings. */
     @Schema(description = "Settings to write, as key-value pairs: a request with a map is a write of every key in it, judged against the settings as the database stores them, "

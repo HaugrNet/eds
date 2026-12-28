@@ -22,7 +22,6 @@ import net.haugr.eds.api.common.ReturnCode;
 
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbPropertyOrder;
-import java.io.Serial;
 
 /**
  * <p>The Response Object contains the new Data Id, when an Object was
@@ -37,10 +36,6 @@ import java.io.Serial;
 @JsonbPropertyOrder({ Constants.FIELD_DATA_ID, Constants.FIELD_ETAG })
 @Schema(description = "Result of processing a Data Object.")
 public final class ProcessDataResponse extends EDSResponse {
-
-    /** {@link Constants#SERIAL_VERSION_UID}. */
-    @Serial
-    private static final long serialVersionUID = Constants.SERIAL_VERSION_UID;
 
     /** The DataId. */
     @Schema(description = "ID of the Data Object; for an added or copied Data Object, its new ID.", pattern = Constants.ID_PATTERN_REGEX, examples = { "5d2a0c7e-8c4f-4d7b-9a2e-3f1b6c0d9e8a" })

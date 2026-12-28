@@ -38,6 +38,7 @@ import java.time.LocalDateTime;
 @NamedQuery(name = "session.findByChecksum",
         query = "select s " +
                 "from SessionEntity s " +
+                "join fetch s.member " +
                 "where s.checksum = :checksum")
 @NamedQuery(name = "session.findByMember",
         query = "select s " +

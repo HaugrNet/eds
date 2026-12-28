@@ -27,7 +27,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,7 +45,16 @@ import org.slf4j.LoggerFactory;
  * database of a version older than the first supported one, or newer than
  * this EDS knows, is refused: {@link Outcome#FAILED}, with the reason in the
  * log. EDS 2.0 has no upgrade yet, as it is the first release of its
- * schema.</p>
+ * schema. A creation or an upgrade which fails is undone, whatever ends it,
+ * as far as the database can ({@link LocalTransaction}).</p>
+ *
+ * <p>The database is then compared with the schema script: a table, constraint
+ * or index of the script which the database doesn't have by its name, as after a
+ * restore which was cut or had errors, is refused as well, with all their names
+ * in the log. What the database has besides is left alone. Not compared are the
+ * columns, and whether a part which is there is in force.</p>
+ *
+ * <p>A PostgreSQL older than EDS supports is refused before all of this.</p>
  *
  * <p>The database, user and password are a prerequisite, as creating them
  * requires administrative rights, which EDS should not have.</p>
@@ -66,9 +79,21 @@ public class SchemaManager {
     private static final String SCHEMA_SCRIPT = "META-INF/eds-schema.sql";
     private static final String VERSION_TABLE = "eds_versions";
     private static final String POSTGRESQL = "PostgreSQL";
+    private static final int OLDEST_POSTGRESQL = 16;
     // The PostgreSQL advisory lock which serializes the schema creation
     // between EDS instances; its key is arbitrary, but fixed ("EDSSCHMA").
     private static final String SCHEMA_LOCK = "SELECT pg_advisory_xact_lock(" + 0x4544535343484D41L + ')';
+
+    // What the schema script names: each of its tables, indexes and constraints has a name, which a test holds it to.
+    private static final Pattern NAMED = Pattern.compile("\\b(?:CREATE TABLE|CREATE INDEX|CONSTRAINT)\\s+(\\w+)", Pattern.CASE_INSENSITIVE);
+    // The names of the tables, indexes and constraints of the Connection's current schema. The catalogue of PostgreSQL
+    // is asked, as its information_schema shows only what the role has rights on.
+    private static final String NAMES_IN_POSTGRESQL = "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            + "WHERE n.nspname = current_schema() UNION SELECT o.conname FROM pg_constraint o JOIN pg_namespace n ON n.oid = o.connamespace "
+            + "WHERE n.nspname = current_schema()";
+    private static final String NAMES_IN_H2 = "SELECT table_name FROM information_schema.tables WHERE table_schema = CURRENT_SCHEMA "
+            + "UNION SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = CURRENT_SCHEMA "
+            + "UNION SELECT index_name FROM information_schema.indexes WHERE table_schema = CURRENT_SCHEMA";
 
     /**
      * The outcome of preparing the database.
@@ -138,19 +163,37 @@ public class SchemaManager {
             // H2 is persistent when it is file based, and not when it is
             // in-memory; everything else is PostgreSQL, which persists.
             persistent = persistentDatabase(connection);
-            if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
-                LOGGER.info("The EDS schema exists.");
-            } else {
-                createSchema(connection);
-            }
-            if (!upgrade(connection)) {
-                return Outcome.FAILED;
-            }
-            return (chamberFlagExists(connection) && keySealExists(connection) && objectCountExists(connection)) ? Outcome.READY : Outcome.FAILED;
+            return (supported(metaData) && usable(connection)) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
         }
+    }
+
+    /**
+     * Whether EDS supports the version of the database, asked before anything is made or changed.
+     *
+     * @return False for a PostgreSQL which is too old, which the log tells
+     */
+    private static boolean supported(final DatabaseMetaData metaData) throws SQLException {
+        final boolean tooOld = POSTGRESQL.equalsIgnoreCase(metaData.getDatabaseProductName()) && (metaData.getDatabaseMajorVersion() < OLDEST_POSTGRESQL);
+        if (tooOld) {
+            LOGGER.error("The database is {} {}, and EDS needs {} {} or later. Nothing was changed. Upgrade the database server and start EDS again, "
+                    + "see \"PostgreSQL Database Setup\" in RUNNING.md.", POSTGRESQL, metaData.getDatabaseProductVersion(), POSTGRESQL, OLDEST_POSTGRESQL);
+        }
+
+        return !tooOld;
+    }
+
+    /** Creates or upgrades the schema, and checks it. What is wrong is in the log. */
+    private boolean usable(final Connection connection) throws SQLException, IOException {
+        if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
+            LOGGER.info("The EDS schema exists.");
+        } else {
+            createSchema(connection);
+        }
+
+        return upgrade(connection) && chamberFlagExists(connection) && keySealExists(connection) && objectCountExists(connection) && complete(connection);
     }
 
     /** The ceiling of a test system, unless eds.data.max.total.size sets one. */
@@ -242,16 +285,14 @@ public class SchemaManager {
         final List<String> statements = SqlScript.split(readSchema());
         final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
 
-        final boolean autoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
+        try (LocalTransaction transaction = LocalTransaction.begin(connection); Statement statement = connection.createStatement()) {
             if (postgresql) {
                 // Blocks while another instance holds the lock, i.e. while it
                 // creates the schema. The lock is released by the commit or
                 // rollback, or if the connection is lost.
                 statement.execute(SCHEMA_LOCK);
                 if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
-                    connection.commit();
+                    transaction.commit();
                     LOGGER.info("The EDS schema was created by another EDS instance.");
                     return;
                 }
@@ -261,20 +302,29 @@ public class SchemaManager {
             for (final String sql : statements) {
                 statement.execute(sql);
             }
-            connection.commit();
+            transaction.commit();
             LOGGER.info("The EDS schema was created.");
         } catch (SQLException e) {
-            connection.rollback();
             // Safety net: if another instance created the schema at the same
             // time, the creation fails here, but the schema is fine.
-            if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
+            if (existsDespite(e, connection)) {
                 LOGGER.info("The EDS schema was created by another EDS instance ({}).", e.getMessage());
                 return;
             }
             throw e;
-        } finally {
-            connection.setAutoCommit(autoCommit);
         }
+    }
+
+    /** Whether the schema exists although its creation failed. If that can't be asked either, the first failure stays the one which is told. */
+    private static boolean existsDespite(final SQLException failure, final Connection connection) {
+        boolean exists = false;
+        try {
+            exists = tableExists(connection.getMetaData(), VERSION_TABLE);
+        } catch (SQLException e) {
+            failure.addSuppressed(e);
+        }
+
+        return exists;
     }
 
     /**
@@ -331,6 +381,46 @@ public class SchemaManager {
     }
 
     /**
+     * Compares the names of the tables, constraints and indexes with the schema script.
+     *
+     * @return False if the database lacks some, which the log names
+     */
+    private static boolean complete(final Connection connection) throws SQLException, IOException {
+        final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
+        final Set<String> missing = scriptNames();
+        try (Statement statement = connection.createStatement();
+             ResultSet found = statement.executeQuery(postgresql ? NAMES_IN_POSTGRESQL : NAMES_IN_H2)) {
+            while (found.next()) {
+                missing.remove(found.getString(1).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        if (!missing.isEmpty()) {
+            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it was restored, the restore was cut or had errors: "
+                    + "restore the whole backup into an empty database. If it was in use, somebody removed them: don't restore, which would lose the newer data, "
+                    + "but make them again as eds-schema.sql does. See \"Restore\" in RUNNING.md.", missing.size(), missing);
+        }
+        return missing.isEmpty();
+    }
+
+    /**
+     * The names of the tables, constraints and indexes which the schema script makes.
+     *
+     * @return The names in lower case, sorted
+     */
+    static Set<String> scriptNames() throws IOException {
+        final Set<String> names = new TreeSet<>();
+        for (final String statement : SqlScript.split(readSchema())) {
+            final Matcher named = NAMED.matcher(statement);
+            while (named.find()) {
+                names.add(named.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        return names;
+    }
+
+    /**
      * Brings the schema to the version of this EDS. The version is read
      * first without a lock, which is all that is needed when it is the
      * current one, as it is at nearly every start.
@@ -344,8 +434,7 @@ public class SchemaManager {
         boolean usable = true;
 
         if (found == 0 || found == current) {
-            // No version at all is reported by the StartupBean, which reads it
-            // too; this is not where it is settled.
+            // No version at all is refused by the StartupBean, which reads it too.
             LOGGER.debug("The EDS schema has the version {}.", found);
         } else if (found > current) {
             LOGGER.error("The database has the schema version {}, which is newer than the version {} this EDS knows. "
@@ -372,9 +461,7 @@ public class SchemaManager {
      * not at all, where the database can undo a change of the schema.
      */
     private void migrate(final Connection connection) throws SQLException {
-        final boolean autoCommit = connection.getAutoCommit();
-        connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
+        try (LocalTransaction transaction = LocalTransaction.begin(connection); Statement statement = connection.createStatement()) {
             if (POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
                 statement.execute(SCHEMA_LOCK);
             }
@@ -384,16 +471,12 @@ public class SchemaManager {
                 migration.step().run(connection);
                 recordVersion(connection, migration);
             }
-            connection.commit();
+            transaction.commit();
             LOGGER.info("The EDS schema has the version {}.", migrations.currentVersion());
-        } catch (SQLException e) {
-            connection.rollback();
-            throw new SQLException("The upgrade of the EDS schema failed, and is undone as far as the database can: " + e.getMessage(), e);
-        } catch (RuntimeException e) {
-            connection.rollback();
-            throw new SQLException("The upgrade of the EDS schema failed: " + e.getMessage(), e);
-        } finally {
-            connection.setAutoCommit(autoCommit);
+        } catch (SQLException | RuntimeException e) {
+            // A failure of the rollback was added to the one which ended the upgrade.
+            final String undone = (e.getSuppressed().length == 0) ? "is undone as far as the database can" : "undoing it failed as well";
+            throw new SQLException("The upgrade of the EDS schema failed, and " + undone + ": " + e.getMessage(), e);
         }
     }
 

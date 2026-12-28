@@ -209,6 +209,22 @@ public final class Crypto {
     }
 
     /**
+     * Tells if a passphrase has a code point which the Unicode version of this runtime doesn't assign. The normal form of an
+     * assigned one never changes, but a later version may give this one a form, and the same passphrase then derives another
+     * key. A secret which is no UTF-8 is not normalised, so it has none. The secret is not changed, the copy made here is wiped.
+     *
+     * @param secret The secret, not null
+     * @return True if one of its code points is not assigned
+     */
+    public static boolean hasUnassignedCharacter(final byte[] secret) {
+        final CharBuffer decoded = CharBuffer.allocate(secret.length);
+        final boolean unassigned = decodeUtf8(secret, decoded) && !decoded.flip().codePoints().allMatch(Character::isDefined);
+        Arrays.fill(decoded.array(), (char) 0);
+
+        return unassigned;
+    }
+
+    /**
      * Tells if two secrets are the same passphrase for the stretch: both are
      * taken as {@link #generateSecretChars} takes them, so two secrets are the
      * same exactly when they derive the same key from any salt (equal after

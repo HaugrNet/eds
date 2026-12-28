@@ -391,15 +391,9 @@ public final class EncryptedDataStore {
             return;
         }
 
-        connection.setAutoCommit(false);
-        try {
+        try (LocalTransaction transaction = LocalTransaction.begin(connection)) {
             work.run();
-            connection.commit();
-        } catch (SQLException | RuntimeException e) {
-            connection.rollback();
-            throw e;
-        } finally {
-            connection.setAutoCommit(true);
+            transaction.commit();
         }
     }
 

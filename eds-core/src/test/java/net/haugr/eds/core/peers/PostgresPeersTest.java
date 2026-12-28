@@ -118,6 +118,8 @@ final class PostgresPeersTest {
             assertTrue(one.publish(NOTE, long_));
             assertEquals(long_, heard.poll(WAIT_SECONDS, TimeUnit.SECONDS).body());
 
+            assertFalse(two.alone());
+
             // The database ends the listening connection of the second stone.
             final int backend = second.listeningConnection().unwrap(PGConnection.class).getBackendPID();
             terminate(database, backend);
@@ -211,6 +213,7 @@ final class PostgresPeersTest {
             terminate(database, channel.listeningConnection().unwrap(PGConnection.class).getBackendPID());
 
             assertTrue(gap.await(WAIT_SECONDS, TimeUnit.SECONDS), "the channel is made again");
+            assertTrue(peers.alone(), "a stone which hears only itself is alone, also after a break");
             assertEquals(0, pool.deadHandedOut.get(), "the connection which the database ended was not given out again");
         } finally {
             pool.closeFree();

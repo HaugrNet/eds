@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -57,6 +58,9 @@ import org.junit.jupiter.api.Test;
  * @since EDS 2.0
  */
 final class InvitationTest extends DatabaseSetup {
+
+    /** What an invited person is told whose account is in no Circle, as the invitation ended meanwhile. */
+    private static final String NO_CIRCLE = " The account is in no Circle yet; ask an Administrator of a Circle to add it.";
 
     private static final String PASSPHRASE = "a fresh passphrase for the guest, 2026 edition!";
 
@@ -180,9 +184,20 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = bean.processMember(accept("rotated guest", invited.getInvitation(), PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'rotated guest'." + NO_CIRCLE, accepted.getReturnMessage());
 
         assertTrue(entityManager.createQuery("select t from TrusteeEntity t where t.member.name = 'rotated guest'", TrusteeEntity.class).getResultList().isEmpty());
         assertTrue(grants("rotated guest").isEmpty());
+    }
+
+    /** The passphrase which the invited person chose isn't kept, also if the invitation is refused. */
+    @Test
+    void testTheChosenPassphraseIsOverwrittenWhenTheInvitationIsRefused() {
+        invited(MEMBER_1, "refused token", CIRCLE_1_ID);
+        final ProcessMemberRequest request = accept("refused token", "a wrong token".getBytes(StandardCharsets.UTF_8), PASSPHRASE);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().processMember(request).getReturnCode());
+        assertArrayEquals(new byte[PASSPHRASE.length()], request.getNewCredential());
     }
 
     @Test
@@ -317,7 +332,7 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("own guest", own, PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
-        assertEquals("The invitation was successfully processed for 'own guest'.", accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'own guest'." + NO_CIRCLE, accepted.getReturnMessage());
         assertTrue(trusteesOf("own guest").isEmpty());
         acceptedWithoutTheRoom("other guest", token);
 
@@ -354,6 +369,7 @@ final class InvitationTest extends DatabaseSetup {
 
         final ProcessMemberResponse accepted = prepareManagementBean().processMember(accept("kept guest", token, PASSPHRASE));
         assertEquals(ReturnCode.SUCCESS.getCode(), accepted.getReturnCode(), accepted.getReturnMessage());
+        assertEquals("The invitation was successfully processed for 'kept guest'.", accepted.getReturnMessage());
         final List<TrusteeEntity> trustees = trusteesOf("kept guest");
         assertEquals(1, trustees.size());
         assertEquals(TrustLevel.ADMIN, trustees.getFirst().getTrustLevel());

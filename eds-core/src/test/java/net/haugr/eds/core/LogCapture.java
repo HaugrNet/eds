@@ -82,12 +82,7 @@ public final class LogCapture implements AutoCloseable {
      * @return The messages, in order
      */
     public List<String> debugs() {
-        return appender.list.stream()
-                .filter(event -> (event.getLevel() == Level.DEBUG) && thread.equals(event.getThreadName()))
-                .map(event -> (event.getThrowableProxy() == null)
-                        ? event.getFormattedMessage()
-                        : (event.getFormattedMessage() + System.lineSeparator() + ThrowableProxyUtil.asString(event.getThrowableProxy())))
-                .toList();
+        return withStack(Level.DEBUG);
     }
 
     /**
@@ -123,6 +118,25 @@ public final class LogCapture implements AutoCloseable {
         return appender.list.stream()
                 .filter(event -> (event.getLevel() == Level.ERROR) && thread.equals(event.getThreadName()))
                 .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
+    /**
+     * The messages logged as ERROR, formatted, each followed by the exception
+     * which went with it as a log prints it (its text and its stack), if any.
+     *
+     * @return The messages, in order
+     */
+    public List<String> errorsWithStack() {
+        return withStack(Level.ERROR);
+    }
+
+    private List<String> withStack(final Level wanted) {
+        return appender.list.stream()
+                .filter(event -> (event.getLevel() == wanted) && thread.equals(event.getThreadName()))
+                .map(event -> (event.getThrowableProxy() == null)
+                        ? event.getFormattedMessage()
+                        : (event.getFormattedMessage() + System.lineSeparator() + ThrowableProxyUtil.asString(event.getThrowableProxy())))
                 .toList();
     }
 

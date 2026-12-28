@@ -17,7 +17,9 @@
 package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.Connection;
@@ -27,6 +29,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.SchemaMigrations.Migration;
 import org.junit.jupiter.api.Test;
@@ -65,7 +68,7 @@ final class SchemaUpgradeTest {
     /** The statements of the checks, a closed set of constants: nothing is built from a string. */
     private enum Sql {
         MARKER_OF_SETTING, SETTING_OF_SETTING, LAST_EDS_VERSION, VERSION_ROWS, SECOND_MARKER_COLUMNS, MARKER_COLUMNS,
-        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION
+        HALF_DONE_ROWS, SCHEMA_VERSION, INSERT_SETTING, OLD_VERSION, NEWER_VERSION, DROP_INDEX
     }
 
     private static String sql(final Sql statement) {
@@ -79,6 +82,7 @@ final class SchemaUpgradeTest {
             case HALF_DONE_ROWS -> "SELECT COUNT(*) FROM eds_settings WHERE name = 'half.done'";
             case SCHEMA_VERSION -> "SELECT schema_version FROM eds_versions ORDER BY id DESC";
             case INSERT_SETTING -> "INSERT INTO eds_settings (name, setting) VALUES ('upgrade.marker', 'kept')";
+            case DROP_INDEX -> "DROP INDEX entry_kind_idx";
             case OLD_VERSION -> "UPDATE eds_versions SET schema_version = ?";
             case NEWER_VERSION -> "INSERT INTO eds_versions (schema_version, eds_version) VALUES (?, '9.9.9')";
         };
@@ -152,9 +156,7 @@ final class SchemaUpgradeTest {
         final DataSource database = StoreTestDatabases.h2("upgrade-failed-" + UUID.randomUUID());
         assertEquals(Outcome.READY, new SchemaManager(database).prepare());
         final Migration failing = new Migration(FIRST, "2.1.0", "fails halfway", connection -> {
-            try (PreparedStatement half = connection.prepareStatement("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')")) {
-                half.execute();
-            }
+            insertHalf(connection);
             // The half is done: the statement which fails is prepared after it.
             try (PreparedStatement bad = connection.prepareStatement("THIS IS NOT SQL")) {
                 bad.execute();
@@ -180,6 +182,60 @@ final class SchemaUpgradeTest {
         assertEquals(FIRST, version(database));
     }
 
+    /** An error of the JVM in an upgrade undoes what it can, as any other failure, and comes out as it is. */
+    @Test
+    void testAnErrorInAnUpgradeLeavesTheVersionAndIsUndone() throws SQLException {
+        final DataSource database = StoreTestDatabases.h2("upgrade-error-" + UUID.randomUUID());
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+        final AssertionError error = new AssertionError("an error of the JVM");
+        final Migration failing = new Migration(FIRST, "2.1.0", "ends in an error", connection -> {
+            insertHalf(connection);
+            throw error;
+        });
+        final SchemaManager manager = new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(failing)));
+
+        assertSame(error, assertThrows(AssertionError.class, manager::prepare));
+
+        assertEquals(FIRST, version(database));
+        assertEquals(0, count(database, Sql.HALF_DONE_ROWS));
+    }
+
+    /** The log tells an upgrade which was undone from one whose rollback failed as well. */
+    @Test
+    void testTheLogTellsWhetherAFailedUpgradeWasUndone() {
+        final DataSource database = StoreTestDatabases.h2("upgrade-undone-" + UUID.randomUUID());
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+
+        for (final Exception failure : List.of(new SQLException("a bad step"), new IllegalStateException("a bad step"))) {
+            assertUpgradeFails(new WatchedDatabase(database), failure, "failed, and is undone as far as the database can: a bad step");
+        }
+        for (final Exception failure : List.of(new SQLException("a bad step"), new IllegalStateException("a bad step"))) {
+            assertUpgradeFails(new WatchedDatabase(database).failingAtRollback(new SQLException("no rollback")), failure,
+                    "failed, and undoing it failed as well: a bad step");
+        }
+    }
+
+    /** The row of an upgrade which doesn't come to its end. */
+    private static void insertHalf(final Connection connection) throws SQLException {
+        try (PreparedStatement half = connection.prepareStatement("INSERT INTO eds_settings (name, setting) VALUES ('half.done', 'x')")) {
+            half.execute();
+        }
+    }
+
+    private static void assertUpgradeFails(final WatchedDatabase database, final Exception failure, final String told) {
+        final Migration failing = new Migration(FIRST, "2.1.0", "fails", connection -> {
+            if (failure instanceof SQLException sql) {
+                throw sql;
+            }
+            throw (RuntimeException) failure;
+        });
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(database.dataSource(), SchemaMigrations.of(FIRST, List.of(failing))).prepare());
+            assertTrue(log.errorsWithStack().getFirst().contains(told), log.errorsWithStack().toString());
+        }
+    }
+
     /** A database from a development build before 2.0 is not upgraded, and says so: it is made anew. */
     @Test
     void testADatabaseOlderThanTheFirstSupportedVersionIsRefused() throws SQLException {
@@ -203,6 +259,21 @@ final class SchemaUpgradeTest {
         assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
         // The one which knows the version is fine with it.
         assertEquals(Outcome.READY, new SchemaManager(database, SchemaMigrations.of(FIRST, List.of(ADD_COLUMN))).prepare());
+    }
+
+    /** A newer database is not compared with the older schema of this EDS: the log says one thing, to start the newer EDS. */
+    @Test
+    void testANewerDatabaseIsNotComparedWithTheSchema() throws SQLException {
+        final DataSource database = StoreTestDatabases.h2("upgrade-new-lacks-" + UUID.randomUUID());
+        assertEquals(Outcome.READY, new SchemaManager(database).prepare());
+        execute(database, Sql.NEWER_VERSION, FIRST + 1);
+        execute(database, Sql.DROP_INDEX);
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(database).prepare());
+            assertEquals(1, log.errors().size(), log.errors().toString());
+            assertTrue(log.errors().getFirst().contains("which is newer than"), log.errors().toString());
+        }
     }
 
     @Test

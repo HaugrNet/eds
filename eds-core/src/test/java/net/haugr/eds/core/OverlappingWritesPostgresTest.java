@@ -240,7 +240,8 @@ final class OverlappingWritesPostgresTest extends AbstractCommittedRequestsTest 
         }
 
         assertTrue(answers.contains("ok"), answers.toString());
-        assertTrue(answers.stream().allMatch(answer -> List.of("ok", "No such Account exist.").contains(answer)), answers.toString());
+        // The second one finds the account gone, or with the passphrase nobody knows.
+        assertEquals(1, answers.stream().filter(List.of("No such Account exist.", "Cannot authenticate the Account from the given Credentials.")::contains).count(), answers.toString());
     }
 
     /** What another transaction changed in the Circle and the Trustee row while this waited for the Circle stays, and is not written back as it was. */

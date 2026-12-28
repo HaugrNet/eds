@@ -18,9 +18,12 @@ package net.haugr.eds.core.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -34,7 +37,10 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
@@ -218,6 +224,150 @@ final class SchemaManagerTest {
         assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare());
     }
 
+    /** Whatever ends the creation, its transaction is undone before auto-commit is switched on, which would commit it. */
+    @Test
+    void testAFailedCreationIsUndoneBeforeAutoCommitIsSwitchedOn() {
+        for (final Throwable failure : List.of(new AssertionError("an error of the JVM"), new IllegalStateException("a bug in a driver"))) {
+            final WatchedDatabase watched = new WatchedDatabase(newDatabase()).failingAfter(5, failure);
+            final SchemaManager manager = new SchemaManager(watched.dataSource());
+
+            assertSame(failure, assertThrows(failure.getClass(), manager::prepare));
+            assertEquals(List.of(WatchedDatabase.BEGIN, WatchedDatabase.ROLLBACK, WatchedDatabase.END), watched.events());
+        }
+    }
+
+    /** A rollback which fails does not hide what ended the creation, and auto-commit stays off, as it would commit. */
+    @Test
+    void testARollbackWhichFailsKeepsTheFirstFailure() {
+        final IllegalStateException failure = new IllegalStateException("a bug in a driver");
+        final SQLException second = new SQLException("the rollback failed");
+        final WatchedDatabase watched = new WatchedDatabase(newDatabase()).failingAfter(5, failure).failingAtRollback(second);
+        final SchemaManager manager = new SchemaManager(watched.dataSource());
+
+        assertSame(failure, assertThrows(IllegalStateException.class, manager::prepare));
+        assertEquals(List.of(second), List.of(failure.getSuppressed()));
+        assertEquals(List.of(WatchedDatabase.BEGIN, WatchedDatabase.ROLLBACK), watched.events());
+    }
+
+    /** The connection is lost in the middle, so the look for the schema of another instance fails too: the log tells the first failure. */
+    @Test
+    void testALostConnectionIsToldByItsFirstFailure() {
+        final DataSource dataSource = newDatabase();
+        final SQLException lost = new SQLException("the connection was lost");
+        final WatchedDatabase watched = new WatchedDatabase(dataSource);
+        final Connection[] used = new Connection[1];
+        final DataSource kept = changed(DataSource.class, watched.dataSource(), (method, result) -> {
+            if (result instanceof Connection connection) {
+                used[0] = connection;
+            }
+            return result;
+        });
+        watched.after(5, () -> {
+            used[0].close();
+            throw lost;
+        });
+
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            assertEquals(Outcome.FAILED, new SchemaManager(kept).prepare());
+            assertEquals(1, log.errorsWithStack().size());
+            assertTrue(log.errorsWithStack().getFirst().contains("java.sql.SQLException: the connection was lost"), log.errorsWithStack().toString());
+        }
+        assertEquals(2, lost.getSuppressed().length, "the rollback, and the look for the schema");
+    }
+
+    /** The creation fails, as another instance has made the schema meanwhile: that schema is used. */
+    @Test
+    void testASchemaMadeByAnotherInstanceMeanwhileIsUsed() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        final WatchedDatabase watched = new WatchedDatabase(dataSource).atBegin(() -> assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare()));
+
+        assertEquals(Outcome.READY, new SchemaManager(watched.dataSource()).prepare());
+        assertEquals(1, count(dataSource, Sql.COUNT_VERSIONS));
+    }
+
+    /** A PostgreSQL before 16 is refused with its full version, whatever it calls itself, and nothing is asked or made in it. */
+    @Test
+    void testAnOldPostgreSqlIsRefusedBeforeAnythingIsMade() throws SQLException {
+        for (final String version : List.of("15.12 (Debian 15.12-1.pgdg12+1)", "0 of a fork")) {
+            final DataSource dataSource = newDatabase();
+            final int major = Integer.parseInt(version.split("\\D")[0]);
+
+            try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+                assertEquals(Outcome.FAILED, new SchemaManager(calling(dataSource, "PostgreSQL", version, major)).prepare());
+                assertEquals(1, log.errors().size(), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains("The database is PostgreSQL " + version + ", and EDS needs PostgreSQL 16 or later"), log.errors().toString());
+            }
+            assertEquals(0, count(dataSource, Sql.COUNT_TABLES));
+        }
+    }
+
+    /** PostgreSQL 16 is asked for its schema, and the version of H2 is not looked at. */
+    @Test
+    void testTheOldestPostgreSqlAndH2AreNotRefusedForTheirVersion() {
+        try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+            // H2 underneath doesn't know the lock of PostgreSQL, so it fails, but there.
+            assertEquals(Outcome.FAILED, new SchemaManager(calling(newDatabase(), "PostgreSQL", "16.0", 16)).prepare());
+            assertEquals(List.of("Cannot prepare the EDS database."), log.errors());
+            assertEquals(Outcome.READY, new SchemaManager(calling(newDatabase(), "H2", "2.5.252", 2)).prepare());
+        }
+    }
+
+    /** The database, which gives itself another product name and version. */
+    private static DataSource calling(final DataSource dataSource, final String product, final String version, final int major) {
+        final Map<String, Object> answers = Map.of("getDatabaseProductName", product, "getDatabaseProductVersion", version, "getDatabaseMajorVersion", major);
+        return changed(DataSource.class, dataSource, (method, result) -> (result instanceof Connection connection)
+                ? changed(Connection.class, connection, (called, value) -> (value instanceof DatabaseMetaData metaData)
+                        ? changed(DatabaseMetaData.class, metaData, answers::getOrDefault) : value)
+                : result);
+    }
+
+    /** The object, whose results are changed by the function of the method's name and the result. */
+    private static <T> T changed(final Class<T> type, final T target, final BiFunction<String, Object, Object> change) {
+        return type.cast(Proxy.newProxyInstance(SchemaManagerTest.class.getClassLoader(), new Class<?>[]{type}, (proxy, method, arguments) -> {
+            try {
+                return change.apply(method.getName(), method.invoke(target, arguments));
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
+    }
+
+    /**
+     * A database which lacks a part of the schema, whichever kind, is refused with the name of the part, and only
+     * with it; its data stays.
+     */
+    @Test
+    void testAMissingPartOfTheSchemaIsRefusedByItsName() throws SQLException {
+        final Map<Sql, String> parts = Map.of(Sql.DROP_TABLE, "[eds_status_keys, status_key_pk, status_key_unique_checksum, status_key_unique_label]",
+                Sql.DROP_PRIMARY_KEY, "[data_part_pk]", Sql.DROP_UNIQUE, "[circle_unique_name_lower]", Sql.DROP_FOREIGN_KEY, "[session_member_fk]",
+                Sql.DROP_CHECK, "[circle_check_chamber]", Sql.DROP_INDEX, "[entry_kind_idx]");
+        for (final Map.Entry<Sql, String> part : parts.entrySet()) {
+            final DataSource dataSource = newDatabase();
+            assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+            execute(dataSource, Sql.INSERT_MARKER);
+            execute(dataSource, part.getKey());
+
+            try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+                assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare(), part.getKey().name());
+                assertEquals(1, log.errors().size(), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains("of the EDS schema: " + part.getValue() + ". If it was restored"), log.errors().toString());
+            }
+            assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
+        }
+    }
+
+    /** What a database has besides the schema, in the same place, is nobody's business. */
+    @Test
+    void testWhatTheDatabaseHasBesidesIsLeftAlone() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+        execute(dataSource, Sql.OWN_TABLE);
+        execute(dataSource, Sql.OWN_INDEX);
+        execute(dataSource, Sql.OWN_COLUMN);
+
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+    }
+
     /**
      * A file based H2 keeps its data, so it is a production system, with the
      * larger ceiling; an in-memory one is a test system.
@@ -300,7 +450,8 @@ final class SchemaManagerTest {
 
     /** The statements of the tests, a closed set of constants. */
     private enum Sql {
-        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW,
+        DROP_TABLE, DROP_PRIMARY_KEY, DROP_UNIQUE, DROP_FOREIGN_KEY, DROP_CHECK, DROP_INDEX, OWN_TABLE, OWN_INDEX, OWN_COLUMN
     }
 
     private static String sql(final Sql statement) {
@@ -311,6 +462,15 @@ final class SchemaManagerTest {
             case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
             case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
             case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+            case DROP_TABLE -> "DROP TABLE eds_status_keys";
+            case DROP_PRIMARY_KEY -> "ALTER TABLE eds_data_parts DROP CONSTRAINT data_part_pk";
+            case DROP_UNIQUE -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_unique_name_lower";
+            case DROP_FOREIGN_KEY -> "ALTER TABLE eds_sessions DROP CONSTRAINT session_member_fk";
+            case DROP_CHECK -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_check_chamber";
+            case DROP_INDEX -> "DROP INDEX entry_kind_idx";
+            case OWN_TABLE -> "CREATE TABLE inventory (id INTEGER PRIMARY KEY)";
+            case OWN_INDEX -> "CREATE INDEX inventory_idx ON eds_settings (setting)";
+            case OWN_COLUMN -> "ALTER TABLE eds_settings ADD COLUMN inventory INTEGER";
             case CHAMBER_OF_RAW -> "SELECT chamber FROM eds_circles WHERE external_id = 'raw'";
         };
     }

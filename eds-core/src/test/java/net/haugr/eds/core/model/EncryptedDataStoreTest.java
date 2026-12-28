@@ -19,6 +19,7 @@ package net.haugr.eds.core.model;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -28,6 +29,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -442,6 +444,19 @@ final class EncryptedDataStoreTest {
             // A failed write is undone, and the connection still commits by itself.
             final ByteArrayInputStream shorter = new ByteArrayInputStream(new byte[5]);
             assertThrows(Exception.class, () -> EncryptedDataStore.write(connection, id, shorter, 10, HashAlgorithm.SHA_512));
+            assertTrue(connection.getAutoCommit());
+            assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
+
+            // So is one which an error of the JVM ends, after its first part was stored.
+            final AssertionError error = new AssertionError("an error of the JVM");
+            try (InputStream breaking = new SequenceInputStream(new ByteArrayInputStream(new byte[2 * DataPart.HEAD_SIZE]), new InputStream() {
+                @Override
+                public int read() {
+                    throw error;
+                }
+            })) {
+                assertSame(error, assertThrows(AssertionError.class, () -> EncryptedDataStore.write(connection, id, breaking, 3L * MB, HashAlgorithm.SHA_512)));
+            }
             assertTrue(connection.getAutoCommit());
             assertArrayEquals(value, EncryptedDataStore.read(connection, id, 0, value.length));
 

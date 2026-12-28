@@ -50,6 +50,8 @@ import net.haugr.eds.core.jce.RowSeal;
 @NamedQuery(name = "invitation.findByMember",
         query = "select i " +
                 "from InvitationEntity i " +
+                "left join fetch i.circle " +
+                "left join fetch i.key " +
                 "where i.member = :member " +
                 "order by i.id asc")
 @Table(name = "eds_invitations")

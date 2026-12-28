@@ -616,6 +616,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
     }
 
     @Test
+    void testAFailedConnectionCountsWhatItsTransportHoldsUntilItIsReadAndIsGivenBackOnce() throws InterruptedException {
+        assertCountedUntilRead("failed");
+    }
+
+    @Test
     void testASilentConnectionCountsWhatItsTransportHoldsUntilItIsRead() throws InterruptedException {
         assertCountedUntilRead("silent");
     }
@@ -655,6 +660,11 @@ final class SocketHubUnsentTest extends DatabaseSetup {
                 // The first step is late, as the clock was moved in one go, and closes nothing.
                 hub.heartbeat();
                 hub.heartbeat();
+            }
+            case "failed" -> {
+                hub.failed(victim.id);
+                // The library says both of one connection.
+                hub.closed(victim.id);
             }
             case "gap" -> peers.gap();
             default -> hub.closed(victim.id);

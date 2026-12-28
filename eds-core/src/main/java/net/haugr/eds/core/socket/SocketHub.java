@@ -488,6 +488,21 @@ public class SocketHub {
     }
 
     /**
+     * The library says the connection failed, for instance as it refused a frame which is larger than it takes. It
+     * tells the peer why by itself, but leaves the transport of a peer which doesn't read open, and says nothing
+     * more. So the connection is closed here as for any limit: what waits for it is given back, and its transport is
+     * forced shut after the grace.
+     *
+     * @param connectionId The ID of the connection
+     */
+    void failed(final String connectionId) {
+        final Client client = clients.get(connectionId);
+        if (client != null) {
+            refuse(client, SocketConnection.TRY_AGAIN_LATER, "The connection failed", "An error ended", false);
+        }
+    }
+
+    /**
      * The library says the connection is closed. Every close which the hub makes removes the connection first, and
      * schedules the forced close of its transport itself; what is found here was ended by the peer (a Close frame, or
      * a transport which broke), and the library answers a Close frame only behind what the peer does not read. So the

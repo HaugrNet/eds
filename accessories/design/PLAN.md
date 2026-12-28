@@ -448,10 +448,10 @@ keeps its own response.
 **Errors before EDS.** What the HTTP layer answers before a request reaches an operation
 keeps its status and headers and has the EDS answer with a fixed text (see "No raw error
 page"): malformed JSON (text after the JSON value too), an invalid enum value or invalid Base64, and a missing body (400,
-`VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); the wrong method
-(405) and the wrong content type (415), `WARNING`. These are documented once as the shared
+`VERIFICATION_WARNING`); an unknown path (404, `IDENTIFICATION_WARNING`); every other 4xx, for example the wrong method
+(405), an Accept header which names no JSON (406) or the wrong content type (415), `WARNING`. These are documented once as the shared
 responses `BadRequest`, `MethodNotAllowed` and `UnsupportedMediaType`, referenced from every
-operation (400 and 415 only from operations with a body). Unknown request fields are ignored. Bodies are limited before they are read
+operation (400 and 415 only from operations with a body); their body is the schema `EDSResponse`. Unknown request fields are ignored. Bodies are limited before they are read
 (`BodyLimit`, `BodyReceiver`): a body larger than the limit of its class (64 KiB for the login
 and the other requests before the authentication and for what is not an operation with a body,
 1 MiB for other JSON, 256 KiB for a thumbnail, and for inline content, secrets and the entries of

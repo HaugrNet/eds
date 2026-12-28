@@ -62,4 +62,12 @@ final class ReturnCodeCausesTest {
     void testSettingErrorIsNeverRaised() {
         assertTrue(ReturnCodeCauses.of(ReturnCode.SETTING_ERROR).startsWith("Never raised"));
     }
+
+    @Test
+    void testWarningIsRaisedForAnswersOfTheHttpLayer() {
+        final String cause = ReturnCodeCauses.of(ReturnCode.WARNING);
+        assertFalse(cause.startsWith("Never raised"), cause);
+        assertTrue(cause.contains("405"), cause);
+        assertTrue(cause.contains("415"), cause);
+    }
 }

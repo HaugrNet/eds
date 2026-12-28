@@ -812,6 +812,29 @@ abstract class AbstractFeatureRaceTest extends DatabaseSetup {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 201 })
+    void testManyRemovedEntriesAreToldAsOneChangeOfTheFeature(final int removed) throws Exception {
+        inACircleOfItsOwn("many" + removed, ruled -> {
+            declare(ruled, NOTE);
+            add(ruled.owner(), ruled.circleId(), ruled.feature(), "note", removed);
+            declare(ruled, kept("note", "count:1"));
+            final List<FeatureEvent> announced = new ArrayList<>();
+
+            final String added = idsOf(addTold(ruled, body("note", "new"), announced)).getFirst();
+
+            assertEquals(1L, single(COUNT_ENTRIES, featureOf(ruled)));
+            assertEquals(added, announced.getLast().entry().getEntryId());
+            final List<FeatureEvent> before = announced.subList(0, announced.size() - 1);
+            if (removed > 200) {
+                assertEquals(List.of(new FeatureEvent(FeatureEvent.Change.FEATURE, ruled.circleId(), ruled.feature(), null)), before);
+            } else {
+                assertEquals(removed, before.stream().filter(event -> event.change() == FeatureEvent.Change.REMOVED).count());
+                assertEquals(removed, before.size());
+            }
+        });
+    }
+
     private EntryResponse addTold(final Ruled ruled, final EntryRequest body, final List<FeatureEvent> announced) {
         return inOwnTransaction(em -> new FeatureBean(em, settings, announced::add).addEntry(ruled.owner(), ruled.circleId(), ruled.feature(), body));
     }

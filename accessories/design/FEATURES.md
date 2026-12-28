@@ -381,12 +381,13 @@ Announcements to the connections that joined the Circle, also to the one that as
 its answer as well and tells the two apart by the entry): `ADDED`, `CHANGED` (also for a
 close, an opening and a replaced entry) and `REMOVED` with the entry (feature, kind, ID,
 author, times; content for add and change when its Base64 is at most 16384 characters, never
-for a removed entry), `FEATURE` (a feature switched or removed, no entry), `FILES` (the files
+for a removed entry), `FEATURE` (a feature switched or removed, or many of its entries removed at once, no entry), `FILES` (the files
 of the Circle changed, with the `dataId`), `PRESENT` and `ABSENT`, `SIGNAL`, and `ROTATING`
 and `ROTATED` (the Circle Secret is being rotated or is done, `PLAN.md`, Crypto C6). They are
 fired by the bean when the transaction succeeds, so they are the same for a change through
 the socket and through the resource API, and a request that fails tells nothing. An add which displaces older
-entries tells their `REMOVED` before its `ADDED`.
+entries tells their `REMOVED` before its `ADDED`. A request which removes more than 200 entries
+(`FeatureBean.MAX_REMOVED_TOLD`) tells one `FEATURE` in place of their `REMOVED`: the client reads the entries of the feature again.
 
 **Limits and ends of access** (reasons and details in `SECURITY.md`, "The socket before and
 after AUTH"):

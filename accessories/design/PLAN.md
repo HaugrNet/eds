@@ -3041,7 +3041,7 @@ before its `DONE`):
 | `JOINED`, `LEFT` | see above; `LEFT` also `returnCode`, `returnMessage` when access ended | |
 | `DONE`, `ENTRIES`, `COUNTED` | `ref`, `circleId`, `feature`, `entries` / `count`, `returnMessage` | answers |
 | `ADDED`, `CHANGED`, `REMOVED` | `circleId`, `feature`, `entry` | an entry of a feature; `CHANGED` also for closed/opened; the content is left out when it is over 16384 characters of Base64 (read it with `GET`) and always for a removed entry |
-| `FEATURE` | `circleId`, `feature` | the feature was switched on, off or read-only in the Circle, or removed from it; the client reads the state again |
+| `FEATURE` | `circleId`, `feature` | the feature was switched on, off or read-only in the Circle, or removed from it, or many of its entries were removed at once (more than 200 by one request, or the entries of a Member who left); the client reads the state and the entries again |
 | `FILES` | `circleId`, `dataId` | the files of the Circle changed: a Data Object was added, uploaded, updated, moved, copied, deleted, or got a thumbnail; a move tells the Circle it left the old id and the Circle it went to the new one, a copy only the Circle it was made in |
 | `SIGNAL` | `circleId`, `feature`, `memberId`, `accountName`, `signal`, `to` | a signal of another connection |
 | `PRESENT`, `ABSENT` | `circleId`, `memberId`, `accountName` | a Member came with their first shown connection, or went with their last |

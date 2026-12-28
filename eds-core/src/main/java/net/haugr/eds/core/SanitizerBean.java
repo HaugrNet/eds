@@ -334,6 +334,7 @@ public class SanitizerBean {
             if (outcome.status() == SanityStatus.FAILED) {
                 // The mark has committed: it is told now, as a later step of the run may fail.
                 SanityReport.contentFailed();
+                LOGGER.error("The Data Object with the internal Id {} failed the sanity check; {}.", id, outcome.flaw());
             }
             attempt = Attempt.DONE;
         } catch (EDSException | PersistenceException | IllegalStateException e) {

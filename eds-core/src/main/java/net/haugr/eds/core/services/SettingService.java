@@ -31,6 +31,7 @@ import net.haugr.eds.api.common.Constants;
 import net.haugr.eds.api.requests.SettingRequest;
 import net.haugr.eds.core.ManagementBean;
 import net.haugr.eds.core.model.Settings;
+import net.haugr.eds.core.source.RequestFacts;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
@@ -73,6 +74,10 @@ public class SettingService {
     @Consumes(CommonService.CONSUMES)
     @Produces(CommonService.PRODUCES)
     public Response settings(@NotNull final SettingRequest settingRequest) {
+        if (!settingRequest.getSettings().isEmpty()) {
+            RequestFacts.current().changes();
+        }
+
         return CommonService.runRequest(settings, () -> managementBean.settings(settingRequest), Constants.REST_SETTINGS);
     }
 }

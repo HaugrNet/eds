@@ -295,8 +295,9 @@ final class SanitizerBeanTest extends DatabaseSetup {
         try (var capture = LogCapture.ofDebug(SanitizerBean.class)) {
             bean.sanitize();
 
-            final List<String> errors = capture.errors();
-            assertEquals(1, errors.size());
+            // The others are three damaged ones, each with a line of its own.
+            final List<String> errors = capture.errors().stream().filter(line -> !line.contains("failed the sanity check")).toList();
+            assertEquals(1, errors.size(), errors.toString());
             assertTrue(errors.get(0).contains("internal Id"));
             assertTrue(errors.get(0).contains("not confirmed stored"));
             assertEquals(1, capture.debugs().stream().filter(line -> line.contains("RollbackException")).count());

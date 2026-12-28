@@ -72,7 +72,7 @@ final class EdsSanityStartTest {
     }
 
     @Test
-    void testTheFirstTickAfterTheStartMarksADamagedObjectOnALockedStone() throws Exception {
+    void testTheFirstTickAfterTheStartMarksADamagedObjectOnALockedStone() {
         assertTrue(databaseStartup.isStartOver());
         assertHealth(200, 0);
         final String memberId = post("/members/createMember", """

@@ -17,9 +17,11 @@
 package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,6 +57,7 @@ abstract class AbstractSanityBrokenStoreTest {
 
     private final Settings settings = Settings.independent();
     private EntityManager entityManager;
+    private SanityManager manager;
     private SanitizerBean bean;
 
     protected static void use(final LockDatabase lockDatabase) {
@@ -64,11 +67,16 @@ abstract class AbstractSanityBrokenStoreTest {
     @BeforeEach
     void open() throws SQLException {
         execute("DELETE FROM eds_data");
-        entityManager = database.factory().createEntityManager();
-        bean = new SanitizerBean(new SanityManager(settings, entityManager), settings, new EntityManagerTransactions(entityManager, lockTimeout()));
+        connect();
         bean.sanitize();
         assertEquals(0, SanityReport.current().failedTotal());
         assertEquals(0, SanityReport.current().uncheckable());
+    }
+
+    private void connect() {
+        entityManager = database.factory().createEntityManager();
+        manager = new SanityManager(settings, entityManager);
+        bean = new SanitizerBean(manager, settings, new EntityManagerTransactions(entityManager, lockTimeout()));
     }
 
     @AfterEach
@@ -79,7 +87,7 @@ abstract class AbstractSanityBrokenStoreTest {
     /** @return The statement which limits how long a transaction waits for a lock */
     protected abstract String lockTimeout();
 
-    /** Makes the content of one Data Object, the last which was added, unreadable. */
+    /** Makes the content of one Data Object, the last which was added, unreadable. The database may be another one after it ({@link #use}), and nothing is connected to it here. */
     protected abstract void breakTheLast(long id) throws SQLException;
 
     /** Mends it as RUNNING.md says. */
@@ -91,7 +99,15 @@ abstract class AbstractSanityBrokenStoreTest {
     @Test
     void testContentWhichCannotBeReadRaisesTheAlarmUntilItIsMended() throws SQLException {
         final List<Long> ids = List.of(add(1), add(2), add(3));
+        entityManager.close();
         breakTheLast(ids.getLast());
+        connect();
+
+        // A read which fails is no verdict, such as a gap: nothing is marked.
+        final long broken = ids.getLast();
+        entityManager.getTransaction().begin();
+        assertThrows(PersistenceException.class, () -> manager.processEntity(broken));
+        entityManager.getTransaction().rollback();
 
         try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
             bean.sanitize();

@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -33,7 +34,8 @@ import org.junit.jupiter.api.BeforeAll;
 /**
  * <p>The sanity check and a really damaged page of an index of PostgreSQL: a
  * page of the index which finds the pieces of large values is overwritten in
- * the file of a running server, and {@code REINDEX} mends it. The server is
+ * the file of a running server, which is then restarted, as it has the sound
+ * page in its memory, and {@code REINDEX} mends it. The server is
  * a container of this test alone, which it starts on the port after the one
  * of the test database and removes at its end; the other tests share theirs. It
  * runs only with a PostgreSQL test database ({@link StoreTestDatabases}), as
@@ -47,7 +49,10 @@ final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest 
     private static final String LOGIN = "eds_it";
     private static final int PAGE_SIZE = 8192;
 
+    private static final String SESSIONS = "eds-damaged-page";
+
     private static int port = 0;
+    private static LockDatabase opened;
 
     @BeforeAll
     static void openDatabase() throws SQLException, IOException, InterruptedException {
@@ -55,8 +60,22 @@ final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest 
         assumeTrue((shared != null) && !Boolean.parseBoolean(System.getenv("EDS_IT_PG_SKIP")), "No PostgreSQL container is to be started");
         port = URI.create(shared.replaceFirst("^jdbc:", "")).getPort() + 1;
         assertEquals(0, container("start"));
-        use(LockDatabase.postgresql("jdbc:postgresql://127.0.0.1:" + port + "/" + LOGIN + "?user=" + LOGIN + "&password=" + LOGIN + "&currentSchema=eds_damaged_page", "eds-damaged-page"));
-        execute("CREATE EXTENSION pg_buffercache WITH SCHEMA public");
+        open(LockDatabase.postgresql(url(), SESSIONS));
+    }
+
+    private static void open(final LockDatabase database) {
+        opened = database;
+        use(database);
+    }
+
+    private static String url() {
+        return "jdbc:postgresql://127.0.0.1:" + port + "/" + LOGIN + "?user=" + LOGIN + "&password=" + LOGIN + "&currentSchema=eds_damaged_page";
+    }
+
+    private static void restart() {
+        opened.factory().close();
+        assertEquals(0, assertDoesNotThrow(() -> container("restart")));
+        open(LockDatabase.connectPostgresql(url(), SESSIONS));
     }
 
     @AfterAll
@@ -94,8 +113,7 @@ final class SanityDamagedPagePostgresTest extends AbstractSanityBrokenStoreTest 
 
         execute("CHECKPOINT");
         execute("COPY (SELECT 1) TO PROGRAM 'cat > /dev/null; head -c " + PAGE_SIZE + " /dev/zero | tr \"\\000\" \"\\377\" | dd of=" + file + " bs=" + PAGE_SIZE + " seek=" + (pages - 1) + " conv=notrunc'");
-        // The server still has the sound page in its memory.
-        execute("SELECT COUNT(public.pg_buffercache_evict(bufferid)) FROM public.pg_buffercache WHERE relfilenode = pg_relation_filenode('" + index + "')");
+        restart();
     }
 
     @Override

@@ -60,7 +60,7 @@ final class SanityGapTest extends DatabaseSetup {
     void testGapIsMarkedFailedAndCounted() {
         final long gap = addObject("gap", true);
 
-        try (LogCapture log = LogCapture.of(SanityManager.class)) {
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
             new SanitizerBean(entityManager, settings).sanitize();
             assertEquals(List.of("The Data Object with the internal Id " + gap + " failed the sanity check; its stored data has a gap."), log.errors());
         }
@@ -70,6 +70,18 @@ final class SanityGapTest extends DatabaseSetup {
         assertEquals(1, report.run().checked());
         assertEquals(1, report.run().flawed());
         assertEquals(1, report.failedTotal());
+    }
+
+    /** As after a page of zeros in the table of the parts, of which the database says nothing. */
+    @Test
+    void testContentWhosePartsAreAllGoneIsMarkedFailed() {
+        final long gone = addObject("gone", false);
+        assertTrue(entityManager.createNativeQuery("delete from eds_data_parts where data_id = ?").setParameter(1, gone).executeUpdate() > 1);
+
+        new SanitizerBean(entityManager, settings).sanitize();
+
+        assertEquals(SanityStatus.FAILED, statusOf(gone));
+        assertEquals(1, SanityReport.current().run().flawed());
     }
 
     @Test

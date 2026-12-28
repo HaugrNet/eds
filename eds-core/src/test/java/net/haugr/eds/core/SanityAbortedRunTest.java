@@ -245,13 +245,17 @@ final class SanityAbortedRunTest extends DatabaseSetup {
         final List<Long> totals = new ArrayList<>();
         final AtomicBoolean failed = new AtomicBoolean(false);
 
-        prepareBean(watching(name -> {
-            if (name.startsWith(MARK_QUERY) && !failed.getAndSet(true)) {
-                transaction.failingNextCommit(new IllegalStateException("The commit failed."));
-            } else if (COUNT_QUERY.equals(name)) {
-                totals.add(SanityReport.current().failedTotal());
-            }
-        }), 1).sanitize();
+        try (LogCapture log = LogCapture.of(SanitizerBean.class)) {
+            prepareBean(watching(name -> {
+                if (name.startsWith(MARK_QUERY) && !failed.getAndSet(true)) {
+                    transaction.failingNextCommit(new IllegalStateException("The commit failed."));
+                } else if (COUNT_QUERY.equals(name)) {
+                    totals.add(SanityReport.current().failedTotal());
+                }
+            }), 1).sanitize();
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("could not be completed")).count());
+            assertEquals(1, log.errors().stream().filter(line -> line.contains("failed the sanity check")).count(), "only the one whose mark has committed is called damaged");
+        }
 
         assertEquals(List.of(1L), totals);
         assertEquals(1, SanityReport.current().run().flawed());

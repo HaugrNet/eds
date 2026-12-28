@@ -697,6 +697,18 @@ final class SanityRunTest extends DatabaseSetup {
         assertAlarm(150, false);
     }
 
+    @Test
+    void testThoseWhichTheDatabaseCannotReadCountToTheLimit() {
+        final List<Long> ids = add(1, 4);
+        ids.forEach(id -> states.put(id, "XX001"));
+        limitTo(2);
+
+        bean(100).sanitize();
+
+        assertEquals(ids.subList(0, 2), tried);
+        assertAlarm(2, false);
+    }
+
     /** The database answers for those which it can't read, so they are not taken for the failures which stop a run, nor for their end. */
     @Test
     void testOneWhichTheDatabaseCannotReadLeavesTheFailuresInARow() {

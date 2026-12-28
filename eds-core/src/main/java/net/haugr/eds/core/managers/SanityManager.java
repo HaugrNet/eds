@@ -202,8 +202,9 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
      *
      * @param status The new Sanity status, BLOCKED if no verdict was stored, as the content is gone, or was held, changed or marked meanwhile
      * @param length The stored length of the content, 0 if it is gone
+     * @param flaw   What is wrong with the content if it was marked as FAILED, else null; to log once the mark has committed
      */
-    public record Outcome(SanityStatus status, long length) {
+    public record Outcome(SanityStatus status, long length, String flaw) {
     }
 
     /**
@@ -244,13 +245,11 @@ public final class SanityManager extends AbstractManager<SanityDao, SanityRespon
                 // Nothing is stored and the check date is not set: the content is checked again by a later run, and a row
                 // which was marked FAILED meanwhile keeps its mark (only OK rows are picked).
                 LOGGER.info("The Data Object with the internal Id {} was held by a request, changed, deleted or marked FAILED while it was checked; its status is left as it is.", id);
-            } else if (flaw != null) {
-                LOGGER.error("The Data Object with the internal Id {} failed the sanity check; {}.", id, flaw);
             }
-            outcome = new Outcome(saved ? status : SanityStatus.BLOCKED, length);
+            outcome = saved ? new Outcome(status, length, flaw) : new Outcome(SanityStatus.BLOCKED, length, null);
         } catch (NoResultException e) {
             LOGGER.debug("The Data Object with the internal Id {} was deleted before it was checked.", id, e);
-            outcome = new Outcome(SanityStatus.BLOCKED, 0);
+            outcome = new Outcome(SanityStatus.BLOCKED, 0, null);
         }
 
         return outcome;

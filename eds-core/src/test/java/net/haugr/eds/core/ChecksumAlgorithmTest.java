@@ -18,8 +18,8 @@ package net.haugr.eds.core;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -194,6 +194,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         final String right384 = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-384").digest(stored));
         final String right512 = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-512").digest(stored));
         final String right256 = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(stored));
+        final String wrongDigest = "SHA-512:" + Base64.getEncoder().encodeToString(new byte[64]); // a valid form
         final String marker = "FORGED-LINE-MARKER";
 
         final List<String> values = List.of(
@@ -204,7 +205,7 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
                 "sha-512:" + right512,                          // the JCA is case-insensitive, the tag is not
                 "SHA-512:" + right384,                          // a valid tag with the digest of another
                 "SHA-384:" + right512,
-                "SHA-512:" + Base64.getEncoder().encodeToString(new byte[64]), // a valid form, a wrong digest
+                wrongDigest,
                 "pending",
                 "SHA-512:" + right512 + '\n' + marker,          // control characters
                 "SHA-512:" + right512 + '\u0000',
@@ -220,31 +221,20 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
             assertEquals(SanityStatus.FAILED, statusOf(id), value);
 
             set(internalId, value, SanityStatus.OK);
-            final List<String> errors;
-            final SanityStatus status;
+            final SanityManager.Outcome outcome;
             try (LogCapture log = LogCapture.of(SanityManager.class)) {
-                status = new SanityManager(mine, entityManager).processEntity(internalId).status();
-                errors = log.errors();
+                outcome = new SanityManager(mine, entityManager).processEntity(internalId);
+                assertEquals(List.of(), log.errors(), "The stored text is never logged.");
             }
-            assertEquals(SanityStatus.FAILED, status, value);
+            assertEquals(SanityStatus.FAILED, outcome.status(), value);
             assertEquals(SanityStatus.FAILED, statusOf(id), value);
-            assertEquals(1, errors.size(), errors.toString());
-            assertTrue(errors.getFirst().contains(String.valueOf(internalId)), errors.getFirst());
-            assertFalse(errors.getFirst().contains(marker), "The stored text is never logged: " + errors.getFirst());
-            assertFalse(errors.getFirst().contains("SHA-"), errors.getFirst());
+            // The log of the run says this and the id, and never the stored text; one of the values is well formed.
+            assertEquals(value.equals(wrongDigest) ? "its stored data is damaged" : "unknown hash algorithm or malformed checksum", outcome.flaw(), value);
         }
 
-        // The name of the failure is told for a value which is not a checksum, and not for damage.
-        set(internalId, "pending", SanityStatus.OK);
-        try (LogCapture log = LogCapture.of(SanityManager.class)) {
-            new SanityManager(mine, entityManager).processEntity(internalId);
-            assertTrue(log.errors().getFirst().contains("unknown hash algorithm or malformed checksum"), log.errors().getFirst());
-        }
-        set(internalId, "SHA-512:" + Base64.getEncoder().encodeToString(new byte[64]), SanityStatus.OK);
-        try (LogCapture log = LogCapture.of(SanityManager.class)) {
-            new SanityManager(mine, entityManager).processEntity(internalId);
-            assertTrue(log.errors().getFirst().contains("damaged"), log.errors().getFirst());
-        }
+        // Damage has another name than a value which is not a checksum.
+        set(internalId, wrongDigest, SanityStatus.OK);
+        assertEquals("its stored data is damaged", new SanityManager(mine, entityManager).processEntity(internalId).flaw());
 
         // And the content is fine as soon as its own checksum is back.
         set(internalId, "SHA-512:" + right512, SanityStatus.FAILED);
@@ -342,10 +332,9 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         final Object checked = checkedOf(internalId);
         final SanityManager manager = new SanityManager(mine, acting("data.findChecksum", true, () -> replace(internalId)));
 
-        try (LogCapture log = LogCapture.of(SanityManager.class)) {
-            assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status(), "nothing is decided, the check is done again later");
-            assertEquals(List.of(), log.errors(), "it is not called damaged");
-        }
+        final SanityManager.Outcome outcome = manager.processEntity(internalId);
+        assertEquals(SanityStatus.BLOCKED, outcome.status(), "nothing is decided, the check is done again later");
+        assertNull(outcome.flaw(), "it is not called damaged");
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
         assertEquals(checked, checkedOf(internalId), "the check date is not set");
@@ -357,10 +346,9 @@ final class ChecksumAlgorithmTest extends DatabaseSetup {
         damage(internalId);
         final SanityManager manager = new SanityManager(mine, acting(STORES_THE_VERDICT, false, () -> replace(internalId)));
 
-        try (LogCapture log = LogCapture.of(SanityManager.class)) {
-            assertEquals(SanityStatus.BLOCKED, manager.processEntity(internalId).status());
-            assertEquals(List.of(), log.errors(), "it is not called damaged");
-        }
+        final SanityManager.Outcome outcome = manager.processEntity(internalId);
+        assertEquals(SanityStatus.BLOCKED, outcome.status());
+        assertNull(outcome.flaw(), "it is not called damaged");
         assertEquals(SanityStatus.OK, entityManager.createQuery("select d.sanityStatus from DataEntity d where d.id = :id", SanityStatus.class)
                 .setParameter("id", internalId).getSingleResult());
     }

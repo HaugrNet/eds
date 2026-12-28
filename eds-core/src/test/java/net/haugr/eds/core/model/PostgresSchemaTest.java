@@ -31,7 +31,9 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
@@ -40,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import net.haugr.eds.core.LogCapture;
 import net.haugr.eds.core.model.SchemaManager.Outcome;
 import net.haugr.eds.core.model.SchemaMigrations.Migration;
 import org.junit.jupiter.api.Test;
@@ -323,6 +326,46 @@ final class PostgresSchemaTest {
         assertEquals(1, id(database, Sql.COUNT_VERSIONS));
     }
 
+    /**
+     * What the start compares a database with is exactly what the script makes: the tables, the indexes, and the
+     * primary, unique, foreign and check constraints of the catalogue, neither more nor fewer. So a part of the
+     * script which is written in a way that the start overlooks is found here.
+     */
+    @Test
+    void testTheNamesOfTheScriptAreTheOnesOfTheCatalogue() throws Exception {
+        final DataSource database = fresh("eds_schema_names_of_all");
+
+        final Set<String> made = new TreeSet<>();
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql(Sql.NAMES_OF_ALL));
+             ResultSet names = statement.executeQuery()) {
+            while (names.next()) {
+                made.add(names.getString(1));
+            }
+        }
+
+        assertEquals(made, SchemaManager.scriptNames());
+        assertEquals(99, made.size());
+    }
+
+    /** A restore makes the constraints and the indexes last, so these are what one lacks which was cut: the start names them. */
+    @Test
+    void testAMissingPartIsRefusedByItsNameOnPostgreSql() throws SQLException {
+        for (final Map.Entry<Sql, String> part : Map.of(Sql.DROP_UNIQUE, "[circle_unique_name_lower]", Sql.DROP_FOREIGN_KEY, "[metadata_circle_fk]",
+                Sql.DROP_CHECK, "[member_stone_admin_true]", Sql.DROP_INDEX, "[metadata_name_lower_idx]").entrySet()) {
+            final DataSource database = fresh("eds_schema_lacks");
+            try (Connection connection = database.getConnection()) {
+                execute(connection, part.getKey());
+            }
+
+            try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+                assertEquals(Outcome.FAILED, new SchemaManager(database).prepare(), part.getKey().name());
+                assertEquals(1, log.errors().size(), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains(part.getValue()), log.errors().toString());
+            }
+        }
+    }
+
     /** Three stones on an empty database, of which the first to get the lock fails halfway: the others make the schema, once. */
     @Test
     void testTheOthersMakeTheSchemaWhenTheFirstStoneFails() throws Exception {
@@ -424,13 +467,19 @@ final class PostgresSchemaTest {
         INSERT_CIRCLE_AGAIN, INSERT_MEMBER_LOOK_ALIKE, INSERT_CIRCLE_LOOK_ALIKE, INSERT_FEATURES, BOARD_ID, CHAT_ID, INSERT_FEATURE_FOLDER, FEATURE_FOLDER_ID, INSERT_CIRCLE_FEATURE,
         INSERT_THUMB, INSERT_STORAGE, DELETE_DATA, DELETE_CIRCLE, COUNT_METADATA, COUNT_DATA, COUNT_CIRCLE_FEATURES, COUNT_VERSIONS,
         LAST_SCHEMA_VERSION, SET_VERSION, INSERT_MEMBER_LARGE_KEY, CHAMBER_OF, INSERT_CIRCLE_CHAMBER, CHAMBER_CIRCLE_ID, INSERT_CIRCLE_CHAMBER_TWO,
-        COUNT_TABLES
+        COUNT_TABLES, NAMES_OF_ALL, DROP_UNIQUE, DROP_FOREIGN_KEY, DROP_CHECK, DROP_INDEX
     }
 
     private static String sql(final Sql statement) {
         return switch (statement) {
             case INSERT_CIRCLE -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton) VALUES ('c1', 'circle', 'circle', 'clrcle')";
             case COUNT_TABLES -> "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()";
+            case NAMES_OF_ALL -> "SELECT relname FROM pg_class WHERE relkind IN ('r', 'i') AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema()) "
+                    + "UNION SELECT conname FROM pg_constraint WHERE contype IN ('p', 'u', 'f', 'c') AND connamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())";
+            case DROP_UNIQUE -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_unique_name_lower";
+            case DROP_FOREIGN_KEY -> "ALTER TABLE eds_metadata DROP CONSTRAINT metadata_circle_fk";
+            case DROP_CHECK -> "ALTER TABLE eds_members DROP CONSTRAINT member_stone_admin_true";
+            case DROP_INDEX -> "DROP INDEX metadata_name_lower_idx";
             case CHAMBER_OF -> "SELECT chamber FROM eds_circles WHERE id = ?";
             case INSERT_CIRCLE_CHAMBER -> "INSERT INTO eds_circles (external_id, name, name_lower, name_skeleton, chamber) VALUES ('c4', 'chamber', 'chamber', 'chamber', 1)";
             case CHAMBER_CIRCLE_ID -> "SELECT id FROM eds_circles WHERE external_id = 'c4'";

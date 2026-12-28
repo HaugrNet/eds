@@ -175,12 +175,12 @@ public class StartupBean {
             final Query query = entityManager.createNamedQuery("version.findAll");
             final List<VersionEntity> result = CommonDao.findList(query);
 
-            // If the database is invalid, then no data could be found, meaning
-            // that the database was not properly initialized; this should
-            // result in an error while reading.
-            if (!result.isEmpty() && (result.getFirst().getSchemaVersion() == DB_VERSION)) {
+            if (result.isEmpty()) {
+                LOGGER.error("The table eds_versions has no row, so the version of the schema is not known. "
+                        + "A restore which was cut leaves it so: restore the whole backup into an empty database, see \"Restore\" in RUNNING.md.");
+            } else if (result.getFirst().getSchemaVersion() == DB_VERSION) {
                 ready = true;
-            } else if (!result.isEmpty()) {
+            } else {
                 LOGGER.error("The database has the schema version {}, but this EDS needs the version {}. "
                         + "The schema is upgraded at startup from version {} on; an older database "
                         + "(a development build before EDS 2.0) must be created anew.", result.getFirst().getSchemaVersion(), DB_VERSION, SchemaMigrations.FIRST_VERSION);

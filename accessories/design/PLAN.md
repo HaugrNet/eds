@@ -3745,8 +3745,23 @@ database can (PostgreSQL; H2 commits a change of the schema at once, so a step i
 be run again), and the stone stays down with the reason in its log. The creation and an
 upgrade are transactions of their own (`LocalTransaction`): whatever ends them, an error of
 the JVM included, they are rolled back before auto-commit is switched on again, as JDBC
-commits an open transaction at that switch. The database is never
+commits an open transaction at that switch. An upgrade gives the tables, constraints and
+indexes it makes the names of the schema script, as the start compares them (below); the
+script which is compared is always the one of the JAR, also where a test gives the
+`SchemaManager` a list of upgrades of its own. The database is never
 taken back: the way back is the backup (`RUNNING.md`, *A New Version*).
+
+**What the start compares.** After the creation and the upgrades, `SchemaManager` looks for
+the name of each table, constraint and index of `eds-schema.sql` in the database, and refuses
+one which lacks some, with all the names in one ERROR line. The usual cause is a restore: `pg_restore`
+makes the tables, then loads the rows, and makes the keys, constraints and indexes last, so
+one which was cut there has every table and row. The names are read from the script in the JAR,
+the one source of the schema; `PostgresSchemaTest` holds that they are exactly those of the
+catalogue. A newer schema is refused before, by its version. Tables, columns and indexes which
+the database has besides are left alone. Not compared are the columns (a restore makes a table
+whole or not at all, and an upgrade is one transaction) and the definitions. Not seen either is a
+part which is there by its name but not in force: an index which PostgreSQL marks INVALID, a
+constraint which is NOT VALID or NOT ENFORCED, and foreign keys whose triggers are disabled.
 
 **The golden schema test.** `SchemaFingerprintTest` keeps the schema of the current version as
 a golden file (`eds-core/src/test/resources/schema/eds-schema-v4.golden.sql`: comments and

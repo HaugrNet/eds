@@ -37,6 +37,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -257,6 +258,42 @@ final class SchemaManagerTest {
     }
 
     /**
+     * A database which lacks a part of the schema, whichever kind, is refused with the name of the part, and only
+     * with it; its data stays.
+     */
+    @Test
+    void testAMissingPartOfTheSchemaIsRefusedByItsName() throws SQLException {
+        final Map<Sql, String> parts = Map.of(Sql.DROP_TABLE, "[eds_status_keys, status_key_pk, status_key_unique_checksum, status_key_unique_label]",
+                Sql.DROP_PRIMARY_KEY, "[data_part_pk]", Sql.DROP_UNIQUE, "[circle_unique_name_lower]", Sql.DROP_FOREIGN_KEY, "[session_member_fk]",
+                Sql.DROP_CHECK, "[circle_check_chamber]", Sql.DROP_INDEX, "[entry_kind_idx]");
+        for (final Map.Entry<Sql, String> part : parts.entrySet()) {
+            final DataSource dataSource = newDatabase();
+            assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+            execute(dataSource, Sql.INSERT_MARKER);
+            execute(dataSource, part.getKey());
+
+            try (LogCapture log = LogCapture.of(SchemaManager.class)) {
+                assertEquals(Outcome.FAILED, new SchemaManager(dataSource).prepare(), part.getKey().name());
+                assertEquals(1, log.errors().size(), log.errors().toString());
+                assertTrue(log.errors().getFirst().contains("of the EDS schema: " + part.getValue() + ". If it was restored"), log.errors().toString());
+            }
+            assertEquals(1, count(dataSource, Sql.COUNT_MARKERS));
+        }
+    }
+
+    /** What a database has besides the schema, in the same place, is nobody's business. */
+    @Test
+    void testWhatTheDatabaseHasBesidesIsLeftAlone() throws SQLException {
+        final DataSource dataSource = newDatabase();
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+        execute(dataSource, Sql.OWN_TABLE);
+        execute(dataSource, Sql.OWN_INDEX);
+        execute(dataSource, Sql.OWN_COLUMN);
+
+        assertEquals(Outcome.READY, new SchemaManager(dataSource).prepare());
+    }
+
+    /**
      * A file based H2 keeps its data, so it is a production system, with the
      * larger ceiling; an in-memory one is a test system.
      */
@@ -338,7 +375,8 @@ final class SchemaManagerTest {
 
     /** The statements of the tests, a closed set of constants. */
     private enum Sql {
-        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW
+        COUNT_TABLES, COUNT_VERSIONS, COUNT_DATATYPES, INSERT_MARKER, COUNT_MARKERS, CREATE_VERSIONS_VIEW, CHAMBER_OF_RAW,
+        DROP_TABLE, DROP_PRIMARY_KEY, DROP_UNIQUE, DROP_FOREIGN_KEY, DROP_CHECK, DROP_INDEX, OWN_TABLE, OWN_INDEX, OWN_COLUMN
     }
 
     private static String sql(final Sql statement) {
@@ -349,6 +387,15 @@ final class SchemaManagerTest {
             case INSERT_MARKER -> "INSERT INTO eds_settings (name, setting) VALUES ('test.marker', 'kept')";
             case COUNT_MARKERS -> "SELECT count(*) FROM eds_settings WHERE name = 'test.marker'";
             case CREATE_VERSIONS_VIEW -> "CREATE VIEW eds_versions AS SELECT 1 AS id";
+            case DROP_TABLE -> "DROP TABLE eds_status_keys";
+            case DROP_PRIMARY_KEY -> "ALTER TABLE eds_data_parts DROP CONSTRAINT data_part_pk";
+            case DROP_UNIQUE -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_unique_name_lower";
+            case DROP_FOREIGN_KEY -> "ALTER TABLE eds_sessions DROP CONSTRAINT session_member_fk";
+            case DROP_CHECK -> "ALTER TABLE eds_circles DROP CONSTRAINT circle_check_chamber";
+            case DROP_INDEX -> "DROP INDEX entry_kind_idx";
+            case OWN_TABLE -> "CREATE TABLE inventory (id INTEGER PRIMARY KEY)";
+            case OWN_INDEX -> "CREATE INDEX inventory_idx ON eds_settings (setting)";
+            case OWN_COLUMN -> "ALTER TABLE eds_settings ADD COLUMN inventory INTEGER";
             case CHAMBER_OF_RAW -> "SELECT chamber FROM eds_circles WHERE external_id = 'raw'";
         };
     }

@@ -27,7 +27,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,6 +47,12 @@ import org.slf4j.LoggerFactory;
  * log. EDS 2.0 has no upgrade yet, as it is the first release of its
  * schema. A creation or an upgrade which fails is undone, whatever ends it,
  * as far as the database can ({@link LocalTransaction}).</p>
+ *
+ * <p>The database is then compared with the schema script: a table, constraint
+ * or index of the script which the database doesn't have by its name, as after a
+ * restore which was cut or had errors, is refused as well, with all their names
+ * in the log. What the database has besides is left alone. Not compared are the
+ * columns, and whether a part which is there is in force.</p>
  *
  * <p>The database, user and password are a prerequisite, as creating them
  * requires administrative rights, which EDS should not have.</p>
@@ -70,6 +80,17 @@ public class SchemaManager {
     // The PostgreSQL advisory lock which serializes the schema creation
     // between EDS instances; its key is arbitrary, but fixed ("EDSSCHMA").
     private static final String SCHEMA_LOCK = "SELECT pg_advisory_xact_lock(" + 0x4544535343484D41L + ')';
+
+    // What the schema script names: each of its tables, indexes and constraints has a name, which a test holds it to.
+    private static final Pattern NAMED = Pattern.compile("\\b(?:CREATE TABLE|CREATE INDEX|CONSTRAINT)\\s+(\\w+)", Pattern.CASE_INSENSITIVE);
+    // The names of the tables, indexes and constraints of the Connection's current schema. The catalogue of PostgreSQL
+    // is asked, as its information_schema shows only what the role has rights on.
+    private static final String NAMES_IN_POSTGRESQL = "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            + "WHERE n.nspname = current_schema() UNION SELECT o.conname FROM pg_constraint o JOIN pg_namespace n ON n.oid = o.connamespace "
+            + "WHERE n.nspname = current_schema()";
+    private static final String NAMES_IN_H2 = "SELECT table_name FROM information_schema.tables WHERE table_schema = CURRENT_SCHEMA "
+            + "UNION SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema = CURRENT_SCHEMA "
+            + "UNION SELECT index_name FROM information_schema.indexes WHERE table_schema = CURRENT_SCHEMA";
 
     /**
      * The outcome of preparing the database.
@@ -139,19 +160,22 @@ public class SchemaManager {
             // H2 is persistent when it is file based, and not when it is
             // in-memory; everything else is PostgreSQL, which persists.
             persistent = persistentDatabase(connection);
-            if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
-                LOGGER.info("The EDS schema exists.");
-            } else {
-                createSchema(connection);
-            }
-            if (!upgrade(connection)) {
-                return Outcome.FAILED;
-            }
-            return (chamberFlagExists(connection) && keySealExists(connection) && objectCountExists(connection)) ? Outcome.READY : Outcome.FAILED;
+            return usable(connection) ? Outcome.READY : Outcome.FAILED;
         } catch (SQLException | IOException e) {
             LOGGER.error("Cannot prepare the EDS database.", e);
             return Outcome.FAILED;
         }
+    }
+
+    /** Creates or upgrades the schema, and checks it. What is wrong is in the log. */
+    private boolean usable(final Connection connection) throws SQLException, IOException {
+        if (tableExists(connection.getMetaData(), VERSION_TABLE)) {
+            LOGGER.info("The EDS schema exists.");
+        } else {
+            createSchema(connection);
+        }
+
+        return upgrade(connection) && chamberFlagExists(connection) && keySealExists(connection) && objectCountExists(connection) && complete(connection);
     }
 
     /** The ceiling of a test system, unless eds.data.max.total.size sets one. */
@@ -327,6 +351,46 @@ public class SchemaManager {
     }
 
     /**
+     * Compares the names of the tables, constraints and indexes with the schema script.
+     *
+     * @return False if the database lacks some, which the log names
+     */
+    private static boolean complete(final Connection connection) throws SQLException, IOException {
+        final boolean postgresql = POSTGRESQL.equalsIgnoreCase(connection.getMetaData().getDatabaseProductName());
+        final Set<String> missing = scriptNames();
+        try (Statement statement = connection.createStatement();
+             ResultSet found = statement.executeQuery(postgresql ? NAMES_IN_POSTGRESQL : NAMES_IN_H2)) {
+            while (found.next()) {
+                missing.remove(found.getString(1).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        if (!missing.isEmpty()) {
+            LOGGER.error("The database lacks {} of the tables, constraints and indexes of the EDS schema: {}. If it was restored, the restore was cut or had errors: "
+                    + "restore the whole backup into an empty database. If it was in use, somebody removed them: don't restore, which would lose the newer data, "
+                    + "but make them again as eds-schema.sql does. See \"Restore\" in RUNNING.md.", missing.size(), missing);
+        }
+        return missing.isEmpty();
+    }
+
+    /**
+     * The names of the tables, constraints and indexes which the schema script makes.
+     *
+     * @return The names in lower case, sorted
+     */
+    static Set<String> scriptNames() throws IOException {
+        final Set<String> names = new TreeSet<>();
+        for (final String statement : SqlScript.split(readSchema())) {
+            final Matcher named = NAMED.matcher(statement);
+            while (named.find()) {
+                names.add(named.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+
+        return names;
+    }
+
+    /**
      * Brings the schema to the version of this EDS. The version is read
      * first without a lock, which is all that is needed when it is the
      * current one, as it is at nearly every start.
@@ -340,8 +404,7 @@ public class SchemaManager {
         boolean usable = true;
 
         if (found == 0 || found == current) {
-            // No version at all is reported by the StartupBean, which reads it
-            // too; this is not where it is settled.
+            // No version at all is refused by the StartupBean, which reads it too.
             LOGGER.debug("The EDS schema has the version {}.", found);
         } else if (found > current) {
             LOGGER.error("The database has the schema version {}, which is newer than the version {} this EDS knows. "

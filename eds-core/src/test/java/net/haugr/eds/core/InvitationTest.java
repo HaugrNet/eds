@@ -16,6 +16,7 @@
  */
 package net.haugr.eds.core;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -187,6 +188,16 @@ final class InvitationTest extends DatabaseSetup {
 
         assertTrue(entityManager.createQuery("select t from TrusteeEntity t where t.member.name = 'rotated guest'", TrusteeEntity.class).getResultList().isEmpty());
         assertTrue(grants("rotated guest").isEmpty());
+    }
+
+    /** The passphrase which the invited person chose isn't kept, also if the invitation is refused. */
+    @Test
+    void testTheChosenPassphraseIsOverwrittenWhenTheInvitationIsRefused() {
+        invited(MEMBER_1, "refused token", CIRCLE_1_ID);
+        final ProcessMemberRequest request = accept("refused token", "a wrong token".getBytes(StandardCharsets.UTF_8), PASSPHRASE);
+
+        assertEquals(ReturnCode.AUTHENTICATION_WARNING.getCode(), prepareManagementBean().processMember(request).getReturnCode());
+        assertArrayEquals(new byte[PASSPHRASE.length()], request.getNewCredential());
     }
 
     @Test

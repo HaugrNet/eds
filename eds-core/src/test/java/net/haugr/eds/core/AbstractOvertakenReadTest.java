@@ -19,6 +19,7 @@ package net.haugr.eds.core;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.persistence.EntityManager;
@@ -28,12 +29,14 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
+import net.haugr.eds.api.common.CredentialType;
 import net.haugr.eds.api.common.TrustLevel;
 import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
 import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
+import net.haugr.eds.api.requests.ProcessMemberRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
 import net.haugr.eds.api.responses.EDSResponse;
 import net.haugr.eds.api.responses.FetchCircleResponse;
@@ -42,6 +45,7 @@ import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
 import net.haugr.eds.core.rotation.CircleRotations;
+import net.haugr.eds.core.services.ConflictFailures;
 import net.haugr.eds.core.stream.ContentDownload;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
@@ -221,6 +225,33 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
                 em -> send(em, member(scene.name(), Action.LOGIN, request -> { })));
 
         ok(answer);
+    }
+
+    /** The place in the Circle can't be made any more, so the invited person tries again, and then finds the invitation without the Circle. */
+    @Test
+    void testAnAcceptanceBesideTheDeletionOfTheCircleIsBusyAndSucceedsAfterwards() {
+        final String circleId = newCircle("invited into a deletion", MEMBER_2_ID, TrustLevel.READ);
+        final String name = "invited beside a deletion";
+        final byte[] token = ok(send(invitation(MEMBER_1, name, circleId))).getInvitation();
+
+        final RuntimeException failure = assertThrows(RuntimeException.class, () -> acceptBesideTheDeletion(name, token, circleId));
+
+        assertTrue(ConflictFailures.isConflict(failure), "Not a conflict, which the stone answers as busy: " + failure);
+        final EDSResponse again = ok(send(acceptance(name, token)));
+        assertTrue(again.getReturnMessage().contains("in no Circle yet"), again.getReturnMessage());
+    }
+
+    private void acceptBesideTheDeletion(final String name, final byte[] token, final String circleId) {
+        overtakenAfter(sql -> sql.contains("from eds_invitations"), () -> ok(inTransaction(em -> send(em, circle(Action.DELETE, circleId, null)))),
+                em -> send(em, acceptance(name, token)));
+    }
+
+    private static ProcessMemberRequest acceptance(final String name, final byte[] token) {
+        return member(name, Action.UPDATE, request -> {
+            request.setCredentialType(CredentialType.INVITATION);
+            request.setCredential(token.clone());
+            request.setNewCredential(credentialOf(name));
+        });
     }
 
     @Test

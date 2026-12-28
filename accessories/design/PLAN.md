@@ -4054,7 +4054,7 @@ The Trustee row is read when the request is authorized, and what the secret open
 the row doesn't have was moved by a rotation which began between: the row is read again, once, and only then the request ends
 with `CRYPTO_ERROR` (`AbstractManager.unwrapCircleKey`: a fetch, a download, a download token, a copy). In the list of the
 Trustees of a Circle each secret is opened by the key its own row names. The plain queries of Trustees fetch the Circle and the
-Member in the same statement (`left join fetch`), as the query of a Session fetches its Member: the shared value of a Circle fits the secret of the Trustee row, and
+Member in the same statement (`left join fetch`), as the query of a Session fetches its Member and that of an invitation its Circle and key: the shared value of a Circle fits the secret of the Trustee row, and
 one which is deleted meanwhile is not looked for by a second statement (`OvertakenReadH2Test`, `OvertakenReadPostgresTest`).
 
 A read of entries (`FeatureManager.entries`, `entry`) reads the Trustee and its secrets first and the entries after

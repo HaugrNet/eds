@@ -29,10 +29,15 @@ import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import net.haugr.eds.api.common.Action;
 import net.haugr.eds.api.common.TrustLevel;
+import net.haugr.eds.api.requests.FetchCircleRequest;
 import net.haugr.eds.api.requests.FetchDataRequest;
+import net.haugr.eds.api.requests.FetchMemberRequest;
 import net.haugr.eds.api.requests.FetchTrusteeRequest;
 import net.haugr.eds.api.requests.ProcessCircleRequest;
 import net.haugr.eds.api.requests.ProcessTrusteeRequest;
+import net.haugr.eds.api.responses.EDSResponse;
+import net.haugr.eds.api.responses.FetchCircleResponse;
+import net.haugr.eds.api.responses.FetchMemberResponse;
 import net.haugr.eds.api.responses.FetchTrusteeResponse;
 import net.haugr.eds.core.managers.RotationManager;
 import net.haugr.eds.core.model.entities.CircleEntity;
@@ -40,6 +45,7 @@ import net.haugr.eds.core.rotation.CircleRotations;
 import net.haugr.eds.core.stream.ContentDownload;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -191,5 +197,42 @@ abstract class AbstractOvertakenReadTest extends AbstractCommittedRequestsTest {
                 em -> prepareManagementBean(em, settings).fetchTrustees(request)));
 
         assertEquals(SECRET, response.getTrustees().stream().filter(trustee -> memberId.equals(trustee.getMemberId())).findFirst().orElseThrow().getSecret());
+    }
+
+    /** The shared value is in the row of the Circle, and the secret it is sealed with in the row of the Trustee. */
+    @ParameterizedTest
+    @CsvSource({"BEGINS", "ENDS"})
+    void testTheSharedValueOfACircleIsOpenedBesideARotation(final Turn turn) {
+        final String circleId = circleWithSecrets("shared value " + turn, newMember("beside a shared value " + turn));
+        final FetchCircleRequest request = prepareRequest(FetchCircleRequest.class, MEMBER_1);
+        request.setCircleId(circleId);
+
+        final FetchCircleResponse response = ok(overtakenAfter(AbstractOvertakenReadTest::isAuthorization, () -> rotate(circleId, turn),
+                em -> prepareManagementBean(em, settings).fetchCircles(request)));
+
+        assertEquals(SHARED_VALUE, response.getCircles().getFirst().getCircleKey());
+    }
+
+    @Test
+    void testALoginBesideTheDeletionOfACircleSucceeds() {
+        final Scene scene = newScene("login beside a deletion");
+
+        final EDSResponse answer = overtakenAfter(AbstractOvertakenReadTest::isAuthorization, () -> ok(inTransaction(em -> send(em, circle(Action.DELETE, scene.circleId(), null)))),
+                em -> send(em, member(scene.name(), Action.LOGIN, request -> { })));
+
+        ok(answer);
+    }
+
+    @Test
+    void testASessionBesideTheDeletionOfItsAccountIsAnswered() {
+        final Scene scene = newScene("session beside a deletion");
+        final byte[] session = session(scene.name());
+        final FetchMemberRequest request = prepareSessionRequest(FetchMemberRequest.class, session);
+        request.setMemberId(scene.memberId());
+
+        final FetchMemberResponse response = overtakenAfter(sql -> sql.contains("from eds_sessions"), () -> ok(send(member(scene.name(), Action.DELETE, own -> { }))),
+                em -> prepareManagementBean(em, settings).fetchMembers(request));
+
+        ok(response);
     }
 }

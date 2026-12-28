@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * <p>Every query of the stone which returns Trustees reads the keys they name in the same statement, so a reader then sees the keys of the state it read, whole, and not the state after the end of a
- * rotation which deleted one. A new query without the join fails here.</p>
+ * rotation which deleted one. The named queries read the Circle and the Member so too, either of which may be deleted meanwhile. A new query without the join fails here.</p>
  *
  * @author Kim Jensen
  * @since EDS 2.0
@@ -45,6 +45,8 @@ final class TrusteeLoadersTest {
             if (matcher.matches()) {
                 final String alias = matcher.group(1);
                 assertJoined(named.name(), named.query(), alias);
+                assertTrue(named.query().contains("left join fetch " + alias + ".circle"), named.name() + " doesn't join the Circle: " + named.query());
+                assertTrue(named.query().contains("left join fetch " + alias + ".member"), named.name() + " doesn't join the Member: " + named.query());
                 checked++;
             }
         }

@@ -47,6 +47,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member.id = :mid" +
                 "  and t.circle.id = :cid")
 @NamedQuery(name = "trustee.findByNameAndCircle",
@@ -54,6 +56,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member.nameLower = :nameLower" +
                 "  and t.circle.externalId = :externalCircleId")
 @NamedQuery(name = "trustee.findByMemberId",
@@ -61,12 +65,16 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member.id = :mid")
 @NamedQuery(name = "trust.findByMember",
         query = "select t " +
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member = :member" +
                 "  and t.trustLevel in :permissions " +
                 "order by t.id asc")
@@ -75,6 +83,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member = :member" +
                 "  and t.circle.externalId = :externalCircleId " +
                 "  and t.trustLevel in :permissions " +
@@ -84,6 +94,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.circle.externalId = :ecid" +
                 "  and t.member.externalId = :emid")
 @NamedQuery(name = "trustee.findByExternalMemberId",
@@ -91,6 +103,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member.externalId = :externalMemberId " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findByExternalCircleId",
@@ -98,6 +112,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.circle.externalId = :externalCircleId " +
                 "order by lower(t.member.name) asc")
 @NamedQuery(name = "trustee.findCirclesByMember",
@@ -105,13 +121,17 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.member = :member " +
                 "order by lower(t.circle.name) asc")
 @NamedQuery(name = "trustee.findSharedCircles",
         query = "select t1 " +
                 "from TrusteeEntity t1 " +
                 "left join fetch t1.previousKey " +
-                "left join fetch t1.key," +
+                "left join fetch t1.key " +
+                "left join fetch t1.circle " +
+                "left join fetch t1.member," +
                 "     TrusteeEntity t2 " +
                 "where t1.circle.id = t2.circle.id" +
                 "  and t1.member = :member" +
@@ -142,6 +162,8 @@ import jakarta.persistence.PreUpdate;
                 "from TrusteeEntity t " +
                 "left join fetch t.previousKey " +
                 "left join fetch t.key " +
+                "left join fetch t.circle " +
+                "left join fetch t.member " +
                 "where t.circle = :circle " +
                 "order by lower(t.member.name) asc")
 @Table(name = "eds_trustees")

@@ -228,8 +228,11 @@ ciphertext in one. Sizes are not hidden (padding is optional and undecided).
   settings and the MasterKey need the Stone Administrator level (`Permission`).
 - A Circle Administrator adds, alters and removes Trustees; a Member sets their own
   secret in a chamber whatever their level.
-- Visibility is a setting: Members see only their own Circles and the Members they
-  share a Circle with (`eds.show.all.circles`, `eds.show.trustees`, both false).
+- Every Member sees all Members of the stone, by design: a stone serves a small group
+  whose people know each other (section 2). Circles are different: a Member sees only
+  their own (`eds.show.all.circles`), and of another Member's only the shared ones
+  (`eds.show.trustees`); both settings are false by default, and an administrator (the
+  role `ADMIN`) sees all.
 - The Circle Secret is rotated on a schedule (default 365 days) and whenever a Member
   is removed, by a background job per Circle that re-encrypts content in batches
   while requests go on; a rotation which cannot end is retried.
